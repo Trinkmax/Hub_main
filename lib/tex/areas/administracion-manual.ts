@@ -41,7 +41,8 @@ ${sections}
 ${everywhere}
 
 ## Reglas que conviene saber
-- Compras y pagos, Gastos fijos y Caja son de cada sucursal: se ve y se carga lo de la sucursal que se está mirando, y en «Todas» se ve todo y se pregunta en cuál cargar. Un gasto fijo se paga siempre desde su sucursal; Mercado Pago y los bancos son de todo el bar (sirven en todas), y el Resumen, Ventas, Sueldos y la contabilidad siguen siendo de todo el bar.
+- Compras y pagos, Gastos fijos, Caja, Ventas y el Resumen son de cada sucursal: se ve y se carga lo de la sucursal que se está mirando, y en «Todas» se ve la suma y se pregunta en cuál cargar. Un gasto fijo se paga siempre desde su sucursal; Mercado Pago y los bancos son de todo el bar (sirven en todas). Sueldos y la contabilidad (el IVA, los libros, el cierre de mes) siguen siendo de todo el bar.
+- Cada sucursal tiene su cierre del día (uno por día y turno), sus objetivos, su «lo que entró» y su plan de pagos. El efectivo del cierre entra a la caja en efectivo de esa sucursal; si no tiene, se crea en Ajustes › Cajas. Una sucursal debe cierres desde que abrió o desde su primer cierre.
 - Cada cierre del día devenga Ingresos Brutos y Comercio e Industria con los porcentajes de Ajustes › Impuestos, contra Rentas y Municipalidad. Se pagan después, con un Pago a esos organismos.
 - Cada pago con banco o billetera suma el impuesto al cheque (0,6 % por defecto), salvo que esté apagado en Ajustes › Impuestos.
 - La contadora reimputa y hace asientos; no carga compras, pagos ni ventas.

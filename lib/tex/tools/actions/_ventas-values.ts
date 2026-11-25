@@ -21,6 +21,8 @@ import {
   settlementSummary,
   type VoucherMode,
 } from '@/components/administracion/acciones/cobrar-cuenta'
+import { closeCashBox } from '@/lib/accounting/branch'
+import { ofBranch } from '@/lib/accounting/branch-words'
 import type { PostingCatalog } from '@/lib/accounting/context'
 import { netFromGross, vatFromNet, vatRateLabel } from '@/lib/accounting/iva'
 import { letterFor } from '@/lib/accounting/letter'
@@ -148,6 +150,59 @@ export type CierreDraft = {
   reason: string | null
   ctx: PostingContext
   limits: { booksStart: string; serviceDay: string; firstOpenDate: string | null }
+  /** La sucursal del cierre (uno por sucursal por día y turno). Sin ella no se manda: la pone la base. */
+  branchId?: string | null
+  /** Su nombre, cuando el bar tiene más de una: «Ese día ya hay un cierre del Cerro». */
+  branchName?: string | null
+  /**
+   * Los medios a caja cuyo efectivo, en esa sucursal, no entra a la caja del medio (`closeCashBox`): por el id del
+   * medio. Los que no están, a la de siempre.
+   */
+  cashBoxes?: ReadonlyMap<string, CloseCash>
+}
+
+/**
+ * El efectivo del cierre de una sucursal (`closeCashBox`, la misma cuenta del motor): el medio «Efectivo» apunta a
+ * la caja en efectivo de una sucursal; en el cierre de otra entra a la de ESA sucursal, y si no tiene ninguna, el
+ * efectivo no se carga.
+ */
+export type CloseCash =
+  /** Entra a la caja en efectivo de la sucursal del cierre. */
+  | { kind: 'branch'; name: string }
+  /** La sucursal no tiene caja en efectivo: el mensaje para Tex, con la salida. */
+  | { kind: 'missing'; message: string }
+
+/**
+ * Por cada medio a caja cuya caja es de efectivo y de otra sucursal, a dónde entra en el cierre de `branchId`: la
+ * caja en efectivo de esa sucursal o, si no tiene, ninguna (`missingMessage`). Es `closeCashBox`, la misma cuenta del
+ * motor y de la pantalla del cierre. Sin sucursal, vacío: todo a su caja de siempre.
+ */
+export function closeCashBoxesOf(
+  catalog: Pick<PostingCatalog, 'methods' | 'treasuries'>,
+  branchId: string | null,
+  missingMessage: string,
+): Map<string, CloseCash> {
+  const out = new Map<string, CloseCash>()
+  for (const m of catalog.methods) {
+    if (!m.active || m.kind !== 'treasury') continue
+    const box = closeCashBox(catalog.treasuries, m.treasuryAccountId, branchId)
+    if (!box || box.kind === 'own') continue
+    out.set(
+      m.id,
+      box.kind === 'branch'
+        ? { kind: 'branch', name: box.treasury.name }
+        : { kind: 'missing', message: missingMessage },
+    )
+  }
+  return out
+}
+
+/** La sucursal en lo que se manda: sin ella no va la clave, como en las hojas (la pone la base). */
+function withBranch<T extends object>(
+  values: T,
+  branchId: string | null | undefined,
+): T & { branchId?: string } {
+  return branchId ? { ...values, branchId } : values
 }
 
 /** Lo que la pantalla del cierre no deja cargar. `null`: ese día se puede. */
@@ -182,8 +237,12 @@ export function cierrePlan(draft: CierreDraft): PlanFailure | DocumentPlan<'sale
   const shift = draft.shift?.trim() ? draft.shift.trim() : null
   if (needsShift && shift === null) {
     const first = draft.existing[0]
+    // Con varias sucursales, el que ya está es el de la sucursal del cierre.
+    const head = draft.branchName
+      ? `Ese día ya hay un cierre ${ofBranch(draft.branchName)}`
+      : 'Ese día ya tiene un cierre'
     return fail(
-      `Ese día ya tiene un cierre${first ? ` (${first.title}, ${money(first.totalCents)})` : ''}. Preguntale si este es otro turno y pasalo en turno (por ejemplo, «noche»); si es el mismo, ya está cargado.`,
+      `${head}${first ? ` (${first.title}, ${money(first.totalCents)})` : ''}. Preguntale si este es otro turno y pasalo en turno (por ejemplo, «noche»); si es el mismo, ya está cargado.`,
     )
   }
 
@@ -221,6 +280,16 @@ export function cierrePlan(draft: CierreDraft): PlanFailure | DocumentPlan<'sale
   if (draft.cashCountedCents !== null && cashMethod === null) {
     return fail('No hay un medio de efectivo activo: no hay contra qué comparar lo contado.')
   }
+  // Una sucursal sin caja en efectivo no carga efectivo ni lo cuenta (la pantalla lo bloquea igual).
+  const boxes = draft.cashBoxes ?? new Map<string, CloseCash>()
+  for (const m of methods) {
+    const box = boxes.get(m.id)
+    const counts = m === cashMethod && draft.cashCountedCents !== null
+    if (box?.kind === 'missing' && ((amounts.get(m.id) ?? 0) !== 0 || counts)) {
+      return fail(box.message)
+    }
+  }
+  const cashSoldCents = cashMethod ? (amounts.get(cashMethod.id) ?? 0) : 0
   const counted = cashMethod ? draft.cashCountedCents : null
 
   // ── Lo facturado ──
@@ -310,22 +379,25 @@ export function cierrePlan(draft: CierreDraft): PlanFailure | DocumentPlan<'sale
 
   // ── El tique ──
   const split = invoiceSplit(sold, summary.channels)
-  const cashSold = cashMethod ? (amounts.get(cashMethod.id) ?? 0) : 0
-  const cashDiff = counted !== null ? cashSold - counted : 0
+  const cashDiff = counted !== null ? cashSoldCents - counted : 0
   const dayName = `${capitalizeFirst(weekdayName(date))} ${formatDayMonth(date)}`
   return {
     ok: true,
     form: 'sales_close',
-    values: {
-      date,
-      shift: needsShift ? shift : null,
-      methods: methodValues,
-      invoiced,
-      cashCountedCents: counted,
-      controlTotalCents: draft.controlTotalCents,
-      overrideReason: exceeding.length > 0 ? reason : null,
-      instantSettlements: [],
-    },
+    // Con la sucursal, el motor manda el efectivo a la caja en efectivo de ella (vista previa y hash incluidos).
+    values: withBranch(
+      {
+        date,
+        shift: needsShift ? shift : null,
+        methods: methodValues,
+        invoiced,
+        cashCountedCents: counted,
+        controlTotalCents: draft.controlTotalCents,
+        overrideReason: exceeding.length > 0 ? reason : null,
+        instantSettlements: [],
+      },
+      draft.branchId,
+    ),
     ticket: {
       kind: 'cierre',
       title: 'Cierre del día',
@@ -333,12 +405,20 @@ export function cierrePlan(draft: CierreDraft): PlanFailure | DocumentPlan<'sale
       rows: rows([
         ...methods.flatMap((m) => {
           const cents = amounts.get(m.id) ?? 0
-          return cents > 0
-            ? [
-                row(m.name, money(cents)),
-                ...(customers.get(m.id) ?? []).map((c) => row(`· ${c.name}`, money(c.cents))),
-              ]
-            : []
+          // El efectivo de esta sucursal entra a su caja en efectivo, no a la del medio.
+          const box = boxes.get(m.id)
+          const counts = m === cashMethod && counted !== null
+          return [
+            ...(cents > 0
+              ? [
+                  row(m.name, money(cents)),
+                  ...(customers.get(m.id) ?? []).map((c) => row(`· ${c.name}`, money(c.cents))),
+                ]
+              : []),
+            ...(box?.kind === 'branch' && (cents > 0 || counts)
+              ? [row(`${m.name} entra a`, box.name)]
+              : []),
+          ]
         }),
         counted !== null && row('Efectivo contado', money(counted)),
         cashDiff > 0 && row('Faltan en la caja', money(cashDiff)),
@@ -434,6 +514,8 @@ export type CobroDraft = {
   feesOtherAccountId: string
   /** La caja de esa billetera, si es una: conviene contarla. */
   walletTreasuryName: string | null
+  /** La sucursal del cobro (sus ventas pendientes son las de ahí). Sin ella no se manda: la pone la base. */
+  branchId?: string | null
 }
 
 export type CobroPlan = DocumentPlan<'collection'> & { notices: TexTicketWarning[] }
@@ -595,23 +677,27 @@ export function cobroPlan(draft: CobroDraft): PlanFailure | CobroPlan {
   const voucherType: CommissionVoucherType =
     draft.voucher.type ?? (party.kind === 'card_processor' ? 'liquidacion' : 'factura_a')
 
-  const values = buildCollectionValues({
-    partyId: party.id,
-    date,
-    apps,
-    creditItems,
-    credits,
-    grossValue: gross,
-    rows: deductions,
-    feesOtherAccountId: draft.feesOtherAccountId,
-    received: receivedCents,
-    treasuryId: draft.treasury.id,
-    reference: draft.reference ?? '',
-    voucherMode,
-    voucherType,
-    voucherPos: draft.voucher.pointOfSale === null ? '' : String(draft.voucher.pointOfSale),
-    voucherNumber: draft.voucher.number === null ? '' : String(draft.voucher.number),
-  })
+  // Lo mismo que la hoja «Registrar un cobro», con la sucursal del cobro.
+  const values = withBranch(
+    buildCollectionValues({
+      partyId: party.id,
+      date,
+      apps,
+      creditItems,
+      credits,
+      grossValue: gross,
+      rows: deductions,
+      feesOtherAccountId: draft.feesOtherAccountId,
+      received: receivedCents,
+      treasuryId: draft.treasury.id,
+      reference: draft.reference ?? '',
+      voucherMode,
+      voucherType,
+      voucherPos: draft.voucher.pointOfSale === null ? '' : String(draft.voucher.pointOfSale),
+      voucherNumber: draft.voucher.number === null ? '' : String(draft.voucher.number),
+    }),
+    draft.branchId,
+  )
 
   // ── El tique ──
   const onAccount = gross + creditUsed - appliedNow
@@ -716,6 +802,8 @@ export type FacturaVentaDraft = {
   /** «Sí, ya me pagó»: se guarda junto con el cobro. */
   collect: { treasury: TreasuryFacts; amountCents: number | null } | null
   notes: string | null
+  /** La sucursal de la factura (y de su cobro). Sin ella no se manda: la pone la base. */
+  branchId?: string | null
 }
 
 /** Las alícuotas de un total, igual que la factura: el neto sale del total y el ajuste, de la resta. */
@@ -794,29 +882,32 @@ export function facturaVentaPlan(
   return {
     ok: true,
     form: 'sales_invoice',
-    values: {
-      docKind: 'sales_invoice',
-      partyId: customer.id,
-      voucherType: paper,
-      pointOfSale: point.number,
-      number: draft.number,
-      issueDate,
-      dueDate: draft.dueDate,
-      channel,
-      aliquots,
-      nonTaxedCents: nonTaxed,
-      exemptCents: exempt,
-      relatedDocumentId: null,
-      collectNow: collect
-        ? {
-            treasuryAccountId: collect.treasury.id,
-            amountCents: collect.amountCents,
-            date: issueDate,
-            reference: null,
-          }
-        : null,
-      notes: draft.notes,
-    },
+    values: withBranch(
+      {
+        docKind: 'sales_invoice',
+        partyId: customer.id,
+        voucherType: paper,
+        pointOfSale: point.number,
+        number: draft.number,
+        issueDate,
+        dueDate: draft.dueDate,
+        channel,
+        aliquots,
+        nonTaxedCents: nonTaxed,
+        exemptCents: exempt,
+        relatedDocumentId: null,
+        collectNow: collect
+          ? {
+              treasuryAccountId: collect.treasury.id,
+              amountCents: collect.amountCents,
+              date: issueDate,
+              reference: null,
+            }
+          : null,
+        notes: draft.notes,
+      },
+      draft.branchId,
+    ),
     ticket: {
       kind: 'factura_venta',
       title: 'Factura de venta',
@@ -846,7 +937,8 @@ export type TargetItem = { day: string; targetCents?: number | null; note?: stri
 
 export type ObjetivosPlan = {
   ok: true
-  values: { items: TargetItem[] }
+  /** Lo que manda la planilla, con la sucursal de los objetivos (cada sucursal tiene los suyos). */
+  values: { items: TargetItem[]; branchId?: string }
   /** El mes al que lleva después de guardar. */
   month: string
   ticket: TexTicketDraft
@@ -905,6 +997,7 @@ function savedLookup(current: readonly TargetOfDay[]): (day: string) => number |
 export function objetivosPorDia(input: {
   days: ReadonlyArray<{ day: string; targetCents: number | null | undefined; note: string | null }>
   current: readonly TargetOfDay[]
+  branchId?: string | null
 }): PlanFailure | ObjetivosPlan {
   const items: TargetItem[] = input.days.map((d) => ({
     day: d.day,
@@ -920,7 +1013,7 @@ export function objetivosPorDia(input: {
   const month = monthOf(first.day)
   return {
     ok: true,
-    values: { items },
+    values: withBranch({ items }, input.branchId),
     month,
     ticket: targetsTicket({ month, items, savedOf: savedLookup(input.current), note: null }),
   }
@@ -932,6 +1025,7 @@ export function objetivosCopiados(input: {
   fromMonth: string
   targets: readonly TargetOfDay[]
   current: readonly TargetOfDay[]
+  branchId?: string | null
 }): PlanFailure | ObjetivosPlan {
   const savedOf = savedLookup(input.current)
   const copied = copyMonthTargets({
@@ -949,7 +1043,7 @@ export function objetivosCopiados(input: {
   const overwritten = items.filter((item) => savedOf(item.day) !== null).length
   return {
     ok: true,
-    values: { items },
+    values: withBranch({ items }, input.branchId),
     month: input.month,
     ticket: targetsTicket({
       month: input.month,
@@ -969,6 +1063,7 @@ export function objetivosDeLista(input: {
   text: string
   fromDay: number | null
   current: readonly TargetOfDay[]
+  branchId?: string | null
 }): PlanFailure | ObjetivosPlan {
   const parsed: TargetsImportResult = parseTargetsList(input.text, input.month, {
     fromDay: input.fromDay ?? 1,
@@ -992,7 +1087,7 @@ export function objetivosDeLista(input: {
   if (!checked.ok) return checked
   return {
     ok: true,
-    values: { items },
+    values: withBranch({ items }, input.branchId),
     month: input.month,
     ticket: targetsTicket({
       month: input.month,

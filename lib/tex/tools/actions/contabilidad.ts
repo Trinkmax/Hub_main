@@ -73,6 +73,7 @@ import {
 import { DEFAULT_TAX_SETTINGS } from '@/lib/accounting/taxes'
 import { getArcaVoucherCard } from '@/lib/arca/emit-queries'
 import { addMonthsToYearMonth, endOfMonth, formatMonthLabel, monthOf } from '@/lib/dates'
+import { reviewBranches } from '../../branch'
 import { documentExecutor, entryLines, failureText, ticketWarnings } from '../../document-action'
 import type { TexTicketWarning } from '../../protocol'
 import { resolveAccount, resolveParty } from '../../resolve'
@@ -218,6 +219,8 @@ async function closeSnapshot(ctx: TexToolContext, mes: string, checklist: CloseC
       settings.ok && settings.data
         ? { openingStatus: settings.data.openingStatus, cuit: settings.data.cuit }
         : null,
+    // Con más de una sucursal, los cierres del día que faltan, las cajas y los gastos fijos dicen la suya.
+    branches: reviewBranches(ctx.branch),
   })
   const plan = ivaClosePlan(checklist.iva, mes)
   const iva =
@@ -653,7 +656,9 @@ export const contabilidadActionTools = [
     doing: () => 'Revisando el cierre del mes',
     done: () => 'Revisé el cierre del mes',
     run: async (input, ctx) => {
-      const checklist = await getCloseChecklist(ctx.tenantId, input.mes)
+      const checklist = await getCloseChecklist(ctx.tenantId, input.mes, {
+        branches: reviewBranches(ctx.branch),
+      })
       const noun = monthNoun(input.mes)
       if (checklist.status === 'closed') return fail(`${noun} ya está cerrado.`)
       if (!checklist.canClose) {
@@ -927,7 +932,9 @@ export const contabilidadExecutors: Readonly<Record<string, TexExecutor>> = {
       // Se cargó algo en el medio: el IVA cambió. Se vuelve a leer y la persona lo ve antes de seguir.
       if (state.code === 'preview_stale') {
         const mes = payload.month.slice(0, 7)
-        const checklist = await getCloseChecklist(ctx.tenantId, mes)
+        const checklist = await getCloseChecklist(ctx.tenantId, mes, {
+          branches: reviewBranches(ctx.branch),
+        })
         if (!checklist.canClose) {
           return { ok: false, kind: 'failed', message: failureText(state) }
         }

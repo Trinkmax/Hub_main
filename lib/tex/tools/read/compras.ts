@@ -190,7 +190,7 @@ export function debtRow(row: PartyListRow) {
 /**
  * A quién se le debe. El total es el del Resumen; `de_proveedores` es el de Compras › Proveedores, que
  * deja afuera a los organismos y a los sueldos. Se dan los dos porque las dos pantallas existen. Mirando
- * una sucursal son los saldos de esa sucursal, como Compras › Proveedores (el Resumen es de todo el bar).
+ * una sucursal son los saldos de esa sucursal, como Compras › Proveedores y el Resumen.
  */
 export function debtsData(list: PartyList) {
   const owing = list.rows.filter((row) => row.debtCents > 0)
@@ -529,20 +529,12 @@ export async function partyOf(
 }
 
 /**
- * Lo que se busca en Ventas y en la contabilidad sigue siendo de todo el bar (como sus pantallas); lo de
- * Compras y pagos y de Caja, de la sucursal que se mira.
+ * Los asientos siguen siendo de todo el bar (como Contabilidad); lo de Compras y pagos, Caja y Ventas (los cierres,
+ * las facturas de venta y los cobros, desde la entrega 2), de la sucursal que se mira.
  */
 const WHOLE_BAR_TYPES: ReadonlySet<keyof typeof DOCUMENT_TYPE_FILTER> = new Set([
-  'cierres',
-  'facturas_de_venta',
-  'cobros',
   'asientos',
 ] as const)
-
-/** Los de un cliente (tarjetas, billeteras y apps incluidas) son de Ventas: de todo el bar. */
-function isReceivableKind(kind: PartyKind): boolean {
-  return partyKindsOf('receivables').includes(kind)
-}
 
 async function arcaFacts(
   ctx: TexToolContext,
@@ -638,22 +630,13 @@ export const comprasReadTools = [
       }
       const party = await getParty(ctx.tenantId, partyId)
       if (!party) return { kind: 'error', message: PARTY_NOT_FOUND }
-      // Un proveedor, como su cuenta corriente: lo de la sucursal que se mira. Un cliente es de Ventas,
-      // que sigue siendo de todo el bar.
-      const payables = party.group === 'payables'
+      // Como su cuenta corriente (la de Compras o la de Ventas): lo de la sucursal que se mira.
       const position = await getPartyPosition(ctx.tenantId, {
         partyId: party.id,
         group: party.group,
-        ...(payables ? { branchId: branchReadId(ctx.branch) } : {}),
+        branchId: branchReadId(ctx.branch),
       })
-      return {
-        kind: 'data',
-        data: withViewedBranch(
-          partyData(party, position),
-          ctx.branch,
-          payables ? viewedBranchLabel(ctx.branch) : null,
-        ),
-      }
+      return { kind: 'data', data: withViewedBranch(partyData(party, position), ctx.branch) }
     },
   }),
 
@@ -694,16 +677,14 @@ export const comprasReadTools = [
       const period = texPeriod(input, ctx.today)
       if (!period.ok) return { kind: 'error', message: period.message }
       let partyId: string | null = null
-      let receivable = false
       if (input.participe) {
         const found = await partyOf(ctx, input.participe)
         if (!found.ok) return { kind: 'error', message: found.message }
         partyId = found.value.id
-        receivable = isReceivableKind(found.value.kind)
       }
-      // Compras y pagos y Caja, de la sucursal que se mira (como «Comprobantes» y «Pagos»); las ventas y
-      // los asientos, de todo el bar (como Ventas y Contabilidad).
-      const wholeBar = (input.tipo !== undefined && WHOLE_BAR_TYPES.has(input.tipo)) || receivable
+      // Compras y pagos, Caja y Ventas, de la sucursal que se mira (como «Comprobantes», «Pagos», «Facturas» y
+      // «Cobros»); los asientos, de todo el bar (como Contabilidad).
+      const wholeBar = input.tipo !== undefined && WHOLE_BAR_TYPES.has(input.tipo)
       const branch = wholeBar ? WHOLE_BAR : ctx.branch.filter
       const page = await listDocuments(ctx.tenantId, {
         from: period.from,

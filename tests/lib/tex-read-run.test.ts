@@ -456,6 +456,8 @@ describe('ver_proyeccion', () => {
       { from: '2026-10-01', to: '2026-10-31' },
       // Un bar sin punto de venta: la proyección sale solo de los cierres.
       { pos: false },
+      // Sin sucursales a la vista: todo el bar.
+      null,
     )
   })
 
@@ -467,12 +469,14 @@ describe('ver_proyeccion', () => {
       'tenant-hub',
       { from: '2026-10-01', to: '2026-10-31' },
       { pos: true },
+      null,
     )
     await run('ver_proyeccion', { mes: '2026-10' }, { ...withPos, role: 'accountant' })
     expect(mocks.getSalesProjection).toHaveBeenLastCalledWith(
       'tenant-hub',
       { from: '2026-10-01', to: '2026-10-31' },
       { pos: false },
+      null,
     )
   })
 })

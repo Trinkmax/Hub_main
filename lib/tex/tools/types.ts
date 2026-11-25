@@ -50,8 +50,8 @@ export type TexBranch = {
 
 /**
  * La sucursal que mira la persona (`getBranchScope`, una vez por pedido), en datos planos. Compras y pagos,
- * Gastos fijos y Caja se leen y se cargan con ella (`lib/tex/branch.ts`); el resto de Administración sigue
- * siendo de todo el bar.
+ * Gastos fijos, Caja, Ventas y el Resumen se leen y se cargan con ella (`lib/tex/branch.ts`); Sueldos y la
+ * contabilidad siguen siendo de todo el bar.
  */
 export type TexBranchView = {
   /** ¿Mira «Todas»? */

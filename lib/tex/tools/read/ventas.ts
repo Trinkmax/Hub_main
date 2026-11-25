@@ -11,14 +11,17 @@ import {
   netTotals,
   netVisibleRows,
 } from '@/app/(manager)/[tenantSlug]/administracion/ventas/_lib/net-view'
+import { closeCashBox } from '@/lib/accounting/branch'
 import { DAY_TYPE_LABELS, type DayType, dayTypes } from '@/lib/accounting/day-type'
 import { monthPace, monthSentence, monthTitle } from '@/lib/accounting/home'
 import {
   buildProjection,
   cashDiffText,
   complianceText,
+  missingCloseDays,
   type Projection,
   type ProjectionDay,
+  type ProjectionSourceDay,
 } from '@/lib/accounting/projection'
 import { getNetByMethod, type NetByMethodRow } from '@/lib/accounting/queries/books'
 import { type DailyCloseCalendar, getDailyCloseCalendar } from '@/lib/accounting/queries/documents'
@@ -26,16 +29,35 @@ import { CHANNEL_LABELS, PARTY_KIND_LABELS, vatRateLabel } from '@/lib/accountin
 import { listParties, type PartyList } from '@/lib/accounting/queries/parties'
 import { getSalesProjection } from '@/lib/accounting/queries/projection'
 import { listSalesMethods, type SalesMethodRow } from '@/lib/accounting/queries/settings'
+import { settleQuery } from '@/lib/accounting/queries/shared'
 import { listTreasuryAccounts } from '@/lib/accounting/queries/treasury'
 import {
+  addDays,
   formatMonthLabel,
   monthName,
+  monthOf,
   monthRange,
   serviceDayInCordoba,
   WEEKDAY_NAMES_SHORT,
   weekdayOf,
 } from '@/lib/dates'
-import { capped, dayText, defineTool, money, monthField, noInput } from '../types'
+import {
+  branchName,
+  branchReadId,
+  isAllBranches,
+  noCashBoxMessage,
+  withViewedBranch,
+} from '../../branch'
+import {
+  capped,
+  dayText,
+  defineTool,
+  money,
+  monthField,
+  noInput,
+  type TexBranchView,
+  type TexToolContext,
+} from '../types'
 import { compact, moneyIf, periodFields, plain, shortText, texMonth, texPeriod } from './common'
 
 /** Lo que se muestra de una lista. */
@@ -75,7 +97,21 @@ export function monthFigures(projection: Pick<Projection, 'summary' | 'days'>, m
   })
 }
 
+/**
+ * Cuántos cierres le faltan a un día que ya pasó, si la base dice cuántos se debían (`closes_due`, entrega 2 de
+ * sucursales): una sucursal debe cierres desde que abrió o desde su primer cierre, y en «Todas» un día puede tener
+ * el de una y deber el de otra. `null`: la base no lo dice (falta el día sin cierre, como siempre).
+ */
+export function dayMissingCloses(
+  day: Pick<ProjectionDay, 'moment' | 'closes' | 'closesDue'>,
+): number | null {
+  if (day.closesDue === null) return null
+  if (day.moment !== 'past') return 0
+  return Math.max(0, day.closesDue - Math.max(0, day.closes))
+}
+
 export function projectionDayRow(day: ProjectionDay, type: DayType) {
+  const missing = dayMissingCloses(day)
   return compact({
     fecha: dayText(day.day),
     dia: WEEKDAY_NAMES_SHORT[weekdayOf(day.day)],
@@ -90,7 +126,13 @@ export function projectionDayRow(day: ProjectionDay, type: DayType) {
           ? 'punto de venta, la noche sigue abierta'
           : 'punto de venta, sin cierre todavía'
         : null,
-    cumplimiento: plain(complianceText(day.compliance) ?? '') || null,
+    // Un día que no debía cierre (la sucursal todavía no los hacía) no está «sin cierre».
+    cumplimiento:
+      missing === 0 && day.compliance.kind === 'no_close'
+        ? null
+        : plain(complianceText(day.compliance) ?? '') || null,
+    // Mirando «Todas», un día con el cierre de una sucursal y sin el de otra suma solo lo cargado.
+    faltan_cierres: missing ? missing : null,
     nota: shortText(day.note, 60),
     caja: day.cash.kind === 'compared' ? plain(cashDiffText(day.cash.diffCents)) : null,
   })
@@ -116,9 +158,11 @@ export function daysThatMatter(days: readonly ProjectionDay[]): Array<{
     days.find((day) => day.moment === 'today'),
     'hoy',
   )
-  // Los días terminados con ventas: con cierre, o los que tomaron lo del punto de venta.
+  // Los días terminados con ventas: con cierre, o los que tomaron lo del punto de venta. Un día al que le
+  // falta el cierre de otra sucursal («Todas») suma a medias: no compite.
+  const partial = (day: ProjectionDay) => day.closes > 0 && (dayMissingCloses(day) ?? 0) > 0
   const closed = days.filter(
-    (day) => day.hasSales && !(day.moment === 'today' && day.source === 'pos'),
+    (day) => day.hasSales && !(day.moment === 'today' && day.source === 'pos') && !partial(day),
   )
   const bySales = [...closed].sort((a, b) => b.netCents - a.netCents)
   pick(bySales[0], 'el que más vendió')
@@ -128,7 +172,21 @@ export function daysThatMatter(days: readonly ProjectionDay[]): Array<{
   const byCompliance = [...measured].sort((a, b) => percent(a) - percent(b))
   pick(byCompliance[0], 'el peor contra su objetivo')
   if (byCompliance.length > 1) pick(byCompliance.at(-1), 'el mejor contra su objetivo')
-  for (const day of days) if (day.compliance.kind === 'no_close') pick(day, 'sin cierre')
+  for (const day of days) {
+    const missing = dayMissingCloses(day)
+    if (missing === null) {
+      if (day.compliance.kind === 'no_close') pick(day, 'sin cierre')
+    } else if (missing > 0) {
+      pick(
+        day,
+        day.closes === 0
+          ? 'sin cierre'
+          : missing === 1
+            ? 'le falta un cierre'
+            : `le faltan ${missing} cierres`,
+      )
+    }
+  }
   for (const day of days
     .filter((d) => d.moment === 'future' && d.targetCents !== null)
     .slice(0, NEXT_DAYS)) {
@@ -174,22 +232,142 @@ export function projectionData(projection: Projection, month: string, summaryOnl
 
 // ─── Lo puro: los cierres ────────────────────────────────────────────────────
 
-/** Los días del mes que faltan cargar, y el más viejo que falta (puede ser del mes pasado). */
-export function missingClosesData(calendar: DailyCloseCalendar) {
-  const missing = calendar.days.filter((day) => day.status === 'missing')
+/** Hasta cuántos días atrás se busca el cierre más viejo que falta (el mismo tope del calendario de cierres). */
+const MISSING_LOOKBACK_DAYS = 30
+
+/** Lo que se lee para saber qué cierres faltan: el mes y, si es el del día de servicio, los 30 días de antes. */
+export function closesWindow(month: string, serviceDay: string): { from: string; to: string } {
+  const range = monthRange(month)
+  if (month !== monthOf(serviceDay)) return range
+  const back = addDays(serviceDay, -MISSING_LOOKBACK_DAYS)
+  return { from: back < range.from ? back : range.from, to: range.to }
+}
+
+/** Los cierres que le faltan a una sucursal (o a todo el bar), contados con lo que debía cada día. */
+export type BranchMissing = {
+  /** Los días del mes que faltan, del más viejo al más nuevo. */
+  days: string[]
+  /** El más viejo que falta, aunque sea del mes pasado (en el mes en curso, hasta 30 días atrás). */
+  oldest: string | null
+  /** No debía ningún cierre ni cargó ninguno: todavía no los hace (el Cerro hasta su primer cierre). */
+  none: boolean
+}
+
+/**
+ * Lo que falta según la base (`closes_due`): un día que ya pasó falta si tiene menos cierres de los que debía, y una
+ * sucursal debe cierres desde que abrió o desde su primer cierre. `null` si la base no dice cuántos se debían: se
+ * usa el calendario, como siempre.
+ */
+export function branchMissing(
+  rows: ReadonlyArray<Pick<ProjectionSourceDay, 'day' | 'closes' | 'closesDue'>>,
+  month: string,
+  serviceDay: string,
+): BranchMissing | null {
+  const missing = missingCloseDays(rows, serviceDay)
+  if (missing === null) return null
+  const { from, to } = monthRange(month)
+  return {
+    days: missing.filter((day) => day >= from && day <= to),
+    oldest: missing[0] ?? null,
+    none: rows.every((row) => (row.closesDue ?? 0) === 0 && row.closes === 0),
+  }
+}
+
+/**
+ * Lo que falta con `closes_due`: lo de la sucursal que se mira (`one`) o, mirando «Todas» con más de una, lo de
+ * cada sucursal (`each`), porque cada cierre tiene dueño.
+ */
+export type ClosesDue =
+  | { kind: 'one'; missing: BranchMissing }
+  | { kind: 'each'; branches: ReadonlyArray<{ name: string; missing: BranchMissing }> }
+
+function dayItem(iso: string) {
+  return { fecha: dayText(iso), dia: WEEKDAY_NAMES_SHORT[weekdayOf(iso)] }
+}
+
+/** Por qué una sucursal no tiene cierres que falten aunque no cargó ninguno. */
+function noneNote(month: string, serviceDay: string): string {
+  return month === monthOf(serviceDay)
+    ? 'Todavía no hace cierres: se piden desde el primero que se cargue.'
+    : 'Ese mes no debía cierres.'
+}
+
+/** Lo que falta de una sucursal (o de lo que se mira), en palabras para Tex. */
+function missingRow(missing: BranchMissing, month: string, serviceDay: string) {
   return compact({
-    mes: formatMonthLabel(calendar.month),
-    faltan: calendar.missingDays,
-    dias: missing.map((day) => ({
-      fecha: dayText(day.date),
-      dia: WEEKDAY_NAMES_SHORT[weekdayOf(day.date)],
-    })),
-    el_mas_viejo_que_falta: dayText(calendar.firstMissingDate),
+    faltan: missing.days.length,
+    dias: missing.days.map(dayItem),
+    el_mas_viejo_que_falta: dayText(missing.oldest),
+    nota: missing.none ? noneNote(month, serviceDay) : null,
+  })
+}
+
+/**
+ * Los días del mes que faltan cargar, y el más viejo que falta (puede ser del mes pasado). Con `due` (la base dice
+ * cuántos cierres debía cada día) manda eso; mirando «Todas», lo de cada sucursal. Sin `due`, el calendario.
+ */
+export function missingClosesData(calendar: DailyCloseCalendar, due: ClosesDue | null = null) {
+  const month = monthOf(calendar.month)
+  const common = {
     cargados: calendar.loadedDays,
     vendido: money(calendar.soldCents),
     hoy_se_carga_despues: calendar.days.some((day) => day.status === 'pending') ? true : null,
     libros_desde: dayText(calendar.booksStartDate),
+  }
+  if (due?.kind === 'one') {
+    return compact({
+      mes: formatMonthLabel(calendar.month),
+      ...missingRow(due.missing, month, calendar.serviceDay),
+      ...common,
+    })
+  }
+  if (due?.kind === 'each') {
+    return compact({
+      mes: formatMonthLabel(calendar.month),
+      faltan: due.branches.reduce((sum, branch) => sum + branch.missing.days.length, 0),
+      por_sucursal: due.branches.map((branch) => ({
+        sucursal: branch.name,
+        ...missingRow(branch.missing, month, calendar.serviceDay),
+      })),
+      ...common,
+    })
+  }
+  const missing = calendar.days.filter((day) => day.status === 'missing')
+  return compact({
+    mes: formatMonthLabel(calendar.month),
+    faltan: calendar.missingDays,
+    dias: missing.map((day) => dayItem(day.date)),
+    el_mas_viejo_que_falta: dayText(calendar.firstMissingDate),
+    ...common,
   })
+}
+
+/**
+ * Lo que falta según `closes_due`, de la sucursal que se mira o, mirando «Todas», de cada una (una lectura por
+ * sucursal: el total no dice de cuál falta). `null` si alguna lectura falla o la base no lo dice: queda el calendario.
+ */
+export async function readClosesDue(
+  ctx: TexToolContext,
+  month: string,
+  serviceDay: string,
+): Promise<ClosesDue | null> {
+  const window = closesWindow(month, serviceDay)
+  const each = isAllBranches(ctx.branch)
+  const targets = each
+    ? ctx.branch.branches.map((branch) => ({ id: branch.id, name: branch.name }))
+    : [{ id: branchReadId(ctx.branch), name: '' }]
+  const reads = await Promise.all(
+    targets.map((target) => settleQuery(getSalesProjection(ctx.tenantId, window, {}, target.id))),
+  )
+  const branches: Array<{ name: string; missing: BranchMissing }> = []
+  for (const [index, read] of reads.entries()) {
+    const missing = read.ok ? branchMissing(read.data, month, serviceDay) : null
+    if (!missing) return null
+    branches.push({ name: targets[index]?.name ?? '', missing })
+  }
+  const [only] = branches
+  if (each) return { kind: 'each', branches }
+  return only ? { kind: 'one', missing: only.missing } : null
 }
 
 // ─── Lo puro: lo que te deben ────────────────────────────────────────────────
@@ -270,13 +448,53 @@ export function netData(rows: readonly NetByMethodRow[], label: string) {
   }
 }
 
-export function salesMethodRow(row: SalesMethodRow) {
+/** A dónde entra un medio en la sucursal que se mira, cuando no es su caja de siempre. */
+export type MethodCash = { caja: string | null; aviso: string | null }
+
+type CashBoxRow = {
+  id: string
+  name: string
+  kind: string
+  active: boolean
+  branchId?: string | null
+}
+
+/**
+ * El efectivo de un cierre entra a la caja en efectivo de la sucursal del cierre (`closeCashBox`, la misma cuenta
+ * del motor): mirando una sucursal, a la suya (o no se puede cargar); mirando «Todas», a la de cada una. `null`: va
+ * a su caja de siempre.
+ */
+export function methodCash(
+  row: Pick<SalesMethodRow, 'kind' | 'treasuryAccountId'>,
+  treasuries: readonly CashBoxRow[],
+  view: TexBranchView,
+): MethodCash | null {
+  if (row.kind !== 'treasury' || !row.treasuryAccountId) return null
+  const branchId = branchReadId(view)
+  if (isAllBranches(view)) {
+    const own = treasuries.find((t) => t.id === row.treasuryAccountId)
+    return own?.kind === 'cash' && own.branchId
+      ? {
+          caja: own.name,
+          aviso: `${own.name} es de ${branchName(view, own.branchId)}: en el cierre de cada sucursal, el efectivo entra a su caja en efectivo.`,
+        }
+      : null
+  }
+  const box = closeCashBox(treasuries, row.treasuryAccountId, branchId)
+  if (!box || box.kind === 'own') return null
+  return box.kind === 'branch'
+    ? { caja: box.treasury.name, aviso: null }
+    : { caja: null, aviso: noCashBoxMessage(view, branchId) }
+}
+
+export function salesMethodRow(row: SalesMethodRow, cash: MethodCash | null = null) {
   return compact({
     id: row.id,
     nombre: row.name,
     como: SALES_METHOD_KIND_LABELS[row.kind] ?? row.kind,
     canal: CHANNEL_LABELS[row.channel] ?? row.channel,
-    caja: row.treasuryName,
+    caja: cash ? cash.caja : row.treasuryName,
+    aviso: cash?.aviso ?? null,
     quien_paga: row.partyName,
     dias_para_acreditar: row.settlementDays > 0 ? row.settlementDays : null,
   })
@@ -284,12 +502,15 @@ export function salesMethodRow(row: SalesMethodRow) {
 
 // ─── Las herramientas ────────────────────────────────────────────────────────
 
-/** La proyección, los cierres, lo que te deben y lo que llegó. */
+/**
+ * La proyección, los cierres, lo que te deben y lo que llegó. Ventas es de cada sucursal (entrega 2): todo se lee
+ * con la que se mira; en «Todas», la suma, y lo que tiene dueño (los cierres que faltan) dice de cuál es.
+ */
 export const ventasReadTools = [
   defineTool({
     name: 'ver_proyeccion',
     description:
-      'Ventas de un mes contra el objetivo: cuánto se vendió, cuánto falta y, por día, objetivo, tipo (Flojo, Normal, Fuerte), vendido y cumplimiento. Con resumen, solo los días que importan.',
+      'Ventas de un mes contra el objetivo: cuánto se vendió, cuánto falta y, por día, objetivo, tipo (Flojo, Normal, Fuerte), vendido y cumplimiento. Con resumen, solo los días que importan. De la sucursal que se mira; en «Todas», sumadas.',
     input: z.object({
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
       resumen: z
@@ -303,19 +524,28 @@ export const ventasReadTools = [
     run: async (input, ctx) => {
       const month = texMonth(input.mes, ctx.today)
       if (!month.ok) return { kind: 'error', message: month.message }
-      const rows = await getSalesProjection(ctx.tenantId, monthRange(month.month), {
+      const rows = await getSalesProjection(
+        ctx.tenantId,
+        monthRange(month.month),
         // Como en la pantalla: en un bar con punto de venta, los días sin cierre toman lo que cobró.
-        pos: ctx.role === 'owner' && ctx.features.pos === true,
-      })
+        { pos: ctx.role === 'owner' && ctx.features.pos === true },
+        branchReadId(ctx.branch),
+      )
       const projection = buildProjection(rows, { serviceDay: serviceDayInCordoba() })
-      return { kind: 'data', data: projectionData(projection, month.month, input.resumen === true) }
+      return {
+        kind: 'data',
+        data: withViewedBranch(
+          projectionData(projection, month.month, input.resumen === true),
+          ctx.branch,
+        ),
+      }
     },
   }),
 
   defineTool({
     name: 'ver_cierres_faltantes',
     description:
-      'Qué cierres del día faltan cargar en un mes, y cuál es el más viejo. El día de hoy todavía no falta (se carga cuando termina el servicio).',
+      'Qué cierres del día faltan cargar en un mes, y el más viejo. Hoy todavía no falta (se carga al terminar el servicio). En «Todas», los de cada sucursal; cada una los debe desde que abrió o desde su primer cierre.',
     input: z.object({
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),
@@ -325,34 +555,46 @@ export const ventasReadTools = [
     run: async (input, ctx) => {
       const month = texMonth(input.mes, ctx.today)
       if (!month.ok) return { kind: 'error', message: month.message }
-      const calendar = await getDailyCloseCalendar(ctx.tenantId, month.month, {
-        serviceDay: serviceDayInCordoba(),
-      })
-      return { kind: 'data', data: missingClosesData(calendar) }
+      const serviceDay = serviceDayInCordoba()
+      const [calendar, due] = await Promise.all([
+        getDailyCloseCalendar(ctx.tenantId, month.month, {
+          serviceDay,
+          branchId: branchReadId(ctx.branch),
+        }),
+        readClosesDue(ctx, month.month, serviceDay),
+      ])
+      return { kind: 'data', data: withViewedBranch(missingClosesData(calendar, due), ctx.branch) }
     },
   }),
 
   defineTool({
     name: 'ver_por_cobrar',
     description:
-      'Lo que te deben las tarjetas, las plataformas y los clientes, y cuándo llega. Lo de una billetera no está atrasado: falta contarla.',
+      'Lo que te deben las tarjetas, las plataformas y los clientes, y cuándo llega. Lo de una billetera no está atrasado: falta contarla. De la sucursal que se mira; en «Todas», de todas.',
     input: noInput,
     need: 'read',
     doing: () => 'Mirando lo que te deben',
     done: () => 'Miré lo que te deben',
     run: async (_input, ctx) => {
       const [list, treasuries] = await Promise.all([
-        listParties(ctx.tenantId, { group: 'receivables', asOf: ctx.today }),
+        listParties(ctx.tenantId, {
+          group: 'receivables',
+          asOf: ctx.today,
+          branchId: branchReadId(ctx.branch),
+        }),
         listTreasuryAccounts(ctx.tenantId),
       ])
-      return { kind: 'data', data: receivablesData(list, treasuries, ctx.today) }
+      return {
+        kind: 'data',
+        data: withViewedBranch(receivablesData(list, treasuries, ctx.today), ctx.branch),
+      }
     },
   }),
 
   defineTool({
     name: 'ver_lo_que_llego',
     description:
-      'De cada medio de cobro en un período: cuánto se vendió, cuánto llegó, cuánto se quedaron en comisiones y retenciones y cuánto sigue en camino.',
+      'De cada medio de cobro en un período: cuánto se vendió, cuánto llegó, cuánto se quedaron en comisiones y retenciones y cuánto sigue en camino. De la sucursal que se mira; en «Todas», de todas.',
     input: z.object(periodFields),
     need: 'read',
     doing: () => 'Mirando lo que llegó',
@@ -360,22 +602,35 @@ export const ventasReadTools = [
     run: async (input, ctx) => {
       const period = texPeriod(input, ctx.today)
       if (!period.ok) return { kind: 'error', message: period.message }
-      const rows = await getNetByMethod(ctx.tenantId, { from: period.from, to: period.to })
-      return { kind: 'data', data: netData(rows, period.label) }
+      const rows = await getNetByMethod(
+        ctx.tenantId,
+        { from: period.from, to: period.to },
+        branchReadId(ctx.branch),
+      )
+      return { kind: 'data', data: withViewedBranch(netData(rows, period.label), ctx.branch) }
     },
   }),
 
   defineTool({
     name: 'ver_medios_de_cobro',
     description:
-      'Los medios de cobro del bar con su id, en el orden del cierre del día, y a dónde va cada uno. Hacen falta para cargar un cierre.',
+      'Los medios de cobro del bar con su id, en el orden del cierre del día, y a dónde va cada uno. Hacen falta para cargar un cierre. El efectivo va a la caja en efectivo de la sucursal del cierre.',
     input: noInput,
     need: 'read',
     doing: () => 'Mirando los medios de cobro',
     done: () => 'Miré los medios de cobro',
     run: async (_input, ctx) => {
-      const rows = await listSalesMethods(ctx.tenantId)
-      return { kind: 'data', data: capped(rows.map(salesMethodRow), LIST_MAX) }
+      const [rows, treasuries] = await Promise.all([
+        listSalesMethods(ctx.tenantId),
+        // A dónde entra el efectivo en la sucursal que se mira. Si no se puede leer, la caja de siempre.
+        settleQuery(listTreasuryAccounts(ctx.tenantId)),
+      ])
+      const boxes = treasuries.ok ? treasuries.data : null
+      const methods = capped(
+        rows.map((row) => salesMethodRow(row, boxes ? methodCash(row, boxes, ctx.branch) : null)),
+        LIST_MAX,
+      )
+      return { kind: 'data', data: withViewedBranch(methods, ctx.branch) }
     },
   }),
 ]

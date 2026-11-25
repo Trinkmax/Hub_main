@@ -2,7 +2,8 @@
  * Tex en Administración por sucursal (entrega 1). Lo que se fija: lee lo de la sucursal que se mira como cada
  * pantalla; todo lo que prepara en Compras y pagos, Gastos fijos y Caja lleva su sucursal; un gasto fijo se paga
  * siempre desde la suya; mirando «Todas» con dos sucursales pregunta en cuál en vez de preparar; y una caja de
- * otra sucursal se rechaza con el mismo mensaje de los formularios. Sueldos sigue siendo de todo el bar.
+ * otra sucursal se rechaza con el mismo mensaje de los formularios. Sueldos sigue siendo de todo el bar. Ventas y
+ * el Resumen (entrega 2) los prueba `tex-sucursales-ventas.test.ts`.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -421,7 +422,7 @@ describe('las lecturas usan la sucursal que se mira, como cada pantalla', () => 
     expect(getPayrollReport).toHaveBeenCalledWith(TENANT, '2026-10')
   })
 
-  it('Compras y pagos por sucursal; ventas y asientos, de todo el bar', async () => {
+  it('Compras y pagos y Ventas por sucursal; los asientos, de todo el bar', async () => {
     twoBranches()
     vi.mocked(listDocuments).mockResolvedValue({
       rows: [],
@@ -441,12 +442,26 @@ describe('las lecturas usan la sucursal que se mira, como cada pantalla', () => 
       TENANT,
       expect.objectContaining({ branch: { ids: [CERRO.id] } }),
     )
-    const sales = await runTool(comprasReadTools, 'buscar_comprobantes', { tipo: 'cierres' }, ctx)
+    // Desde la entrega 2, los cierres, las facturas de venta y los cobros también son de cada sucursal.
+    for (const tipo of ['cierres', 'facturas_de_venta', 'cobros'] as const) {
+      const sales = await runTool(comprasReadTools, 'buscar_comprobantes', { tipo }, ctx)
+      expect(listDocuments, tipo).toHaveBeenLastCalledWith(
+        TENANT,
+        expect.objectContaining({ branch: { ids: [CERRO.id] } }),
+      )
+      expect(sales, tipo).toMatchObject({ data: { sucursal: 'Cerro' } })
+    }
+    const entries = await runTool(
+      comprasReadTools,
+      'buscar_comprobantes',
+      { tipo: 'asientos' },
+      ctx,
+    )
     expect(listDocuments).toHaveBeenLastCalledWith(
       TENANT,
       expect.objectContaining({ branch: { ids: null } }),
     )
-    expect(sales).toMatchObject({ data: { sucursal: 'Todo el bar' } })
+    expect(entries).toMatchObject({ data: { sucursal: 'Todo el bar' } })
 
     expect(await runTool(comprasReadTools, 'ver_deudas', {}, ctx)).toMatchObject({
       data: { sucursal: 'Cerro' },
