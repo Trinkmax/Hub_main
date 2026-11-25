@@ -1,5 +1,6 @@
 import 'server-only'
 import { cache } from 'react'
+import { branchRpcParam } from '@/lib/accounting/branch'
 import {
   ACCOUNT_TYPES,
   type AccountType,
@@ -1340,16 +1341,21 @@ export function subledgerColumns(kind: SubledgerKind): readonly SubledgerColumn[
   return SUBLEDGER_COLUMNS[kind]
 }
 
-/** Neto real por medio de cobro (F.11): vendido, descuentos, acreditado y pendiente. */
+/**
+ * Neto real por medio de cobro (F.11): vendido, descuentos, acreditado y pendiente. Con `branchId`, lo de esa
+ * sucursal (Ventas por sucursal); sin ella, todo el bar (Contabilidad y Libros lo piden así).
+ */
 export async function getNetByMethod(
   tenantId: string,
   params: { from: string; to: string },
+  branchId: string | null = null,
 ): Promise<NetByMethodRow[]> {
   const { from, to } = requireRange(params.from, params.to)
   const raw = await callRpcRows('acc_report_net_by_method', {
     p_tenant_id: tenantId,
     p_from: from,
     p_to: to,
+    ...branchRpcParam(branchId),
   })
   return raw.map((row) => ({
     methodId: str(row.method_id),
@@ -1367,16 +1373,21 @@ export async function getNetByMethod(
   }))
 }
 
-/** Ventas sin factura por mes y canal (F.12). */
+/**
+ * Ventas sin factura por mes y canal (F.12). Con `branchId`, lo de esa sucursal (Ventas por sucursal); sin ella,
+ * todo el bar (el IVA y los libros son de la empresa).
+ */
 export async function getSalesSummary(
   tenantId: string,
   params: { from: string; to: string },
+  branchId: string | null = null,
 ): Promise<SalesSummaryRow[]> {
   const { from, to } = requireRange(params.from, params.to)
   const raw = await callRpcRows('acc_report_sales_summary', {
     p_tenant_id: tenantId,
     p_from: from,
     p_to: to,
+    ...branchRpcParam(branchId),
   })
   return raw.map((row) => ({
     month: day(row.month),

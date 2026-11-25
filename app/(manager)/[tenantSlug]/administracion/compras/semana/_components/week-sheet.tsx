@@ -192,6 +192,8 @@ export function WeekSheet({
   parties,
   canWrite,
   monthHref,
+  branchId = null,
+  summedNote = null,
 }: {
   tenantSlug: string
   /** El lunes. */
@@ -201,6 +203,13 @@ export function WeekSheet({
   parties: readonly PlanParty[] | null
   canWrite: boolean
   monthHref: string
+  /**
+   * La sucursal del plan (entrega 2: cada sucursal tiene el suyo): la que se mira. Se manda al guardar, así lo
+   * que se carga mirando el Cerro queda en el Cerro aunque otra pestaña cambie de sucursal.
+   */
+  branchId?: string | null
+  /** Mirando «Todas» (cada fila suma las sucursales): por qué no se escribe y dónde se carga. */
+  summedNote?: string | null
 }) {
   const [layout, setLayout] = useState(() => initialPlanLayout(rows))
   // Llegaron filas nuevas de la base: se acomodan sin mover las que ya estaban.
@@ -247,7 +256,11 @@ export function WeekSheet({
 
     let failure: string | null = null
     try {
-      const result = await saveWeekBudgets(tenantSlug, { weekStart, items })
+      const result = await saveWeekBudgets(tenantSlug, {
+        weekStart,
+        items,
+        ...(branchId ? { branchId } : {}),
+      })
       if (!result.ok) failure = result.message
     } catch {
       failure = ACC_UNREACHABLE.offline
@@ -290,7 +303,10 @@ export function WeekSheet({
   const copyLastWeek = () =>
     startBulk(async () => {
       try {
-        const result = await copyPreviousWeekBudgets(tenantSlug, { weekStart })
+        const result = await copyPreviousWeekBudgets(tenantSlug, {
+          weekStart,
+          ...(branchId ? { branchId } : {}),
+        })
         if (!result.ok) {
           toast.error(result.message)
           return
@@ -518,6 +534,8 @@ export function WeekSheet({
                   />
                 ) : null}
               </>
+            ) : summedNote ? (
+              <span className="text-xs text-muted-foreground text-pretty">{summedNote}</span>
             ) : null}
           </div>
           <Button asChild variant="ghost" size="sm" className={BUTTON}>

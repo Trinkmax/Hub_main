@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { AccBranchTag } from '@/components/administracion/branch-bits'
 import { StatusPill } from '@/components/administracion/kit'
 import { PRow, PTable, PTd, PTh, PTotalRow } from '@/components/administracion/planilla'
 import type { DocumentListRow } from '@/lib/accounting/queries/documents'
@@ -48,6 +49,8 @@ export function CollectionsList({
                 <Link href={`${base}/comprobantes/${row.id}`} className={NAME_LINK}>
                   {row.partyName ?? row.title}
                 </Link>
+                {/* Mirando «Todas»: de qué sucursal es. */}
+                <AccBranchTag branchId={row.branchId} className="ml-2" />
                 {voided ? (
                   <StatusPill tone="muted" className="ml-2">
                     Anulado

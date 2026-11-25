@@ -695,6 +695,7 @@ export type Database = {
       acc_daily_cash_counts: {
         Row: {
           amount_cents: number
+          branch_id: string
           day: string
           tenant_id: string
           treasury_account_id: string
@@ -703,6 +704,7 @@ export type Database = {
         }
         Insert: {
           amount_cents: number
+          branch_id?: string
           day: string
           tenant_id: string
           treasury_account_id: string
@@ -711,6 +713,7 @@ export type Database = {
         }
         Update: {
           amount_cents?: number
+          branch_id?: string
           day?: string
           tenant_id?: string
           treasury_account_id?: string
@@ -718,6 +721,13 @@ export type Database = {
           updated_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "adcc_branch_fk"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
           {
             foreignKeyName: "acc_daily_cash_counts_tenant_id_fkey"
             columns: ["tenant_id"]
@@ -12271,7 +12281,7 @@ export type Database = {
         Returns: Json
       }
       acc_report_net_by_method: {
-        Args: { p_from: string; p_tenant_id: string; p_to: string }
+        Args: { p_branch_id?: string; p_from: string; p_tenant_id: string; p_to: string }
         Returns: {
           channel: string
           commission_cents: number
@@ -12394,10 +12404,11 @@ export type Database = {
         }[]
       }
       acc_report_sales_projection: {
-        Args: { p_from: string; p_tenant_id: string; p_to: string }
+        Args: { p_branch_id?: string; p_from: string; p_tenant_id: string; p_to: string }
         Returns: {
           cash_counted_cents: number
           closes: number
+          closes_due: number
           day: string
           delivery_cents: number
           delivery_commission_cents: number
@@ -12410,7 +12421,7 @@ export type Database = {
         }[]
       }
       acc_report_sales_summary: {
-        Args: { p_from: string; p_tenant_id: string; p_to: string }
+        Args: { p_branch_id?: string; p_from: string; p_tenant_id: string; p_to: string }
         Returns: {
           channel: string
           invoiced_net_cents: number
@@ -12467,7 +12478,7 @@ export type Database = {
         }[]
       }
       acc_report_summary: {
-        Args: { p_as_of: string; p_tenant_id: string }
+        Args: { p_as_of: string; p_branch_id?: string; p_tenant_id: string }
         Returns: Json
       }
       acc_report_treasury_balances: {
@@ -12552,7 +12563,10 @@ export type Database = {
         Returns: undefined
       }
       acc_rpc_isolation_gaps: { Args: never; Returns: string[] }
-      acc_sales_range_defaults: { Args: { p_tenant_id: string }; Returns: Json }
+      acc_sales_range_defaults: {
+        Args: { p_branch_id?: string; p_tenant_id: string }
+        Returns: Json
+      }
       acc_save_account: {
         Args: {
           p_account: Json
@@ -12562,7 +12576,7 @@ export type Database = {
         Returns: Json
       }
       acc_save_daily_cash: {
-        Args: { p_day: string; p_items: Json; p_tenant_id: string }
+        Args: { p_branch_id?: string; p_day: string; p_items: Json; p_tenant_id: string }
         Returns: Json
       }
       acc_save_employee: {
@@ -12597,7 +12611,7 @@ export type Database = {
         Returns: Json
       }
       acc_save_payment_budget: {
-        Args: { p_items: Json; p_tenant_id: string; p_week_start: string }
+        Args: { p_branch_id?: string; p_items: Json; p_tenant_id: string; p_week_start: string }
         Returns: Json
       }
       acc_save_recurring_expense: {
@@ -12625,7 +12639,7 @@ export type Database = {
         Returns: Json
       }
       acc_save_sales_targets: {
-        Args: { p_items: Json; p_tenant_id: string }
+        Args: { p_branch_id?: string; p_items: Json; p_tenant_id: string }
         Returns: Json
       }
       acc_save_settings: {

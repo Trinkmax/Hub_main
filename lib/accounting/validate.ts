@@ -997,9 +997,29 @@ function docTreasuryName(doc: ProposedDocument, ctx: PostingContext): string | n
 }
 
 /**
+ * La caja del renglón de un medio «a caja»: la suya o, si la suya es de efectivo,
+ * cualquier otra caja en efectivo activa (entrega 2 de sucursales: el efectivo del
+ * cierre de una sucursal entra a la caja en efectivo de esa sucursal, como acepta
+ * `acc_validate_line`; que sea de la sucursal del cierre lo cuida
+ * `treasury_other_branch`).
+ */
+function methodBoxFits(
+  methodTreasuryId: string | null,
+  lineTreasuryId: string | null,
+  ctx: PostingContext,
+): boolean {
+  if (methodTreasuryId === lineTreasuryId) return true
+  if (!methodTreasuryId || !lineTreasuryId) return false
+  const own = ctx.treasuries.get(methodTreasuryId)
+  const used = ctx.treasuries.get(lineTreasuryId)
+  return own?.kind === 'cash' && used?.kind === 'cash' && used.active
+}
+
+/**
  * `sales_method_id` activo y coherente con la cuenta y el partícipe del renglón
- * (C.3.3 paso 6): efectivo → su caja; a cobrar → la cuenta «nos debe» del
- * partícipe del medio; cuenta corriente → un cliente; seña → «Señas».
+ * (C.3.3 paso 6): efectivo → su caja (o la caja en efectivo de la sucursal del
+ * cierre); a cobrar → la cuenta «nos debe» del partícipe del medio; cuenta
+ * corriente → un cliente; seña → «Señas».
  */
 function checkSalesMethod(
   line: DocLine,
@@ -1012,7 +1032,8 @@ function checkSalesMethod(
   const partyId = line.partyRef && 'id' in line.partyRef ? line.partyRef.id : null
   switch (line.role) {
     case 'treasury':
-      return method.kind === 'treasury' && method.treasuryAccountId === line.treasuryAccountId
+      return method.kind === 'treasury' &&
+        methodBoxFits(method.treasuryAccountId, line.treasuryAccountId, ctx)
         ? null
         : 'sales_method_mismatch'
     case 'receivable':

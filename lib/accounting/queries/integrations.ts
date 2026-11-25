@@ -20,6 +20,10 @@ import {
  * para el Resumen (diseño §5.2.4): la segunda fuente de «Para atender», sin
  * tocar `acc_report_summary`.
  *
+ * Es de la empresa, igual en cualquier sucursal (Administración por sucursal,
+ * entrega 2): ARCA y Mis Comprobantes son de la SAS, y Mercado Pago y el banco
+ * son cuentas de todo el bar. Por eso no recibe sucursal.
+ *
  * Lee por la RLS de lectores (la contadora también lo ve) con el bar
  * explícito. Nunca un secreto: de las conexiones, solo estado, fechas y claves
  * de error. Mientras las migraciones de ARCA e importadores no estén aplicadas

@@ -10,6 +10,8 @@ import {
   projectionUsesPos,
   requireAccountingAccess,
 } from '@/lib/accounting/access'
+import { accBranchView } from '@/lib/accounting/branch'
+import { getBranchScope } from '@/lib/branches/scope'
 import { serviceDayInCordoba, todayInCordoba } from '@/lib/dates'
 import {
   RoleRequiredError,
@@ -47,6 +49,10 @@ function actionQuery(sp: Record<string, string | string[] | undefined>): string 
  *
  * La contadora no ve este Resumen: entra directo a donde trabaja, Sumas y saldos. Quien tiene el nivel
  * «solo compras y pagos» tampoco: va a Compras (con la hoja que traía el link, si era de compras).
+ *
+ * Por sucursal (entrega 2): con una sucursal elegida arriba, todo es de ella; en «Todas», la suma, con la
+ * parte de cada una debajo de los números y la etiqueta en lo que es de una sola. Lo de la empresa (el IVA,
+ * los libros, la guía, ARCA) es igual en cualquiera.
  */
 export default async function AdministracionResumenPage({
   params,
@@ -85,6 +91,8 @@ export default async function AdministracionResumenPage({
   if (access.role === 'accountant') redirect(`${base}/libros/sumas-y-saldos`)
 
   const today = todayInCordoba()
+  // La sucursal que se mira, una vez por pedido (la píldora de arriba): cada lectura va con ella.
+  const branch = accBranchView(await getBranchScope(tenantSlug))
   const data = loadHome({
     tenantId: access.tenant.id,
     tenantSlug,
@@ -92,6 +100,7 @@ export default async function AdministracionResumenPage({
     serviceDay: serviceDayInCordoba(),
     canWrite: access.accounting.write,
     pos: projectionUsesPos(access),
+    branch,
   })
 
   return (

@@ -391,9 +391,14 @@ describe('qué pantallas se miran por sucursal', () => {
     expect(barSectionName('/hub/configuracion/equipo', 'hub')).toBe('La configuración')
   })
 
-  it('Administración: compras, gastos fijos, caja y la ficha de un comprobante son de cada local', async () => {
+  it('Administración: el Resumen, compras, gastos fijos, caja, ventas y la ficha de un comprobante son de cada local', async () => {
     const { branchScopeForPath } = await import('@/lib/branches/sections')
     for (const path of [
+      '/hub/administracion',
+      '/hub/administracion/ventas',
+      '/hub/administracion/ventas/cierre',
+      '/hub/administracion/ventas/nueva-factura',
+      '/hub/administracion/ventas/clientes/6011ae59-1a30-4119-a45b-4152b1ba10ed',
       '/hub/administracion/compras',
       '/hub/administracion/compras/semana',
       '/hub/administracion/compras/proveedores/6011ae59-1a30-4119-a45b-4152b1ba10ed',
@@ -413,10 +418,6 @@ describe('qué pantallas se miran por sucursal', () => {
   it('Administración: el resto sigue siendo de todo el bar (la píldora dice «Todo el bar»)', async () => {
     const { branchScopeForPath, barSectionName } = await import('@/lib/branches/sections')
     for (const path of [
-      '/hub/administracion',
-      '/hub/administracion/ventas',
-      '/hub/administracion/ventas/cierre',
-      '/hub/administracion/ventas/nueva-factura',
       '/hub/administracion/sueldos',
       '/hub/administracion/libros/sumas-y-saldos',
       '/hub/administracion/libros/asiento-manual',
@@ -431,8 +432,6 @@ describe('qué pantallas se miran por sucursal', () => {
     ]) {
       expect(branchScopeForPath(path, 'hub'), path).toBe('bar')
     }
-    expect(barSectionName('/hub/administracion', 'hub')).toBe('El resumen de Administración')
-    expect(barSectionName('/hub/administracion/ventas/cierre', 'hub')).toBe('Ventas')
     expect(barSectionName('/hub/administracion/sueldos', 'hub')).toBe('Sueldos')
     expect(barSectionName('/hub/administracion/libros/mayor', 'hub')).toBe('La contabilidad')
     expect(barSectionName('/hub/administracion/ajustes', 'hub')).toBe(

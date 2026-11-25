@@ -36,7 +36,11 @@ import { accFailure, fieldFailure, formInput } from '@/lib/accounting/actions/su
 import { ACC_ERRORS, engineErrorsState, mapAccError, warningCopy } from '@/lib/accounting/errors'
 import { buildSalesInvoice, finalize } from '@/lib/accounting/posting'
 import { loadDocumentContext } from '@/lib/accounting/server/document-context'
-import { postBuiltBundle, revalidateAdministracion } from '@/lib/accounting/server/post-document'
+import {
+  checkFormBranch,
+  postBuiltBundle,
+  revalidateAdministracion,
+} from '@/lib/accounting/server/post-document'
 import type { IsoDate, PostingContext, PostingResult } from '@/lib/accounting/types'
 import { formatIsoDay, todayInCordoba } from '@/lib/dates'
 import { formatVoucherNumber } from '@/lib/fiscal'
@@ -450,7 +454,10 @@ function okBuilt(built: PostingResult): built is Extract<PostingResult, { ok: tr
   return built.ok
 }
 
-/** El asiento de la factura, con su vista previa y su hash (el número va al hash). */
+/**
+ * El asiento de la factura, con su vista previa y su hash (el número va al hash). La sucursal que eligió el
+ * formulario (Ventas por sucursal) va en el comprobante, igual que en la vista previa del navegador.
+ */
 function buildFor(
   input: ArcaEmitInput,
   ctx: PostingContext,
@@ -459,6 +466,7 @@ function buildFor(
 ): PostingResult {
   return buildSalesInvoice(input, ctx, {
     clientRef,
+    branchId: input.branchId ?? null,
     validate: firstOpenDate ? { firstOpenDate } : {},
   })
 }
@@ -625,6 +633,10 @@ export async function emitArcaSalesVoucher(
     if (!parsed.success) return invalidState(parsed.error)
     const input = parsed.data
     const tenantId = auth.tenantId
+    // La sucursal de la factura se valida ANTES de pedir el CAE: una que la persona no tiene se frenaría
+    // recién al guardar, con la factura ya autorizada en ARCA.
+    const branchFailure = await checkFormBranch(slug, input.branchId ?? null)
+    if (branchFailure) return branchFailure
 
     const conn = await loadArcaConnectionRow(tenantId, 'produccion')
     // Un reintento del mismo envío (se cortó la respuesta): nunca emite dos veces. Una

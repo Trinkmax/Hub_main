@@ -1,9 +1,10 @@
 'use client'
 
 import { Pencil } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useAccounting } from '@/components/administracion/accounting-provider'
 import { MoneyField } from '@/components/administracion/money-input'
+import { BranchField } from '@/components/branches/branch-field'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { saveDailyCash } from '@/lib/accounting/actions/projection'
+import { treasuriesForBranch } from '@/lib/accounting/branch'
 import { cashDiffText } from '@/lib/accounting/projection'
 import type { CashCountTreasury } from '@/lib/accounting/queries/projection'
 import { MAX_CENTS } from '@/lib/accounting/schemas'
@@ -30,12 +32,19 @@ import { useMasterAction } from '../../ajustes/_components/use-master-action'
  * tabla (el importe con su lápiz) y `button`, el botón de la noche elegida
  * («Anotar lo que entró» / «Cambiar lo que entró», o el `buttonLabel` que le
  * pasen). El diálogo y lo que se guarda son los mismos.
+ *
+ * Por sucursal (entrega 2): cada sucursal carga lo suyo, en sus cajas y en las de
+ * todo el bar (Mercado Pago: cada local anota su parte). Con una sucursal elegida
+ * arriba, es esa; mirando «Todas», el diálogo pide de qué sucursal es (y entonces
+ * no compara con lo vendido: lo de la planilla es de todas).
  */
 export function CashCountDialog({
   day,
   dayLabel,
   treasuries,
-  initial,
+  counts,
+  branchId,
+  summed = false,
   salesCents,
   countedCents,
   trigger = 'cell',
@@ -48,10 +57,17 @@ export function CashCountDialog({
   day: string
   /** «lunes 05/10». */
   dayLabel: string
-  /** Las cajas del día: las activas y las que ya tenían algo cargado. */
+  /**
+   * Las cajas: las de la sucursal y las de todo el bar (mirando «Todas», las de todas: se ofrecen las de la
+   * sucursal elegida). Se muestran las activas y las que ya tenían algo cargado.
+   */
   treasuries: readonly CashCountTreasury[]
-  /** Lo ya cargado ese día, por caja. */
-  initial: Readonly<Record<string, number>>
+  /** Lo ya cargado ese día, por sucursal y por caja. */
+  counts: Readonly<Record<string, Readonly<Record<string, number>>>>
+  /** La sucursal que se mira; `null` mirando «Todas» (se elige en el diálogo). */
+  branchId: string | null
+  /** Mirando «Todas» con varias sucursales: hay que elegir la sucursal. */
+  summed?: boolean
   /** Lo vendido en el salón según el cierre; `null` si falta el cierre. */
   salesCents: number | null
   /** Σ de lo cargado; `null` si ese día no se cargó nada. */
@@ -60,32 +76,70 @@ export function CashCountDialog({
   const { tenantSlug } = useAccounting()
   const { pending, run } = useMasterAction()
   const [open, setOpen] = useState(false)
+  const [chosen, setChosen] = useState<string | null>(branchId)
   const [values, setValues] = useState<Record<string, number | null>>({})
   const [error, setError] = useState<string | null>(null)
+  const [branchError, setBranchError] = useState<string | null>(null)
 
-  const loaded = treasuries.filter((t) => typeof values[t.id] === 'number')
+  // La sucursal de lo que se carga: la que se mira, o la elegida acá mirando «Todas».
+  const target = branchId ?? chosen
+  const initialOf = (id: string | null): Readonly<Record<string, number>> =>
+    (id ? counts[id] : summed ? undefined : Object.values(counts)[0]) ?? {}
+  const initial = initialOf(target)
+  const choosing = summed && target === null
+  const shown = useMemo(
+    () =>
+      choosing
+        ? []
+        : treasuriesForBranch(treasuries, target).filter(
+            (t) => t.active || initial[t.id] !== undefined,
+          ),
+    [choosing, treasuries, target, initial],
+  )
+
+  const loaded = shown.filter((t) => typeof values[t.id] === 'number')
   const total = loaded.reduce((sum, t) => sum + (values[t.id] ?? 0), 0)
+  // Mirando «Todas», lo vendido de la planilla es de todas las sucursales: no se compara con una.
+  const compare = !summed
 
   const openDialog = () => {
-    setValues({ ...initial })
+    setChosen(branchId)
+    setValues({ ...initialOf(branchId) })
     setError(null)
+    setBranchError(null)
     setOpen(true)
+  }
+
+  const chooseBranch = (next: string) => {
+    if (next === target) return
+    setChosen(next)
+    setValues({ ...initialOf(next) })
+    setError(null)
+    setBranchError(null)
   }
 
   const submit = () => {
     setError(null)
+    if (choosing) {
+      setBranchError('Elegí en qué sucursal.')
+      return
+    }
     run(
       () =>
         saveDailyCash(tenantSlug, {
           day,
-          items: treasuries.map((t) => ({
+          ...(target ? { branchId: target } : {}),
+          items: shown.map((t) => ({
             treasuryAccountId: t.id,
             amountCents: values[t.id] ?? null,
           })),
         }),
       {
         onSuccess: () => setOpen(false),
-        onFailure: (state) => setError(state.message),
+        onFailure: (state) => {
+          if (state.fieldErrors?.branchId) setBranchError(state.fieldErrors.branchId)
+          setError(state.message)
+        },
       },
     )
   }
@@ -138,12 +192,25 @@ export function CashCountDialog({
               submit()
             }}
           >
-            {treasuries.length === 0 ? (
+            {/* Mirando «Todas»: de qué sucursal es lo que entró. Con una sola sucursal no se ve. */}
+            {summed ? (
+              <BranchField
+                value={target}
+                onChange={chooseBranch}
+                error={branchError}
+                disabled={pending}
+              />
+            ) : null}
+            {choosing ? (
+              <p className="text-sm text-muted-foreground">
+                Elegí la sucursal para ver sus cajas y lo que ya se cargó.
+              </p>
+            ) : shown.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Todavía no hay cajas cargadas. Se agregan en Ajustes.
               </p>
             ) : (
-              treasuries.map((t) => (
+              shown.map((t) => (
                 <MoneyField
                   key={t.id}
                   label={t.active ? t.name : `${t.name} (desactivada)`}
@@ -163,13 +230,15 @@ export function CashCountDialog({
                   {loaded.length === 0 ? 'Sin cargar' : formatCentsShort(total)}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-muted-foreground">Vendido en el salón</dt>
-                <dd className="tabular-nums">
-                  {salesCents === null ? 'Falta el cierre' : formatCentsShort(salesCents)}
-                </dd>
-              </div>
-              {salesCents !== null && loaded.length > 0 ? (
+              {compare ? (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">Vendido en el salón</dt>
+                  <dd className="tabular-nums">
+                    {salesCents === null ? 'Falta el cierre' : formatCentsShort(salesCents)}
+                  </dd>
+                </div>
+              ) : null}
+              {compare && salesCents !== null && loaded.length > 0 ? (
                 <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1">
                   <dt className="text-muted-foreground">Diferencia</dt>
                   <dd className="font-medium tabular-nums">{cashDiffText(total - salesCents)}</dd>
@@ -194,7 +263,7 @@ export function CashCountDialog({
               <Button
                 type="submit"
                 className="h-11 min-w-[120px] md:h-9"
-                disabled={pending || treasuries.length === 0}
+                disabled={pending || (!choosing && shown.length === 0)}
               >
                 {pending ? 'Guardando…' : 'Guardar'}
               </Button>

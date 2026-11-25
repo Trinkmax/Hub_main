@@ -61,6 +61,35 @@ vi.mock('@/lib/accounting/access', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   requireAccountingAccess: vi.fn(),
 }))
+// La sucursal que se mira (la píldora de arriba): acá, la única del bar.
+vi.mock('@/lib/branches/scope', () => {
+  const principal = {
+    id: 'principal',
+    name: 'Principal',
+    shortName: null,
+    slug: 'principal',
+    color: '#2f6b4f',
+    address: null,
+    position: 0,
+    isDefault: true,
+    openedOn: null,
+    seatCapacity: null,
+  }
+  return {
+    getBranchScope: vi.fn(async () => ({
+      branches: [principal],
+      current: principal,
+      isAll: false,
+      ids: ['principal'],
+      unrestricted: true,
+      multi: false,
+      canAll: false,
+      needsChoice: false,
+      device: principal,
+      source: 'single',
+    })),
+  }
+})
 vi.mock('@/app/(manager)/[tenantSlug]/administracion/_resumen/home-data', () => ({
   loadHome: (input: unknown) => {
     ui.loaded = input
@@ -377,6 +406,8 @@ describe('quién ve el Resumen', () => {
     await page()
     expect(ui.redirect).not.toHaveBeenCalled()
     expect(ui.loaded).toMatchObject({ tenantId: 'tenant', tenantSlug: 'hub', canWrite: true })
+    // Con la sucursal que se mira: cada lectura del Resumen va con ella.
+    expect(ui.loaded).toMatchObject({ branch: { id: 'principal', filter: { ids: ['principal'] } } })
   })
 
   it('un dueño que solo lee también: no se confunde con la contadora', async () => {

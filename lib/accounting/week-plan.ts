@@ -419,8 +419,15 @@ const weekStartSchema = z
   .string()
   .refine((value) => isMonday(value), { message: 'Esa semana no existe. Elegila de nuevo.' })
 
+/**
+ * La sucursal del presupuesto (entrega 2: cada sucursal tiene su plan de pagos). Sin ella, la que se mira (la
+ * resuelve el servidor).
+ */
+const planBranchSchema = z.uuid({ message: 'Elegí la sucursal.' }).nullish()
+
 export const saveWeekBudgetsSchema = z.object({
   weekStart: weekStartSchema,
+  branchId: planBranchSchema,
   items: z
     .array(
       z.object({
@@ -436,7 +443,10 @@ export const saveWeekBudgetsSchema = z.object({
     .max(500, { message: 'Son demasiadas filas de una vez.' }),
 })
 
-export const copyWeekBudgetsSchema = z.object({ weekStart: weekStartSchema })
+export const copyWeekBudgetsSchema = z.object({
+  weekStart: weekStartSchema,
+  branchId: planBranchSchema,
+})
 
 /** Lo que recibe `acc_save_payment_budget`. */
 export function budgetPayload(

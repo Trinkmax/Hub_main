@@ -25,8 +25,8 @@ import {
  * dibujan (H.19), y la base igual rechaza cualquier escritura que no sea de un
  * dueño con acceso.
  *
- * `branch` es la sucursal que se mira (`getBranchScope`, una vez por pedido): Caja se la pasa a sus lecturas;
- * Ventas es de todo el bar hasta la entrega 2 y no la usa.
+ * `branch` es la sucursal que se mira (`getBranchScope`, una vez por pedido): Caja y Ventas (desde la entrega 2)
+ * se la pasan a sus lecturas y a lo que cargan.
  */
 export async function requireAdminPage(
   tenantSlug: string,

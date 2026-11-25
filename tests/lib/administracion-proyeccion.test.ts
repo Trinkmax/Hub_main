@@ -468,6 +468,8 @@ describe('la base y la pantalla hablan de lo mismo', () => {
       targetCents: 120_000_000,
       note: '2x1 burger',
       closes: 2,
+      // Una base de antes de las sucursales no dice cuántos cierres se deben.
+      closesDue: null,
       salonCents: 75_953_280,
       deliveryCents: 8_886_240,
       eventsCents: 100,
@@ -476,6 +478,9 @@ describe('la base y la pantalla hablan de lo mismo', () => {
       eventsCommissionCents: 7,
       cashCountedCents: 6_000_000,
     })
+    // Desde la entrega 2 de sucursales la base agrega `closes_due`.
+    expect(parseProjectionRow({ ...raw, closes_due: 2 })).toMatchObject({ closes: 2, closesDue: 2 })
+    expect(parseProjectionRow({ ...raw, closes_due: '0' })).toMatchObject({ closesDue: 0 })
   })
 
   it('sin objetivo ni caja cargada llegan como null, no como cero', () => {

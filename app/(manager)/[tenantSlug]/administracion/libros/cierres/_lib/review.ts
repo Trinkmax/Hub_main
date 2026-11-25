@@ -1,3 +1,5 @@
+import { branchWithArticle } from '@/lib/accounting/branch-words'
+import { missingClosesByBranch, nameWithBranch } from '@/lib/accounting/close-warnings'
 import {
   addDays,
   addMonthsToYearMonth,
@@ -52,6 +54,9 @@ export type ReviewSettings = {
   openingStatus: 'pending' | 'posted' | 'skipped'
   cuit: string | null
 }
+
+/** Una sucursal del bar, para decir de cuál es cada cosa y llevar a lo suyo. `BranchRef` lo cumple. */
+export type ReviewBranch = { id: string; name: string; slug: string }
 
 /** «miércoles 07/10». */
 function dayWords(iso: string): string {
@@ -211,6 +216,63 @@ export type ReviewInput = {
   calendar: ReviewCalendar | null
   /** `null` si no se pudieron leer los datos del bar. */
   settings: ReviewSettings | null
+  /**
+   * Las sucursales del bar (las que ve quien mira). El cierre de mes es de la empresa, pero con más de una los
+   * cierres del día que faltan van por sucursal, como los manda la base (el almanaque es de todo el bar: un día
+   * con el cierre de una sola no dice que falta el de la otra), y cada caja y cada gasto fijo dice la suya. Sin
+   * el dato, como siempre.
+   */
+  branches?: readonly ReviewBranch[] | null
+}
+
+/** La sucursal de una fila de la base (`branch_id`), si el bar tiene más de una. */
+function branchOfRow(input: ReviewInput, row: Record<string, unknown>): ReviewBranch | null {
+  const branches = input.branches ?? []
+  if (branches.length <= 1 || typeof row.branch_id !== 'string') return null
+  return branches.find((branch) => branch.id === row.branch_id) ?? null
+}
+
+/** «Caja (Alta Córdoba)», con más de una sucursal. */
+function rowName(input: ReviewInput, row: Record<string, unknown>, name: string): string {
+  return nameWithBranch(name, branchOfRow(input, row)?.name)
+}
+
+/**
+ * Con más de una sucursal (o si la base manda más de una), los cierres que le faltan a cada una: «En el Cerro
+ * faltan 3 cierres del día», con «Cargar» en el cierre de ESA sucursal. `null`: lo de siempre.
+ */
+function branchClosesItems(
+  input: ReviewInput,
+  fromBase: ChecklistItemLike | null,
+): ReviewItem[] | null {
+  if (!fromBase) return null
+  const list = missingClosesByBranch(fromBase.detail, { branches: input.branches })
+  const multi = (input.branches?.length ?? 0) > 1 || list.length > 1
+  if (!multi || list.length === 0) return null
+  return list.map((closes) => {
+    const branch = input.branches?.find((b) => b.id === closes.branchId) ?? null
+    const where = `En ${branchWithArticle(closes.name)}`
+    const first = closes.dates[0] ?? null
+    const sucursal = branch ? `&sucursal=${encodeURIComponent(branch.slug)}` : ''
+    return {
+      key: 'missing_daily_closes',
+      tone: 'warn',
+      title:
+        closes.count === 1
+          ? `${where} falta 1 cierre del día`
+          : `${where} faltan ${closes.count} cierres del día`,
+      detail: first ? `El primero que falta es el ${dayWords(first)}.` : null,
+      actions: first
+        ? [
+            {
+              kind: 'href',
+              label: `Cargar el del ${dayWords(first)}`,
+              href: `${input.base}/ventas/cierre?fecha=${first}${sucursal}`,
+            },
+          ]
+        : [],
+    }
+  })
 }
 
 /** Los cierres del día, mirando el almanaque (no el silencio de la base). */
@@ -220,8 +282,11 @@ function closesRow(input: ReviewInput): ReviewRow {
   const fromBase = input.checklist.warnings.find((w) => w.key === 'missing_daily_closes') ?? null
   const items: ReviewItem[] = []
   let okText: string | null = null
+  const byBranch = branchClosesItems(input, fromBase)
 
-  if (!calendar) {
+  if (byBranch) {
+    items.push(...byBranch)
+  } else if (!calendar) {
     if (fromBase) {
       const line = warningLine(fromBase, base)
       items.push({
@@ -348,7 +413,7 @@ function purchasesItem(item: ChecklistItemLike, input: ReviewInput): ReviewItem 
         const id = uuid(r.recurring_id)
         const due = dueOf(r)
         const cents = num(r.amount_cents)
-        const name = text(r.name) ?? 'Gasto fijo'
+        const name = rowName(input, r, text(r.name) ?? 'Gasto fijo')
         const when = !due
           ? null
           : isPast(due)
@@ -425,14 +490,18 @@ function moneyItem(item: ChecklistItemLike, input: ReviewInput): ReviewItem {
   switch (item.key) {
     case 'treasuries_not_reconciled': {
       const treasuries = records(d.treasuries)
+      const nameOf = (t: Record<string, unknown>) => {
+        const name = text(t.name)
+        return name ? rowName(input, t, name) : null
+      }
       const actions = treasuries.flatMap((t): ReviewAction[] => {
         const id = uuid(t.treasury_id)
-        const name = text(t.name)
+        const name = nameOf(t)
         return id && name
           ? [{ kind: 'sheet', label: `Contar ${name}`, sheet: 'ajustar', params: { caja: id } }]
           : []
       })
-      const names = treasuries.map((t) => text(t.name)).filter((n): n is string => n !== null)
+      const names = treasuries.map(nameOf).filter((n): n is string => n !== null)
       const seeAll: ReviewAction = { kind: 'href', label: 'Ver cajas', href: `${base}/cajas` }
       // A mitad de mes no es un aviso: alcanza con contarlas una vez antes de cerrar. Va como
       // una línea gris con su link, sin un botón por caja.
@@ -463,7 +532,7 @@ function moneyItem(item: ChecklistItemLike, input: ReviewInput): ReviewItem {
     case 'treasury_negative': {
       const list = records(d.treasuries)
       const first = list[0]
-      const name = first ? (text(first.name) ?? 'Caja') : 'Caja'
+      const name = first ? rowName(input, first, text(first.name) ?? 'Caja') : 'Caja'
       const balance = first ? num(first.balance_cents) : null
       return {
         key: item.key,

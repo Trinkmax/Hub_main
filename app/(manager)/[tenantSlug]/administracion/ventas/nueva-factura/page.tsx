@@ -98,6 +98,8 @@ export default async function NuevaFacturaPage({
       kind: t.kind,
       balanceCents: t.balanceCents,
       active: t.active,
+      // El formulario ofrece las de la sucursal de la factura y las de todo el bar.
+      branchId: t.branchId ?? null,
     }))
 
   const finalConsumerId =

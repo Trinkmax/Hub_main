@@ -16,6 +16,7 @@ import { getNetByMethod } from '@/lib/accounting/queries/books'
 import { exportHref } from '@/lib/accounting/queries/labels'
 import { settleQuery } from '@/lib/accounting/queries/shared'
 import { netTotals, netVisibleRows } from '../_lib/net-view'
+import { type VentasBranch, WHOLE_BAR_VENTAS } from '../_lib/planilla'
 import { periodWords, rangeOrError, tabHref } from '../_lib/ventas-view'
 import { NetByMethod } from './net-by-method'
 
@@ -31,6 +32,7 @@ export async function NetView({
   today,
   sp,
   canWrite,
+  branch = WHOLE_BAR_VENTAS,
 }: {
   tenantId: string
   tenantSlug: string
@@ -39,6 +41,8 @@ export async function NetView({
   today: string
   sp: PageSearchParams
   canWrite: boolean
+  /** La sucursal que se mira: lo que cobró cada medio en ella (en «Todas», en todas). */
+  branch?: VentasBranch
 }) {
   const { range, picker } = rangeOrError(sp, today)
   const bar = (
@@ -56,7 +60,9 @@ export async function NetView({
     )
   }
 
-  const net = await settleQuery(getNetByMethod(tenantId, { from: range.from, to: range.to }))
+  const net = await settleQuery(
+    getNetByMethod(tenantId, { from: range.from, to: range.to }, branch.id),
+  )
   if (!net.ok) {
     return (
       <>

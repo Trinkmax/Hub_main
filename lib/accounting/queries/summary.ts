@@ -1,4 +1,5 @@
 import 'server-only'
+import { branchRpcParam } from '@/lib/accounting/branch'
 import { TREASURY_KINDS, type TreasuryKind } from '@/lib/accounting/types'
 import { todayInCordoba } from '@/lib/dates/zone'
 import {
@@ -21,6 +22,14 @@ import {
 /**
  * Resumen de Administración (§F.10, H.4): una sola llamada a
  * `acc_report_summary`. Todo en centavos; la UI arma los textos.
+ *
+ * Por sucursal (entrega 2, `p_branch_id`): las cajas (las de la sucursal y las
+ * de todo el bar), lo que se debe y lo que te deben, lo vencido, los cierres
+ * que faltan, las facturas de comisiones que faltan, los gastos fijos por
+ * vencer y el mes en curso son de la sucursal que se mira; sin sucursal, de
+ * todo el bar (lo de siempre). Siguen siendo de la empresa en cualquier
+ * sucursal: el IVA del mes, los libros, el mes listo para cerrar, la apertura,
+ * el CUIT de la SAS y los primeros pasos.
  */
 
 export const SUMMARY_ATTENTION_KINDS = [
@@ -49,6 +58,8 @@ export type SummaryTreasury = {
   pendingWalletCents: number
   lastCheckedOn: string | null
   lastMovementDate: string | null
+  /** La sucursal de la caja, si la base la manda; vacía = de todo el bar (Mercado Pago, el banco). */
+  branchId?: string | null
 }
 
 export type SummaryAttentionItem = {
@@ -69,6 +80,13 @@ export type SummaryAttentionItem = {
   partyId: string | null
   /** Cuántos casos junta la fila («Faltan 3 cierres»), si aplica. */
   count: number | null
+  /**
+   * De qué sucursal es el aviso, si la base lo dice: los cierres que faltan (`missing_daily_close`) vienen uno
+   * por sucursal mirando «Todas». Sin la clave: de lo que se mira.
+   */
+  branchId?: string | null
+  /** El nombre de esa sucursal («Cerro»), tal como lo manda la base. */
+  branchName?: string | null
 }
 
 export type SummaryReceivableTop = {
@@ -137,6 +155,7 @@ function attentionKind(value: unknown): SummaryAttentionKind {
 }
 
 function parseTreasury(row: UnknownRecord): SummaryTreasury {
+  const branchId = strOrNull(row.branch_id)
   return {
     id: str(row.id ?? row.treasury_id),
     name: str(row.name),
@@ -146,6 +165,8 @@ function parseTreasury(row: UnknownRecord): SummaryTreasury {
     pendingWalletCents: cents(row.pending_wallet_cents),
     lastCheckedOn: dayOrNull(row.last_checked_on),
     lastMovementDate: dayOrNull(row.last_movement_date),
+    // Solo si la base la manda: lo de una versión anterior queda igual que siempre.
+    ...(branchId ? { branchId } : {}),
   }
 }
 
@@ -164,6 +185,8 @@ const ATTENTION_FALLBACK_LABELS: Readonly<Partial<Record<SummaryAttentionKind, s
 
 function parseAttention(row: UnknownRecord): SummaryAttentionItem {
   const kind = attentionKind(row.kind)
+  const branchId = strOrNull(row.branch_id)
+  const branchName = strOrNull(row.branch_name)?.trim() || null
   return {
     kind,
     refId: strOrNull(row.ref_id),
@@ -173,6 +196,8 @@ function parseAttention(row: UnknownRecord): SummaryAttentionItem {
     days: intOrNull(row.days),
     partyId: strOrNull(row.party_id),
     count: intOrNull(row.count),
+    // De qué sucursal es (los cierres que faltan, uno por sucursal en «Todas»), solo si la base lo dice.
+    ...(branchId ? { branchId, branchName } : {}),
   }
 }
 
@@ -256,13 +281,19 @@ export function parseSummary(raw: unknown, asOf: string): AccSummary {
 
 /**
  * El Resumen entero en una llamada (`acc_report_summary`). Sin fecha, hoy en
- * Córdoba. «Vendiste» sale de los cierres: nunca es ganancia.
+ * Córdoba. «Vendiste» sale de los cierres: nunca es ganancia. Con `branchId`,
+ * lo de esa sucursal (y lo de la empresa); sin ella, todo el bar.
  */
 export async function getSummary(
   tenantId: string,
   opts: { asOf?: string | null } = {},
+  branchId: string | null = null,
 ): Promise<AccSummary> {
   const asOf = optionalDay(opts.asOf) ?? todayInCordoba()
-  const data = await callRpc('acc_report_summary', { p_tenant_id: tenantId, p_as_of: asOf })
+  const data = await callRpc('acc_report_summary', {
+    p_tenant_id: tenantId,
+    p_as_of: asOf,
+    ...branchRpcParam(branchId),
+  })
   return parseSummary(data, asOf)
 }

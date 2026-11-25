@@ -19,6 +19,7 @@
  * se pase `base`, y entonces salen completos.
  */
 
+import { ofBranch } from '@/lib/accounting/branch-words'
 import {
   buildCashDailySeries,
   type CashDailyAccount,
@@ -26,7 +27,7 @@ import {
 } from '@/lib/accounting/cash-daily'
 import { isNotInvoicedVoucher } from '@/lib/accounting/invoiced'
 import type { OnboardingData, OnboardingState } from '@/lib/accounting/onboarding'
-import type { Projection, ProjectionSummary } from '@/lib/accounting/projection'
+import type { Projection, ProjectionDay, ProjectionSummary } from '@/lib/accounting/projection'
 import type { DailyCloseCalendar, RecurringExpenseRow } from '@/lib/accounting/queries/documents'
 import type { IntegrationAttentionItem } from '@/lib/accounting/queries/integrations'
 import type { AccountingSettings } from '@/lib/accounting/queries/settings'
@@ -775,9 +776,12 @@ export function noticeAttention(
 
 // ─── Gastos fijos del mes ────────────────────────────────────────────────────
 
-/** Lo que el Resumen necesita de un gasto fijo (`RecurringExpenseRow` lo cumple). */
+/**
+ * Lo que el Resumen necesita de un gasto fijo (`RecurringExpenseRow` lo cumple). `branchId`: su sucursal
+ * (mirando «Todas», su renglón lo dice).
+ */
 export type HomeRecurringRow = RecurringRowFacts &
-  Pick<RecurringExpenseRow, 'id' | 'name' | 'daysToDue' | 'remindDaysBefore'>
+  Pick<RecurringExpenseRow, 'id' | 'name' | 'daysToDue' | 'remindDaysBefore' | 'branchId'>
 
 /** Lo pagado de cada gasto fijo (`listRecurringPayments`), por id. */
 export type RecurringPayments =
@@ -1043,7 +1047,8 @@ export type MonthDay = {
   /**
    * `loaded` tiene cierre · `missing` ya pasó y falta · `today` el día de
    * servicio de hoy, todavía sin cierre (no falta) · `future` · `before` es
-   * anterior al arranque de los libros (no hay nada que reclamar).
+   * anterior al arranque de los libros, o a cuando la sucursal empezó a deber
+   * cierres (no hay nada que reclamar).
    */
   state: MonthDayState
   /** Es el día de servicio de hoy, tenga o no su cierre. */
@@ -1060,6 +1065,13 @@ export type MonthDay = {
   targetAccumCents: number | null
   /** Para cargar el cierre de ese día (los que faltan y el de hoy); `null` en los demás. */
   path: string | null
+  /** Cuántos cierres tiene ese día (en «Todas», entre sucursales). */
+  closes: number
+  /**
+   * Cuántos cierres le faltan (entrega 2 de sucursales: `closes_due − closes`, solo los días que ya pasaron). En
+   * «Todas», un día puede tener el cierre de una sucursal y deber el de otra: `loaded` no, `missing` con uno.
+   */
+  missingCloses: number
 }
 
 export type MonthDays = {
@@ -1067,10 +1079,44 @@ export type MonthDays = {
   /** Dónde está hoy en `days` (−1 si el mes no es el actual). */
   todayIndex: number
   loaded: number
+  /** Los cierres que faltan (con una sucursal, uno por día; en «Todas», los de cada sucursal). */
   missing: number
   firstMissing: string | null
   /** «Faltan 6 cierres» · «Están todos los cierres cargados». */
   sentence: string
+}
+
+/** Un día de la proyección (sin importar el tipo entero: solo lo que decide su estado). */
+type MonthDaySource = Pick<Projection['days'][number], 'day' | 'moment' | 'hasClose'> &
+  Partial<Pick<Projection['days'][number], 'closes' | 'closesDue'>>
+
+/**
+ * El estado de un día y cuántos cierres le faltan. Con `closesDue` (entrega 2 de sucursales) manda la base: falta
+ * cierre ⇔ el día ya pasó y `closes < closesDue`; un día que no debía ninguno (antes de que la sucursal abriera o de
+ * su primer cierre) es `before`, como lo anterior al arranque de los libros. Sin `closesDue`, como siempre: un día
+ * pasado sin cierre falta desde el arranque de los libros.
+ */
+function monthDayState(
+  d: MonthDaySource,
+  booksStart: string | null,
+): { state: MonthDayState; missingCloses: number } {
+  const due =
+    typeof d.closesDue === 'number' && Number.isFinite(d.closesDue)
+      ? Math.max(0, d.closesDue)
+      : null
+  if (due === null) {
+    if (d.hasClose) return { state: 'loaded', missingCloses: 0 }
+    if (d.moment === 'future') return { state: 'future', missingCloses: 0 }
+    if (d.moment === 'today') return { state: 'today', missingCloses: 0 }
+    if (booksStart !== null && d.day < booksStart) return { state: 'before', missingCloses: 0 }
+    return { state: 'missing', missingCloses: 1 }
+  }
+  const closes = Math.max(0, d.closes ?? (d.hasClose ? 1 : 0))
+  if (closes > 0 && closes >= due) return { state: 'loaded', missingCloses: 0 }
+  if (d.moment === 'future') return { state: 'future', missingCloses: 0 }
+  if (d.moment === 'today') return { state: 'today', missingCloses: 0 }
+  if (closes < due) return { state: 'missing', missingCloses: due - closes }
+  return { state: 'before', missingCloses: 0 }
 }
 
 /**
@@ -1093,16 +1139,11 @@ export function monthDays(
   const days = projection.days.map((d, index): MonthDay => {
     const isToday = d.moment === 'today'
     if (isToday) todayIndex = index
-    let state: MonthDayState
-    if (d.hasClose) state = 'loaded'
-    else if (d.moment === 'future') state = 'future'
-    else if (isToday) state = 'today'
-    else if (start !== null && d.day < start) state = 'before'
-    else state = 'missing'
+    const { state, missingCloses } = monthDayState(d, start)
 
     if (state === 'loaded') loaded += 1
     if (state === 'missing') {
-      missing += 1
+      missing += missingCloses
       firstMissing ??= d.day
     }
     return {
@@ -1116,6 +1157,8 @@ export function monthDays(
       soldAccumCents: lastLoaded !== null && d.day <= lastLoaded ? d.netAccumCents : null,
       targetAccumCents: projection.summary.hasTargets ? d.targetAccumCents : null,
       path: state === 'missing' || state === 'today' ? `/ventas/cierre?fecha=${d.day}` : null,
+      closes: d.closes,
+      missingCloses,
     }
   })
 
@@ -1208,6 +1251,25 @@ export type TodayItem = {
    * `IntegrationAttentionKind`): para no repetirlos en «Avisos».
    */
   covers: readonly string[]
+  /**
+   * La sucursal de la tarjeta cuando es de UNA mirando «Todas» (los cierres
+   * que faltan en el Cerro): su renglón lleva la etiqueta y el link va a esa
+   * sucursal. Sin la clave, es de lo que se mira.
+   */
+  branchId?: string
+  /** Lo que va al lado del título en el renglón de «Para hoy», cuando la tarjeta ya lo trae armado. */
+  detail?: string | null
+}
+
+/** Una sucursal, para nombrarla y llevar a lo suyo (`?sucursal=<slug>`). `BranchRef` lo cumple. */
+export type HomeBranch = { id: string; name: string; slug: string }
+
+/** La sucursal que mira el Resumen (Administración por sucursal, entrega 2). */
+export type HomeBranchView = {
+  /** Las sucursales que ve quien mira, la principal primero. */
+  branches: readonly HomeBranch[]
+  /** Mira «Todas» (solo con más de una). */
+  isAll: boolean
 }
 
 /** Nunca más de cinco tarjetas: lo que no entra queda en «Avisos». */
@@ -1259,6 +1321,16 @@ export type TodayInput = {
   canWrite: boolean
   /** `/<bar>/administracion`. Sin él, los links salen relativos a la sección. */
   base?: string
+  /**
+   * La sucursal que se mira. En un bar con más de una, lo que falta sale de lo
+   * que la base dice por sucursal (cuántos cierres se debían cada día,
+   * `closesDue`, y el aviso de los que faltan, que dice de cuál son): un día sin
+   * cierre, solo, no dice de qué sucursal falta, y una sucursal que todavía no
+   * hace cierres no debe ninguno. Mirando «Todas», cada sucursal que debe
+   * cierres tiene su tarjeta. Sin el dato, como siempre; si la base manda avisos
+   * de más de una sucursal, se toman como «Todas».
+   */
+  branch?: HomeBranchView | null
 }
 
 /** El resumen corta los avisos en 8: con la lista llena, puede faltar alguno. */
@@ -1283,13 +1355,54 @@ type CloseFacts = {
   certain: boolean
 }
 
-function closeFacts(input: TodayInput): CloseFacts {
+/** El día de servicio (antes de las 5:00 es ayer): el pedido, el del calendario, el de la proyección o hoy. */
+function closeServiceDay(input: TodayInput): string {
+  const projectionToday = input.projection?.days.find((d) => d.moment === 'today')?.day ?? null
+  return (
+    validDay(input.serviceDay) ??
+    validDay(input.closeCalendar?.serviceDay) ??
+    projectionToday ??
+    input.today
+  )
+}
+
+type CloseProjectionDay = Pick<
+  ProjectionDay,
+  'day' | 'moment' | 'hasClose' | 'barCents' | 'deliveryCents' | 'closes' | 'closesDue'
+>
+
+/**
+ * Lo que dice la proyección de un día terminado: cargado, falta o nada que reclamar. Si la base dice cuántos
+ * cierres se debían (`closesDue`, por sucursal), falta si hay menos (una sucursal que todavía no hace cierres no
+ * debe ninguno). Si no lo dice (una base de antes), falta el día sin cierre desde el arranque de los libros; con
+ * varias sucursales eso no dice de cuál falta, así que solo cuenta lo cargado.
+ */
+function projectionDayState(
+  d: CloseProjectionDay,
+  start: string | null,
+  multi: boolean,
+): 'loaded' | 'missing' | null {
+  const due = d.closesDue ?? null
+  if (due !== null) {
+    if (d.closes < due) return 'missing'
+    return d.closes > 0 ? 'loaded' : null
+  }
+  if (d.hasClose) return 'loaded'
+  if (multi) return null
+  // Antes de arrancar los libros no hay cierre que reclamar.
+  return start !== null && d.day < start ? null : 'missing'
+}
+
+/**
+ * `multi`: el bar tiene más de una sucursal. El calendario (que es de todo el bar) no se usa, y lo que falta sale de
+ * lo que dice la proyección por sucursal y del aviso de la base, que dice de cuál es.
+ */
+function closeFacts(input: TodayInput, multi = false): CloseFacts {
   const calendar = input.closeCalendar ?? null
+  const calendarDays = multi ? null : calendar
   const projection = input.projection ?? null
   const summary = input.summary
-  const projectionToday = projection?.days.find((d) => d.moment === 'today')?.day ?? null
-  const serviceDay =
-    validDay(input.serviceDay) ?? validDay(calendar?.serviceDay) ?? projectionToday ?? input.today
+  const serviceDay = closeServiceDay(input)
   const yesterday = addDays(serviceDay, -1)
   const start = validDay(calendar?.booksStartDate) ?? validDay(input.settings?.booksStartDate)
 
@@ -1297,15 +1410,15 @@ function closeFacts(input: TodayInput): CloseFacts {
   const known = new Map<string, { loaded: boolean; cents: number | null }>()
   for (const d of projection?.days ?? []) {
     if (d.moment !== 'past') continue
-    // Antes de arrancar los libros no hay cierre que reclamar.
-    if (!d.hasClose && start !== null && d.day < start) continue
+    const state = projectionDayState(d, start, multi)
+    if (state === null) continue
     known.set(d.day, {
-      loaded: d.hasClose,
+      loaded: state === 'loaded',
       // Lo vendido ese día por todos los canales (el bruto del cierre).
-      cents: d.hasClose ? d.barCents + d.deliveryCents : null,
+      cents: state === 'loaded' ? d.barCents + d.deliveryCents : null,
     })
   }
-  for (const d of calendar?.days ?? []) {
+  for (const d of calendarDays?.days ?? []) {
     if (d.date >= serviceDay) continue
     if (d.status === 'loaded') known.set(d.date, { loaded: true, cents: d.totalCents })
     else if (d.status === 'missing') known.set(d.date, { loaded: false, cents: null })
@@ -1315,7 +1428,7 @@ function closeFacts(input: TodayInput): CloseFacts {
   missingDays.sort()
   const notice = summary?.attention.find((a) => a.kind === 'missing_daily_close') ?? null
   const candidates = [
-    validDay(calendar?.firstMissingDate),
+    validDay(calendarDays?.firstMissingDate),
     missingDays[0] ?? null,
     validDay(notice?.date),
   ].filter((d): d is string => d !== null)
@@ -1341,12 +1454,12 @@ function closeFacts(input: TodayInput): CloseFacts {
     first,
     yesterdayLoaded: y?.loaded === true,
     yesterdayCents: y?.loaded ? y.cents : null,
-    certain: y !== undefined || calendar !== null || summaryCertain,
+    certain: y !== undefined || calendarDays !== null || summaryCertain,
   }
 }
 
-function closeItem(input: TodayInput, base: string): TodayItem {
-  const facts = closeFacts(input)
+function closeItem(input: TodayInput, base: string, multi = false): TodayItem {
+  const facts = closeFacts(input, multi)
   const covers = ['missing_daily_close'] as const
   const loadHref = (day: string | null) => (day ? `/ventas/cierre?fecha=${day}` : '/ventas/cierre')
   const act = (day: string | null, label: string): HomeAction | null =>
@@ -1455,6 +1568,92 @@ function closeItem(input: TodayInput, base: string): TodayItem {
     action: act(facts.yesterday, `Cargar el cierre del ${weekdayAndDay(facts.yesterday)}`),
     covers,
   }
+}
+
+/** Cómo se miran los cierres según las sucursales (`TodayInput.branch`). */
+type CloseScope = {
+  /** El bar tiene más de una sucursal: un día sin cierre, solo, no dice de cuál falta. */
+  multi: boolean
+  /** Mirando «Todas»: el aviso de cada sucursal que debe cierres, uno por sucursal. Vacío: una tarjeta sola. */
+  perBranch: SummaryAttentionItem[]
+}
+
+function closeScope(input: TodayInput): CloseScope {
+  const seen = new Set<string>()
+  const notices: SummaryAttentionItem[] = []
+  for (const item of input.summary?.attention ?? []) {
+    if (item.kind !== 'missing_daily_close' || !item.branchId || seen.has(item.branchId)) continue
+    seen.add(item.branchId)
+    notices.push(item)
+  }
+  const several = notices.length > 1
+  const multi = (input.branch?.branches.length ?? 0) > 1 || several
+  const isAll = input.branch ? input.branch.isAll : several
+  return { multi, perBranch: multi && isAll ? notices : [] }
+}
+
+/**
+ * Los cierres que le faltan a UNA sucursal, mirando «Todas»: «Faltan 3 cierres del Cerro · empezá por el
+ * domingo 22/11», con «Cargar» en Ventas › cierre de ESA sucursal (`?sucursal=`) y el día que falta.
+ */
+function branchCloseItem(
+  input: TodayInput,
+  base: string,
+  notice: SummaryAttentionItem & { branchId: string },
+  yesterday: string,
+): TodayItem {
+  const branch = input.branch?.branches.find((b) => b.id === notice.branchId) ?? null
+  const name = notice.branchName?.trim() || branch?.name.trim() || null
+  const of = name ? ofBranch(name) : 'de otra sucursal'
+  const missing = Math.max(1, notice.count ?? 1)
+  const first = validDay(notice.date)
+  const day = first ? weekdayAndDay(first) : null
+  const query = new URLSearchParams()
+  if (first) query.set('fecha', first)
+  if (branch?.slug) query.set('sucursal', branch.slug)
+  const search = query.toString()
+  const href = search ? `/ventas/cierre?${search}` : '/ventas/cierre'
+
+  let title: string
+  let status: string
+  let detail: string | null
+  if (missing === 1) {
+    title = first === yesterday ? `Falta el cierre de ayer ${of}` : `Falta un cierre ${of}`
+    status = day ? `Falta el del ${day}.` : 'Falta uno.'
+    detail = day
+  } else {
+    title = `Faltan ${missing} cierres ${of}`
+    status = first ? `Empezá por el ${formatDayMonth(first)}.` : `Faltan ${missing}.`
+    detail = day ? `empezá por el ${day}` : null
+  }
+  return {
+    id: 'daily_close',
+    title,
+    status,
+    tone: 'warn',
+    done: false,
+    action: input.canWrite
+      ? link(base, href, day ? `Cargar el del ${day}` : 'Cargar un cierre')
+      : null,
+    covers: ['missing_daily_close'],
+    branchId: notice.branchId,
+    detail,
+  }
+}
+
+/**
+ * La tarjeta del cierre: una sola (lo de la sucursal que se mira, o de todo el bar) o, mirando «Todas» con más
+ * de una sucursal, una por cada sucursal que debe cierres (en el orden en que las manda la base).
+ */
+function closeItems(input: TodayInput, base: string): TodayItem[] {
+  const scope = closeScope(input)
+  if (scope.perBranch.length === 0) return [closeItem(input, base, scope.multi)]
+  const yesterday = addDays(closeServiceDay(input), -1)
+  return scope.perBranch.flatMap((notice) =>
+    notice.branchId
+      ? [branchCloseItem(input, base, { ...notice, branchId: notice.branchId }, yesterday)]
+      : [],
+  )
 }
 
 function expenseItem(input: TodayInput): TodayItem | null {
@@ -1788,7 +1987,7 @@ function monthCloseItem(input: TodayInput, base: string): TodayItem | null {
 export function buildToday(input: TodayInput): TodayItem[] {
   const base = input.base ?? ''
   const fixed: Array<TodayItem | null> = [
-    closeItem(input, base),
+    ...closeItems(input, base),
     expenseItem(input),
     payablesItem(input),
   ]

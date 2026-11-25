@@ -6,14 +6,43 @@
  * de Administración: dueño con acceso (`write`) → zod → UNA RPC con la sesión
  * del usuario (vuelve a chequear todo, toma el lock del bar y audita adentro) →
  * error del catálogo → revalidación. Nada de esto toca los libros.
+ *
+ * Por sucursal (entrega 2): cada uno se guarda en la sucursal que mandó la
+ * pantalla (la que se mira, o la elegida mirando «Todas»), validada en el
+ * servidor con `writeBranchOf` (`branchForWrite`). La base la recibe como
+ * `p_branch_id` y reemplaza solo lo de esa sucursal.
  */
 
 import { authorizeAccounting } from '@/lib/accounting/access'
-import { type AccSimpleState, invalidState } from '@/lib/accounting/action-state'
+import {
+  type AccFailureState,
+  type AccSimpleState,
+  invalidState,
+} from '@/lib/accounting/action-state'
+import { branchRpcParam, writeBranchOf } from '@/lib/accounting/branch'
 import { dailyCashSchema, salesTargetsSchema } from '@/lib/accounting/projection-schemas'
+import { getBranchScope } from '@/lib/branches/scope'
 import { formatDayMonth } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import { asRecord, intOf, revalidateAccounting, rpcFailure, unexpectedFailure } from './support'
+
+/** La sucursal donde se guarda, o el error del campo `branchId` («Elegí en qué sucursal.»). */
+async function targetBranch(
+  slug: string,
+  requested: string | null | undefined,
+): Promise<{ ok: true; branchId: string | null } | { ok: false; state: AccFailureState }> {
+  const resolved = writeBranchOf(await getBranchScope(slug), requested)
+  if (resolved.ok) return resolved
+  return {
+    ok: false,
+    state: {
+      ok: false,
+      code: 'invalid',
+      message: resolved.message,
+      fieldErrors: { branchId: resolved.message },
+    },
+  }
+}
 
 export type SavedTargets = { saved: number; deleted: number }
 
@@ -31,6 +60,8 @@ export async function saveSalesTargets(
     if (!auth.ok) return auth.state
     const parsed = salesTargetsSchema.safeParse(raw)
     if (!parsed.success) return invalidState(parsed.error)
+    const branch = await targetBranch(slug, parsed.data.branchId)
+    if (!branch.ok) return branch.state
 
     const supabase = await createClient()
     const { data, error } = await supabase.rpc('acc_save_sales_targets', {
@@ -40,6 +71,7 @@ export async function saveSalesTargets(
         ...(item.targetCents !== undefined ? { target_cents: item.targetCents } : {}),
         ...(item.note !== undefined ? { note: item.note } : {}),
       })),
+      ...branchRpcParam(branch.branchId),
     })
     if (error) return rpcFailure(op, error)
     const row = asRecord(data)
@@ -60,7 +92,7 @@ export async function saveSalesTargets(
   }
 }
 
-/** Guarda lo que entró un día en cada caja (reemplaza lo que había de ese día). */
+/** Guarda lo que entró un día en cada caja (reemplaza lo que había ese día en esa sucursal). */
 export async function saveDailyCash(
   slug: string,
   raw: unknown,
@@ -71,6 +103,8 @@ export async function saveDailyCash(
     if (!auth.ok) return auth.state
     const parsed = dailyCashSchema.safeParse(raw)
     if (!parsed.success) return invalidState(parsed.error)
+    const branch = await targetBranch(slug, parsed.data.branchId)
+    if (!branch.ok) return branch.state
 
     const supabase = await createClient()
     const { data, error } = await supabase.rpc('acc_save_daily_cash', {
@@ -80,6 +114,7 @@ export async function saveDailyCash(
         treasury_account_id: item.treasuryAccountId,
         amount_cents: item.amountCents,
       })),
+      ...branchRpcParam(branch.branchId),
     })
     if (error) return rpcFailure(op, error)
 

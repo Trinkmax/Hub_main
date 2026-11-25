@@ -56,6 +56,11 @@ vi.mock('@/lib/accounting/access', async (importOriginal) => ({
   authorizeAccounting: db.authorize,
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
+// La sucursal que se mira (entrega 2: cada sucursal tiene su plan). Sin sucursales: como antes.
+const branchScope = vi.hoisted(() => ({
+  value: { branches: [] as Array<{ id: string }>, current: null as { id: string } | null },
+}))
+vi.mock('@/lib/branches/scope', () => ({ getBranchScope: async () => branchScope.value }))
 vi.mock('@/app/(manager)/[tenantSlug]/administracion/compras/_lib/page-access', () => ({
   requireComprasAccess: async () => ({
     access: { tenant: { id: '00000000-0000-4000-8000-00000000000a' } },
@@ -134,6 +139,7 @@ afterEach(() => {
   db.rpc.mockReset()
   db.from.mockReset()
   db.authorize.mockReset()
+  branchScope.value = { branches: [], current: null }
 })
 
 describe('la semana arranca el lunes', () => {
@@ -569,6 +575,77 @@ describe('saveWeekBudgets', () => {
       items: [{ partyId: P1, amountCents: 100 }],
     })
     expect(result).toMatchObject({ ok: false, code: 'error' })
+  })
+})
+
+describe('el plan es de una sucursal (entrega 2)', () => {
+  const CERRO = '00000000-0000-4000-8000-0000000000c1'
+  const ALTA = '00000000-0000-4000-8000-0000000000a1'
+
+  it('mirando el Cerro, lo guardado va al Cerro (antes caía en la principal)', async () => {
+    branchScope.value = { branches: [{ id: ALTA }, { id: CERRO }], current: { id: CERRO } }
+    db.rpc.mockResolvedValue({ data: { saved: 1 }, error: null })
+    const result = await saveWeekBudgets(SLUG, {
+      weekStart: MONDAY,
+      items: [{ partyId: P1, amountCents: 100 }],
+    })
+    expect(result).toMatchObject({ ok: true })
+    expect(db.rpc).toHaveBeenCalledWith('acc_save_payment_budget', {
+      p_tenant_id: TENANT,
+      p_week_start: MONDAY,
+      p_items: [{ party_id: P1, amount_cents: 100 }],
+      p_branch_id: CERRO,
+    })
+  })
+
+  it('manda la sucursal con la que se dibujó la pantalla, si la persona la ve', async () => {
+    branchScope.value = { branches: [{ id: ALTA }, { id: CERRO }], current: { id: ALTA } }
+    db.rpc.mockResolvedValue({ data: { saved: 1 }, error: null })
+    await saveWeekBudgets(SLUG, {
+      weekStart: MONDAY,
+      branchId: CERRO,
+      items: [{ partyId: P1, amountCents: 100 }],
+    })
+    expect(db.rpc.mock.calls[0]?.[1]).toMatchObject({ p_branch_id: CERRO })
+
+    db.rpc.mockClear()
+    const other = '00000000-0000-4000-8000-0000000000ff'
+    const forbidden = await saveWeekBudgets(SLUG, {
+      weekStart: MONDAY,
+      branchId: other,
+      items: [{ partyId: P1, amountCents: 100 }],
+    })
+    expect(forbidden).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      fieldErrors: { branchId: 'Esa sucursal no es tuya. Elegí otra.' },
+    })
+    expect(db.rpc).not.toHaveBeenCalled()
+  })
+
+  it('«Copiar la semana pasada» lee y escribe en la misma sucursal', async () => {
+    branchScope.value = { branches: [{ id: ALTA }, { id: CERRO }], current: { id: CERRO } }
+    db.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'acc_save_payment_budget') return { data: { saved: 1 }, error: null }
+      return args.p_week_start === MONDAY
+        ? { data: [{ party_id: P1, budget_cents: 0 }], error: null }
+        : { data: [{ party_id: P1, budget_cents: 900 }], error: null }
+    })
+    const result = await copyPreviousWeekBudgets(SLUG, { weekStart: MONDAY })
+    expect(result).toMatchObject({ ok: true, data: { items: [{ partyId: P1, amountCents: 900 }] } })
+    const calls = db.rpc.mock.calls.map((call) => [call[0], call[1].p_branch_id])
+    expect(calls).toEqual([
+      ['acc_report_week_plan', CERRO],
+      ['acc_report_week_plan', CERRO],
+      ['acc_save_payment_budget', CERRO],
+    ])
+  })
+
+  it('mirando «Todas» sin elegir (Tex), no se manda: la base pone la principal', async () => {
+    branchScope.value = { branches: [{ id: ALTA }, { id: CERRO }], current: null }
+    db.rpc.mockResolvedValue({ data: { saved: 1 }, error: null })
+    await saveWeekBudgets(SLUG, { weekStart: MONDAY, items: [{ partyId: P1, amountCents: 1 }] })
+    expect(db.rpc.mock.calls[0]?.[1]).not.toHaveProperty('p_branch_id')
   })
 })
 

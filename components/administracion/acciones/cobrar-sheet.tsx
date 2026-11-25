@@ -3,6 +3,8 @@
 import { ChevronDown, Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { BranchField, useDefaultBranchId } from '@/components/branches/branch-field'
+import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -22,6 +24,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { postCollection } from '@/lib/accounting/actions/documents'
+import { treasuriesForBranch } from '@/lib/accounting/branch'
 import { prefillDeductions } from '@/lib/accounting/posting/collection'
 import { DEDUCTION_KINDS } from '@/lib/accounting/schemas'
 import type { CollectionValues } from '@/lib/accounting/server/document-types'
@@ -96,25 +99,21 @@ const DESCRIPTION =
  *
  * Lo que se manda no cambió: el mismo estado, las mismas validaciones y el
  * mismo `postCollection` (los valores los arma `buildCollectionValues`).
+ *
+ * Por sucursal (entrega 2): el cobro es de la sucursal que se mira (mirando
+ * «Todas», se elige arriba). Las tarjetas de «¿Quién te pagó?» y lo pendiente son
+ * de esa sucursal, y «¿A dónde entró?» ofrece sus cajas y las de todo el bar.
  */
 export function CobrarSheet(props: ActionSheetProps) {
   const { tenantSlug } = props
   const load = useSheetLoad(() => loadCajasVentasCatalog(tenantSlug), tenantSlug)
-  // Quién debe qué: arma las tarjetas de «¿Quién te pagó?». Si no se puede leer, queda solo el buscador.
-  const receivables = useSheetLoad(() => loadReceivables(tenantSlug), tenantSlug)
   if (!load.data) {
     if (load.status === 'error') {
       return <SheetFailed title={TITLE} message={load.message} onRetry={() => load.reload()} />
     }
     return <SheetLoading title={TITLE} description={DESCRIPTION} />
   }
-  return (
-    <CobrarForm
-      {...props}
-      catalog={load.data}
-      receivables={receivables.status === 'ready' ? receivables.data : []}
-    />
-  )
+  return <CobrarForm {...props} catalog={load.data} />
 }
 
 const RECEIVABLE_KINDS = new Set([
@@ -132,6 +131,7 @@ const VOUCHER_TYPES: ReadonlyArray<{ value: CommissionVoucherType; label: string
 ]
 
 const KNOWN_FIELDS = new Set([
+  'branchId',
   'partyId',
   'date',
   'applications',
@@ -183,16 +183,37 @@ function CobrarForm({
   close,
   setDirty,
   catalog,
-  receivables,
-}: ActionSheetProps & { catalog: CajasVentasCatalog; receivables: ReceivableSummary[] }) {
+}: ActionSheetProps & { catalog: CajasVentasCatalog }) {
   const router = useRouter()
   const { openAction } = useAccounting()
   const formRef = useRef<HTMLFormElement>(null)
   const id = useId()
   const { today } = catalog
+  // La sucursal del cobro: la que se mira; mirando «Todas», hay que elegir.
+  const branchScope = useBranchScope()
+  const viewedBranchId = useDefaultBranchId()
+  const [branchId, setBranchId] = useState<string | null>(viewedBranchId)
+  const [branchError, setBranchError] = useState<string | null>(null)
+  // Quién debe qué en esa sucursal (mirando «Todas» sin elegir, en todas): arma las tarjetas de «¿Quién
+  // te pagó?». Si no se puede leer, queda solo el buscador.
+  const pageFilter = branchScope?.filter ?? null
+  const receivablesFilter = branchId ? { ids: [branchId] } : pageFilter
+  const receivablesLoad = useSheetLoad(
+    () => loadReceivables(tenantSlug, receivablesFilter),
+    `${tenantSlug}|${receivablesFilter?.ids?.join(',') ?? 'todas'}`,
+  )
+  const receivables: ReceivableSummary[] = useMemo(
+    () => (receivablesLoad.status === 'ready' ? receivablesLoad.data : []),
+    [receivablesLoad],
+  )
+  // «¿A dónde entró?»: las cajas de esa sucursal y las de todo el bar.
   const treasuries = useMemo(
-    () => catalog.treasuries.filter((t) => t.kind !== 'credit_card'),
-    [catalog.treasuries],
+    () =>
+      treasuriesForBranch(
+        catalog.treasuries.filter((t) => t.kind !== 'credit_card'),
+        branchId,
+      ),
+    [catalog.treasuries, branchId],
   )
   const parties = useMemo(
     () => catalog.parties.filter((p) => RECEIVABLE_KINDS.has(p.kind)),
@@ -228,9 +249,10 @@ function CobrarForm({
   const party = partyId ? partiesById.get(partyId) : undefined
   const isCustomer = party?.kind === 'customer'
 
+  // Lo pendiente de esa sucursal (las mismas partidas que muestra «Por cobrar» mirándola).
   const itemsLoad = useSheetLoad(
-    partyId ? () => loadPartyOpenItems(tenantSlug, partyId) : null,
-    partyId ?? '',
+    partyId ? () => loadPartyOpenItems(tenantSlug, partyId, branchId) : null,
+    `${partyId ?? ''}|${branchId ?? ''}`,
   )
   const partyItems = useMemo(
     () => (itemsLoad.status === 'ready' ? itemsLoad.data : []),
@@ -327,8 +349,8 @@ function CobrarForm({
   // ── Lo que se guarda (lo arma `buildCollectionValues`: mismas claves y valores de siempre) ──
   const feesOtherAccountId = catalog.ctx.sys.fees_other.id
   const values = useMemo(
-    () =>
-      buildCollectionValues({
+    () => ({
+      ...buildCollectionValues({
         partyId,
         date,
         apps,
@@ -345,7 +367,11 @@ function CobrarForm({
         voucherPos,
         voucherNumber,
       }),
+      // De qué sucursal es el cobro (va al comprobante y a la vista previa).
+      ...(branchId ? { branchId } : {}),
+    }),
     [
+      branchId,
       rows,
       feesOtherAccountId,
       voucherPos,
@@ -501,9 +527,29 @@ function CobrarForm({
       : `llega el ${formatDayMonth(item.dueDate)}`
   }
 
+  /** Otra sucursal: lo pendiente y las cajas son otras, así que el cobro se vuelve a preparar. */
+  function changeBranch(next: string) {
+    if (next === branchId) return
+    setBranchId(next)
+    setBranchError(null)
+    preparedFor.current = null
+    setApps(new Map())
+    setCredits(new Set())
+    posting.setBanner(null)
+    posting.clearFieldError('branchId')
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     setAttempted(true)
+    // Mirando «Todas» hay que decir de qué sucursal es el cobro.
+    if (branchScope?.scope.multi && !branchId) {
+      setBranchError('Elegí en qué sucursal.')
+      requestAnimationFrame(() => {
+        formRef.current?.querySelector<HTMLElement>('[role="radiogroup"] button')?.focus()
+      })
+      return
+    }
     if (!preview.state.ok || missingError) {
       posting.setBanner({ tone: 'error', message: 'Revisá lo marcado en rojo.' })
       requestAnimationFrame(() => {
@@ -544,6 +590,14 @@ function CobrarForm({
       <ActionSheetHeader title={TITLE} description={DESCRIPTION} />
       <form ref={formRef} noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
         <ActionSheetBody>
+          {/* De qué sucursal es el cobro. Con una sola sucursal no se ve. */}
+          <BranchField
+            value={branchId}
+            onChange={changeBranch}
+            error={branchError ?? errorOf('branchId')}
+            disabled={posting.pending}
+          />
+
           {/* ① ¿Quién te pagó? */}
           <StepCard
             open

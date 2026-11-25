@@ -20,16 +20,17 @@ export type IncomingByDay =
 /**
  * `owingPartyIds`: los que deben y NO son una billetera (lo de Mercado Pago ya
  * está en la app: no «llega» ningún día). Lanza si una lectura falla (se
- * envuelve con `settleQuery`).
+ * envuelve con `settleQuery`). Con `branchId`, las partidas de esa sucursal.
  */
 export async function getIncomingByDay(
   tenantId: string,
   owingPartyIds: readonly string[],
+  branchId: string | null = null,
 ): Promise<IncomingByDay> {
   const ids = [...new Set(owingPartyIds)]
   if (ids.length > INCOMING_MAX_PARTIES) return { kind: 'too_many' }
   const lists = await Promise.all(
-    ids.map((partyId) => listOpenItems(tenantId, { partyId, side: 'debt' })),
+    ids.map((partyId) => listOpenItems(tenantId, { partyId, side: 'debt', branchId })),
   )
   return { kind: 'items', items: lists.flat() }
 }

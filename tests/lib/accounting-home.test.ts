@@ -1190,6 +1190,8 @@ describe('el mes día por día', () => {
       soldAccumCents: p(100),
       targetAccumCents: p(80),
       path: null,
+      closes: 1,
+      missingCloses: 0,
     })
     // El 7 falta: sin importe, y la línea de lo vendido ya se cortó en el 6.
     expect(view.days[6]).toMatchObject({

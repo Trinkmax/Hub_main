@@ -91,8 +91,13 @@ export default async function ClientePage({
   const { tenantSlug, id } = await params
   const sp = await searchParams
   const base = `/${tenantSlug}/administracion`
-  const { access, canWrite } = await requireAdminPage(tenantSlug, `${base}/ventas/clientes/${id}`)
+  const { access, canWrite, branch } = await requireAdminPage(
+    tenantSlug,
+    `${base}/ventas/clientes/${id}`,
+  )
   const tenantId = access.tenant.id
+  // Lo que le debe a la sucursal que se mira (en «Todas», a todas).
+  const branchId = branch.id
   const today = todayInCordoba()
 
   const party = await getParty(tenantId, id)
@@ -106,7 +111,7 @@ export default async function ClientePage({
   const after = firstParam(sp.despues)
   const isWalletKind = party.kind === 'payment_wallet'
   const [position, statement, treasuries, methods] = await Promise.all([
-    settleQuery(getPartyPosition(tenantId, { partyId: party.id, group: 'receivables' })),
+    settleQuery(getPartyPosition(tenantId, { partyId: party.id, group: 'receivables', branchId })),
     view === 'cuenta' && range.ok
       ? settleQuery(
           getPartyStatement(tenantId, {
@@ -114,6 +119,7 @@ export default async function ClientePage({
             from: range.from,
             to: range.to,
             after,
+            branchId,
           }),
         )
       : null,
