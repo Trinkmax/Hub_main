@@ -68,7 +68,7 @@ nunca se suma entre sucursales (no comparten sillas); en una sucursal sin planta
 | Estadísticas, Resumen, Clientes («vinieron a»), reseñas, audiencias | sí | 2 |
 | Compras (conteos, pedidos, zonas, stock deseado) | sí (catálogo y proveedores del bar) | 3 |
 | Administración: compras y pagos, gastos fijos, cajas, comprobantes («Cambiar de sucursal») | sí, un solo libro (migración `20261123160922_acc_sucursales`; ver docs/features/administracion-simple.md › Por sucursal) | 3a, en main |
-| Administración: cierre del día, ventas, Proyección y objetivos, Resumen | sí, un solo libro | 3b |
+| Administración: cierre del día, ventas, Proyección y objetivos, plan de pagos, Resumen | sí, un solo libro (migración `20261126183104_acc_sucursales_ventas`; ver docs/features/administracion-simple.md › Por sucursal, segunda parte) | 3b |
 | Administración: sueldos, accesos | sí (los lleva la sesión de las revisiones del 22/11) | — |
 | Carta, club, Mensajería, páginas, tareas, configuración | del bar | — |
 

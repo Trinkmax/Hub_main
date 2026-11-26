@@ -137,7 +137,8 @@ Pedido: Piojo pagó un gasto fijo con el Cerro elegido y quedó pagado también 
 
 - **Por sucursal** (la píldora de arriba filtra): Compras y pagos, Gastos fijos (con su fila de sueldos), Caja y la
   ficha de cada comprobante. Siguen «Todo el bar» hasta la entrega siguiente: Resumen, Ventas, Sueldos,
-  Contabilidad y Ajustes (salvo la sucursal de cada caja).
+  Contabilidad y Ajustes (salvo la sucursal de cada caja). Ventas y el Resumen pasaron a ser por sucursal en la
+  segunda parte (abajo).
 - **Base** (`20261123160922_acc_sucursales`): `branch_id` en `acc_documents` (vacía = de todo el bar: IVA, ejercicio,
   asientos manuales), `acc_treasury_accounts` (vacía = de todo el bar: Mercado Pago, bancos, tarjetas),
   `acc_recurring_expenses`, `acc_employees`, `acc_sales_targets`, `acc_payment_budgets`. Lo histórico quedó en la
@@ -155,6 +156,42 @@ Pedido: Piojo pagó un gasto fijo con el Cerro elegido y quedó pagado también 
 «Caja Cerro»; al cargar el pago queda PAGADO en el Cerro y el «Alquiler del local» de Alta Córdoba sigue vencido
 (comprobante #158, sucursal Cerro). Caja en el Cerro muestra «Caja Cerro» y las cuentas de todo el bar, no la caja
 de Alta Córdoba. «Nuevo gasto» en «Todas» pide la sucursal.
+
+## Por sucursal, segunda parte (25/11/2026)
+
+Lo que faltaba antes de que abra el Cerro: el cierre del día, Ventas y el Resumen.
+
+- **Por sucursal**: Ventas entera (cierre del día, planilla del mes, Proyección y objetivos, «lo que entró», neto por
+  medio, facturado, facturas de venta, cobros y cuentas a cobrar), el plan de pagos de la semana (Compras › semana) y
+  el Resumen de Administración. Siguen de todo el bar: Sueldos, Contabilidad (también el cierre de mes, que detalla
+  por sucursal los cierres del día que faltan), Ajustes y la guía.
+- **Un cierre del día por sucursal** (por día y turno). El medio «Efectivo» apunta a una caja en efectivo (en HUB,
+  «Caja Efectivo», de Alta Córdoba): en el cierre de otra sucursal el efectivo va a la caja en efectivo de ESA
+  sucursal. Si no tiene, el renglón del efectivo se apaga y lleva a Ajustes › Cajas. La precarga del punto de venta y
+  los últimos números facturados son de la sucursal del cierre. En «Todas», la pantalla del cierre pide primero la
+  sucursal.
+- **Objetivos, «lo que entró» y plan de pagos**: cada sucursal carga lo suyo (también su parte de Mercado Pago y del
+  banco, que son de todo el bar). En «Todas» se suman y los objetivos no se editan (son una suma).
+- **Desde cuándo debe cierres una sucursal**: desde su fecha de apertura (`branches.opened_on`); si no tiene, la
+  principal desde el arranque de los libros y otra sucursal desde su primer cierre. Antes, Ventas y el Resumen no le
+  reclaman nada.
+- **Base** (migración `20261126183104_acc_sucursales_ventas`, aplicada el 26/11): `acc_daily_cash_counts.branch_id`; la sucursal en la clave de
+  `acc_sales_targets`, `acc_payment_budgets` y del cierre del día (`adoc_close_day_uq`, `daily_close_exists`);
+  `acc_validate_line` acepta la caja en efectivo de otra sucursal en lugar de la del medio (la guarda
+  `treasury_other_branch` asegura que sea la del cierre); `p_branch_id` en `acc_save_daily_cash`,
+  `acc_save_sales_targets`, `acc_save_payment_budget`, `acc_report_sales_projection` (+ `closes_due`),
+  `acc_report_sales_summary`, `acc_report_net_by_method`, `acc_sales_range_defaults` y `acc_report_summary`;
+  `acc_branch_close_starts` (desde cuándo debe cierres cada una); el checklist del cierre de mes suma `branches` a
+  los cierres que faltan.
+- **Tex** lee y prepara ventas, cierres y el Resumen en la sucursal elegida; en «Todas» pregunta cuál.
+- Prueba de integración: `tests/rls/acc-branches-ventas.test.ts`.
+- **Ensayo contra la base real** (26/11, en una transacción que se deshace sola): los 25 informes de HUB y del bar de
+  ejemplo dan igual en «Todas» con la sucursal vacía; cada función queda con una sola firma y ninguna la puede llamar
+  `anon`. En el bar de ejemplo: un cierre del Cerro el 03/11 entra (Alta Córdoba ya tenía el suyo) y un segundo se
+  frena (`daily_close_exists`); el efectivo en la caja de la otra sucursal se frena para los dos lados
+  (`treasury_other_branch`); objetivos, plan de la semana y «lo que entró» quedan por sucursal y «Todas» suma; el
+  Cerro debe cierres recién desde su primer cierre. Ojo: el Resumen muestra hasta 8 avisos; en el bar de ejemplo, en
+  «Todas», los llenan los pagos vencidos y el de cierres no entra (igual que antes de la migración).
 
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 
