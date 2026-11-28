@@ -4,8 +4,11 @@ import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useRef, useState } from 'react'
 import { createClient, realtimeAuthReady, syncRealtimeAuth } from '@/lib/supabase/browser'
 
-/** Qué se movió: el salón, la cocina, la carta, la plata (un cobro, la caja) o un pedido de permiso. */
-export type PokeWhat = 'floor' | 'kitchen' | 'menu' | 'cash' | 'approvals'
+/**
+ * Qué se movió: el salón, la cocina, la carta, la plata (un cobro, la caja), un pedido de permiso o la
+ * factura de un cobro (facturación del salón con ARCA: solo le importa a la cuenta y a la caja).
+ */
+export type PokeWhat = 'floor' | 'kitchen' | 'menu' | 'cash' | 'approvals' | 'invoice'
 export type LiveStatus = 'connecting' | 'live' | 'offline'
 
 /**

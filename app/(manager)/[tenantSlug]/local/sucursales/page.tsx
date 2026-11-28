@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { AdmHeader, AdmPage } from '@/components/administracion/kit/adm-page'
 import { PanelError } from '@/components/administracion/kit/panel-states'
+import { InvoicingPanel } from '@/components/pos/invoicing/invoicing-panel'
 import { getAppUrl } from '@/lib/app-url'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import { actsAsPlatformAdmin } from '@/lib/platform/is-admin'
@@ -9,6 +10,8 @@ import { POS_SETUP_ROLES } from '@/lib/pos/branches/authorize'
 import { kitchenScreenUrl } from '@/lib/pos/branches/links'
 import { getBranchBoard } from '@/lib/pos/branches/queries'
 import type { BranchBoardSnapshot } from '@/lib/pos/branches/types'
+import { invoicingPreviewHtml } from '@/lib/pos/invoice/preview'
+import { getInvoicingSetup, type InvoicingSetup } from '@/lib/pos/invoice/setup'
 import { renderQrSvg } from '@/lib/qr'
 import {
   RoleRequiredError,
@@ -80,15 +83,43 @@ export default async function SucursalesPage({
     }),
   )
 
+  // La factura electrónica (en los ajustes): qué falta para facturar solo y cómo sale el tique.
+  const view = pos && query.ver === 'ajustes' ? 'ajustes' : 'sucursales'
+  let invoicing: React.ReactNode = null
+  if (view === 'ajustes') {
+    let setup: InvoicingSetup | null = null
+    try {
+      setup = await getInvoicingSetup(access)
+    } catch {
+      setup = null
+    }
+    if (setup) {
+      invoicing = (
+        <InvoicingPanel
+          slug={tenantSlug}
+          setup={setup}
+          previewHtml={invoicingPreviewHtml(setup, {
+            tradeName: access.tenant.name,
+            logoUrl: access.tenant.logo_url
+              ? new URL(access.tenant.logo_url, origin).toString()
+              : null,
+            timeZone: access.tenant.timezone || 'America/Argentina/Cordoba',
+          })}
+        />
+      )
+    }
+  }
+
   return (
     <SucursalesBoard
       tenantSlug={tenantSlug}
       snapshot={snapshot}
       selectedSlug={typeof query.sucursal === 'string' ? query.sucursal : null}
-      view={pos && query.ver === 'ajustes' ? 'ajustes' : 'sucursales'}
+      view={view}
       pos={pos}
       timeZone={access.tenant.timezone || 'America/Argentina/Cordoba'}
       tele={tele}
+      invoicing={invoicing}
     />
   )
 }

@@ -144,6 +144,8 @@ export async function getIntegrationsStatus(tenantId: string): Promise<Integrati
       // Solo producción: las de prueba (homologación) quedan «authorized» para siempre porque
       // nunca van a los libros (aavo_homo_no_books); no son algo para atender.
       .eq('environment', 'produccion')
+      // Las del salón se cierran solas (`origin = 'pos'`): no son algo para atender acá.
+      .eq('origin', 'admin')
       .in('status', ['needs_reconcile', 'authorized']),
     supabase
       .from('acc_mp_connections')

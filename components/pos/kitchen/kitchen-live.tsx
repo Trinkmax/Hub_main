@@ -180,7 +180,7 @@ export function KitchenLive({
   const reloadSoon = useDebouncedRefresh(reload, POKE_DEBOUNCE_MS)
   // La carta no cambia la cola; todo lo demás (una tanda que sale, un renglón servido o anulado) sí.
   const live = usePosPoke(branchId, (what) => {
-    if (what !== 'menu') reloadSoon()
+    if (what !== 'menu' && what !== 'invoice') reloadSoon()
   })
   useVisibleInterval(reload, POLL_MS)
   // Al entrar, leer YA (la página puede venir de la copia que guarda el navegador).

@@ -168,6 +168,7 @@ const orEmpty = (value: string | null) => value ?? ''
  * No hay botón de guardar: cada cambio se guarda solo y el aviso trae su «Deshacer».
  */
 export function SettingsPane({
+  invoicing = null,
   settings,
   borrowed,
   multiBranch,
@@ -176,6 +177,8 @@ export function SettingsPane({
   onChange,
   onClearError,
 }: {
+  /** El panel de la factura electrónica (va después de «Cobrar»). */
+  invoicing?: ReactNode
   /** Los ajustes como se ven ahora (lo leído más lo que se está guardando). */
   settings: PosSettings
   borrowed: Borrowed
@@ -349,6 +352,8 @@ export function SettingsPane({
           </SettingRow>
         </div>
       </Panel>
+
+      {invoicing}
 
       <Panel
         id={settingsAnchor('permisos')}

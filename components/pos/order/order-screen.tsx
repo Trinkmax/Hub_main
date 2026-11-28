@@ -195,6 +195,7 @@ export function OrderScreen({
   const reloadMenuSoon = useDebouncedRefresh(() => void reloadMenu(), 250)
 
   const live = usePosPoke(branchId, (what, pokedSession) => {
+    if (what === 'invoice') return
     if (what === 'menu') {
       reloadMenuSoon()
       return

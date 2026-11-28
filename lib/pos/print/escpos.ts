@@ -18,6 +18,7 @@
  *     alguna impresora no la tiene, `codepage: 'ascii'` las saca («Clásica» → «Clasica»).
  */
 import type { PaperWidth, PrintDoc, PrintJob, PrintLine, TextSize } from './doc'
+import { qrRaster } from './qr'
 
 /** Un dibujo de un bit por punto, como lo imprime la cabeza térmica: filas de bytes, el bit alto a la izquierda. */
 export type Raster = {
@@ -431,6 +432,17 @@ function lineBytes(ctx: Ctx, line: PrintLine) {
       const label = `${line.label}: `
       feed(ctx.out, 2)
       return text(ctx, `${label}${'_'.repeat(Math.max(4, columns - Array.from(label).length))}`)
+    }
+    case 'qr': {
+      // Un QR que no se puede armar (demasiado largo) no frena el tique: el CAE va escrito igual.
+      let raster: Raster | null = null
+      try {
+        raster = qrRaster(line.data, Math.min(DOTS[ctx.paper], 240))
+      } catch {
+        raster = null
+      }
+      if (raster) image(ctx.out, raster)
+      return
     }
   }
 }

@@ -349,6 +349,9 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   que se ve punteado en la cuenta sin cambiar el total.
 - La pantalla sigue `can` (lo que la base dice que puede cada uno) y el momento de la cuenta
   (`lib/pos/pay/mode.ts`): cobrando, caja cerrada, cubierta por la seña, cobrada de más, cobrada.
+- **Factura electrónica (28/11/2026):** en una sucursal que factura sola con ARCA, «Facturar» pasa a «Factura B
+  · Consumidor final» con «¿Factura A?» al lado, y cada cobro con factura sale solo con CAE por la comandera
+  de la barra; la cuenta muestra en qué anda cada factura. Ver `docs/features/pos-facturacion.md`.
 
 ## La bandeja de pedidos
 

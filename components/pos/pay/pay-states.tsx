@@ -150,8 +150,11 @@ export function ClosedState({
   lastPayment,
   timeZone,
   mapHref,
+  invoices,
 }: {
   bill: Bill
+  /** Las facturas de la mesa (si la sucursal factura sola con ARCA). */
+  invoices?: React.ReactNode
   /** Los puntos que sumó el socio (los trae el cobro que cerró, o la cuenta ya cerrada). */
   awarded: PointsAwarded | null
   /** El cobro que cerró la mesa recién: si hubo vuelto, se sigue viendo. */
@@ -181,6 +184,7 @@ export function ClosedState({
           <b>{money(change)}</b>
         </p>
       ) : null}
+      {invoices ?? null}
       {awarded ? (
         awarded.failed ? (
           <p className="pay-alert" role="status">

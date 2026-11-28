@@ -40,6 +40,16 @@ import {
   type PointsAwarded,
 } from '@/lib/pos/cash/types'
 import { freshKey, keepFreshest } from '@/lib/pos/freshest'
+import {
+  FINAL_CONSUMER,
+  type InvoiceReceiver,
+  invoiceOfPayment,
+  isAnonymous,
+  NO_INVOICING,
+  type PosInvoice,
+  receiverPayload,
+  type SessionInvoices,
+} from '@/lib/pos/invoice/model'
 import { clockAt } from '@/lib/pos/order/clock'
 import {
   type ChargeInput,
@@ -59,6 +69,7 @@ import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
 import { BillPaper } from './bill-paper'
 import { Falta } from './falta'
+import { InvoiceCard, InvoiceChip, ReceiverSheet } from './invoice-bits'
 import {
   BillLineSheet,
   CompSheet,
@@ -160,6 +171,17 @@ export function PayScreen({
   const [approvalsTick, setApprovalsTick] = useState(0)
   const [alive, setAlive] = useState(false)
   const [unsentOrder, setUnsentOrder] = useState({ outbox: 0, draft: 0 })
+  // La factura de cada cobro (si la sucursal factura sola con ARCA).
+  const [invoices, setInvoices] = useState<SessionInvoices>(NO_INVOICING)
+  /** A nombre de quién va la factura del próximo cobro. */
+  const [receiver, setReceiver] = useState<InvoiceReceiver>(FINAL_CONSUMER)
+  /** La hoja «¿A nombre de quién?»: para el próximo cobro o para uno ya hecho. */
+  const [whoFor, setWhoFor] = useState<
+    | { kind: 'charge' }
+    | { kind: 'payment'; paymentId: string; current: InvoiceReceiver; authorized: boolean }
+    | null
+  >(null)
+  const [invoiceBusy, setInvoiceBusy] = useState<{ id: string; what: string } | null>(null)
 
   /** La última cuenta que llegó: para comparar con la que sigue sin esperar a que se dibuje. */
   const billRef = useRef(start)
@@ -231,6 +253,18 @@ export function PayScreen({
   }, [actions, land])
   // No pierde un aviso que llega durante una lectura y nunca lee de más (ver `lib/pos/live-reload.ts`).
   const { poke, now: reload } = useLiveReload(read)
+
+  const invoiceApi = actions.invoices
+  const readInvoices = useCallback(async () => {
+    if (!invoiceApi) return
+    const result = await attempt(() => invoiceApi.read())
+    if (result.ok) setInvoices(result.data)
+  }, [invoiceApi])
+  const { poke: pokeInvoices, now: reloadInvoices } = useLiveReload(readInvoices)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: una vez, al entrar a la cuenta
+  useEffect(() => {
+    void reloadInvoices()
+  }, [freshBill])
   // Al entrar, leer YA: la página puede venir de la copia que guarda el navegador, con un total viejo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: una vez, al entrar a la cuenta
   useEffect(() => {
@@ -243,12 +277,30 @@ export function PayScreen({
       setApprovalsTick((n) => n + 1)
     }
     if (what === 'menu') return
+    if (what === 'invoice') {
+      if (pokedSession === sessionId || pokedSession === null) pokeInvoices()
+      return
+    }
     // De esta mesa (un cobro, una baja, un descuento), o de toda la sucursal (se abrió la caja,
     // volvió el canal): la cuenta se vuelve a leer.
-    if (pokedSession === sessionId || pokedSession === null) poke()
+    if (pokedSession === sessionId || pokedSession === null) {
+      poke()
+      pokeInvoices()
+    }
   })
   // Red de seguridad: si un aviso en vivo se pierde, igual se pone al día.
   useVisibleInterval(reload, safetyNetMs(live))
+  // Mientras una factura se está haciendo (o todavía no salió por la comandera), se mira cada 3 segundos.
+  const invoiceMoving = invoices.items.some(
+    (item) =>
+      item.status === 'pending' ||
+      item.status === 'emitting' ||
+      (item.status === 'authorized' &&
+        item.print_wanted &&
+        !item.printed_at &&
+        item.credited_by_id === null),
+  )
+  useVisibleInterval(reloadInvoices, invoiceMoving ? 3_000 : safetyNetMs(live))
 
   const online = useOnline()
   const offline = !online || live === 'offline'
@@ -356,6 +408,7 @@ export function PayScreen({
     setTip({ kind: 'none' })
     setInvoice(null)
     setReference('')
+    setReceiver(FINAL_CONSUMER)
   }
 
   const chooseMethod = (next: PayMethod) => {
@@ -400,10 +453,12 @@ export function PayScreen({
     }
     land(next)
     // En la compu que lo tiene prendido, cada cobro saca su tique (un reintento que ya había
-    // entrado no lo repite).
-    if (!data.duplicate && readPrinter(next.session.branch_id).receiptOnCharge) {
+    // entrado no lo repite). Si el cobro se factura solo, el papel es la factura (sale por la barra).
+    const invoiced = invoices.invoicing.enabled && data.payment.invoice
+    if (!data.duplicate && !invoiced && readPrinter(next.session.branch_id).receiptOnCharge) {
       void printReceipt(next, data.payment)
     }
+    void reloadInvoices()
 
     if (data.closed) {
       setClosedNow({ points: data.points, payment: data.payment })
@@ -456,9 +511,25 @@ export function PayScreen({
     }
   }
 
-  const confirm = () => {
+  const confirm = async () => {
     if (!charge || !charging) return
     payKey.current ??= newId()
+    // Factura A (o B con documento): la base la toma al entrar el cobro, con la misma clave.
+    if (invoiceApi && invoices.invoicing.enabled && charge.invoice && !isAnonymous(receiver)) {
+      const stored = await attempt(() =>
+        invoiceApi.remember({
+          branchId,
+          key: payKey.current as string,
+          receiver: receiverPayload(receiver),
+        }),
+      )
+      if (!stored.ok) {
+        toast.error('No se pudo guardar a nombre de quién va la factura', {
+          description: `${stored.message} No se cobró nada.`,
+        })
+        return
+      }
+    }
     void send(
       toChargeInput(sessionId, charge, {
         key: payKey.current,
@@ -690,6 +761,123 @@ export function PayScreen({
     }
   }
 
+  // ── La factura de cada cobro ──
+  const invoicesOf = (paymentId: string) => invoiceOfPayment(invoices.items, paymentId)
+
+  const printLocally = async (doc: Parameters<typeof printJob>[0]['docs'][number]) => {
+    try {
+      await printJob({ paper: readPrinter(branchId).paper, docs: [doc] })
+    } catch {
+      toast.error('No se pudo imprimir la factura', {
+        description: 'Fijate que la impresora esté prendida y con papel.',
+      })
+    }
+  }
+
+  /** Reimprimir por la comandera de la barra; si no se pudo mandar, por la impresora de esta compu. */
+  const printInvoiceNow = async (invoice: PosInvoice) => {
+    if (!invoiceApi || invoiceBusy) return
+    setInvoiceBusy({ id: invoice.id, what: 'print' })
+    const result = await attempt(() => invoiceApi.print(invoice.id))
+    setInvoiceBusy(null)
+    if (!result.ok) {
+      toast.error(result.message)
+      return
+    }
+    if (result.data.sent) toast.success('Factura mandada a la comandera de la barra')
+    else await printLocally(result.data.doc)
+    void reloadInvoices()
+  }
+
+  const printInvoiceHere = async (invoice: PosInvoice) => {
+    if (!invoiceApi) return
+    const result = await attempt(() => invoiceApi.doc(invoice.id))
+    if (!result.ok) {
+      toast.error(result.message)
+      return
+    }
+    await printLocally(result.data.doc)
+  }
+
+  const retryInvoice = async (invoice: PosInvoice) => {
+    if (!invoiceApi || invoiceBusy) return
+    setInvoiceBusy({ id: invoice.id, what: 'retry' })
+    const result = await attempt(() => invoiceApi.retry(invoice.id))
+    setInvoiceBusy(null)
+    if (!result.ok) toast.error(result.message)
+    else toast('Se vuelve a pedir a ARCA')
+    void reloadInvoices()
+  }
+
+  const invoiceCard = (paymentId: string) => {
+    const { invoice, credit } = invoicesOf(paymentId)
+    if (!invoice) return null
+    return (
+      <InvoiceCard
+        key={invoice.id}
+        invoice={invoice}
+        credit={credit}
+        nowMs={now}
+        actions={{
+          onPrint: (item) => void printInvoiceNow(item),
+          onPrintHere: (item) => void printInvoiceHere(item),
+          onRetry: (item) => void retryInvoice(item),
+          onReceiver: (item) =>
+            setWhoFor({
+              kind: 'payment',
+              paymentId: item.payment_id,
+              current: item.receiver,
+              authorized: item.status === 'authorized',
+            }),
+          busy: invoiceBusy?.id === invoice.id ? invoiceBusy.what : null,
+        }}
+      />
+    )
+  }
+
+  const lookupCuit = useCallback(
+    async (cuit: string) => {
+      if (!invoiceApi) {
+        return { ok: false as const, code: 'error', message: 'No se puede buscar acá.' }
+      }
+      const result = await attempt(() => invoiceApi.lookup(cuit))
+      return result.ok
+        ? result.data.lookup
+        : { ok: false as const, code: result.code, message: result.message }
+    },
+    [invoiceApi],
+  )
+
+  /** «¿A nombre de quién?»: para el próximo cobro se recuerda; para uno hecho, se rehace la factura. */
+  const confirmReceiver = async (next: InvoiceReceiver): Promise<string | null> => {
+    if (!whoFor) return null
+    if (whoFor.kind === 'charge') {
+      setReceiver(next)
+      // Pedir a nombre de alguien es pedir factura.
+      if (charge && !charge.invoice) setInvoice(true)
+      setWhoFor(null)
+      return null
+    }
+    if (!invoiceApi) return 'No disponible.'
+    const result = await attempt(() =>
+      invoiceApi.change({ branchId, paymentId: whoFor.paymentId, receiver: receiverPayload(next) }),
+    )
+    if (!result.ok) return result.message
+    toast.success(
+      whoFor.authorized
+        ? 'Listo: la anterior se anula sola y sale la nueva'
+        : 'Listo: la factura sale con esos datos',
+    )
+    setWhoFor(null)
+    void reloadInvoices()
+    return null
+  }
+
+  const livePayments = bill.payments.filter((payment) => payment.status === 'ok')
+  const closedInvoices = livePayments.some((payment) => invoicesOf(payment.id).invoice !== null) ? (
+    <div className="inv-list">{livePayments.map((payment) => invoiceCard(payment.id))}</div>
+  ) : null
+
   return (
     <div
       className="pay"
@@ -787,6 +975,10 @@ export function PayScreen({
                 onLine={(group) => setSheet({ kind: 'line', group })}
                 onDiscount={(discount) => setSheet({ kind: 'discount-info', discount })}
                 onPayment={(payment) => setSheet({ kind: 'payment', payment })}
+                invoiceChip={(paymentId) => {
+                  const { invoice, credit } = invoicesOf(paymentId)
+                  return invoice ? <InvoiceChip invoice={invoice} credit={credit} /> : null
+                }}
               />
 
               {canPrint || (open && (canDiscount || canUnrequest || canKeepGoing)) ? (
@@ -885,9 +1077,13 @@ export function PayScreen({
               onTender={setTender}
               onTip={changeTip}
               onInvoice={setInvoice}
+              invoicing={invoices.invoicing.enabled}
+              receiver={receiver}
+              onWho={() => setWhoFor({ kind: 'charge' })}
+              renderInvoice={invoiceCard}
               onReference={setReference}
               onShift={setShiftId}
-              onConfirm={confirm}
+              onConfirm={() => void confirm()}
               onRetry={() => unsent && void send(unsent.input)}
               onGiveUp={() => void giveUp()}
               onReceiptDone={() => setReceipt(null)}
@@ -923,6 +1119,7 @@ export function PayScreen({
               lastPayment={closedNow?.payment ?? null}
               timeZone={timeZone}
               mapHref={mapHref}
+              invoices={closedInvoices}
             />
           ) : (
             <GoneState mapHref={mapHref} />
@@ -960,6 +1157,20 @@ export function PayScreen({
         onClose={() => setSheet(null)}
         onVoid={voidPayment}
         onPrint={(payment) => void printReceipt(bill, payment)}
+        invoiceSlot={sheet?.kind === 'payment' ? invoiceCard(sheet.payment.id) : null}
+      />
+      <ReceiverSheet
+        open={whoFor !== null}
+        initial={whoFor?.kind === 'payment' ? whoFor.current : receiver}
+        title={whoFor?.kind === 'payment' ? '¿A nombre de quién va esta factura?' : undefined}
+        note={
+          whoFor?.kind === 'payment' && whoFor.authorized
+            ? 'La que ya salió se anula sola con una nota de crédito y sale la nueva.'
+            : null
+        }
+        onClose={() => setWhoFor(null)}
+        onConfirm={confirmReceiver}
+        onLookup={lookupCuit}
       />
       {/* Lo que haya quedado sin enviar (de esta mesa o de otra) sale desde acá también. */}
       <PosOutboxRunner slug={slug} />

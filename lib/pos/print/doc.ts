@@ -62,6 +62,11 @@ export type PrintLine =
   | { kind: 'space'; lines?: number }
   /** Un casillero para escribir a mano (firma, contado). */
   | { kind: 'blank'; label: string }
+  /**
+   * Un código QR (el de ARCA en la factura: obligatorio, RG 4892). `data` es lo que codifica (una dirección);
+   * se dibuja como imagen, centrado, de unos 3,5 cm.
+   */
+  | { kind: 'qr'; data: string }
 
 export type PrintDoc = {
   /** Para el título de la ventana y el nombre del trabajo en la cola de impresión. */
@@ -255,6 +260,13 @@ export function parsePrintDoc(raw: unknown): PrintDoc | null {
         const label = str(line.label, 60)
         if (label === null) return null
         lines.push({ kind: 'blank', label })
+        break
+      }
+      case 'qr': {
+        // Solo direcciones: un QR de un tique nunca lleva otra cosa (y así no se imprime cualquier texto).
+        const data = str(line.data, 1200)
+        if (data === null || !/^https:\/\/[^\s]+$/.test(data)) return null
+        lines.push({ kind: 'qr', data })
         break
       }
       default:

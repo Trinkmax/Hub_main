@@ -257,12 +257,27 @@ export function parseVoucherRow(raw: unknown): ArcaVoucherRow | null {
 const RESERVE = 'acc_arca_voucher_reserve'
 const UPDATE = 'acc_arca_voucher_update'
 
+/** Lo que guarda un comprobante del salón (`lib/pos/invoice/worker.ts`): de qué cobro es. */
+export type ArcaPosForm = {
+  readonly v: 1
+  readonly kind: 'pos'
+  readonly posInvoiceId: string
+  readonly paymentId: string
+  /** Lo que dice la factura que se vendió («Consumo · Mesa 12»). */
+  readonly detail: string
+}
+
 /** Lo que se guarda al reservar (lista blanca de `acc_arca_voucher_reserve`). */
 export type ReservePayload = {
-  readonly form: ArcaStoredForm
+  readonly form: ArcaStoredForm | ArcaPosForm
   readonly total_cents: number
   readonly issue_date: IsoDate
   readonly related_voucher_id: string | null
+  /**
+   * Solo el servidor (la facturación del salón, migración `pos_facturacion`): la factura del salón que pide
+   * este comprobante. La base reserva solo para esa factura, con su punto de venta, tipo y monto.
+   */
+  readonly pos_invoice_id?: string
 }
 
 export type ReserveResult =

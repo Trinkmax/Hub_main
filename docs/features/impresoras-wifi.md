@@ -89,6 +89,17 @@ tique. Si no se pudo mandar, sale por la impresora de la compu, como antes.
 - Si el programa no está andando, la cuenta no sale y la pantalla igual dice «mandada»: todavía no hay
   confirmación de vuelta.
 
+## La factura por la comandera de la barra (28/11)
+
+Pedido de Nacho: «que la factura se pueda imprimir desde la comandera 2 que está en la barra, en conjunto con
+la cuenta». Cuando ARCA autoriza una factura del salón, el servidor manda el tique (factura con el detalle de la
+cuenta, CAE y QR) por el mismo canal, evento `print` con `kind: 'invoice'`; el programa lo pone en la fila de
+la impresora de la cuenta (la de la barra) y, cuando salió, **avisa de vuelta** (`pos_invoice_mark_printed`):
+la cuenta del salón pasa a «Salió por Barra». Si el aviso en vivo no llegó o el programa estaba apagado, lo
+encuentra en su fila (`pos_invoice_print_queue`, cada vez que lee la cocina) y no la imprime dos veces (la
+misma clave por los dos caminos). «Reimprimir» manda otra clave. El QR va como dibujo, de 3 puntos por módulo.
+Detalle en `docs/features/pos-facturacion.md`. **Hay que bajar de nuevo el programa en la compu de la barra.**
+
 ## El tique
 
 Lo justo para que el mozo sepa de qué mesa es (`comandaDoc`, el mismo para WiFi y para el navegador):
