@@ -12,7 +12,7 @@ const FULL_BLEED = /^\/[^/]+\/salon\/(mapa|mesa|caja)(\/|$)/
 /** El mapa, la mesa y la caja traen su propia barra de arriba (una sola, con la sucursal, los sectores o la mesa). */
 export const OWN_TOPBAR = /^\/[^/]+\/salon\/(mapa|mesa|caja)(\/|$)/
 /** La tele de cocina no lleva nada alrededor: ni barra de arriba ni pestañas. */
-export const BARE = /^\/[^/]+\/salon\/tele(\/|$)/
+export const BARE = /^\/[^/]+\/salon\/(tele|plano)(\/|$)/
 /**
  * La mesa es una pantalla de un solo trabajo: se llega desde el mapa y se vuelve con la flecha. Sin las
  * pestañas, la acción principal (enviar, servir, cobrar) queda al borde del pulgar y las tandas ganan lugar.

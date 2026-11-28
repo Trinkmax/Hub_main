@@ -38,6 +38,7 @@ import {
   type Payment,
   type PayResult,
   type PointsAwarded,
+  type ReplacedDiscount,
 } from '@/lib/pos/cash/types'
 import { freshKey, keepFreshest } from '@/lib/pos/freshest'
 import {
@@ -52,6 +53,7 @@ import {
 } from '@/lib/pos/invoice/model'
 import { clockAt } from '@/lib/pos/order/clock'
 import {
+  bpLabel,
   type ChargeInput,
   composeCharge,
   payFailureKind,
@@ -167,6 +169,7 @@ export function PayScreen({
     payment: Payment | null
   } | null>(null)
   const [closing, setClosing] = useState(false)
+  const [releasing, setReleasing] = useState(false)
   const [sheet, setSheet] = useState<OpenSheet>(null)
   const [approvalsTick, setApprovalsTick] = useState(0)
   const [alive, setAlive] = useState(false)
@@ -590,11 +593,40 @@ export function PayScreen({
     void reload()
   }
 
+  // Una mesa abierta sin consumo se libera desde la cuenta (28/11: «el cajero no podía cerrar la mesa»).
+  const releaseEmpty = async () => {
+    if (releasing) return
+    setReleasing(true)
+    const result = await attempt(() => actions.releaseTable())
+    setReleasing(false)
+    if (!result.ok) {
+      toast.error(result.message)
+      void reload()
+      return
+    }
+    toast.success(`${title} quedó libre`)
+    router.push(mapHref)
+  }
+
   // ── Descuentos, bajas y anulaciones ──
   const undoDiscount = async (discountId: string) => {
     const result = await attempt(() => actions.removeDiscount(discountId))
     if (!result.ok) toast.error(result.message)
     else toast('Descuento quitado')
+    void reload()
+  }
+
+  // Deshacer un cambio de descuento: vuelve a poner el que estaba (y ese reemplaza al nuevo).
+  const restoreDiscount = async (before: ReplacedDiscount) => {
+    const result = await attempt(() =>
+      actions.addDiscount(
+        before.kind === 'percent'
+          ? { sessionId, kind: 'percent', percent: before.value / 100, reason: before.reason }
+          : { sessionId, kind: 'amount', amountCents: before.value, reason: before.reason },
+      ),
+    )
+    if (!result.ok) toast.error(result.message)
+    else toast('Volvió el descuento de antes')
     void reload()
   }
 
@@ -604,11 +636,26 @@ export function PayScreen({
     land({ ...billRef.current, bill: result.data.bill })
     await reload()
     const discountId = result.data.discount_id
+    if (result.data.same) {
+      toast('La mesa ya tenía ese descuento', { description: 'Los descuentos no se suman.' })
+      return null
+    }
     if (result.data.applied) {
-      toast.success('Descuento aplicado', {
-        action: discountId
-          ? { label: 'Deshacer', onClick: () => void undoDiscount(discountId) }
-          : undefined,
+      // Un descuento por mesa (28/11/2026): si había otro, este lo reemplazó.
+      const replaced = result.data.replaced ?? []
+      const before = replaced.length === 1 ? (replaced[0] ?? null) : null
+      const label = (item: ReplacedDiscount) =>
+        item.kind === 'percent' ? bpLabel(item.value) : money(item.value)
+      toast.success(replaced.length > 0 ? 'Descuento cambiado' : 'Descuento aplicado', {
+        description:
+          replaced.length > 0
+            ? `Reemplazó ${replaced.map(label).join(' + ')}: los descuentos no se suman.`
+            : undefined,
+        action: before
+          ? { label: 'Deshacer', onClick: () => void restoreDiscount(before) }
+          : discountId && replaced.length === 0
+            ? { label: 'Deshacer', onClick: () => void undoDiscount(discountId) }
+            : undefined,
       })
     } else {
       setApprovalsTick((n) => n + 1)
@@ -1100,7 +1147,11 @@ export function PayScreen({
           ) : mode.kind === 'overpaid' ? (
             <OverpaidState mode={mode} />
           ) : mode.kind === 'empty' ? (
-            <EmptyState orderHref={orderHref} />
+            <EmptyState
+              orderHref={orderHref}
+              busy={releasing}
+              onRelease={() => void releaseEmpty()}
+            />
           ) : mode.kind === 'closed' ? (
             <ClosedState
               bill={bill}

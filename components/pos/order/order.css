@@ -929,6 +929,11 @@ button.cmd-line:active {
   font-weight: 700;
   color: var(--pos-board-ink);
 }
+/* Una mesa abierta sin nada: liberarla está a la vista, no escondido en «¿Cuántos son?» (28/11/2026). */
+.cmd-empty .cmd-release {
+  margin-top: 0.75rem;
+  justify-self: stretch;
+}
 .cmd-grand {
   display: flex;
   align-items: baseline;

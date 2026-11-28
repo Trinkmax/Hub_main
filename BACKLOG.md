@@ -31,6 +31,26 @@ Hallazgos fuera del scope de la tarea en curso, anotados para retomar
   lo que convirtió un 416 de paginación en una caída total; se parchó el caso
   puntual, pero falta el boundary.
 
+## Salón después de la primera noche completa (28/11/2026) — lo que sigue
+
+Pedido de Nacho (siete puntos). En producción el 28/11: 1 (cualquier mozo atiende cualquier mesa), 3 (un solo
+descuento por mesa), 4 («Liberar» a la vista), el plano del Cerro de 102 mesas con números fijos por sector y
+la caja editando el plano desde el salón. Falta:
+
+- **2. Marca y medida en la carta para comandar.** Que cada bebida se elija por marca y medida y que el
+  producto no sea la línea («Coca, Sprite, Coca Zero», «Agua o Soda», «Sprite o Coca-Cola 1,25 Lts»): que se
+  pueda comandar una Fanta. Hace falta saber las medidas y si cada marca existe en cada medida.
+- **5. Mostrador.** Vender sin mesa desde la barra (anoche usaron las mesas del Lateral). La base ya tiene
+  `table_sessions.kind = 'quick'` y `physical_table_id` opcional; falta abrirla, mostrarla y cobrarla.
+- **6. Editar → Confirmar para la caja.** Hoy la caja edita con el mismo editor del dueño y se guarda al
+  instante. Nacho pidió un botón «Editar» y tener que confirmar: borrador local y un solo guardado.
+- **7. Números fijos como regla del editor.** El rango de cada sector va del `number_start` al siguiente;
+  el editor tendría que sugerir solo dentro del rango, avisar si un número se repite o cae en otro sector, y
+  mostrar el rango en la pestaña. En Alta Córdoba hay números repetidos (dos «3» en Planta Baja, dos «106» y
+  un «1» en Planta Alta, y un sector «Test» con otra «1»).
+- **Mesas del Cerro de la inauguración:** quedaron apagadas (ids nuevos del 27/11). Se pueden borrar con
+  `fp_delete_table` si no tienen historial que importe (tienen las cuentas cobradas de esa noche).
+
 ## Mobile del calendario de eventos — lo que queda (03/09/2026)
 
 - **`DialogContent` no tiene alto máximo.** `components/ui/dialog.tsx` centra con

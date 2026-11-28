@@ -172,6 +172,30 @@ La sección "Local" fue eliminada de `configuracion/_components/settings-nav.tsx
 
 ---
 
+## La caja también edita el plano, desde el salón (28/11/2026)
+
+Nacho, después de la primera noche con el salón completo: «Mapa editable para el cajero» y, antes de abrir
+esa noche, «que sea todo editable». Eligió que los cajeros editen YA, guardando al instante como el dueño
+(el modo «Editar → Confirmar» con borrador queda para después: `BACKLOG.md`).
+
+- **Quién:** `FLOOR_PLAN_EDIT_ROLES` (`lib/tenant/roles.ts`) = dueño y caja. Lo usan las acciones del editor
+  (`lib/floor-plan/actions.ts`, `live-actions.ts`) y el mapa (`canEditPlan`). La base lo espeja: migración
+  `20261128234046_plano_editable_caja` (políticas `fpa_*`, `fpe_*`, `pt_*` y las funciones `fp_create_table`,
+  `fp_delete_area`, `fp_delete_table`, `fp_merge_tables`, `fp_set_table_active`).
+- **Dónde:** `/[bar]/salon/plano` (la caja no entra al panel). Es el mismo `FloorPlanEditor` que el panel, a
+  pantalla completa (ruta `BARE` del salón: sin barra de arriba ni pestañas) con una barra fina «Volver al
+  salón · Editando el plano». Elegir otra sucursal se queda en el salón (`branchHref`), y solo muestra las
+  sucursales de la persona.
+- **Entrada:** «Editar plano» en la barra del mapa (dueño y caja, en la compu y en tablets; en el celular no se
+  muestra: la barra ya va justa y un plano no se edita en un teléfono). «Cambiar los tiempos» de la leyenda
+  sigue siendo solo del dueño (lleva al panel).
+
+**El plano del Cerro volvió al de 102 mesas el 28/11 a las 20:25** (con el «sí» de Nacho), con números fijos
+por sector: Entrada 1–8, Salón 10–27, Barra 30–48, Patio 50–73, Lateral 80–86, Terraza 90–102, Bajo terraza
+110–117, Cava 120–124 (312 lugares). Las 22 mesas con nombre de la inauguración quedaron apagadas. Se hizo con
+el respaldo del 27/11 más un candado (huella md5 de piezas, números y lugares) que se deshace solo si algo no
+coincide; el primer intento frenó (la base no deja poner la pieza de una mesa apagada) y no cambió nada.
+
 ## Editor (modo Editar)
 
 ### El encuadre: el dibujo manda (13/11/2026)

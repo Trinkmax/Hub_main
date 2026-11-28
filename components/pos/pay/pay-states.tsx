@@ -120,12 +120,34 @@ export function OverpaidState({ mode }: { mode: Extract<BillMode, { kind: 'overp
   )
 }
 
-export function EmptyState({ orderHref }: { orderHref: string }) {
+/**
+ * Una mesa abierta sin consumo: no hay nada que cobrar. Si se abrió sin querer (o se fueron sin pedir), se
+ * libera acá mismo (28/11/2026: el cajero no encontraba cómo cerrar las mesas abiertas por error).
+ */
+export function EmptyState({
+  orderHref,
+  busy,
+  onRelease,
+}: {
+  orderHref: string
+  busy: boolean
+  onRelease: () => void
+}) {
   return (
     <div className="pay-state" data-testid="pay-empty">
       <h3>Todavía no pidieron nada</h3>
-      <p>No hay nada que cobrar en esta mesa. Si se van, se libera desde el salón.</p>
-      <Link href={orderHref} className="pay-go">
+      <p>No hay nada que cobrar en esta mesa. Si se abrió sin querer o se fueron, liberala.</p>
+      <button
+        type="button"
+        className="pay-go"
+        onClick={onRelease}
+        disabled={busy}
+        data-testid="pay-release"
+      >
+        {busy ? <LoaderCircle className="pay-spin" aria-hidden /> : null}
+        Liberar la mesa
+      </button>
+      <Link href={orderHref} className="pos-btn pos-btn-quiet">
         Volver a la comanda
       </Link>
     </div>

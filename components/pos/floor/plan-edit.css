@@ -1,0 +1,48 @@
+/* «Editar plano» en la barra del mapa (dueño y caja, 28/11/2026). En la compu y en tablets: en el celular la
+   barra ya va justa (en HUB muchos dueños atienden con el celular) y un plano no se edita en un teléfono. */
+.pos-plan-edit {
+  position: relative;
+  display: none;
+  height: 3rem;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.7rem;
+  border-radius: 0.8rem;
+  color: var(--pos-ink);
+  font-size: 0.92rem;
+  font-weight: 700;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 140ms var(--pos-ease),
+    background-color 140ms var(--pos-ease);
+}
+.pos-plan-edit svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+}
+.pos-plan-edit:active {
+  transform: scale(0.97);
+  background: var(--pos-paper-2);
+}
+.pos-plan-edit:focus-visible {
+  outline: 3px solid var(--pos-st-bill);
+  outline-offset: 2px;
+}
+@media (min-width: 900px) {
+  .pos-plan-edit {
+    display: inline-flex;
+  }
+}
+@media (max-width: 1099px) {
+  .pos-plan-edit span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

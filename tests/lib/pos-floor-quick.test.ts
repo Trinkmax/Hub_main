@@ -3,6 +3,7 @@ import {
   detailKey,
   ECHO_MS,
   isEchoTap,
+  isReleasable,
   nextHeld,
   quickCard,
   withPending,
@@ -291,5 +292,17 @@ describe('un doble toque sobre la mesa no dispara un botón de la ficha', () => 
 
   it('sin toque de origen (teclado, o una mesa soltada) no hay eco', () => {
     expect(isEchoTap(null, { x: 200, y: 600, t: 1_010 })).toBe(false)
+  })
+})
+
+describe('liberar una mesa desde el mapa (28/11: el cajero no podía cerrar las abiertas sin querer)', () => {
+  it('una mesa abierta sin nada cargado se puede liberar', () => {
+    expect(isReleasable(floor({ total_cents: 0, first_order_at: null }))).toBe(true)
+  })
+  it('con algo cargado, servido, esperando o con total, no', () => {
+    expect(isReleasable(floor({ total_cents: 0, items_queued: 1 }))).toBe(false)
+    expect(isReleasable(floor({ total_cents: 0, items_served: 2 }))).toBe(false)
+    expect(isReleasable(floor({ total_cents: 0, held_tickets: 1 }))).toBe(false)
+    expect(isReleasable(floor({ total_cents: 390_000 }))).toBe(false)
   })
 })

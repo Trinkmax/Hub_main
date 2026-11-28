@@ -1,16 +1,16 @@
 /**
  * De quién es cada mesa — PURO y testeado (`tests/lib/pos-floor-prep.test.ts`).
  *
- * Pedido de Nacho (26/11/2026): «que a cada mozo se le filtren sus comandas […] el mozo debe ver las que
- * él atiende; las ya atendidas por otro mozo le tienen que aparecer así, bloqueadas o atendidas».
- *
  * Cada mesa abierta tiene quién la atiende (`table_sessions.waiter_id`: el mozo que la abrió, el primer
- * mozo que le cargó un pedido, o quien el encargado puso a mano). Con eso:
- *   · a un MOZO, la mesa de otro se le muestra tomada: apagada, con candado y el nombre de quien la
- *     atiende. No la abre ni le carga nada. Si hace falta, se la pasa el encargado o su compañero;
- *   · al encargado (dueño, caja, anfitriona) no se le bloquea nada: ve quién atiende cada una y la pasa
- *     a quien haga falta;
- *   · una mesa que todavía no atiende nadie (la sentó la anfitriona) es de quien la tome.
+ * mozo que le cargó un pedido, o quien se la tomó o se la pasaron). Sirve para dos cosas: a quién le llega
+ * el aviso de «para retirar» y el filtro «Mis mesas».
+ *
+ * NO bloquea nada. El 26/11 la mesa de otro mozo se mostraba tomada (con candado); después de la primera
+ * noche con el salón completo Nacho pidió lo contrario (28/11/2026): «No haya bloqueos operativos de mozo
+ * cuando sientan a alguien en su mesa, o sea que cualquier mozo pueda atender cualquier mesa». Desde ahí:
+ *   · cualquier mozo carga, sirve, pide la cuenta y cobra en cualquier mesa;
+ *   · un mozo puede tomar una mesa que atiende otro (pasa a ser suya) y pasar la que atiende;
+ *   · el encargado (dueño, caja, anfitriona) además la puede dejar sin nadie.
  */
 import type { TenantRole } from '@/lib/tenant/types'
 
@@ -25,15 +25,7 @@ export function tableOwner(
   return me && waiterId === me ? 'mine' : 'other'
 }
 
-/** A este rol, ¿una mesa de otra persona se le muestra tomada (sin poder operarla)? Solo al mozo. */
-export function isLockedFor(
-  role: TenantRole | string | null | undefined,
-  owner: TableOwner,
-): boolean {
-  return role === 'waiter' && owner === 'other'
-}
-
-/** Quién reparte las mesas: no se les bloquea ninguna y las pueden pasar o dejar sin nadie. */
+/** Quién reparte las mesas: las pueden pasar a cualquiera o dejarlas sin nadie. */
 const MANAGER_ROLES: ReadonlySet<string> = new Set(['owner', 'cashier', 'host'])
 
 export function isFloorManager(role: TenantRole | string | null | undefined): boolean {
@@ -42,7 +34,7 @@ export function isFloorManager(role: TenantRole | string | null | undefined): bo
 
 /**
  * Qué puede hacer esta persona con quién atiende una mesa (lo mismo que decide `pos_assign_waiter`):
- *   `take`   tomarla (no la atiende nadie);
+ *   `take`   tomarla: pasa a atenderla ella (no es suya todavía, la atienda otro o nadie);
  *   `pass`   pasársela a alguien (es suya, o es quien reparte);
  *   `clear`  dejarla sin nadie (solo quien reparte).
  */
@@ -52,7 +44,7 @@ export function waiterMoves(
 ): { take: boolean; pass: boolean; clear: boolean } {
   const manager = isFloorManager(role)
   if (manager) return { take: owner !== 'mine', pass: true, clear: owner !== 'none' }
-  if (role === 'waiter') return { take: owner === 'none', pass: owner === 'mine', clear: false }
+  if (role === 'waiter') return { take: owner !== 'mine', pass: owner === 'mine', clear: false }
   return { take: false, pass: false, clear: false }
 }
 

@@ -10,6 +10,7 @@ import { requireFeature } from '@/lib/platform/guards'
 import { posFont } from '@/lib/pos/font'
 import { getActiveBranch, getFloorSnapshot } from '@/lib/pos/queries'
 import {
+  FLOOR_PLAN_EDIT_ROLES,
   POS_FLOOR_ROLES,
   POS_VIEW_ROLES,
   RoleRequiredError,
@@ -94,7 +95,7 @@ export default async function PosFloorPage({
           initial={snapshot.data}
           branches={branches}
           timeZone={access.tenant.timezone || 'America/Argentina/Cordoba'}
-          canEditPlan={access.role === 'owner'}
+          canEditPlan={FLOOR_PLAN_EDIT_ROLES.includes(access.role)}
           canOperate={POS_FLOOR_ROLES.includes(access.role)}
           role={access.role}
           initialMove={mover && z.uuid().safeParse(mover).success ? mover : null}

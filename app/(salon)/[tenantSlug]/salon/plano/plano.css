@@ -1,0 +1,53 @@
+/* El editor del plano desde el salón: una barra fina de 3,5 rem (la misma altura que la del panel, que es la
+   que descuenta el editor) con la vuelta al salón, y el editor a sangre debajo. */
+.salon-plan-bar {
+  display: flex;
+  height: 3.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 0.75rem;
+  background: var(--pos-board);
+  color: var(--pos-board-ink);
+  font-family: var(--pos-font);
+}
+.salon-plan-back {
+  display: inline-flex;
+  min-height: 2.75rem;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.85rem 0 0.5rem;
+  border-radius: 0.9rem;
+  background: oklch(1 0 0 / 0.1);
+  color: var(--pos-board-ink);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.salon-plan-back:active {
+  background: oklch(1 0 0 / 0.18);
+}
+.salon-plan-back svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.salon-plan-bar h1 {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  font-size: 1.02rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.salon-plan-bar h1 small {
+  overflow: hidden;
+  color: var(--pos-board-soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .salon-plan-back span {
+    display: none;
+  }
+}
