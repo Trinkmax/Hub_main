@@ -16,7 +16,7 @@ const HIDDEN_PANELS = [
   { label: 'Salón en vivo', href: (s: string) => `/${s}/salon` },
   { label: 'Sucursales', href: (s: string) => `/${s}/local/sucursales` },
   { label: 'Plano del salón', href: (s: string) => `/${s}/local/mesas` },
-  { label: 'Hoy en vivo', href: (s: string) => `/${s}/local/hoy` },
+  { label: 'Resumen › En vivo', href: (s: string) => `/${s}/local/hoy` },
 ]
 
 export default async function PlatformTenantPage({

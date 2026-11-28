@@ -436,6 +436,14 @@ describe('nada de lo que salió del menú se quedó sin camino', () => {
     const unwired: string[] = []
     for (const [key, def] of Object.entries(SECTION_TABS)) {
       for (const tab of def.tabs) {
+        // La raíz del bar (el Resumen) no tiene carpeta propia: la barra la dibuja su página.
+        if (tab.path === '') {
+          const page = join(TENANT_DIR, 'page.tsx')
+          if (!readFileSync(page, 'utf8').includes(`resolveSection('${key}'`)) {
+            unwired.push(`${key}: (raíz)`)
+          }
+          continue
+        }
         const parts = tab.path.split('/')
         const wired = parts.some((_, i) => {
           const layout = join(TENANT_DIR, ...parts.slice(0, i + 1), 'layout.tsx')

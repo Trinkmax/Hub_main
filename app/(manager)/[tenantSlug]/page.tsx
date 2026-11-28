@@ -2,6 +2,8 @@ import { ArrowDownRight, ArrowUpRight, PartyPopper, Sparkles, UserCheck, Users }
 import { redirect } from 'next/navigation'
 import { BranchShared } from '@/components/branches/branch-shared'
 import { PeopleChart } from '@/components/charts/people-chart'
+import { SectionTabsBar } from '@/components/shell/section-tabs-bar'
+import { resolveSection, sectionViewer } from '@/components/shell/section-tabs-config'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatCard } from '@/components/ui/stat-card'
 import { branchFilterOf, rpcBranchId } from '@/lib/branches/filter'
@@ -118,7 +120,7 @@ export default async function TenantHomePage({
       : Promise.resolve(null),
     getTodaySalonOverview({ tenantId: tenant.id, date: today, branch }),
     // Lo vendido en el salón es de los socios: un encargado con usuario de dueño no lo ve acá
-    // (ni en la caja, ni en «Hoy en vivo»).
+    // (ni en la caja, ni en «En vivo»).
     posSalesToday(
       tenant,
       isFeatureEnabled(tenant, 'pos') && seesSalonNumbers(access),
@@ -132,131 +134,135 @@ export default async function TenantHomePage({
   const attendancePct = current.attendance === null ? null : Math.round(current.attendance * 100)
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <PageHeader
-        eyebrow={`${greet()}, ${tenant.name}`}
-        title="Resumen"
-        description="Cómo viene hoy y cómo viene el mes."
-        actions={<QuickActions tenantSlug={tenantSlug} />}
-      />
+    <>
+      {/* Las pestañas del Resumen (con punto de venta: «En vivo», las ventas del día). */}
+      <SectionTabsBar {...resolveSection('inicio', tenantSlug, sectionViewer(access))} />
+      <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <PageHeader
+          eyebrow={`${greet()}, ${tenant.name}`}
+          title="Resumen"
+          description="Cómo viene hoy y cómo viene el mes."
+          actions={<QuickActions tenantSlug={tenantSlug} />}
+        />
 
-      {/* Para un bar que recién arranca es lo primero: todavía no tiene números que mirar. */}
-      {setup ? <OnboardingChecklist tenantSlug={tenantSlug} steps={setup} /> : null}
+        {/* Para un bar que recién arranca es lo primero: todavía no tiene números que mirar. */}
+        {setup ? <OnboardingChecklist tenantSlug={tenantSlug} steps={setup} /> : null}
 
-      <TodaySalonOverview
-        tenantSlug={tenantSlug}
-        overview={todayOverview}
-        sales={pos.shown ? pos.sales : undefined}
-      />
+        <TodaySalonOverview
+          tenantSlug={tenantSlug}
+          overview={todayOverview}
+          sales={pos.shown ? pos.sales : undefined}
+        />
 
-      <section aria-labelledby="home-window" className="space-y-3">
-        <h2
-          id="home-window"
-          className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
-        >
-          Los últimos {WINDOW_DAYS} días
-        </h2>
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <StatCard
-            icon={Users}
-            iconClassName="text-primary"
-            label="Gente que vino"
-            numberValue={current.covers}
-            numberFormatKind="integer"
-            hint={
-              current.arrived > 0
-                ? `En ${numberFmt.format(current.arrived)} ${current.arrived === 1 ? 'reserva' : 'reservas'}`
-                : 'Todavía no hay reservas marcadas «Llegó»'
-            }
-            // Sin días anteriores con los que comparar no se muestra nada: una etiqueta «sin
-            // comparación» ocupa lugar y no dice nada.
-            delta={
-              coversPct === null ? undefined : (
-                <DeltaContent label={coversDelta.label} tone={coversDelta.tone} />
-              )
-            }
-            deltaTone={coversDelta.tone}
-          />
-          <StatCard
-            icon={UserCheck}
-            iconClassName="text-success"
-            label="Asistencia"
-            value={attendancePct === null ? '—' : `${attendancePct}%`}
-            hint={
-              <>
-                {attendancePct === null
-                  ? 'Se calcula con las reservas marcadas'
-                  : current.noShows === 0
-                    ? 'Ninguna marcada «No vino»'
-                    : `${numberFmt.format(current.noShows)} no ${current.noShows === 1 ? 'vino' : 'vinieron'}`}
-                {current.unmarked > 0 ? (
-                  <span className="mt-0.5 block text-(--warning-text)">
-                    {numberFmt.format(current.unmarked)}{' '}
-                    {current.unmarked === 1 ? 'reserva quedó' : 'reservas quedaron'} sin marcar
-                  </span>
-                ) : null}
-              </>
-            }
-          />
-          <StatCard
-            icon={Sparkles}
-            iconClassName="text-info"
-            label="Clientes"
-            numberValue={customers.total}
-            numberFormatKind="integer"
-            hint={
-              <>
-                {customers.added > 0
-                  ? `+${numberFmt.format(customers.added)} nuevos`
-                  : 'Sin altas en estos días'}
-                <BranchShared />
-              </>
-            }
-          />
-          <StatCard
-            icon={PartyPopper}
-            iconClassName="text-warning"
-            label="Club"
-            numberValue={club.visits_30d}
-            numberFormatKind="integer"
-            hint={
-              <>
-                {club.visits_30d > 0 ? (
-                  <>
-                    {club.visits_30d === 1 ? 'consumo' : 'consumos'} con puntos
-                    <span className="block">
-                      {formatCentsShort(club.revenue_30d_cents)} cargados
+        <section aria-labelledby="home-window" className="space-y-3">
+          <h2
+            id="home-window"
+            className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground"
+          >
+            Los últimos {WINDOW_DAYS} días
+          </h2>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <StatCard
+              icon={Users}
+              iconClassName="text-primary"
+              label="Gente que vino"
+              numberValue={current.covers}
+              numberFormatKind="integer"
+              hint={
+                current.arrived > 0
+                  ? `En ${numberFmt.format(current.arrived)} ${current.arrived === 1 ? 'reserva' : 'reservas'}`
+                  : 'Todavía no hay reservas marcadas «Llegó»'
+              }
+              // Sin días anteriores con los que comparar no se muestra nada: una etiqueta «sin
+              // comparación» ocupa lugar y no dice nada.
+              delta={
+                coversPct === null ? undefined : (
+                  <DeltaContent label={coversDelta.label} tone={coversDelta.tone} />
+                )
+              }
+              deltaTone={coversDelta.tone}
+            />
+            <StatCard
+              icon={UserCheck}
+              iconClassName="text-success"
+              label="Asistencia"
+              value={attendancePct === null ? '—' : `${attendancePct}%`}
+              hint={
+                <>
+                  {attendancePct === null
+                    ? 'Se calcula con las reservas marcadas'
+                    : current.noShows === 0
+                      ? 'Ninguna marcada «No vino»'
+                      : `${numberFmt.format(current.noShows)} no ${current.noShows === 1 ? 'vino' : 'vinieron'}`}
+                  {current.unmarked > 0 ? (
+                    <span className="mt-0.5 block text-(--warning-text)">
+                      {numberFmt.format(current.unmarked)}{' '}
+                      {current.unmarked === 1 ? 'reserva quedó' : 'reservas quedaron'} sin marcar
                     </span>
-                  </>
-                ) : (
-                  'Nadie sumó puntos todavía'
-                )}
-                <BranchShared />
-              </>
-            }
-          />
-        </div>
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section
-          aria-label="Gente por día"
-          className="card-hairline relative overflow-hidden rounded-xl border bg-card lg:col-span-2"
-        >
-          <header className="px-5 py-4">
-            <h2 className="font-serif text-lg font-semibold tracking-tight">Gente por día</h2>
-            <p className="text-xs text-muted-foreground">
-              Los últimos {WINDOW_DAYS} días, según las reservas marcadas «Llegó».
-            </p>
-          </header>
-          <div className="h-64 px-2 pb-4">
-            <PeopleChart data={pulse.days} />
+                  ) : null}
+                </>
+              }
+            />
+            <StatCard
+              icon={Sparkles}
+              iconClassName="text-info"
+              label="Clientes"
+              numberValue={customers.total}
+              numberFormatKind="integer"
+              hint={
+                <>
+                  {customers.added > 0
+                    ? `+${numberFmt.format(customers.added)} nuevos`
+                    : 'Sin altas en estos días'}
+                  <BranchShared />
+                </>
+              }
+            />
+            <StatCard
+              icon={PartyPopper}
+              iconClassName="text-warning"
+              label="Club"
+              numberValue={club.visits_30d}
+              numberFormatKind="integer"
+              hint={
+                <>
+                  {club.visits_30d > 0 ? (
+                    <>
+                      {club.visits_30d === 1 ? 'consumo' : 'consumos'} con puntos
+                      <span className="block">
+                        {formatCentsShort(club.revenue_30d_cents)} cargados
+                      </span>
+                    </>
+                  ) : (
+                    'Nadie sumó puntos todavía'
+                  )}
+                  <BranchShared />
+                </>
+              }
+            />
           </div>
         </section>
 
-        <UpcomingEventsCard tenantSlug={tenantSlug} events={upcoming} today={today} />
+        <div className="grid gap-6 lg:grid-cols-3">
+          <section
+            aria-label="Gente por día"
+            className="card-hairline relative overflow-hidden rounded-xl border bg-card lg:col-span-2"
+          >
+            <header className="px-5 py-4">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">Gente por día</h2>
+              <p className="text-xs text-muted-foreground">
+                Los últimos {WINDOW_DAYS} días, según las reservas marcadas «Llegó».
+              </p>
+            </header>
+            <div className="h-64 px-2 pb-4">
+              <PeopleChart data={pulse.days} />
+            </div>
+          </section>
+
+          <UpcomingEventsCard tenantSlug={tenantSlug} events={upcoming} today={today} />
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 

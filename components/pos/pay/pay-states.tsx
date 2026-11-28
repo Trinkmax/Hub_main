@@ -175,7 +175,7 @@ export function ClosedState({
       {comp ? (
         <p data-testid="pay-comp-note">
           No entró plata ni cuenta como venta. Quedó anotado, con sus productos, en «Salió sin
-          venderse» de Hoy en vivo.
+          venderse» de Resumen › En vivo.
         </p>
       ) : null}
       {change > 0 ? (

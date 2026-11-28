@@ -1,9 +1,12 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isPayMethod } from '@/lib/pos/cash/types'
+import { stationKind } from '@/lib/pos/kitchen/station-kind'
 import { createClient } from '@/lib/supabase/server'
-import { serviceDayWindow } from './summary'
+import { serviceDayWindow, shiftDay } from './summary'
 import type {
+  CompareLine,
+  LineKind,
   SalesDay,
   TodayBill,
   TodayBranch,
@@ -11,7 +14,9 @@ import type {
   TodayLine,
   TodayOpenTable,
   TodayPayment,
+  TodayPerson,
   TodayShift,
+  TodayStation,
 } from './types'
 
 /**
@@ -78,9 +83,10 @@ type PaymentRow = {
   created_at: string
   edits: Array<{ id: string }> | null
 }
+type TableLabelEmbed = { label: string } | Array<{ label: string }> | null
 type TableEmbed =
-  | { physical_tables: { label: string } | Array<{ label: string }> | null }
-  | Array<{ physical_tables: { label: string } | Array<{ label: string }> | null }>
+  | { alias?: string | null; physical_tables: TableLabelEmbed }
+  | Array<{ alias?: string | null; physical_tables: TableLabelEmbed }>
   | null
 type BillRow = {
   session_id: string
@@ -110,6 +116,8 @@ type ShiftRow = {
 type OpenRow = {
   id: string
   branch_id: string
+  alias: string | null
+  physical_tables: TableLabelEmbed
   party_size: number | null
   total_cents: unknown
   opened_at: string
@@ -117,11 +125,15 @@ type OpenRow = {
 }
 type TicketSession = {
   branch_id: string
-  physical_tables: { label: string } | Array<{ label: string }> | null
+  alias: string | null
+  physical_tables: TableLabelEmbed
 }
 type TicketRow = {
   id: string
   session_id: string
+  submitted_at: string
+  fired_at: string | null
+  created_by_user_id: string | null
   session: TicketSession | TicketSession[] | null
   items: Array<{
     menu_item_id: string
@@ -130,8 +142,16 @@ type TicketRow = {
     cancelled_at: string | null
     cancellation_reason: string | null
     prep_status: string | null
+    station_id: string | null
+    ready_at: string | null
     item: { name: string } | Array<{ name: string }> | null
   }> | null
+}
+type StationRow = { id: string; name: string; kind: string | null }
+type CompareTicketRow = {
+  submitted_at: string
+  session: { branch_id: string } | Array<{ branch_id: string }> | null
+  items: Array<{ line_total_cents: unknown; cancelled_at: string | null }> | null
 }
 type DiscountRow = {
   id: string
@@ -150,131 +170,209 @@ const DISCOUNT_LOOKBACK_MS = 36 * 60 * 60 * 1000
 const one = <T>(value: T | T[] | null | undefined): T | null =>
   Array.isArray(value) ? (value[0] ?? null) : (value ?? null)
 
+/** Cómo se nombra la mesa de una cuenta: la etiqueta del plano o, si no tiene mesa, su alias. */
+function tableLabelOf(session: { alias?: string | null; physical_tables: TableLabelEmbed } | null) {
+  const label = one(session?.physical_tables)?.label?.trim()
+  if (label) return label
+  const alias = session?.alias?.trim()
+  return alias ? alias : null
+}
+
+/**
+ * Quién es quién en el equipo de cada sucursal (`pos_floor_team`: el nombre como lo ve el salón). Si
+ * no se puede leer, la pantalla sigue: cada uno queda como «Alguien del equipo».
+ */
+async function readTeam(supabase: SupabaseClient, branchIds: string[]): Promise<TodayPerson[]> {
+  const results = await Promise.all(
+    branchIds.map((branchId) => supabase.rpc('pos_floor_team', { p_branch_id: branchId })),
+  )
+  const byId = new Map<string, TodayPerson>()
+  for (const { data, error } of results) {
+    if (error) {
+      console.error('[pos.today.team]', error.code, error.message)
+      continue
+    }
+    for (const row of (Array.isArray(data) ? data : []) as Array<{
+      id?: unknown
+      name?: unknown
+    }>) {
+      if (typeof row.id === 'string' && typeof row.name === 'string' && !byId.has(row.id)) {
+        byId.set(row.id, { id: row.id, name: row.name })
+      }
+    }
+  }
+  return [...byId.values()]
+}
+
 /**
  * Todo lo de un día de servicio, en una ida (las lecturas van en paralelo). El día es su ventana de
  * tiempo, de 5 a 5: cuenta lo que se cobró, se cerró y se pidió adentro. `isToday` suma las mesas que
  * siguen abiertas y los turnos de caja abiertos aunque hayan arrancado otro día.
+ *
+ * También lee el mismo día de la semana anterior (solo lo comandado, renglón por renglón con su hora),
+ * para comparar el ritmo.
  */
 export async function getToday(
   tenantId: string,
   day: string,
   isToday: boolean,
+  /** Otro cliente (solo para pruebas y guiones). Por defecto, el de la persona que mira. */
+  client?: SupabaseClient,
 ): Promise<TodayData> {
   const loadedAt = Date.now()
-  const supabase = await untyped()
+  const supabase = client ?? (await untyped())
   // El día es una ventana de tiempo (de 5 a 5): una mesa abierta ayer y cobrada hoy es venta de hoy.
   const { from: since, to: until } = serviceDayWindow(day)
+  const compareDay = shiftDay(day, -7)
+  const compareWindow = serviceDayWindow(compareDay)
 
   const discountsSince = new Date(Date.parse(since) - DISCOUNT_LOOKBACK_MS).toISOString()
 
-  const [branchRows, paymentRows, billRows, shiftRows, openRows, ticketRows, discountRows] =
-    await Promise.all([
-      readAll<{
-        id: string
-        name: string
-        short_name: string | null
-        slug: string
-        color: string
-        position: number
-        is_default: boolean
-      }>('branches', (from, to) =>
-        supabase
-          .from('branches')
-          .select('id, name, short_name, slug, color, position, is_default')
-          .eq('tenant_id', tenantId)
-          .eq('active', true)
-          .order('position')
-          .order('id')
-          .range(from, to),
-      ),
-      readAll<PaymentRow>('payments', (from, to) =>
-        supabase
-          .from('pos_payments')
-          .select(
-            'id, branch_id, session_id, shift_id, method, amount_cents, surcharge_cents, tip_cents, invoice, status, created_at, edits:pos_payment_edits(id)',
-          )
-          .eq('tenant_id', tenantId)
-          .gte('created_at', since)
-          .lt('created_at', until)
-          .eq('is_practice', false)
-          .order('created_at')
-          .order('id')
-          .range(from, to),
-      ),
-      readAll<BillRow>('bills', (from, to) =>
-        supabase
-          .from('pos_closed_bills')
-          .select(
-            'session_id, branch_id, party_size, subtotal_cents, discount_cents, deposit_cents, due_cents, closed_at, customer_id, points_awarded, session:table_sessions(physical_tables(label))',
-          )
-          .eq('tenant_id', tenantId)
-          .gte('closed_at', since)
-          .lt('closed_at', until)
-          .eq('is_practice', false)
-          .order('closed_at')
-          .order('session_id')
-          .range(from, to),
-      ),
-      readAll<ShiftRow>('shifts', (from, to) => {
-        const query = supabase
-          .from('pos_shifts')
-          .select(
-            'id, branch_id, label, status, opened_at, opened_by_name, closed_at, closed_by_name, difference_cents',
-          )
-          .eq('tenant_id', tenantId)
-          .eq('is_practice', false)
-        return (
-          isToday
-            ? query.or(`and(opened_at.gte."${since}",opened_at.lt."${until}"),status.eq.open`)
-            : query.gte('opened_at', since).lt('opened_at', until)
+  const [
+    branchRows,
+    paymentRows,
+    billRows,
+    shiftRows,
+    openRows,
+    ticketRows,
+    discountRows,
+    stationRows,
+    compareRows,
+  ] = await Promise.all([
+    readAll<{
+      id: string
+      name: string
+      short_name: string | null
+      slug: string
+      color: string
+      position: number
+      is_default: boolean
+    }>('branches', (from, to) =>
+      supabase
+        .from('branches')
+        .select('id, name, short_name, slug, color, position, is_default')
+        .eq('tenant_id', tenantId)
+        .eq('active', true)
+        .order('position')
+        .order('id')
+        .range(from, to),
+    ),
+    readAll<PaymentRow>('payments', (from, to) =>
+      supabase
+        .from('pos_payments')
+        .select(
+          'id, branch_id, session_id, shift_id, method, amount_cents, surcharge_cents, tip_cents, invoice, status, created_at, edits:pos_payment_edits(id)',
         )
-          .order('opened_at')
-          .order('id')
-          .range(from, to)
-      }),
-      isToday
-        ? readAll<OpenRow>('open tables', (from, to) =>
-            supabase
-              .from('table_sessions')
-              .select('id, branch_id, party_size, total_cents, opened_at, bill_requested_at')
-              .eq('tenant_id', tenantId)
-              .eq('status', 'open')
-              .eq('is_practice', false)
-              .order('opened_at')
-              .order('id')
-              .range(from, to),
-          )
-        : Promise.resolve([] as OpenRow[]),
-      readAll<TicketRow>('tickets', (from, to) =>
-        supabase
-          .from('tickets')
-          .select(
-            'id, session_id, session:table_sessions!inner(branch_id, physical_tables(label)), items:ticket_items(menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, item:menu_items(name))',
-          )
-          .eq('tenant_id', tenantId)
-          .eq('is_practice', false)
-          .gte('submitted_at', since)
-          .lt('submitted_at', until)
-          .order('submitted_at')
-          .order('id')
-          .range(from, to),
-      ),
-      // Los descuentos vigentes de las mesas que cerraron en el día (se cruzan abajo por mesa).
-      readAll<DiscountRow>('discounts', (from, to) =>
-        supabase
-          .from('pos_discounts')
-          .select(
-            'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at',
-          )
-          .eq('tenant_id', tenantId)
-          .eq('status', 'active')
-          .gte('created_at', discountsSince)
-          .lt('created_at', until)
-          .order('created_at')
-          .order('id')
-          .range(from, to),
-      ),
-    ])
+        .eq('tenant_id', tenantId)
+        .gte('created_at', since)
+        .lt('created_at', until)
+        .eq('is_practice', false)
+        .order('created_at')
+        .order('id')
+        .range(from, to),
+    ),
+    readAll<BillRow>('bills', (from, to) =>
+      supabase
+        .from('pos_closed_bills')
+        .select(
+          'session_id, branch_id, party_size, subtotal_cents, discount_cents, deposit_cents, due_cents, closed_at, customer_id, points_awarded, session:table_sessions(alias, physical_tables(label))',
+        )
+        .eq('tenant_id', tenantId)
+        .gte('closed_at', since)
+        .lt('closed_at', until)
+        .eq('is_practice', false)
+        .order('closed_at')
+        .order('session_id')
+        .range(from, to),
+    ),
+    readAll<ShiftRow>('shifts', (from, to) => {
+      const query = supabase
+        .from('pos_shifts')
+        .select(
+          'id, branch_id, label, status, opened_at, opened_by_name, closed_at, closed_by_name, difference_cents',
+        )
+        .eq('tenant_id', tenantId)
+        .eq('is_practice', false)
+      return (
+        isToday
+          ? query.or(`and(opened_at.gte."${since}",opened_at.lt."${until}"),status.eq.open`)
+          : query.gte('opened_at', since).lt('opened_at', until)
+      )
+        .order('opened_at')
+        .order('id')
+        .range(from, to)
+    }),
+    // Las mesas que siguen abiertas, de cualquier día: lo comandado en este día en una mesa que sigue
+    // abierta es lo que falta cobrar (también mirando un día que ya pasó), y hoy, una que viene de otro
+    // día sin moverse es una mesa olvidada.
+    readAll<OpenRow>('open tables', (from, to) =>
+      supabase
+        .from('table_sessions')
+        .select(
+          'id, branch_id, alias, party_size, total_cents, opened_at, bill_requested_at, physical_tables(label)',
+        )
+        .eq('tenant_id', tenantId)
+        .eq('status', 'open')
+        .eq('is_practice', false)
+        .order('opened_at')
+        .order('id')
+        .range(from, to),
+    ),
+    readAll<TicketRow>('tickets', (from, to) =>
+      supabase
+        .from('tickets')
+        .select(
+          'id, session_id, submitted_at, fired_at, created_by_user_id, session:table_sessions!inner(branch_id, alias, physical_tables(label)), items:ticket_items(menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, station_id, ready_at, item:menu_items(name))',
+        )
+        .eq('tenant_id', tenantId)
+        .eq('is_practice', false)
+        .gte('submitted_at', since)
+        .lt('submitted_at', until)
+        .order('submitted_at')
+        .order('id')
+        .range(from, to),
+    ),
+    // Los descuentos vigentes de las mesas que cerraron en el día (se cruzan abajo por mesa).
+    readAll<DiscountRow>('discounts', (from, to) =>
+      supabase
+        .from('pos_discounts')
+        .select(
+          'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at',
+        )
+        .eq('tenant_id', tenantId)
+        .eq('status', 'active')
+        .gte('created_at', discountsSince)
+        .lt('created_at', until)
+        .order('created_at')
+        .order('id')
+        .range(from, to),
+    ),
+    readAll<StationRow>('stations', (from, to) =>
+      supabase
+        .from('kitchen_stations')
+        .select('id, name, kind')
+        .eq('tenant_id', tenantId)
+        .order('position')
+        .order('id')
+        .range(from, to),
+    ),
+    // El mismo día de la semana anterior: solo hace falta lo comandado y su hora. Si no se puede leer,
+    // la pantalla va sin comparación (no es motivo para no mostrar el día).
+    readAll<CompareTicketRow>('compare', (from, to) =>
+      supabase
+        .from('tickets')
+        .select(
+          'submitted_at, session:table_sessions!inner(branch_id), items:ticket_items(line_total_cents, cancelled_at)',
+        )
+        .eq('tenant_id', tenantId)
+        .eq('is_practice', false)
+        .gte('submitted_at', compareWindow.from)
+        .lt('submitted_at', compareWindow.to)
+        .order('submitted_at')
+        .order('id')
+        .range(from, to),
+    ).catch(() => null),
+  ])
 
   const branches: TodayBranch[] = [...branchRows]
     .sort(
@@ -290,6 +388,12 @@ export async function getToday(
       slug: row.slug,
       color: row.color,
     }))
+
+  // Los nombres del equipo dependen de las sucursales: van en una segunda vuelta, cortita.
+  const team = await readTeam(
+    supabase,
+    branches.map((branch) => branch.id),
+  )
 
   const payments: TodayPayment[] = paymentRows.flatMap((row) =>
     isPayMethod(row.method)
@@ -337,27 +441,82 @@ export async function getToday(
     differenceCents: row.difference_cents === null ? null : num(row.difference_cents),
   }))
 
+  // Lo ya cobrado de cada mesa (una parte de la cuenta), para saber cuánto falta en las abiertas.
+  const paidBySession = new Map<string, number>()
+  for (const payment of payments) {
+    if (payment.status !== 'ok') continue
+    paidBySession.set(
+      payment.sessionId,
+      (paidBySession.get(payment.sessionId) ?? 0) + payment.amountCents,
+    )
+  }
+
   const openTables: TodayOpenTable[] = openRows.map((row) => ({
     sessionId: row.id,
     branchId: row.branch_id,
+    label: tableLabelOf(row) ?? 'Mesa',
     partySize: row.party_size,
     totalCents: num(row.total_cents),
+    paidCents: paidBySession.get(row.id) ?? 0,
     openedAt: row.opened_at,
     billRequestedAt: row.bill_requested_at,
   }))
+
+  const stations: TodayStation[] = stationRows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    kind: stationKind(row.kind),
+  }))
+  const kindOf = new Map<string, LineKind>(stations.map((station) => [station.id, station.kind]))
 
   const lines: TodayLine[] = ticketRows.flatMap((ticket) => {
     const branchId = one(ticket.session)?.branch_id
     if (!branchId) return []
     return (ticket.items ?? []).map((item) => ({
       branchId,
+      sessionId: ticket.session_id,
+      ticketId: ticket.id,
       menuItemId: item.menu_item_id,
       name: one(item.item)?.name ?? 'Producto',
       quantity: item.quantity,
       totalCents: num(item.line_total_cents),
       cancelled: item.cancelled_at !== null,
+      at: ticket.submitted_at,
+      firedAt: ticket.fired_at ?? ticket.submitted_at,
+      kind: item.station_id ? (kindOf.get(item.station_id) ?? 'other') : 'other',
+      stationId: item.station_id,
+      byUserId: ticket.created_by_user_id,
+      prepStatus: item.prep_status,
+      readyAt: item.ready_at,
     }))
   })
+
+  const tableLabels: Record<string, string> = {}
+  for (const ticket of ticketRows) {
+    const label = tableLabelOf(one(ticket.session))
+    if (label) tableLabels[ticket.session_id] = label
+  }
+  for (const row of billRows) {
+    const label = tableLabelOf(one(row.session))
+    if (label) tableLabels[row.session_id] = label
+  }
+  for (const table of openTables) tableLabels[table.sessionId] = table.label
+
+  const compare: TodayData['compare'] =
+    compareRows === null
+      ? null
+      : {
+          day: compareDay,
+          lines: compareRows.flatMap((ticket): CompareLine[] => {
+            const branchId = one(ticket.session)?.branch_id
+            if (!branchId) return []
+            return (ticket.items ?? []).flatMap((item) =>
+              item.cancelled_at === null
+                ? [{ branchId, at: ticket.submitted_at, cents: num(item.line_total_cents) }]
+                : [],
+            )
+          }),
+        }
 
   // Lo que salió sin venderse: las cuentas cerradas, sus descuentos y los renglones con su motivo.
   const closedSessions = new Set(billRows.map((row) => row.session_id))
@@ -365,7 +524,7 @@ export async function getToday(
     bills: billRows.map((row) => ({
       sessionId: row.session_id,
       branchId: row.branch_id,
-      tableLabel: one(one(row.session)?.physical_tables)?.label ?? null,
+      tableLabel: tableLabelOf(one(row.session)),
       subtotalCents: num(row.subtotal_cents),
       discountCents: num(row.discount_cents),
       depositCents: num(row.deposit_cents),
@@ -391,7 +550,7 @@ export async function getToday(
     lines: ticketRows.flatMap((ticket) => {
       const session = one(ticket.session)
       if (!session?.branch_id) return []
-      const tableLabel = one(session.physical_tables)?.label ?? null
+      const tableLabel = tableLabelOf(session)
       return (ticket.items ?? []).map((item) => ({
         sessionId: ticket.session_id,
         branchId: session.branch_id,
@@ -406,7 +565,22 @@ export async function getToday(
     }),
   }
 
-  return { day, isToday, loadedAt, branches, payments, bills, shifts, openTables, lines, unsold }
+  return {
+    day,
+    isToday,
+    loadedAt,
+    branches,
+    payments,
+    bills,
+    shifts,
+    openTables,
+    lines,
+    stations,
+    team,
+    tableLabels,
+    compare,
+    unsold,
+  }
 }
 
 type SalesDayRow = {
