@@ -61,19 +61,30 @@ const bill = (over: Partial<TodayBill>): TodayBill => ({
 const open = (over: Partial<TodayOpenTable>): TodayOpenTable => ({
   sessionId: `o${++seq}`,
   branchId: C,
+  label: `${seq}`,
   partySize: 2,
   totalCents: 0,
+  paidCents: 0,
   openedAt: '2026-11-13T22:00:00.000Z',
   billRequestedAt: null,
   ...over,
 })
 const line = (over: Partial<TodayLine>): TodayLine => ({
   branchId: C,
+  sessionId: 's1',
+  ticketId: `k${++seq}`,
   menuItemId: 'm1',
   name: 'Mojito',
   quantity: 1,
   totalCents: 800000,
   cancelled: false,
+  at: '2026-11-13T23:00:00.000Z',
+  firedAt: '2026-11-13T23:00:00.000Z',
+  kind: 'drink',
+  stationId: null,
+  byUserId: null,
+  prepStatus: null,
+  readyAt: null,
   ...over,
 })
 const shift = (over: Partial<TodayShift>): TodayShift => ({
@@ -101,6 +112,10 @@ const data = (over: Partial<TodayData>): TodayData => ({
   shifts: [],
   openTables: [],
   lines: [],
+  stations: [],
+  team: [],
+  tableLabels: {},
+  compare: null,
   unsold: { bills: [], discounts: [], lines: [] },
   ...over,
 })

@@ -9,6 +9,7 @@
  */
 import { formatCentsShort } from '@/lib/money'
 import { clockAt } from '@/lib/pos/order/clock'
+import { SEGMENT_CUTS } from '@/lib/salon/segments'
 import { emptyCount } from './shift'
 import type {
   CashMovement,
@@ -181,16 +182,23 @@ export function shiftTitle(
   return parts.join(' · ')
 }
 
-/** Los nombres de turno que se ofrecen para tocar. */
-export const SHIFT_LABELS = ['Mañana', 'Mediodía', 'Tarde', 'Noche'] as const
+/**
+ * Los nombres de turno que se ofrecen para tocar: los DOS turnos del bar (28/11/2026, Nacho: «tenemos
+ * turno mañana/mediodía y turno tarde/noche», no cuatro). Cualquier otro nombre va por «Otro».
+ */
+export const SHIFT_LABELS = ['Mañana y mediodía', 'Tarde y noche'] as const
 
-/** El nombre que le toca a un turno que se abre a esa hora: nadie escribe lo que se puede saber. */
+/**
+ * El nombre que le toca a un turno que se abre a esa hora: nadie escribe lo que se puede saber. El
+ * corte es el de Reservas y el de «En vivo» (`SEGMENT_CUTS`): de las 5 a las 15, mañana y mediodía
+ * (desayuno y almuerzo); de las 15 a las 5, tarde y noche (merienda y cena).
+ */
 export function suggestShiftLabel(iso: string, timeZone: string): (typeof SHIFT_LABELS)[number] {
   const hour = zoneParts(iso, timeZone)?.hour ?? 20
-  if (hour >= ROLLOVER_HOUR && hour < 11) return 'Mañana'
-  if (hour >= 11 && hour < 16) return 'Mediodía'
-  if (hour >= 16 && hour < 20) return 'Tarde'
-  return 'Noche'
+  const minutes = hour * 60
+  return minutes >= SEGMENT_CUTS.nightRolloverMin && minutes < SEGMENT_CUTS.teaStartMin
+    ? 'Mañana y mediodía'
+    : 'Tarde y noche'
 }
 
 // ─── Quién puede qué ─────────────────────────────────────────────────────────

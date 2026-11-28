@@ -36,10 +36,10 @@ lo prende un superadmin por bar).
 | La caja por turno | `/[bar]/salon/caja`, `components/pos/cash/*` | hecho |
 | Sucursales, lista de apertura y ajustes del punto de venta | `/[bar]/local/sucursales`, `lib/pos/branches/*`, `lib/pos/settings/*` | hecho |
 | Cocina y aclaraciones (estaciones y a dónde va cada cosa; aclaraciones de cada producto) | `/[bar]/menu/cocina`, `lib/menu/kitchen/*` | hecho |
-| «Hoy en vivo» para los dueños | `/[bar]/local/hoy`, `lib/pos/today/*` | hecho |
+| «En vivo» para los socios (Resumen › En vivo) | `/[bar]/local/hoy`, `lib/pos/today/*` | hecho (rediseño 28/11) |
 | Modo práctica por sucursal | `pos_set_practice`, Sucursales › Modo práctica, la franja del salón | hecho |
 | Liberar una mesa abierta por error | `pos_release_table`, la hoja de la mesa en la comanda | hecho |
-| Ventas día por día | `pos_sales_days`, la tira de «Hoy en vivo» | hecho |
+| Ventas día por día | `pos_sales_days`, la tira de «En vivo» | hecho |
 | Juntar dos mesas | `pos_merge_tables`, el mapa (levantar una mesa y soltarla, o tocar, sobre una ocupada) | hecho |
 | La Proyección de Administración toma estas ventas | `withPosSales`, `projectionUsesPos` (sin cambios en la base) | hecho |
 | El cierre del día arranca precargado con lo cobrado | `posCloseFill`, `getPosCloseDay` (sin cambios en la base) | hecho |
@@ -434,7 +434,7 @@ esto nos lo mande a nosotros y que no manipule la información el encargado?».
   trabajos (`pos_shift_closed` → `lib/pos/cash/notice.ts`, que corre en el despachador con la clave de
   servicio); un turno de práctica no avisa. WhatsApp no deja que un sistema escriba en un grupo: por eso es
   mail a cada socio, más el botón para reenviarlo.
-- **También a ciegas:** «Hoy en vivo» y «Vendido en el salón» del Resumen son de los socios.
+- **También a ciegas:** «En vivo» y «Vendido en el salón» del Resumen son de los socios.
 
 Probado en el bar de ejemplo con un usuario Cajero de prueba (`qa.cajero+demoadm`): caja abierta a ciegas,
 conteo de $ 10.000 contra $ 15.000 → «Contá una vez más» → recuento → cierre → «Turno cerrado»; y con el
@@ -620,31 +620,70 @@ lleva la cola y la lista de «Deshacer»; `lib/menu/kitchen/ops.ts` aplica cada 
 Probado contra la base real en el bar de ejemplo (13/11): Vinos a Fríos con el marcador y deshacer; marcador
 con el teclado; estación «Parrilla QA» creada y borrada; opción «Vuelta y vuelta» sumada y sacada.
 
-## Hoy en vivo (los dueños)
+## En vivo (Resumen › En vivo, los socios)
 
-> **Desde el 18/11/2026 no tiene entrada propia en el menú.** Convivía con el Operativo y con la ficha de
-> hoy del Resumen: tres lugares para la misma pregunta. Ahora el Resumen tiene una sola ficha «Hoy»
-> (`_components/today-salon-overview.tsx`) y, si el bar usa el punto de venta, una de sus columnas es
-> «Vendido en el salón», que abre esta pantalla como detalle. El menú del panel muestra una única entrada
-> del salón, «Salón en vivo» (abre `/salon`); Sucursales y Plano se entran desde Configuración › Salón.
+> **Rediseño total del 28/11/2026** (pedido de Nacho: «que la sección para ver en vivo sea completamente
+> funcional, con un desglose completo para medir y visualizar todo», con dos secciones obligatorias: el
+> ranking de productos de comida y de bebida por turno, y lo cobrado contra lo comandado; y «esto ponlo
+> anidado en Resumen»). Antes era «Hoy en vivo», sin entrada en el menú (desde el 18/11), y se releía cada
+> 30 segundos.
 
-`/[bar]/local/hoy` (solo el dueño, con `pos`). Cómo va el día en el salón, pensado para mirarlo desde el
-celular. Sale todo de lo que el salón ya cargó: lee con el cliente de la persona las tablas que el dueño ya
-puede ver (`pos_payments`, `pos_closed_bills`, `pos_shifts`, mesas y comandas), sin funciones nuevas en la
-base, y las cuentas se hacen en `lib/pos/today/summary.ts` con las mismas reglas que el resumen de la caja.
+**Dónde está:** el Resumen del dueño tiene dos pestañas, **Resumen** (`/[bar]`) y **En vivo** (`/[bar]/local/hoy`,
+con `pos`); la sección es `inicio` en `components/shell/section-tabs-config.ts`. La página del Resumen dibuja la
+barra ella misma (es la raíz del bar, no tiene carpeta) y `local/hoy/layout.tsx` la de En vivo. Es de los
+**socios** (`seesSalonNumbers`): un dueño que opera a ciegas ve un aviso. La ruta no cambió, así que los links de
+Administración, Tex y ⌘K siguen andando.
 
-- **El número grande** es lo vendido (lo que bajó de las cuentas); el recargo de crédito y las propinas se
-  dicen aparte. Con más de una sucursal, se ven todas juntas o de a una, cada una con su vidriera.
-- **Por dónde entró** (medios de pago, con y sin factura), **el salón** (por persona, mesas abiertas y lo
-  que falta cobrar, mesas con socio, señas descontadas), **lo que más salió** y **los turnos de caja**.
-- **Para mirar:** descuentos, productos dados de baja, cobros anulados o corregidos y cajas que no cuadraron.
-- El día es el de servicio, como ventana de tiempo (de 5 a 5): una mesa abierta ayer y cobrada hoy es venta
-  de hoy. `?dia=AAAA-MM-DD` mira un día anterior y `?sucursal=` una sola. Mientras es hoy, se relee sola cada
-  30 segundos.
+**En vivo de verdad:** la pantalla escucha el canal del salón de cada sucursal que mira (`pos:<sucursal>`, el
+mismo de las demás pantallas del punto de venta, con `usePosPoke`) y, cuando algo se mueve (una comanda, un
+cobro, la cocina), le pide al servidor el informe armado (`readLiveDay`, `lib/pos/today/actions.ts`, con las mismas
+puertas que la página). Junta los avisos que llegan juntos y lee como mucho una vez cada 5 s (`useLiveReload`).
+Red de seguridad: una pasada cada 30 s con el canal andando y cada 10 s si se cayó; nada con la pestaña oculta.
+Arriba dice «En vivo · hace 4 s», «Conectando», «Sin conexión, reintentando» o «No se pudo actualizar».
 
-Abajo, **los últimos 14 días** como una tira de barras (`pos_sales_days`, una función de la base que suma por
-día de servicio): cada barra lleva a su día, y arriba dice cuánto se vendió en el tramo, el promedio de los
-días con ventas, el consumo por persona y cuál fue el mejor.
+**Por qué viaja el informe y no las filas:** un sábado son cientos de renglones (la noche del 27/11 en el Cerro,
+421 renglones, 166 cobros y 142 cuentas: ~480 KB de filas); el informe armado son unos pocos KB. Todo se arma en
+`lib/pos/today/live.ts` (`buildLiveReport`, PURO, `tests/lib/pos-today-live.test.ts`) a partir de `getToday`
+(`lib/pos/today/queries.ts`, cliente de la persona, sin funciones nuevas en la base). `lib/pos/today/load.ts` lo
+usan la página y la acción.
+
+**Las palabras:**
+- **Comandado:** lo que pidieron las mesas (renglones vivos de las comandas mandadas en el día, antes de
+  descuentos). Es el número grande.
+- **Cobrado:** lo que bajó de las cuentas (sin recargo ni propina), lo mismo que ve la caja.
+- **Lo que los separa** (la barra de la pizarra, que suma lo comandado): lo que falta en **mesas abiertas** (por
+  cada mesa abierta, lo que se le comandó en el día menos lo que pagó en el día; un día que ya pasó: «mesas que
+  siguen abiertas»), **descuentos e invitaciones** y **señas** de las mesas que cerraron. Si algo no cierra
+  (una mesa que se comandó antes de las 5 y se cobró después) va como «Cuentas de otro día»: casi siempre cero.
+  Probado con la noche real del 27/11: $ 7.214.900 comandados = $ 6.836.980 cobrados + $ 377.920 de descuentos.
+
+**Los turnos son dos**, como trabaja el bar: **Mañana y mediodía** (desayuno y almuerzo, de 5 a 15) y **Tarde y
+noche** (merienda y cena, de 15 a 5). Los cortes son los de Reservas (`SEGMENT_CUTS` en `lib/salon/segments.ts`).
+El selector de turno de la caja (`SHIFT_LABELS`, `lib/pos/cash/screen.ts`) pasó a esos dos (más «Otro»).
+
+**Comida y bebida** salen de la estación de cocina de cada renglón (`ticket_items.station_id` →
+`kitchen_stations.kind`); un renglón sin estación va a «Sin estación» (solo aparece si hay).
+
+**Qué tiene, de arriba a abajo:**
+1. **La pizarra:** comandado (cuenta al subir y asoma «+ $ 12.500»), la oración con lo cobrado y lo que falta, la
+   barra partida y, si hay datos, contra el mismo día de la semana anterior a la misma hora («12 % más que el
+   sábado 21 a esta hora»).
+2. **El salón en una fila:** hoy, mesas abiertas, gente sentada, quién pidió la cuenta, la mesa que más lleva,
+   por persona y por mesa; un día pasado, mesas cobradas, productos, por persona, por mesa y propinas.
+3. **El ritmo del día:** una columna por hora (de 5 a 5) con comida y bebida, los dos turnos detrás (con lo
+   comandado en cada uno), las cuatro comidas debajo, la hora en curso marcada y una raya por hora con lo del
+   mismo día de la semana anterior.
+4. **Lo último:** cada comanda (qué pidió la mesa y quién la mandó) y cada cobro, lo nuevo entra arriba.
+5. **Lo que más salió:** comida y bebida por separado, en todo el día o por turno, por unidades o por plata; con
+   «todo el día» la barra de cada producto se parte en sus dos turnos (claro: mañana y mediodía).
+6. **Cómo pagaron**, **Quién comandó** (lo que mandó cada uno desde su comanda; los nombres salen de
+   `pos_floor_team`), **La cocina** (cuánto tarda, en la mitad de los casos, de la comanda al «listo»: la frase
+   mira toda la comida y toda la bebida juntas), **Las mesas abiertas** (de la que más debe a la que menos),
+   **Para mirar** (más las mesas abiertas de otro día sin movimiento: olvidadas), **Turnos de caja**, **Salió sin
+   venderse** y **los últimos 14 días** (`pos_sales_days`; la columna de hoy sigue a lo cobrado en vivo).
+
+**Sucursal:** la del selector de arriba del panel (`getBranchScope`), o la del link (`?sucursal=<slug>` o `todas`);
+las píldoras de la pantalla llevan lo comandado de cada una. `?dia=AAAA-MM-DD` mira un día anterior.
 
 ## Lo que salió sin venderse (16/11/2026)
 
@@ -675,7 +714,7 @@ Se valúa al **precio de la carta**. No es venta, no entra a la caja y no cambia
   comandado · Vino mal · Se demoró). Sigue siendo un toque. El «ya estaba hecho» viaja en el texto del motivo
   (`MADE_MARK`), porque la base lo guarda como texto libre; al leerlo vale la marca o que la cocina ya lo hubiera
   empezado (`prep_status`). Los motivos de antes («Error de carga») se leen como «Mal comandado».
-- **Dónde se ve:** Hoy en vivo › «Salió sin venderse» (`unsold-panel.tsx`): el total, por motivo, y uno por uno (hora,
+- **Dónde se ve:** Resumen › En vivo › «Salió sin venderse» (`unsold-panel.tsx`): el total, por motivo, y uno por uno (hora,
   mesa, qué fue, quién dio el OK). Con `?dia=` se mira cualquier día; con `?sucursal=`, una sola.
 - **En los números del día** una mesa que no se cobró no es una «mesa cobrada»: no cuenta en las mesas, las personas
   ni el per cápita, y su bonificación no suma a «Descuentos» (`summarizeToday`).
@@ -699,7 +738,7 @@ salía solo de los cierres del día que alguien carga a mano en Administración.
   en los libros. `getSalesProjection(…, { pos })` pide las ventas y `withPosSales` se las cuelga a cada día;
   quién manda lo decide `buildProjection` (`lib/accounting/projection.ts`).
 - **Se nota de dónde sale.** El monto lleva una marca (con texto para lectores de pantalla), abajo se
-  explica, y tocarlo abre ese día en «Hoy en vivo».
+  explica, y tocarlo abre ese día en «En vivo».
 - **Comisiones.** Se estiman igual que en los cierres: cada medio × el porcentaje de Ajustes › Partícipes. El
   par de cada medio sale del `system_key` del medio de Administración (efectivo, transferencia, QR →
   `qr_mp`, débito, crédito); «Otro» va entero.
@@ -725,7 +764,7 @@ El paso que seguía, hecho el 13/11. En un bar con `pos`, «Cargar cierre» (Adm
 arranca en blanco: cada medio trae lo que se cobró por su par del salón ese día de servicio.
 
 - Arriba de los importes dice de dónde salen («Precargado con lo que cobró el punto de venta: $ X en N
-  mesas»), con un toque para ver ese día en «Hoy en vivo» y otro para empezar en blanco.
+  mesas»), con un toque para ver ese día en «En vivo» y otro para empezar en blanco.
 - **No guarda nada solo.** La persona revisa y toca «Cargar cierre», que es la acción de siempre con sus
   validaciones: recién ahí va a los libros. El efectivo contado, los rangos de tiques y lo facturado se
   siguen cargando a mano.

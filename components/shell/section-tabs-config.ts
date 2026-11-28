@@ -18,6 +18,7 @@ import type { SectionTabItem } from './section-tabs'
  */
 
 export type SectionKey =
+  | 'inicio'
   | 'reservas'
   | 'clientes'
   | 'marketing'
@@ -75,6 +76,29 @@ export type SectionDef = {
 const ACCOUNTING_ROLES: readonly TenantRole[] = ['owner', 'accountant']
 
 export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
+  // El inicio del dueño (28/11/2026, pedido del dueño: «esto ponlo anidado en Resumen»): el Resumen y,
+  // con el punto de venta, las ventas del día en vivo. El Resumen es la raíz del bar (`path: ''`).
+  inicio: {
+    label: 'Secciones del Resumen',
+    tabs: [
+      {
+        value: 'resumen',
+        label: 'Resumen',
+        path: '',
+        exact: true,
+        roles: ['owner'],
+        icon: 'LayoutDashboard',
+      },
+      {
+        value: 'en-vivo',
+        label: 'En vivo',
+        path: 'local/hoy',
+        roles: ['owner'],
+        feature: 'pos',
+        icon: 'Activity',
+      },
+    ],
+  },
   // Quién viene y cuándo (15/11/2026, pedido del dueño: «anidarlas para reducir el ruido visual»):
   // lo que eran cuatro entradas del menú (Reservas, Operativo, Calendario, Ventas online) es una
   // sección. Son las mismas puertas que tenían en el sidebar: dueño y anfitriona.
@@ -358,7 +382,8 @@ export function resolveSection(
         value: tab.value,
         label: tab.label,
         ...(tab.shortLabel ? { shortLabel: tab.shortLabel } : {}),
-        href: `/${slug}/${tab.path}`,
+        // La raíz del bar (el Resumen) va sin barra final: `/hub`, no `/hub/`.
+        href: tab.path ? `/${slug}/${tab.path}` : `/${slug}`,
         ...(tab.exact ? { exact: true } : {}),
         ...(tab.alsoPaths ? { alsoHrefs: tab.alsoPaths.map((path) => `/${slug}/${path}`) } : {}),
         ...(tab.icon ? { iconKey: tab.icon } : {}),

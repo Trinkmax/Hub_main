@@ -115,8 +115,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Inicio',
     items: [
       {
-        // El inicio del dueño. «Hoy en vivo» (las ventas del día del punto de venta, cobro por cobro)
-        // es su detalle: se llega desde acá y desde el Operativo, sin entrada propia.
+        // El inicio del dueño. «En vivo» (las ventas del día del punto de venta) es su segunda pestaña
+        // (28/11/2026): se llega desde acá, sin entrada propia.
         key: 'resumen',
         label: 'Resumen',
         href: (s) => `/${s}`,
@@ -124,6 +124,7 @@ export const NAV_GROUPS: NavGroup[] = [
         exact: true,
         roles: ['owner'],
         activePaths: (s) => [`/${s}/local/hoy`],
+        section: 'inicio',
       },
     ],
   },

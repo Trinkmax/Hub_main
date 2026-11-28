@@ -65,21 +65,54 @@ export type TodayShift = {
 export type TodayOpenTable = {
   sessionId: string
   branchId: string
+  /** «12», «Barra 3», el alias de un pedido sin mesa. */
+  label: string
   partySize: number | null
+  /** Lo comandado y vivo en la mesa (sin descuentos). */
   totalCents: number
+  /** Lo que ya se cobró de esa mesa (una parte de la cuenta), sin recargo ni propina. */
+  paidCents: number
   openedAt: string
   billRequestedAt: string | null
 }
 
+/**
+ * De qué lado sale un producto: la estación de la cocina que lo prepara dice si es comida o bebida
+ * (`kitchen_stations.kind`). Un renglón sin estación es `other`.
+ */
+export type LineKind = 'food' | 'drink' | 'other'
+
 /** Un renglón de una comanda del día (vivo o dado de baja). */
 export type TodayLine = {
   branchId: string
+  sessionId: string
+  ticketId: string
   menuItemId: string
   name: string
   quantity: number
   totalCents: number
   cancelled: boolean
+  /** Cuándo se mandó la comanda: decide la hora y el turno en que se vendió. */
+  at: string
+  /** Desde cuándo cuenta para la cocina: al mandarla, o al marcharla si estaba retenida. */
+  firedAt: string
+  kind: LineKind
+  stationId: string | null
+  /** Quién mandó la comanda. */
+  byUserId: string | null
+  /** `queued`, `started`, `ready`, `served`… (`null` si la estación no lo sigue). */
+  prepStatus: string | null
+  readyAt: string | null
 }
+
+/** Una estación de la cocina, para nombrarla. */
+export type TodayStation = { id: string; name: string; kind: LineKind }
+
+/** Alguien del equipo, para nombrarlo. */
+export type TodayPerson = { id: string; name: string }
+
+/** Un renglón vivo del día con el que se compara (el mismo día de la semana anterior). */
+export type CompareLine = { branchId: string; at: string; cents: number }
 
 /** Todo lo leído, de una vez. */
 export type TodayData = {
@@ -93,9 +126,18 @@ export type TodayData = {
   payments: TodayPayment[]
   bills: TodayBill[]
   shifts: TodayShift[]
-  /** Solo cuando se mira el día en curso. */
+  /** Las mesas que siguen abiertas ahora, de cualquier día. */
   openTables: TodayOpenTable[]
   lines: TodayLine[]
+  stations: TodayStation[]
+  team: TodayPerson[]
+  /** La mesa de cada cuenta del día (`sessionId` → «12»), para contar lo último que pasó. */
+  tableLabels: Record<string, string>
+  /**
+   * El mismo día de la semana anterior, para ver si el ritmo va arriba o abajo. `null` si no se pudo
+   * leer; con `lines` vacío si ese día el salón no cargó nada.
+   */
+  compare: { day: string; lines: CompareLine[] } | null
   /** Con qué se arma «Salió sin venderse» (`lib/pos/unsold/report.ts`). */
   unsold: {
     bills: UnsoldBill[]

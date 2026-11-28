@@ -3,29 +3,26 @@ import { notFound } from 'next/navigation'
 import { AdmHeader, AdmPage } from '@/components/administracion/kit/adm-page'
 import { Panel } from '@/components/administracion/kit/panel'
 import { PanelError } from '@/components/administracion/kit/panel-states'
+import { getBranchScope } from '@/lib/branches/scope'
 import { requireFeature } from '@/lib/platform/guards'
 import { POS_SETUP_ROLES } from '@/lib/pos/branches/authorize'
 import { seesSalonNumbers } from '@/lib/pos/cash/blind'
-import { serviceDayAt } from '@/lib/pos/cash/screen'
-import { getSalesDays, getToday } from '@/lib/pos/today/queries'
-import { isDay, salesPeriod, shiftDay } from '@/lib/pos/today/summary'
-import type { SalesPeriod, TodayData } from '@/lib/pos/today/types'
+import { type LiveDay, loadLiveDay, loadRecentDays } from '@/lib/pos/today/load'
 import {
   RoleRequiredError,
   requireRole,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
-import { TodayBoard } from './_components/today-board'
+import { LiveBoard } from './_components/live-board'
 
-export const metadata: Metadata = { title: 'Hoy en vivo' }
-
-/** Cuántos días muestra la tira de abajo. */
-const RECENT_DAYS = 14
+export const metadata: Metadata = { title: 'En vivo' }
 
 /**
- * «Hoy en vivo» (docs/features/pos.md): cómo va el día en el salón, para los dueños. Sale todo de lo
- * que el salón ya cargó. `?dia=AAAA-MM-DD` mira un día anterior; `?sucursal=<slug>`, una sola.
+ * «En vivo» (Resumen › En vivo; docs/features/pos.md): cómo va el día en el salón, para los socios.
+ * Sale todo de lo que el salón ya cargó. `?dia=AAAA-MM-DD` mira un día anterior; la sucursal es la
+ * del selector de arriba o la del link (`?sucursal=<slug>` o `todas`). Mientras es hoy, la pantalla se
+ * actualiza sola con el canal en vivo del salón.
  *
  * El día es el de servicio: hasta las 5 de la mañana sigue siendo la noche anterior.
  */
@@ -53,7 +50,7 @@ export default async function HoyPage({
   if (!seesSalonNumbers(access)) {
     return (
       <AdmPage width="comfortable">
-        <AdmHeader title="Hoy en vivo" />
+        <AdmHeader title="En vivo" />
         <Panel title="Esta pantalla es de los socios">
           <p className="max-w-prose text-sm text-muted-foreground text-pretty">
             Las ventas del salón las ven quienes tienen acceso completo a Administración. Si te
@@ -64,20 +61,20 @@ export default async function HoyPage({
     )
   }
 
-  const timeZone = access.tenant.timezone || 'America/Argentina/Cordoba'
-  const today =
-    serviceDayAt(new Date().toISOString(), timeZone) ?? new Date().toISOString().slice(0, 10)
-  // Un día de más adelante no existe todavía: se muestra hoy.
-  const day = isDay(query.dia) && query.dia <= today ? query.dia : today
-
-  let data: TodayData
+  // La sucursal es la que se mira en todo el panel (el selector de arriba), salvo que el link traiga
+  // otra (`?sucursal=cerro`, o `todas`).
+  const scope = await getBranchScope(tenantSlug)
+  let live: LiveDay
   try {
-    data = await getToday(access.tenant.id, day, day === today)
+    live = await loadLiveDay(access.tenant, {
+      day: typeof query.dia === 'string' ? query.dia : null,
+      branch: scope.isAll ? null : (scope.current?.slug ?? null),
+    })
   } catch {
     // La lectura ya dejó el detalle en el log del servidor. La pantalla conserva su lugar.
     return (
       <AdmPage width="comfortable">
-        <AdmHeader title="Hoy en vivo" />
+        <AdmHeader title="En vivo" />
         <PanelError
           title="No pudimos leer cómo va el día"
           message="Los cobros están a salvo: es solo esta pantalla la que no cargó. Reintentá en un momento."
@@ -86,21 +83,16 @@ export default async function HoyPage({
     )
   }
 
-  // Los últimos catorce días, para ver el de hoy en contexto. Si no se puede leer, la pantalla va sin la tira.
-  const branchSlug = typeof query.sucursal === 'string' ? query.sucursal : null
-  const branch = data.branches.find((item) => item.slug === branchSlug) ?? null
-  const since = shiftDay(today, -(RECENT_DAYS - 1))
-  const rows = await getSalesDays(access.tenant.id, since, today, branch?.id ?? null)
-  const recent: SalesPeriod | null = rows === null ? null : salesPeriod(rows, since, today)
+  // Los últimos catorce días, para ver este en contexto. Si no se puede leer, la pantalla va sin la tira.
+  const recent = await loadRecentDays(access.tenant.id, live.today, live.report.branchId)
 
   return (
-    <TodayBoard
+    <LiveBoard
       tenantSlug={tenantSlug}
-      data={data}
+      initial={live.report}
       recent={recent}
-      branchSlug={branchSlug}
-      today={today}
-      timeZone={timeZone}
+      today={live.today}
+      branchSlug={live.branchSlug}
     />
   )
 }
