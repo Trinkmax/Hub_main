@@ -128,7 +128,8 @@ prueba ahí contra el ARCA de prueba de verdad, usar otro punto de venta.
 
 ## Solo se factura lo cobrado desde que se prende
 
-`pos_invoicing.enabled_at` guarda cuándo se prendió cada sucursal (apagar y volver a prender la mueve). Un cobro
+(`supabase/migrations/20261128224956_pos_facturacion_desde_que_se_prende.sql`, aplicada el 28/11 con el «sí»
+de Nacho.) `pos_invoicing.enabled_at` guarda cuándo se prendió cada sucursal (apagar y volver a prender la mueve). Un cobro
 anterior no se factura solo, ni por el disparador ni por la barrida: esos cobros ya se facturaron por otro lado
 (o no se quisieron facturar), y el botón «con factura» viene marcado por defecto. Las correcciones de un cobro
 que ya tiene factura (la nota de crédito y la nueva) siguen igual.
