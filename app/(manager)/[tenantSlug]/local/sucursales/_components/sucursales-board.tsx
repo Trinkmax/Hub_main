@@ -149,9 +149,12 @@ export function SucursalesBoard({
   timeZone,
   tele,
   pos,
+  invoicing = null,
 }: {
   tenantSlug: string
   snapshot: BranchBoardSnapshot
+  /** El panel «Factura electrónica con ARCA» (lo arma la página: lee datos de Administración). */
+  invoicing?: React.ReactNode
   /** `?sucursal=`: la que se está mirando. Sin dato, la principal. */
   selectedSlug: string | null
   view: 'sucursales' | 'ajustes'
@@ -543,6 +546,7 @@ export function SucursalesBoard({
 
       {view === 'ajustes' ? (
         <SettingsPane
+          invoicing={invoicing}
           settings={settings}
           borrowed={snapshot.borrowed}
           multiBranch={!alone}

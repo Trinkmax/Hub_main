@@ -20,6 +20,15 @@ import { getBill } from '@/lib/pos/cash/queries'
 import { POS_CASH_ROLES, POS_CHARGE_ROLES } from '@/lib/pos/cash/roles'
 import { isLockedFor, tableOwner } from '@/lib/pos/floor/waiter'
 import { posFont } from '@/lib/pos/font'
+import {
+  changeInvoiceReceiver,
+  invoiceDoc,
+  lookupInvoiceCuit,
+  printInvoice,
+  readSessionInvoices,
+  rememberInvoiceReceiver,
+  retryInvoice,
+} from '@/lib/pos/invoice/actions'
 import { getSessionDetail, listBranches } from '@/lib/pos/queries'
 import {
   RoleRequiredError,
@@ -104,6 +113,16 @@ export default async function PosBillPage({
           removeDiscount: removeDiscount.bind(null, tenantSlug),
           requestVoid: requestVoid.bind(null, tenantSlug),
           unrequestBill: requestBill.bind(null, tenantSlug, sessionId, false),
+          // La factura de cada cobro: se pide sola a ARCA; la cuenta muestra cómo va y deja reimprimir.
+          invoices: {
+            read: readSessionInvoices.bind(null, tenantSlug, sessionId),
+            remember: rememberInvoiceReceiver.bind(null, tenantSlug),
+            change: changeInvoiceReceiver.bind(null, tenantSlug),
+            retry: retryInvoice.bind(null, tenantSlug),
+            print: printInvoice.bind(null, tenantSlug),
+            doc: invoiceDoc.bind(null, tenantSlug),
+            lookup: lookupInvoiceCuit.bind(null, tenantSlug),
+          },
         }}
         account={
           <AccountSheet

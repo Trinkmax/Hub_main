@@ -80,6 +80,7 @@ export function BillPaper({
   onLine,
   onDiscount,
   onPayment,
+  invoiceChip,
 }: {
   bill: Bill
   groups: ReadonlyArray<LineGroup>
@@ -107,6 +108,8 @@ export function BillPaper({
   onLine: (group: LineGroup) => void
   onDiscount: (discount: BillDiscount) => void
   onPayment: (payment: Payment) => void
+  /** La marca de la factura de un cobro («FB 45», «Facturando…»). */
+  invoiceChip?: (paymentId: string) => React.ReactNode
 }) {
   const { session, bill: numbers, can } = bill
   const closed = mode.kind === 'closed'
@@ -386,6 +389,7 @@ export function BillPaper({
                         {voided
                           ? `Anulado${payment.void_reason ? `: ${payment.void_reason}` : ''}`
                           : paymentFacts(payment, timeZone)}
+                        {invoiceChip?.(payment.id) ?? null}
                       </span>
                     </span>
                     <b>{money(payment.amount_cents)}</b>

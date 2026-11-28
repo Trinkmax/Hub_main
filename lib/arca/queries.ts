@@ -48,7 +48,7 @@ const DAY_MS = 86_400_000
 // ─── La fila de la conexión ──────────────────────────────────────────────────
 
 /** Las columnas que se leen: nada de PEM (el pedido se baja aparte, con `loadArcaCsr`). */
-const CONNECTION_COLUMNS = [
+export const CONNECTION_COLUMNS = [
   'id',
   'environment',
   'status',
@@ -510,6 +510,8 @@ async function loadVoucherAttention(tenantId: string): Promise<ArcaVoucherAttent
       'id, environment, status, point_of_sale, cbte_tipo, number, cae, total_cents, issue_date, created_at',
     )
     .eq('tenant_id', tenantId)
+    // Las del salón (`origin = 'pos'`) se cierran solas y van a los libros con el cierre del día.
+    .eq('origin', 'admin')
     .in('status', ['needs_reconcile', 'authorized'])
     .order('created_at', { ascending: true })
     .limit(50)

@@ -254,6 +254,8 @@ export function FloorLive({
   // La campanita de pedidos no abre su propio canal: se entera por acá de que hay novedades.
   const [approvalsTick, setApprovalsTick] = useState(0)
   const live = usePosPoke(snapshot.branch.id, (what, pokedSession) => {
+    // La factura de un cobro no cambia nada del mapa.
+    if (what === 'invoice') return
     if (what === 'approvals' || (what === 'floor' && pokedSession === null)) {
       setApprovalsTick((n) => n + 1)
     }

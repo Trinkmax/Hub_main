@@ -1,0 +1,363 @@
+/* ============================================================
+   La factura en la cuenta (components/pos/pay/invoice-bits.tsx)
+   ============================================================
+   Mismo mundo «papel» que la cuenta (pay.css): la factura es un sello más sobre el talón. Verde de
+   sello cuando salió, carbónico mientras se hace, ámbar cuando ARCA hace esperar, rojo solo cuando
+   alguien tiene que hacer algo. Nunca solo el color: siempre el ícono y la frase.
+   ============================================================ */
+
+/* ── El talón: «Factura B · Consumidor final» + «¿Factura A?» ── */
+.inv-toggle-row {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.inv-toggle {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  min-height: 3.25rem;
+  padding: 0.35rem 0.85rem;
+  text-align: left;
+}
+.inv-toggle-text {
+  display: grid;
+  min-width: 0;
+  gap: 0.05rem;
+}
+.inv-toggle-text b {
+  font-size: 1rem;
+  line-height: 1.1;
+}
+.inv-toggle-text small {
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.15;
+  opacity: 0.82;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inv-who {
+  flex: 0 0 auto;
+  min-height: 3.25rem;
+  padding: 0 0.85rem;
+}
+
+/* ── La hoja «¿A nombre de quién?» ── */
+.inv-modes {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.inv-mode {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  min-height: 5.4rem;
+  padding: 0.65rem 0.4rem 0.55rem;
+  border-radius: 1rem;
+  background: var(--pos-paper);
+  box-shadow: inset 0 0 0 1.5px var(--pos-rule);
+  color: var(--pos-ink);
+  text-align: center;
+  transition:
+    transform 120ms var(--pos-ease),
+    box-shadow 120ms var(--pos-ease);
+}
+.inv-mode svg {
+  width: 1.45rem;
+  height: 1.45rem;
+  margin-bottom: 0.15rem;
+}
+.inv-mode b {
+  font-size: 0.95rem;
+  line-height: 1.1;
+}
+.inv-mode small {
+  color: var(--pay-faint);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.inv-mode:active {
+  transform: scale(var(--pay-press));
+}
+.inv-mode[aria-pressed="true"] {
+  background: var(--pay-carbon-wash);
+  box-shadow: inset 0 0 0 2.5px var(--pos-carbon);
+  color: var(--pos-carbon);
+}
+.inv-mode[aria-pressed="true"] small {
+  color: inherit;
+}
+
+.inv-field {
+  display: grid;
+  gap: 0.45rem;
+}
+.inv-field label,
+.inv-q {
+  margin-top: 0.35rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.inv-field input {
+  width: 100%;
+  min-height: 3.4rem;
+  padding: 0 1rem;
+  border-radius: 0.9rem;
+  background: var(--pos-paper);
+  box-shadow: inset 0 0 0 1.5px var(--pos-rule);
+  color: var(--pos-ink);
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.inv-field input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2.5px var(--pos-carbon);
+}
+.inv-field input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 2.5px var(--pay-late-ink);
+}
+#inv-name,
+#inv-dni-name {
+  font-size: 1.05rem;
+  letter-spacing: 0;
+}
+.inv-hint {
+  color: var(--pay-faint);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.inv-hint.is-bad,
+.inv-found .is-bad {
+  color: var(--pay-late-ink);
+}
+.inv-hint.is-warn {
+  color: color-mix(in oklch, var(--pos-st-late) 60%, var(--pos-ink));
+}
+.inv-found {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.2rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 1rem;
+  background: var(--pay-carbon-wash);
+  box-shadow: inset 0 0 0 1.5px var(--pay-carbon-rule);
+}
+.inv-found.is-searching {
+  color: var(--pos-carbon);
+  font-weight: 700;
+}
+.inv-found-text {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+}
+.inv-found-text b {
+  font-size: 1.05rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.inv-found-text small {
+  color: var(--pay-faint);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+/* La letra, como en el recuadro de una factura de verdad. */
+.inv-letter {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.5rem;
+  background: var(--pos-paper);
+  box-shadow: inset 0 0 0 2.5px var(--pos-ink);
+  color: var(--pos-ink);
+  font-size: 1.85rem;
+  font-weight: 900;
+  line-height: 1;
+}
+.inv-conds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.inv-cf {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 1rem;
+  background: var(--pay-carbon-wash);
+  color: var(--pos-carbon);
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.inv-cf svg {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: none;
+}
+
+/* ── Cómo va la factura ── */
+.inv-card {
+  --inv-ink: var(--pos-carbon);
+  --inv-wash: var(--pay-carbon-wash);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.85rem;
+  background: var(--inv-wash);
+  color: var(--inv-ink);
+}
+.inv-card.is-ok {
+  --inv-ink: var(--pay-stamp);
+  --inv-wash: color-mix(in oklch, var(--pos-good) 13%, var(--pos-paper));
+}
+.inv-card.is-wait {
+  --inv-ink: color-mix(in oklch, var(--pos-st-late) 62%, var(--pos-ink));
+  --inv-wash: color-mix(in oklch, var(--pos-st-late) 12%, var(--pos-paper));
+}
+.inv-card.is-error {
+  --inv-ink: var(--pay-late-ink);
+  --inv-wash: color-mix(in oklch, var(--pos-st-late) 15%, var(--pos-paper));
+}
+.inv-card.is-muted {
+  --inv-ink: var(--pay-faint);
+  --inv-wash: color-mix(in oklch, var(--pos-ink) 5%, var(--pos-paper));
+}
+.inv-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--inv-ink) 14%, var(--pos-paper));
+}
+.inv-card-icon svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.inv-card-text {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+  gap: 0.05rem;
+}
+.inv-card-text b {
+  font-size: 0.98rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.inv-card-text small {
+  color: color-mix(in oklch, var(--inv-ink) 78%, var(--pos-ink));
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.inv-card-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+.inv-card-acts:empty {
+  display: none;
+}
+.inv-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.6rem;
+  padding: 0 0.8rem;
+  border-radius: 999px;
+  background: var(--pos-paper);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--inv-ink) 45%, var(--pos-paper));
+  color: var(--inv-ink);
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform 120ms var(--pos-ease);
+}
+.inv-act svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.inv-act:active {
+  transform: scale(var(--pay-press));
+}
+.inv-act:disabled {
+  opacity: 0.6;
+}
+.inv-card.is-compact {
+  padding: 0.45rem 0.6rem;
+}
+.inv-card.is-compact .inv-card-icon {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+/* ── En el renglón del cobro ── */
+.inv-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--pay-carbon-wash);
+  color: var(--pos-carbon);
+  font-size: 0.74rem;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  vertical-align: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+.inv-chip.is-ok {
+  background: color-mix(in oklch, var(--pos-good) 14%, var(--pos-paper));
+  color: var(--pay-stamp);
+}
+.inv-chip.is-wait {
+  background: color-mix(in oklch, var(--pos-st-late) 14%, var(--pos-paper));
+  color: color-mix(in oklch, var(--pos-st-late) 62%, var(--pos-ink));
+}
+.inv-chip.is-error {
+  background: color-mix(in oklch, var(--pos-st-late) 16%, var(--pos-paper));
+  color: var(--pay-late-ink);
+}
+.inv-chip.is-muted {
+  color: var(--pay-faint);
+}
+
+.inv-spin {
+  animation: inv-spin 900ms linear infinite;
+}
+@keyframes inv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inv-spin {
+    animation: none;
+  }
+}
+
+/* La lista de facturas de la mesa cerrada y del comprobante del cobro. */
+.inv-list {
+  display: grid;
+  gap: 0.45rem;
+}

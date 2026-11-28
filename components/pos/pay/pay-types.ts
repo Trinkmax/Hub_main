@@ -19,7 +19,9 @@ import type {
   RequestVoidResult,
   VoidPaymentResult,
 } from '@/lib/pos/cash/types'
+import type { SessionInvoices } from '@/lib/pos/invoice/model'
 import type { ChargeInput } from '@/lib/pos/pay/charge'
+import type { PrintDoc } from '@/lib/pos/print/doc'
 
 /**
  * Lo que la pantalla de la cuenta puede hacer. La pantalla no sabe de dónde salen: la página las
@@ -39,6 +41,41 @@ export type PayActions = {
   requestVoid: (itemId: string, why: string | null) => Promise<ActionResult<RequestVoidResult>>
   /** «Todavía no la pidieron»: le saca a la mesa el aviso de cuenta. */
   unrequestBill: () => Promise<ActionResult>
+  /** La factura de cada cobro (facturación del salón con ARCA). Sin dato, la cuenta no la muestra. */
+  invoices?: InvoiceApi
+}
+
+/** Lo que la cuenta hace con las facturas (`lib/pos/invoice/actions.ts`). */
+export type InvoiceApi = {
+  read: () => Promise<ActionResult<SessionInvoices>>
+  /** Antes de cobrar: a nombre de quién va la factura del cobro con esta clave. */
+  remember: (input: { branchId: string; key: string; receiver: unknown }) => Promise<ActionResult>
+  /** Con el cobro hecho: cambiar a nombre de quién (rehace la factura). */
+  change: (input: {
+    branchId: string
+    paymentId: string
+    receiver: unknown
+  }) => Promise<ActionResult<{ created: number }>>
+  retry: (invoiceId: string) => Promise<ActionResult>
+  /** Por la comandera de la barra. */
+  print: (invoiceId: string) => Promise<ActionResult<{ doc: PrintDoc; sent: boolean }>>
+  /** El tique, para imprimir en esta compu. */
+  doc: (invoiceId: string) => Promise<ActionResult<{ doc: PrintDoc }>>
+  lookup: (cuit: string) => Promise<
+    ActionResult<{
+      lookup:
+        | {
+            ok: true
+            cuit: string
+            name: string
+            condicion: number | null
+            address: string | null
+            active: boolean
+            testData: boolean
+          }
+        | { ok: false; code: string; message: string }
+    }>
+  >
 }
 
 export type Failure = { ok: false; message: string; code: string }

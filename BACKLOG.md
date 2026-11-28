@@ -18,6 +18,13 @@ Hallazgos fuera del scope de la tarea en curso, anotados para retomar
   Hoy alcanza porque todo se guarda con el 9; si algún día entra otro formato,
   conviene que busquen con y sin el 9 como `phoneVariants`.
 
+- **Factura electrónica del salón: lo que quedó (28/11/2026).** Ver `docs/features/pos-facturacion.md`.
+  Precargar el «¿Qué facturaste?» del cierre con las facturas del salón; rearmar el tique de una factura
+  autorizada que se quedó sin `print_doc`; no ofrecer «¿Factura A?» si la conexión no tiene habilitada la A
+  (`acc_arca_connections.allowed_classes`); que HUB Impresoras se actualice solo; una reimpresión podría
+  decir «COPIA». La tarjeta de la factura sigue en verde cuando no salió por la comandera (podría pasar a
+  «esperando»). En el bar de ejemplo quedaron 9 comprobantes de homologación de la prueba (punto de venta 1,
+  origen `pos`): la base no deja borrarlos; para probar contra el ARCA de prueba de verdad, usar otro punto.
 - **No hay `error.tsx` en el workspace del manager.** Solo existen en `/salon` y
   en `/mensajeria`. Cualquier excepción no atrapada en `(manager)` se lleva
   puesto el layout entero y muestra la pantalla de error por defecto de Next. Es

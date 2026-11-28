@@ -328,7 +328,9 @@ function transmit(host: string, port: number, bytes: Uint8Array): Promise<void> 
  */
 function pauseAfter(printer: PrinterConfig, bytes: number): number {
   if (typeof printer.pauseMs === 'number' && printer.pauseMs > 0) return printer.pauseMs
-  return 2_000 + Math.ceil(bytes / 1024) * 700
+  // Con tope: la factura lleva el QR de ARCA como imagen (pesa, pero se imprime en un segundo) y la barra no
+  // puede quedarse esperando entre una comanda y la siguiente.
+  return Math.min(8_000, 2_000 + Math.ceil(bytes / 1024) * 700)
 }
 
 // ─── La cuenta y los datos del bar ───────────────────────────────────────────
@@ -651,8 +653,11 @@ function settingsOf(printer: PrinterConfig): PrinterSettings {
   }
 }
 
-/** Un tique en la fila de una impresora: la clave con la que queda anotado y lo que se imprime. */
-type Ticket = { key: string; label: string; docs: PrintDoc[] }
+/**
+ * Un tique en la fila de una impresora: la clave con la que queda anotado, lo que se imprime y, si hace
+ * falta, a quién avisar que salió (la factura: la cuenta del salón muestra «Salió por la barra»).
+ */
+type Ticket = { key: string; label: string; docs: PrintDoc[]; after?: () => void }
 
 type PrinterState = {
   printer: PrinterConfig
@@ -784,6 +789,7 @@ async function run(config: AgentConfig) {
           state.queue.shift()
           state.pending.delete(ticket.key)
           say(`${ticket.label} ✓`)
+          ticket.after?.()
         } catch (error) {
           // No salió: se desanota, y lo que quedaba en la fila vuelve a entrar en la próxima lectura.
           unmark(state.printer.id, ticket.key)
@@ -841,17 +847,57 @@ async function run(config: AgentConfig) {
     )
   }
 
-  /** Lo que llega para imprimir por el canal en vivo (la cuenta que se pide desde la app). */
+  /** Avisarle al salón que la factura salió (la cuenta lo muestra). Si falla, no pasa nada: ya salió. */
+  const invoicePrinted = (invoiceId: string, printerName: string) => {
+    void Promise.resolve(
+      supabase.rpc('pos_invoice_mark_printed', { p_id: invoiceId, p_printer: printerName }),
+    ).catch(() => undefined)
+  }
+
+  /**
+   * Una factura del salón a la impresora de la barra (la misma de la cuenta; Nacho, 28/11: «la factura se
+   * pueda imprimir desde la comandera 2 que está en la barra, en conjunto con la cuenta»). Llega por el canal
+   * en vivo apenas ARCA la autoriza o se pide de nuevo, y también se lee de su fila: no sale dos veces.
+   */
+  const queueInvoice = (key: string, invoiceId: string, doc: PrintDoc) => {
+    const state = billPrinter()
+    if (!state) {
+      complain('factura', 'Llegó una factura pero no hay ninguna impresora configurada.')
+      return
+    }
+    if (state.pending.has(key) || printed[state.printer.id]?.[key]) return
+    state.pending.add(key)
+    state.queue.push({
+      key,
+      label: `${doc.title} → ${state.printer.name}`,
+      docs: [doc],
+      after: () => invoicePrinted(invoiceId, state.printer.name),
+    })
+    void work(state)
+  }
+
+  /** Lo que llega para imprimir por el canal en vivo: la cuenta que se pide desde la app y las facturas. */
   const seenPrints = new Set<string>()
   const onPrint = (raw: unknown) => {
-    const payload = raw as { id?: unknown; kind?: unknown; doc?: unknown } | null
-    if (!payload || typeof payload.id !== 'string' || payload.kind !== 'bill') return
+    const payload = raw as {
+      id?: unknown
+      kind?: unknown
+      doc?: unknown
+      invoice_id?: unknown
+    } | null
+    if (!payload || typeof payload.id !== 'string') return
+    if (payload.kind !== 'bill' && payload.kind !== 'invoice') return
     if (seenPrints.has(payload.id)) return
     seenPrints.add(payload.id)
     if (seenPrints.size > 500) seenPrints.clear()
     const doc = parsePrintDoc(payload.doc)
     if (!doc) {
-      complain('cuenta', 'Llegó una cuenta que no se pudo leer.')
+      complain('cuenta', 'Llegó un tique que no se pudo leer.')
+      return
+    }
+    if (payload.kind === 'invoice') {
+      if (typeof payload.invoice_id !== 'string') return
+      queueInvoice(payload.id, payload.invoice_id, doc)
       return
     }
     const state = billPrinter()
@@ -865,6 +911,23 @@ async function run(config: AgentConfig) {
       docs: [doc],
     })
     void work(state)
+  }
+
+  /** Las facturas que esperan salir (por si el aviso en vivo no llegó, o el programa estuvo apagado). */
+  const readInvoices = async () => {
+    const { data, error } = await supabase.rpc('pos_invoice_print_queue', {
+      p_branch_id: config.branch.id,
+    })
+    // Sin la facturación (o antes de la migración) no hay fila: no es un problema.
+    if (error) return
+    const items = (data as { items?: unknown } | null)?.items
+    if (!Array.isArray(items)) return
+    for (const raw of items) {
+      const item = raw as { id?: unknown; key?: unknown; doc?: unknown } | null
+      if (!item || typeof item.id !== 'string' || typeof item.key !== 'string') continue
+      const doc = parsePrintDoc(item.doc)
+      if (doc) queueInvoice(`factura:${item.key}`, item.id, doc)
+    }
   }
   const read = async () => {
     if (reading) {
@@ -884,6 +947,7 @@ async function run(config: AgentConfig) {
               .map((station) => station.id),
           )
           for (const state of states.values()) plan(state, queue)
+          await readInvoices()
         } catch (error) {
           const message = error instanceof Error ? error.message : 'error'
           complain(
@@ -908,7 +972,7 @@ async function run(config: AgentConfig) {
       .channel(`pos:${config.branch.id}`, { config: { private: true } })
       .on('broadcast', { event: 'poke' }, (message) => {
         const what = (message.payload as { what?: string } | undefined)?.what
-        if (!what || what === 'kitchen' || what === 'floor') void read()
+        if (!what || what === 'kitchen' || what === 'floor' || what === 'invoice') void read()
       })
       .on('broadcast', { event: 'print' }, (message) => onPrint(message.payload))
       .subscribe((status) => {

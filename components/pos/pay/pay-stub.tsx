@@ -15,7 +15,7 @@ import {
   Split as SplitIcon,
   WifiOff,
 } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { tenderSuggestions, tipFromPct } from '@/lib/pos/cash/bill'
 import {
   type Bill,
@@ -24,12 +24,14 @@ import {
   type PayMethod,
   type Payment,
 } from '@/lib/pos/cash/types'
+import type { InvoiceReceiver } from '@/lib/pos/invoice/model'
 import { bpLabel, type Charge, chargeReady, type Tender, type Tip } from '@/lib/pos/pay/charge'
 import { freeUnits, type LineGroup } from '@/lib/pos/pay/lines'
 import { defaultParts, equalProgress, MAX_PARTS, minParts, nextPart } from '@/lib/pos/pay/plan'
 import type { Portion, Split } from '@/lib/pos/pay/split'
 import { amountWindow, tenderWindow, tipWindow } from '@/lib/pos/pay/typed'
 import { cn } from '@/lib/utils'
+import { InvoiceToggle } from './invoice-bits'
 import { MoneyField, typedSettled } from './money-field'
 import { METHOD_ICON, money } from './pay-types'
 
@@ -106,6 +108,12 @@ type StubProps = {
   onRetry: () => void
   onGiveUp: () => void
   onReceiptDone: () => void
+  /** La sucursal factura sola con ARCA: el talón dice qué factura sale y a nombre de quién. */
+  invoicing?: boolean
+  receiver?: InvoiceReceiver
+  onWho?: () => void
+  /** Cómo va la factura de un cobro (el recién hecho). */
+  renderInvoice?: (paymentId: string) => ReactNode
 }
 
 export function PayStub(props: StubProps) {
@@ -113,7 +121,13 @@ export function PayStub(props: StubProps) {
   if (unsent) return <UnsentStep {...props} unsent={unsent} />
   // El vuelto no se puede pasar por alto: queda en pantalla hasta que el mozo dice que lo dio.
   if (receipt && receipt.payment.change_cents > 0) {
-    return <ChangeStep receipt={receipt} onDone={props.onReceiptDone} />
+    return (
+      <ChangeStep
+        receipt={receipt}
+        onDone={props.onReceiptDone}
+        invoice={props.renderInvoice?.(receipt.payment.id) ?? null}
+      />
+    )
   }
   if (step === 'split') return <SplitStep {...props} />
   if (step === 'tip' && props.charge) return <TipStep {...props} charge={props.charge} />
@@ -123,7 +137,7 @@ export function PayStub(props: StubProps) {
 
 // ─── ¿Cómo paga? ─────────────────────────────────────────────────────────────
 
-function MethodStep({ bill, split, portion, receipt, onStep, onMethod }: StubProps) {
+function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInvoice }: StubProps) {
   const surcharge = bill.settings.credit_surcharge_bp
   return (
     <div className="pay-step" data-testid="pay-step-method">
@@ -133,6 +147,7 @@ function MethodStep({ bill, split, portion, receipt, onStep, onMethod }: StubPro
           {receiptText(receipt)}
         </p>
       ) : null}
+      {receipt ? (renderInvoice?.(receipt.payment.id) ?? null) : null}
 
       <button
         type="button"
@@ -398,6 +413,9 @@ function DetailStep({
   onReference,
   onShift,
   onConfirm,
+  invoicing,
+  receiver,
+  onWho,
 }: StubProps & { charge: Charge }) {
   const { method } = charge
   const { settings, shifts } = bill
@@ -614,21 +632,30 @@ function DetailStep({
       ) : null}
 
       <div className="pay-extras">
-        <button
-          type="button"
-          className="pay-toggle"
-          aria-pressed={charge.invoice}
-          aria-label="Facturar este cobro"
-          onClick={() => onInvoice(!charge.invoice)}
-          data-testid="pay-invoice"
-        >
-          {charge.invoice ? (
-            <FileCheck aria-hidden strokeWidth={2.2} />
-          ) : (
-            <FileX aria-hidden strokeWidth={2.2} />
-          )}
-          {charge.invoice ? 'Con factura' : 'Sin factura'}
-        </button>
+        {invoicing && receiver && onWho ? (
+          <InvoiceToggle
+            on={charge.invoice}
+            receiver={receiver}
+            onToggle={() => onInvoice(!charge.invoice)}
+            onWho={onWho}
+          />
+        ) : (
+          <button
+            type="button"
+            className="pay-toggle"
+            aria-pressed={charge.invoice}
+            aria-label="Facturar este cobro"
+            onClick={() => onInvoice(!charge.invoice)}
+            data-testid="pay-invoice"
+          >
+            {charge.invoice ? (
+              <FileCheck aria-hidden strokeWidth={2.2} />
+            ) : (
+              <FileX aria-hidden strokeWidth={2.2} />
+            )}
+            {charge.invoice ? 'Con factura' : 'Sin factura'}
+          </button>
+        )}
         <button
           type="button"
           className={cn('pay-toggle', charge.tipCents > 0 && 'is-set')}
@@ -813,13 +840,22 @@ function UnsentStep({ unsent, sending, onRetry, onGiveUp }: StubProps & { unsent
   )
 }
 
-function ChangeStep({ receipt, onDone }: { receipt: Receipt; onDone: () => void }) {
+function ChangeStep({
+  receipt,
+  onDone,
+  invoice,
+}: {
+  receipt: Receipt
+  onDone: () => void
+  invoice: ReactNode
+}) {
   return (
     <div className="pay-step" data-testid="pay-change-step">
       <p className="pay-receipt" role="status">
         <Check aria-hidden strokeWidth={3} />
         {receiptText(receipt)}
       </p>
+      {invoice}
       <p className="pay-change" data-testid="pay-change">
         <span>Vuelto</span>
         <b>{money(receipt.payment.change_cents)}</b>

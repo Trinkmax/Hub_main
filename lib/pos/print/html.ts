@@ -9,6 +9,7 @@
  * escritos a mano.
  */
 import { PRINTABLE_MM, type PrintDoc, type PrintJob, type PrintLine, type TextSize } from './doc'
+import { qrSvg } from './qr'
 
 export function escapeHtml(value: string): string {
   return value
@@ -84,6 +85,14 @@ function lineHtml(line: PrintLine, logo: string | null): string {
       return `<div class="space" style="height:${Math.max(1, Math.min(8, line.lines ?? 1)) * 3}mm"></div>`
     case 'blank':
       return `<p class="blank"><span>${escapeHtml(line.label)}</span><span class="blank-line"></span></p>`
+    case 'qr': {
+      // El SVG lo arma `qrSvg` con números nada más (la dirección no entra al HTML).
+      try {
+        return `<div class="qr">${qrSvg(line.data, 32)}</div>`
+      } catch {
+        return ''
+      }
+    }
   }
 }
 
@@ -151,6 +160,8 @@ body {
 .r-double { border-top: 3px double #000; }
 .blank { display: flex; align-items: flex-end; gap: 2mm; padding-top: 5mm; font-size: 9.5pt; }
 .blank-line { flex: 1 1 auto; border-bottom: 1px solid #000; }
+.qr { display: flex; justify-content: center; margin: 1.5mm 0 1mm; }
+.qr svg { display: block; }
 @media screen {
   html { background: #d9d6cf; }
   body { margin: 6mm auto; }

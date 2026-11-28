@@ -867,6 +867,7 @@ export function PaymentSheet({
   onClose,
   onVoid,
   onPrint,
+  invoiceSlot,
 }: {
   payment: Payment | null
   bill: Bill
@@ -875,6 +876,8 @@ export function PaymentSheet({
   onVoid: (payment: Payment, reason: string) => SheetResult
   /** Sacar de nuevo el tique de este cobro (solo en la compu que tiene la comandera). */
   onPrint?: (payment: Payment) => void
+  /** La factura de este cobro con lo que se puede hacer (si la sucursal factura sola con ARCA). */
+  invoiceSlot?: React.ReactNode
 }) {
   const shown = useLast(payment)
   const [state, setState] = useState<{
@@ -929,10 +932,12 @@ export function PaymentSheet({
                   {shown.created_by_name} · {clockAt(shown.created_at, timeZone)}
                 </dd>
               </div>
-              <div>
-                <dt>Factura</dt>
-                <dd>{shown.invoice ? 'Sí' : 'No'}</dd>
-              </div>
+              {invoiceSlot ? null : (
+                <div>
+                  <dt>Factura</dt>
+                  <dd>{shown.invoice ? 'Sí' : 'No'}</dd>
+                </div>
+              )}
               {shown.tendered_cents !== null ? (
                 <div>
                   <dt>Pagó con</dt>
@@ -982,6 +987,8 @@ export function PaymentSheet({
                 </div>
               )}
             </dl>
+
+            {invoiceSlot}
 
             <SheetError message={state.error} />
 

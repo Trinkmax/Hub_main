@@ -204,6 +204,8 @@ export async function getArcaEmissionSetup(
       )
       .eq('tenant_id', tenantId)
       .eq('environment', 'produccion')
+      // Las facturas del salón no son de Ventas: se ven en la cuenta y entran con el cierre del día.
+      .eq('origin', 'admin')
       .in('status', ['authorized', 'posted'])
       .in('cbte_tipo', [1, 2, 6, 7])
       .order('created_at', { ascending: false })
@@ -214,6 +216,7 @@ export async function getArcaEmissionSetup(
         'id, environment, status, point_of_sale, cbte_tipo, number, cae, total_cents, issue_date, updated_at',
       )
       .eq('tenant_id', tenantId)
+      .eq('origin', 'admin')
       .in('status', ['requesting', 'needs_reconcile', 'authorized'])
       // Las de prueba autorizadas están bien así (homologación nunca va a los libros).
       .or('environment.eq.produccion,status.neq.authorized')
