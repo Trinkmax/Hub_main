@@ -494,6 +494,15 @@ export type InvoiceActions = {
 /** Hace cuánto que la factura está autorizada y no salió: después de esto se ofrece imprimir acá. */
 const PRINT_GRACE_MS = 25_000
 
+/** ARCA la rechazó por el documento o la condición del cliente: se arregla cambiando los datos. */
+function receiverProblem(invoice: PosInvoice): boolean {
+  return (
+    invoice.status === 'failed' &&
+    (invoice.last_error_key === 'arca_receiver_document' ||
+      invoice.last_error_key === 'arca_receiver_condition')
+  )
+}
+
 export function InvoiceCard({
   invoice,
   credit,
@@ -596,7 +605,10 @@ export function InvoiceCard({
               data-testid="invoice-receiver"
             >
               <Building2 aria-hidden strokeWidth={2.2} />
-              {isAnonymous(invoice.receiver) ? '¿Factura A?' : 'Cambiar datos'}
+              {/* Si ARCA la rechazó por los datos del cliente, el texto dice «Cambiar datos». */}
+              {isAnonymous(invoice.receiver) && !receiverProblem(invoice)
+                ? '¿Factura A?'
+                : 'Cambiar datos'}
             </button>
           ) : null}
         </span>
