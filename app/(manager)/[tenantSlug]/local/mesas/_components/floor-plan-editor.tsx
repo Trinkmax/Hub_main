@@ -101,10 +101,11 @@ export type FloorPlanEditorProps = {
   /** Las sucursales activas del bar. Con una sola no se muestra el selector. */
   branches: PlanBranch[]
   /**
-   * A dónde lleva elegir otra sucursal. Por defecto, este mismo editor en el panel; desde el salón (la caja
-   * edita en `/salon/plano`) se queda en el salón.
+   * A dónde lleva elegir otra sucursal: la dirección del editor sin `?sucursal=`. Por defecto, este mismo
+   * editor en el panel; desde el salón (la caja edita en `/salon/plano`) se queda en el salón. Es texto y no
+   * una función: la página es del servidor y una función no viaja a la pantalla.
    */
-  branchHref?: (branchSlug: string) => string
+  planBase?: string
   /** El plano de ESA sucursal: sus sectores, lo dibujado y sus mesas sin ubicar. */
   initial: FloorPlanData
   timeZone: string
@@ -241,7 +242,7 @@ export function FloorPlanEditor({
   slug,
   branch,
   branches,
-  branchHref,
+  planBase,
   initial,
   timeZone,
 }: FloorPlanEditorProps) {
@@ -1565,7 +1566,11 @@ export function FloorPlanEditor({
                 {branches.map((b) => (
                   <Link
                     key={b.id}
-                    href={branchHref ? branchHref(b.slug) : planHref(slug, b.slug)}
+                    href={
+                      planBase
+                        ? `${planBase}?sucursal=${encodeURIComponent(b.slug)}`
+                        : planHref(slug, b.slug)
+                    }
                     scroll={false}
                     className="fpe-branch"
                     aria-current={b.id === branch?.id ? 'page' : undefined}

@@ -89,7 +89,7 @@ export default async function SalonPlanPage({
           slug={tenantSlug}
           branch={toBranch(active)}
           branches={branches.map(toBranch)}
-          branchHref={(slug) => `/${tenantSlug}/salon/plano?sucursal=${encodeURIComponent(slug)}`}
+          planBase={`/${tenantSlug}/salon/plano`}
           initial={data}
           timeZone={tenant.timezone || 'America/Argentina/Cordoba'}
         />
