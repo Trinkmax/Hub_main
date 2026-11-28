@@ -92,32 +92,6 @@
   box-shadow: 0 0 0 1.5px var(--pos-st-ready);
 }
 
-/* ── La mesa que atiende otro mozo: apagada, con candado y el nombre de quien la tiene ── */
-.pos-solid.pos-taken {
-  filter: saturate(0.18);
-  opacity: 0.62;
-}
-.pos-num.pos-taken {
-  opacity: 0.5;
-}
-.pos-flag.is-taken {
-  animation: none;
-}
-.pos-flag.is-taken .pos-flag-plate {
-  background: oklch(0.34 0.02 165);
-  color: var(--pos-on-dark);
-  box-shadow: 0 0.35em 0.7em -0.25em oklch(0.15 0.04 165 / 0.55);
-}
-.pos-flag.is-taken .pos-flag-pole {
-  background: oklch(0.3 0.02 165);
-}
-.pos-row.is-taken {
-  opacity: 0.62;
-}
-.pos-row.is-taken .pos-row-num {
-  filter: saturate(0.2);
-}
-
 /* ── Quién atiende, en la ficha de la mesa ── */
 .pos-quick-waiter {
   display: inline-flex;
@@ -169,26 +143,6 @@
   box-shadow: inset 0 0 0 1.5px oklch(1 0 0 / 0.3);
   background: none;
 }
-/* La ficha de una mesa tomada: dice de quién es y nada más. */
-.pos-quick-locked {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.55rem 0.75rem 0.65rem;
-  color: var(--pos-board-soft);
-  font-size: 0.92rem;
-  font-weight: 600;
-  line-height: 1.25;
-}
-.pos-quick-locked > svg {
-  width: 1.2rem;
-  height: 1.2rem;
-  flex: none;
-}
-.pos-quick-locked b {
-  color: var(--pos-board-ink);
-}
-
 /* ── «Pasar la mesa»: la lista del equipo ── */
 .pos-team {
   display: grid;

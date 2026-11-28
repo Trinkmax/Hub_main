@@ -90,6 +90,34 @@ export function quickCard(
   return { billOn, primary: { kind: 'add' } }
 }
 
+/**
+ * ¿Se puede liberar desde el mapa? Abierta y sin nada cargado: ni tandas esperando ni renglones vivos (lo
+ * dado de baja no cuenta) ni total. Que no tenga cobros lo controla la base (`pos_release_table`).
+ *
+ * Por qué (28/11/2026, la primera noche con el salón completo): «muchos apretaron para abrir una mesa sin
+ * querer y después el cajero no podía cerrar la mesa». Liberar existía, pero escondido adentro de la mesa.
+ */
+export function isReleasable(
+  session: Pick<
+    FloorSession,
+    | 'held_tickets'
+    | 'items_queued'
+    | 'items_preparing'
+    | 'items_ready'
+    | 'items_served'
+    | 'total_cents'
+  >,
+): boolean {
+  return (
+    session.held_tickets === 0 &&
+    session.items_queued === 0 &&
+    session.items_preparing === 0 &&
+    session.items_ready === 0 &&
+    session.items_served === 0 &&
+    session.total_cents === 0
+  )
+}
+
 // ─── El toque que eligió la mesa ─────────────────────────────────────────────
 
 /** Dónde y cuándo se tocó la mesa que abrió la ficha (coordenadas de pantalla, reloj de `performance`). */

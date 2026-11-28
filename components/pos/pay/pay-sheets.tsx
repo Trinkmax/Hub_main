@@ -23,6 +23,7 @@ import { posFont } from '@/lib/pos/font'
 import { clockAt } from '@/lib/pos/order/clock'
 import { isVoidPayload } from '@/lib/pos/pay/approvals'
 import { bpLabel } from '@/lib/pos/pay/charge'
+import { discountsAfter, planDiscount } from '@/lib/pos/pay/discount-rule'
 import type { LineGroup } from '@/lib/pos/pay/lines'
 import { discountWindow } from '@/lib/pos/pay/typed'
 import {
@@ -381,7 +382,14 @@ export function DiscountSheet({
     setDraft((d) => ({ ...d, error: null, ...change }))
 
   const direct = bill.can.discount_direct
-  const range = discountWindow(bill.bill.subtotal_cents, bill.bill.remaining_cents)
+  // Un descuento por mesa: si ya tiene, el nuevo lo reemplaza. Lo que se puede descontar en pesos llega
+  // hasta lo que faltaría sin el que está.
+  const current = bill.discounts
+  const currentOff = current.reduce((sum, item) => sum + item.amount_cents, 0)
+  const range = discountWindow(
+    bill.bill.subtotal_cents,
+    bill.bill.remaining_cents + (current.length > 0 ? currentOff : 0),
+  )
   const percent =
     draft.mode === 'percent'
       ? draft.percent
@@ -397,11 +405,12 @@ export function DiscountSheet({
         ? ({ kind: 'amount', value: cents } as const)
         : null
   const reason = (draft.otherReason !== null ? draft.otherReason : draft.reason).trim()
+  const plan = chosen ? planDiscount(current, chosen, bill.bill.remaining_cents) : null
 
   const after = chosen
     ? computeBill({
         subtotalCents: bill.bill.subtotal_cents,
-        discounts: [...bill.discounts, chosen],
+        discounts: discountsAfter(current, chosen, bill.bill.remaining_cents),
         // La seña que ya se está usando es todo lo que hay disponible para esta mesa: si la cuenta
         // baja, se usa menos; nunca más.
         depositAvailableCents: bill.bill.deposit_cents,
@@ -409,7 +418,9 @@ export function DiscountSheet({
       })
     : null
   const tooMuch = after !== null && after.overpaid_cents > 0
-  const ready = chosen !== null && reason !== '' && !tooMuch
+  const same = plan?.kind === 'same'
+  const ready = chosen !== null && reason !== '' && !tooMuch && !same
+  const replacing = current.length > 0 && plan?.kind !== 'closes'
 
   const submit = async () => {
     if (!ready || draft.busy || chosen === null) return
@@ -435,7 +446,13 @@ export function DiscountSheet({
         <div className="pos-sheet-body pay-sheet-body">
           <div className="pay-sheet-head">
             <SheetTitle className="pos-sheet-title pay-sheet-title">
-              {direct ? 'Descuento a la mesa' : 'Pedir un descuento'}
+              {current.length > 0
+                ? direct
+                  ? 'Cambiar el descuento'
+                  : 'Pedir cambiar el descuento'
+                : direct
+                  ? 'Descuento a la mesa'
+                  : 'Pedir un descuento'}
             </SheetTitle>
             <SheetDescription className="pay-sheet-sub is-ink">
               {direct
@@ -443,6 +460,29 @@ export function DiscountSheet({
                 : 'El encargado da el OK desde su celular. Hasta entonces el total no cambia.'}
             </SheetDescription>
           </div>
+
+          {current.length > 0 ? (
+            <div className="pay-current" data-testid="discount-current">
+              <p className="pay-current-head">
+                <b>
+                  La mesa ya tiene{' '}
+                  {current
+                    .map((item) =>
+                      item.kind === 'percent' ? bpLabel(item.value) : money(item.amount_cents),
+                    )
+                    .join(' + ')}{' '}
+                  de descuento
+                </b>
+                <span>
+                  {current.map((item) => item.reason).join(' · ')} · se aplica a toda la cuenta,
+                  también a lo que paga cada uno.
+                </span>
+              </p>
+              <p className="pay-current-rule">
+                Los descuentos no se suman: el que elijas reemplaza al que está.
+              </p>
+            </div>
+          ) : null}
 
           <fieldset className="pay-group" disabled={draft.busy}>
             <legend>
@@ -568,7 +608,11 @@ export function DiscountSheet({
           </fieldset>
 
           {after ? (
-            tooMuch ? (
+            same ? (
+              <p className="pay-sheet-sub" data-testid="discount-same">
+                La mesa ya tiene ese descuento: no hace falta ponerlo otra vez.
+              </p>
+            ) : tooMuch ? (
               <SheetError message="Con ese descuento quedaría cobrado de más." />
             ) : (
               <p className="pay-sheet-sub" data-testid="discount-preview">
@@ -599,11 +643,15 @@ export function DiscountSheet({
               {draft.busy ? <LoaderCircle className="pay-spin size-5" aria-hidden /> : null}
               {chosen === null
                 ? 'Elegí cuánto'
-                : reason === ''
-                  ? 'Elegí el motivo'
-                  : direct
-                    ? 'Aplicar el descuento'
-                    : 'Pedir el OK'}
+                : same
+                  ? 'Ya lo tiene'
+                  : reason === ''
+                    ? 'Elegí el motivo'
+                    : !direct
+                      ? 'Pedir el OK'
+                      : replacing
+                        ? 'Cambiar el descuento'
+                        : 'Aplicar el descuento'}
             </button>
           </div>
         </div>

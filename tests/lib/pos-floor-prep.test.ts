@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { prepChips, prepSpoken } from '@/lib/pos/floor/prep'
-import {
-  isFloorManager,
-  isLockedFor,
-  shortName,
-  tableOwner,
-  waiterMoves,
-} from '@/lib/pos/floor/waiter'
+import { isFloorManager, shortName, tableOwner, waiterMoves } from '@/lib/pos/floor/waiter'
 import type { MenuStation } from '@/lib/pos/types'
 
 const STATIONS: MenuStation[] = [
@@ -79,15 +73,6 @@ describe('de quién es cada mesa', () => {
     expect(tableOwner('otro', null)).toBe('other')
   })
 
-  it('solo al mozo se le bloquea la mesa de otro', () => {
-    expect(isLockedFor('waiter', 'other')).toBe(true)
-    expect(isLockedFor('waiter', 'mine')).toBe(false)
-    expect(isLockedFor('waiter', 'none')).toBe(false)
-    for (const role of ['owner', 'cashier', 'host', 'kitchen']) {
-      expect(isLockedFor(role, 'other')).toBe(false)
-    }
-  })
-
   it('quién reparte las mesas', () => {
     expect(['owner', 'cashier', 'host'].every(isFloorManager)).toBe(true)
     expect(isFloorManager('waiter')).toBe(false)
@@ -95,10 +80,10 @@ describe('de quién es cada mesa', () => {
     expect(isFloorManager(null)).toBe(false)
   })
 
-  it('un mozo toma la que no tiene a nadie y pasa la suya; la de otro no la toca', () => {
+  it('cualquier mozo toma cualquier mesa (aunque la atienda otro) y pasa la suya', () => {
     expect(waiterMoves('waiter', 'none')).toEqual({ take: true, pass: false, clear: false })
     expect(waiterMoves('waiter', 'mine')).toEqual({ take: false, pass: true, clear: false })
-    expect(waiterMoves('waiter', 'other')).toEqual({ take: false, pass: false, clear: false })
+    expect(waiterMoves('waiter', 'other')).toEqual({ take: true, pass: false, clear: false })
   })
 
   it('el encargado pasa cualquiera y la puede dejar sin nadie', () => {

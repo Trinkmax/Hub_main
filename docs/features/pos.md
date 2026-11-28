@@ -282,18 +282,19 @@ ver las que él atiende; las ya atendidas por otro mozo le tienen que aparecer a
   quedársela (migración `pos_solo_mozos_toman_mesa`): si no, con el primer pedido de la caja la mesa se
   les bloqueaba a todos los mozos. El aviso de cocina de un pedido cargado en una mesa sin mozo le llega
   a quien lo cargó.
-- **Al mozo, la mesa de otro se le muestra tomada**: gris, con candado y el nombre de quien la atiende.
-  La puede tocar (la ficha dice de quién es) pero no abrirla ni cargarle nada, ni desde el mapa ni
-  entrando por la dirección (`TakenTable`). El resumen de arriba y «lo que tengo que llevar» cuentan solo
-  las suyas y las que todavía no tienen a nadie.
-- **Al encargado no se le bloquea nada** (dueño, caja, anfitriona): ve quién atiende cada mesa en la
-  ficha y la puede pasar. El filtro «Mis mesas» deja a la vista solo las propias.
-- **Pasar una mesa**: en la ficha, el cartel con el nombre abre «¿Quién atiende la mesa N?» con el equipo
-  de esa sucursal (`pos_floor_team`). La pasa su propio mozo o el encargado (`pos_assign_waiter`); el
-  encargado además puede dejarla sin nadie. Queda en auditoría (`pos.table_waiter_changed`).
-- **Decisión (cambiable):** el bloqueo es de pantalla, no de la base. Un mozo no ve cómo operar la mesa de
-  otro, pero las funciones de la base no lo rechazan; se eligió así para que una noche complicada
-  (alguien se va antes, un celular sin batería) nunca deje una mesa sin poder atenderse.
+- **Nadie queda bloqueado (28/11/2026).** Hasta la inauguración del Cerro la mesa de otro mozo se le
+  mostraba tomada (gris y con candado). Después de esa primera noche Nacho pidió lo contrario: «No haya
+  bloqueos operativos de mozo cuando sientan a alguien en su mesa, o sea que cualquier mozo pueda atender
+  cualquier mesa». Ahora cualquier mozo abre, carga, sirve, pide la cuenta y cobra en cualquier mesa; el
+  resumen de arriba y «lo que tengo que llevar» cuentan todas.
+- Quién atiende cada mesa sigue sirviendo para dos cosas: el aviso de «para retirar» y el filtro
+  **«Mis mesas»** (ahora también para los mozos), que deja a la vista solo las propias.
+- **El aviso de «para retirar»** le llega a quien atiende la mesa y, si el pedido lo cargó otro mozo,
+  también a ese mozo (`private.pos_tg_items_progress`, migración `pos_primera_noche`).
+- **Tomar o pasar una mesa**: en la ficha, el cartel con el nombre. Un mozo toma cualquier mesa (aunque
+  la atienda otro: pasa a ser suya) y pasa la que atiende; el encargado (dueño, caja, anfitriona) pasa
+  cualquiera y la puede dejar sin nadie (`pos_assign_waiter`). Queda en auditoría
+  (`pos.table_waiter_changed`).
 
 ## La barra de abajo del salón
 
@@ -347,6 +348,20 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   razonable para ese campo pregunta «¿$ 129 o $ 129.000?» (`lib/pos/pay/typed.ts`).
 - **Descuentos y bajas** se piden con motivo. Quien puede aprobar los aplica directo; el resto deja un pedido
   que se ve punteado en la cuenta sin cambiar el total.
+- **Un solo descuento por mesa (28/11/2026).** La primera noche se sumaban: con la cuenta dividida, a cada
+  persona que pagaba le volvían a poner el 20 % de la mesa (que ya se aplica a todo), y la mesa terminaba
+  con 40 % o más. Ahora (`pos_add_discount` y `pos_decide_approval`, la regla pura en
+  `lib/pos/pay/discount-rule.ts`): poner otro descuento **reemplaza** al que estaba (queda quitado, con
+  quién y cuándo, y el aviso ofrece «Deshacer»); el mismo descuento otra vez no se pone; lo único que va
+  encima es lo que bonifica todo lo que falta («No se cobra»), que deja la mesa en cero. La hoja del
+  descuento muestra arriba el que ya tiene y el botón dice «Cambiar el descuento». El pedido que espera el
+  OK dice qué cambia («15 % · Demora (cambia 10 % · Reclamo)»).
+- **Liberar una mesa abierta sin querer (28/11/2026).** Existía, pero escondido en «¿Cuántos son?» adentro
+  de la mesa, y la primera noche nadie lo encontró: para cerrar la mesa 86, abierta a las 21:03, a las
+  04:44 le cargaron un agua y se la descontaron. Ahora una mesa abierta sin nada vivo cargado se libera
+  desde la ficha del mapa («Liberar», pide confirmar en la misma ficha), desde la comanda vacía («¿Se abrió
+  sin querer? Liberar la mesa») y desde la cuenta en cero; y si el mozo vuelve al mapa dejándola vacía, el
+  aviso ofrece «Liberarla». La base sigue sin dejar liberar una mesa con consumo o con cobros.
 - La pantalla sigue `can` (lo que la base dice que puede cada uno) y el momento de la cuenta
   (`lib/pos/pay/mode.ts`): cobrando, caja cerrada, cubierta por la seña, cobrada de más, cobrada.
 - **Factura electrónica (28/11/2026):** en una sucursal que factura sola con ARCA, «Facturar» pasa a «Factura B

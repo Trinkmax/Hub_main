@@ -130,6 +130,12 @@ export const POS_KITCHEN_ROLES: ReadonlyArray<TenantRole> = [
  * (pedido de Nacho, 25/11/2026: «solo debe de verse en la cocina»). El dueño la conserva para mirar.
  */
 export const POS_KITCHEN_SCREEN_ROLES: ReadonlyArray<TenantRole> = ['owner', 'kitchen']
+/**
+ * Quién edita el plano del salón (mesas, sectores, números). Desde el 28/11/2026 también la caja, desde el
+ * salón (`/salon/plano`): Nacho pidió que el cajero pueda acomodar el mapa en plena noche («Mapa editable
+ * para el cajero»). La base lo espeja en las políticas de `floor_plan_*` y `physical_tables`.
+ */
+export const FLOOR_PLAN_EDIT_ROLES: ReadonlyArray<TenantRole> = ['owner', 'cashier']
 export const POS_VIEW_ROLES: ReadonlyArray<TenantRole> = [
   'owner',
   'cashier',

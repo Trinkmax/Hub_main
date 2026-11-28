@@ -4,7 +4,8 @@ import {
   BellRing,
   Check,
   ChevronRight,
-  Lock,
+  DoorOpen,
+  LoaderCircle,
   Pause,
   Play,
   Plus,
@@ -12,7 +13,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { formatCentsShort } from '@/lib/money/format'
 import { isEchoTap, type PickOrigin, type QuickCard } from '@/lib/pos/floor/quick'
 import { shortName, type TableOwner } from '@/lib/pos/floor/waiter'
@@ -32,16 +33,17 @@ import './table-quick.css'
  *   al medio qué hay para retirar (o qué tanda espera), dicho en una línea
  *   abajo    Cuenta · Agregar · y lo que manda: Servido, Marchar tanda o Cobrar
  *
- * Al lado del nombre va quién la atiende: tocarlo la pasa a otra persona (o la toma, si no la atiende
- * nadie). La mesa de otro mozo, vista por un mozo, no tiene acciones: dice de quién es y nada más.
+ * Al lado del nombre va quién la atiende: tocarlo la pasa a otra persona o la toma. No bloquea nada:
+ * cualquier mozo atiende cualquier mesa (Nacho, 28/11/2026).
+ *
+ * Una mesa abierta sin nada cargado ofrece «Liberar» en lugar de «Cuenta» (28/11: «muchos apretaron para
+ * abrir una mesa sin querer y después el cajero no podía cerrarla»). Pide confirmar en la misma ficha.
  */
 
 /** Quién atiende la mesa y qué puede hacer con eso quien mira. */
 export type QuickWaiter = {
   owner: TableOwner
   name: string | null
-  /** La atiende otra persona y quien mira es un mozo: sin acciones. */
-  locked: boolean
   /** Puede pasarla (o tomarla): el nombre es un botón. */
   canChange: boolean
 }
@@ -65,6 +67,11 @@ type Props = {
   onFire: () => void
   onAdd: () => void
   onBill: () => void
+  /**
+   * Liberar la mesa: está abierta y no tiene nada cargado (se abrió por error, o se fueron sin pedir). Sin
+   * esto no se ofrece. Devuelve cuando la base contestó.
+   */
+  onRelease?: () => Promise<void>
   /** Entrar a la comanda. */
   onOpen: () => void
   onClose: () => void
@@ -89,11 +96,13 @@ export function TableQuick({
   onFire,
   onAdd,
   onBill,
+  onRelease,
   onOpen,
   onClose,
   onHeight,
   origin,
 }: Props) {
+  const [release, setRelease] = useState<'idle' | 'ask' | 'busy'>('idle')
   const ref = useRef<HTMLElement>(null)
   // Un toque en otro lugar de la pantalla anda siempre, por rápido que sea. El segundo toque de un doble
   // toque sobre la mesa, si cae acá, no es para el botón que quedó debajo del dedo: doble toque es entrar a
@@ -120,7 +129,6 @@ export function TableQuick({
 
   const Icon = STATE_ICON[state.key]
   const { primary } = card
-  const locked = waiter?.locked === true
   const title = alias ?? `Mesa ${label}`
   const minutes = state.minutes !== null ? formatMinutes(state.minutes) : ''
   // Lo que se va a llevar (o la tanda que espera), en una línea. Mientras llega el detalle queda el lugar
@@ -151,20 +159,15 @@ export function TableQuick({
         state.urgency === 'late' && 'pos-urg-late',
         state.urgency === 'warn' && 'pos-urg-warn',
       )}
-      data-primary={locked ? 'locked' : primary.kind}
-      aria-label={
-        locked
-          ? `Mesa ${label}: la atiende ${waiter?.name ?? 'otra persona'}`
-          : `Mesa ${label}: acciones rápidas`
-      }
+      data-primary={primary.kind}
+      aria-label={`Mesa ${label}: acciones rápidas`}
       data-testid="table-quick"
     >
       <div className="pos-quick-head">
         <button
           type="button"
           className="pos-quick-open"
-          onClick={locked ? undefined : armed(onOpen)}
-          disabled={locked}
+          onClick={armed(onOpen)}
           aria-label={`Ver el pedido de la mesa ${label}`}
           data-testid="quick-open"
         >
@@ -188,9 +191,9 @@ export function TableQuick({
               </span>
             </span>
           </span>
-          {locked ? null : <ChevronRight aria-hidden className="pos-quick-chev" />}
+          <ChevronRight aria-hidden className="pos-quick-chev" />
         </button>
-        {waiter && !locked ? (
+        {waiter ? (
           waiter.canChange ? (
             <button
               type="button"
@@ -201,7 +204,7 @@ export function TableQuick({
                   ? 'Nadie atiende esta mesa todavía. Tocá para tomarla o pasarla.'
                   : waiter.owner === 'mine'
                     ? 'La atendés vos. Tocá para pasarla.'
-                    : `La atiende ${waiter.name ?? 'otra persona'}. Tocá para pasarla.`
+                    : `La atiende ${waiter.name ?? 'otra persona'}. Tocá para tomarla o pasarla.`
               }
               data-testid="quick-waiter"
             >
@@ -232,17 +235,7 @@ export function TableQuick({
         </button>
       </div>
 
-      {locked ? (
-        <p className="pos-quick-locked" data-testid="quick-locked">
-          <Lock aria-hidden strokeWidth={2.4} />
-          <span>
-            La atiende <b>{waiter?.name ?? 'otra persona'}</b>. Si te la pasa (o te la pasa el
-            encargado), la vas a ver como tuya.
-          </span>
-        </p>
-      ) : null}
-
-      {what && !locked ? (
+      {what ? (
         <p className="pos-quick-what" data-testid="quick-what">
           <what.icon aria-hidden strokeWidth={2.5} />
           <span>
@@ -252,8 +245,55 @@ export function TableQuick({
         </p>
       ) : null}
 
-      <div className="pos-quick-row" hidden={locked}>
-        {primary.kind === 'bill' ? null : (
+      {release !== 'idle' ? (
+        <fieldset className="pos-quick-row pos-quick-ask">
+          <legend className="pos-quick-ask-q">
+            <b>¿Liberar la mesa {label}?</b>
+            <span>No tiene nada cargado: queda libre para otro grupo.</span>
+          </legend>
+          <button
+            type="button"
+            className="pos-quick-util"
+            onClick={() => setRelease('idle')}
+            disabled={release === 'busy'}
+            data-testid="quick-release-no"
+          >
+            No
+          </button>
+          <button
+            type="button"
+            className="pos-quick-go is-release"
+            onClick={() => {
+              if (!onRelease || release === 'busy') return
+              setRelease('busy')
+              void onRelease().finally(() => setRelease('idle'))
+            }}
+            disabled={release === 'busy'}
+            data-testid="quick-release-yes"
+          >
+            {release === 'busy' ? (
+              <LoaderCircle aria-hidden className="pos-quick-spin" strokeWidth={2.6} />
+            ) : (
+              <DoorOpen aria-hidden strokeWidth={2.4} />
+            )}
+            Sí, liberar
+          </button>
+        </fieldset>
+      ) : null}
+
+      <div className="pos-quick-row" hidden={release !== 'idle'}>
+        {onRelease ? (
+          <button
+            type="button"
+            className="pos-quick-util"
+            aria-label={`Liberar la mesa ${label}: no tiene nada cargado`}
+            onClick={armed(() => setRelease('ask'))}
+            data-testid="quick-release"
+          >
+            <DoorOpen aria-hidden strokeWidth={2.2} />
+            Liberar
+          </button>
+        ) : primary.kind === 'bill' ? null : (
           <button
             type="button"
             className="pos-quick-util"

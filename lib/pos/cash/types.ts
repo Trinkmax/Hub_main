@@ -266,7 +266,12 @@ export type DiscountResult = SessionResult & {
   approval_id: string | null
   /** Era un reintento: el descuento (o el pedido) ya estaba y no se repitió. */
   duplicate: boolean
+  /** La mesa ya tenía exactamente ese descuento: no se puso otro (un descuento por mesa, 28/11/2026). */
+  same?: boolean
+  /** Los descuentos que este reemplazó (quedaron quitados). Vacío si no había o si bonificó lo que faltaba. */
+  replaced?: ReplacedDiscount[]
 }
+export type ReplacedDiscount = { id: string; kind: DiscountKind; value: number; reason: string }
 export type RemoveDiscountResult = SessionResult & { removed: boolean; duplicate: boolean }
 export type RequestVoidResult = { applied: boolean; approval_id: string | null; duplicate: boolean }
 export type DecideApprovalResult = {

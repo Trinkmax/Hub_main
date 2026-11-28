@@ -310,6 +310,45 @@
   background: var(--pos-st-bill);
   color: var(--pos-on-dark);
 }
+/* «¿Liberar la mesa?»: la pregunta ocupa el renglón de los botones, en la misma ficha (no hay otra hoja). */
+.pos-quick-ask {
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pos-quick-ask-q {
+  float: left;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-inline: 0.25rem;
+  color: var(--pos-board-soft);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.pos-quick-ask-q b {
+  color: var(--pos-board-ink);
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+.pos-quick-go.is-release {
+  flex: none;
+  padding: 0 1.1rem;
+  background: var(--pos-paper);
+  color: var(--pos-ink);
+}
+.pos-quick-spin {
+  animation: pos-quick-spin 0.8s linear infinite;
+}
+@keyframes pos-quick-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .pos-quick :focus-visible {
   outline: 3px solid var(--pos-paper);
   outline-offset: 2px;
@@ -351,9 +390,6 @@
     grid-row: 1;
     grid-column: 4;
   }
-  .pos-quick-locked {
-    grid-column: 1 / -1;
-  }
   .pos-quick-what {
     display: none;
   }
@@ -363,6 +399,9 @@
   .pos-quick-go {
     min-width: 12.5rem;
     flex: none;
+  }
+  .pos-quick-go.is-release {
+    min-width: 0;
   }
 }
 

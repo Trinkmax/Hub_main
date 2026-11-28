@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, WifiOff } from 'lucide-react'
+import { ChevronLeft, ChevronRight, DoorOpen, WifiOff } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -445,6 +445,36 @@ export function OrderScreen({
       router.push(mapHref)
     })()
   }
+  // Volver al salón dejando la mesa abierta y vacía: casi siempre es una mesa abierta sin querer (28/11).
+  // No se libera sola (puede que se sentaron y todavía no pidieron): el aviso ofrece liberarla de un toque.
+  const leftEmpty =
+    session.status === 'open' && nothingLoaded && pending.length === 0 && totals.lines.length === 0
+  const onLeave = () => {
+    if (!leftEmpty) return
+    toast(`${title} quedó abierta sin pedido`, {
+      description: '¿Se abrió sin querer?',
+      duration: 8000,
+      action: {
+        label: 'Liberarla',
+        onClick: () => {
+          void (async () => {
+            let result: Awaited<ReturnType<typeof releaseTable>> | Failure
+            try {
+              result = await releaseTable(slug, sessionId)
+            } catch {
+              result = {
+                ok: false,
+                message: 'No hay señal: la mesa no se liberó.',
+                code: 'network',
+              }
+            }
+            if (result.ok) toast.success(`${title} quedó libre`)
+            else toast.error(result.message)
+          })()
+        },
+      },
+    })
+  }
 
   const toggleStock = (item: MenuItem, soldOut: boolean) => {
     const set = (value: boolean) =>
@@ -566,7 +596,7 @@ export function OrderScreen({
       data-testid="order-screen"
     >
       <PosTopbar account={account}>
-        <Link href={mapHref} className="cmd-back" aria-label="Volver al salón">
+        <Link href={mapHref} className="cmd-back" aria-label="Volver al salón" onClick={onLeave}>
           <ChevronLeft aria-hidden strokeWidth={2.4} />
         </Link>
         <h1 className="cmd-title">{title}</h1>
@@ -610,6 +640,17 @@ export function OrderScreen({
                     enviar, hasta que lo mandes a cocina.
                   </p>
                 )}
+                {leftEmpty ? (
+                  <button
+                    type="button"
+                    className="pos-btn pos-btn-quiet cmd-release"
+                    onClick={release}
+                    data-testid="order-release"
+                  >
+                    <DoorOpen className="size-5" aria-hidden />
+                    ¿Se abrió sin querer? Liberar la mesa
+                  </button>
+                ) : null}
               </div>
             ) : null}
 

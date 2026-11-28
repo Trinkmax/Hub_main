@@ -507,7 +507,14 @@ export async function addDiscount(
       action: result.data.applied ? 'pos.discount_applied' : 'pos.discount_requested',
       entity: result.data.applied ? 'pos_discount' : 'pos_approval',
       entityId: result.data.discount_id ?? result.data.approval_id,
-      payload: { session_id: data.sessionId, kind: data.kind, value, reason: data.reason },
+      payload: {
+        session_id: data.sessionId,
+        kind: data.kind,
+        value,
+        reason: data.reason,
+        // Un descuento por mesa: los que este reemplazó.
+        replaced: (result.data.replaced ?? []).map((item) => item.id),
+      },
     })
   }
   return { ok: true, data: result.data }

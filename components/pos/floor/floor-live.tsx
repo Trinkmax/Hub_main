@@ -5,9 +5,9 @@ import {
   ChevronDown,
   GraduationCap,
   LayoutList,
-  Lock,
   Map as MapIcon,
   Palette,
+  PencilRuler,
   SquareDashed,
   UserRound,
   WifiOff,
@@ -23,7 +23,6 @@ import {
   SheetGrabber,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { planHref } from '@/lib/floor-plan/branches'
 import {
   assignWaiter,
   fireTicket,
@@ -32,6 +31,7 @@ import {
   moveTable,
   refreshFloor,
   refreshSession,
+  releaseTable,
   requestBill,
   setActiveBranch,
 } from '@/lib/pos/actions'
@@ -40,13 +40,14 @@ import { prepChips } from '@/lib/pos/floor/prep'
 import {
   detailKey,
   isEchoTap,
+  isReleasable,
   nextHeld,
   type PickOrigin,
   type QuickPending,
   quickCard,
   withPending,
 } from '@/lib/pos/floor/quick'
-import { isLockedFor, type TableOwner, tableOwner, waiterMoves } from '@/lib/pos/floor/waiter'
+import { type TableOwner, tableOwner, waiterMoves } from '@/lib/pos/floor/waiter'
 import { posFont } from '@/lib/pos/font'
 import { freshKey, keepFreshest } from '@/lib/pos/freshest'
 import { clockAt } from '@/lib/pos/order/clock'
@@ -82,6 +83,7 @@ import { PassTableSheet } from './pass-table-sheet'
 import { TableQuick } from './table-quick'
 import '../ui/pos-toast.css'
 import '../ui/pos-practice.css'
+import './plan-edit.css'
 
 /**
  * El salón en vivo de una sucursal: la pantalla de inicio del mozo.
@@ -108,10 +110,8 @@ type TableEntry = {
   areaId: string | null
   session: FloorSession | null
   state: TableState
-  /** De quién es la mesa abierta, vista por quien mira. */
+  /** De quién es la mesa abierta, vista por quien mira (para el aviso y «Mis mesas»: no bloquea nada). */
   owner: TableOwner
-  /** La atiende otra persona y quien mira es un mozo: se ve, pero no se opera. */
-  locked: boolean
 }
 
 type Props = {
@@ -122,7 +122,7 @@ type Props = {
   canEditPlan: boolean
   /** Puede abrir y mover mesas (el salón); la cocina solo mira. */
   canOperate: boolean
-  /** El rol de quien mira: a un mozo, la mesa de otro se le muestra tomada. */
+  /** El rol de quien mira: decide si puede tomar, pasar o dejar sin nadie una mesa. */
   role: TenantRole
   /** Mesa (sesión) que llega pidiendo cambiar de lugar: «Cambiar de mesa» desde la comanda. */
   initialMove?: string | null
@@ -295,7 +295,6 @@ export function FloorLive({
         session,
         state,
         owner,
-        locked: session !== null && isLockedFor(role, owner),
       }
     }
     const placed = snapshot.elements
@@ -303,16 +302,12 @@ export function FloorLive({
       .map((el) => build(el.table_id as string, el.table_label ?? '', el.capacity, el.area_id))
     const loose = snapshot.loose_tables.map((t) => build(t.id, t.label, t.capacity, null))
     return [...placed, ...loose]
-  }, [snapshot, now, nowService, pending, role])
+  }, [snapshot, now, nowService, pending])
 
-  // A cada mozo, lo suyo: las mesas que atiende otro no cuentan en su resumen ni en lo pendiente.
+  // Cualquier mozo atiende cualquier mesa (28/11): el resumen y lo pendiente cuentan todas.
   const summary = useMemo(
     () =>
-      summarize(
-        entries
-          .filter((e) => !e.locked)
-          .map((e) => ({ state: e.state, partySize: e.session?.party_size ?? null })),
-      ),
+      summarize(entries.map((e) => ({ state: e.state, partySize: e.session?.party_size ?? null }))),
     [entries],
   )
   const mineCount = useMemo(() => entries.filter((e) => e.owner === 'mine').length, [entries])
@@ -324,7 +319,7 @@ export function FloorLive({
   const pendingByArea = useMemo(() => {
     const out: Record<string, number> = {}
     for (const entry of entries) {
-      if (entry.areaId && !entry.locked && needsAttention(entry.state))
+      if (entry.areaId && needsAttention(entry.state))
         out[entry.areaId] = (out[entry.areaId] ?? 0) + 1
     }
     return out
@@ -350,7 +345,6 @@ export function FloorLive({
         alias: entry.session?.alias ?? null,
         practice: entry.session?.is_practice === true,
         chips: entry.session ? prepChips(entry.session.prep, snapshot.stations) : undefined,
-        taken: entry.locked ? (entry.session?.waiter ?? 'otra persona') : null,
       }
     }
     return out
@@ -371,8 +365,7 @@ export function FloorLive({
   }, [picked, pickedSession])
   // El detalle completa la ficha (cuántas unidades, qué productos, qué tanda). Se lee al elegir la mesa y
   // cada vez que el mapa dice que algo de esa mesa cambió. Mientras llega, la ficha ya anda con lo del mapa.
-  const pickedLocked = pickedEntry?.locked === true
-  const pickedId = pickedLocked ? null : (pickedSession?.id ?? null)
+  const pickedId = pickedSession?.id ?? null
   const pickedKey = pickedSession ? detailKey(pickedSession) : null
   // biome-ignore lint/correctness/useExhaustiveDependencies: `pickedKey` dice cuándo conviene volver a leer
   useEffect(() => {
@@ -420,10 +413,7 @@ export function FloorLive({
   // ── Cambiar una mesa de lugar ──
   // Se levanta manteniéndola apretada (o con «Cambiar de mesa» desde la comanda) y va a una libre.
   const holdable = useMemo(
-    () =>
-      canOperate
-        ? new Set(entries.filter((e) => e.session && !e.locked).map((e) => e.tableId))
-        : null,
+    () => (canOperate ? new Set(entries.filter((e) => e.session).map((e) => e.tableId)) : null),
     [entries, canOperate],
   )
   const moveTargets = useMemo(
@@ -439,7 +429,7 @@ export function FloorLive({
       moving
         ? new Set(
             entries
-              .filter((e) => e.session && !e.locked && e.tableId !== moving.fromTableId)
+              .filter((e) => e.session && e.tableId !== moving.fromTableId)
               .map((e) => e.tableId),
           )
         : null,
@@ -513,8 +503,7 @@ export function FloorLive({
     if (!sessionId || !canOperate) return
     askedMove.current = null
     const entry = entries.find((e) => e.session?.id === sessionId)
-    // La mesa de otro mozo no se levanta, aunque se llegue con su dirección.
-    if (!entry || entry.locked) return
+    if (!entry) return
     if (entry.areaId) setAreaId(entry.areaId)
     setView((current) => (current === 'list' ? 'model' : current))
     setMoving({ sessionId, fromTableId: entry.tableId, label: entry.label })
@@ -531,8 +520,6 @@ export function FloorLive({
       if (moving) {
         if (tableId === moving.fromTableId) setMoving(null)
         else if (moveTargets?.has(tableId)) void finishMove(tableId)
-        else if (entry.locked)
-          toast(`La mesa ${entry.label} la atiende ${entry.session?.waiter ?? 'otra persona'}.`)
         else if (entry.session) {
           setMerging({ from: moving, into: { sessionId: entry.session.id, label: entry.label } })
         } else toast('Esa mesa no está libre. Elegí una de las marcadas.')
@@ -542,21 +529,12 @@ export function FloorLive({
       // del dedo), sigue siendo para la elegida, no para esa.
       if (picked !== null && picked !== tableId && isEcho(at)) {
         const chosen = byId.get(picked)
-        if (chosen?.session && !chosen.locked)
-          router.push(`/${slug}/salon/mesa/${chosen.session.id}`)
+        if (chosen?.session) router.push(`/${slug}/salon/mesa/${chosen.session.id}`)
         return
       }
       if (!entry.session) {
         setPicked(null)
         if (canOperate) setOpening(entry)
-        return
-      }
-      // La mesa de otro mozo: se elige para ver de quién es, pero no se entra ni se opera.
-      if (entry.locked) {
-        buzz(8)
-        pickOriginRef.current = null
-        setPickOrigin(null)
-        setPicked(tableId)
         return
       }
       // Quien solo mira (la cocina) entra a ver el pedido, como siempre. Para el salón, el primer toque
@@ -609,7 +587,7 @@ export function FloorLive({
     [read, reload],
   )
   const quickServe = () => {
-    if (!pickedEntry?.session || pickedEntry.locked) return
+    if (!pickedEntry?.session) return
     const { session, label } = pickedEntry
     buzz(12)
     setPicked(null)
@@ -621,7 +599,7 @@ export function FloorLive({
     )
   }
   const quickFire = () => {
-    if (!pickedEntry?.session || pickedEntry.locked) return
+    if (!pickedEntry?.session) return
     const { session, label } = pickedEntry
     // La tanda sale del detalle; si todavía no llegó, se lee antes de marchar.
     const known = detail?.session.id === session.id ? nextHeld(detail) : null
@@ -648,12 +626,32 @@ export function FloorLive({
     )
   }
   const quickAdd = () => {
-    if (!pickedSession || pickedEntry?.locked) return
+    if (!pickedSession) return
     // Entra derecho a cargar (lo mismo que al abrir una mesa nueva).
     router.push(`/${slug}/salon/mesa/${pickedSession.id}?nueva=1`)
   }
+  // Una mesa abierta sin nada cargado se libera desde la ficha (28/11: el cajero no encontraba cómo).
+  const quickRelease = async () => {
+    if (!pickedEntry?.session) return
+    const { session, label } = pickedEntry
+    let result: Awaited<ReturnType<typeof releaseTable>>
+    try {
+      result = await releaseTable(slug, session.id)
+    } catch {
+      result = NO_SIGNAL
+    }
+    if (!result.ok) {
+      toast.error(result.message)
+      void reload()
+      return
+    }
+    buzz(12)
+    setPicked(null)
+    toast.success(`Mesa ${label}: quedó libre`, { duration: 2200 })
+    await read().catch(() => {})
+  }
   const quickOpen = () => {
-    if (pickedSession && !pickedLocked) router.push(`/${slug}/salon/mesa/${pickedSession.id}`)
+    if (pickedSession) router.push(`/${slug}/salon/mesa/${pickedSession.id}`)
   }
 
   // ── Quién atiende la mesa ──
@@ -703,7 +701,7 @@ export function FloorLive({
   }
   // Lo mismo que «Cuenta» en la comanda: un toque la pide (la mesa cambia de estado) y la abre para cobrar.
   const quickBill = async () => {
-    if (!pickedSession || billBusy || pickedEntry?.locked) return
+    if (!pickedSession || billBusy) return
     const session = pickedSession
     if (session.bill_requested_at === null) {
       buzz(10)
@@ -759,12 +757,12 @@ export function FloorLive({
     })
   }
 
+  const planEditHref = `/${slug}/salon/plano?sucursal=${encodeURIComponent(snapshot.branch.slug)}`
+
   const listed = useMemo(() => {
     const scope = view === 'list' ? entries : []
-    // Las de otro mozo van al final: no son trabajo de quien mira.
     return [...scope].sort(
       (a, b) =>
-        Number(a.locked) - Number(b.locked) ||
         attentionRank(a.state) - attentionRank(b.state) ||
         a.label.localeCompare(b.label, 'es', { numeric: true }),
     )
@@ -798,10 +796,10 @@ export function FloorLive({
         icon: STATE_ICON.kitchen,
       },
       { key: 'late', count: summary.late, label: 'con demora', icon: AlarmClock },
-      // «Mis mesas»: para quien atiende y además ve las de los demás (el encargado que también sirve).
+      // «Mis mesas»: todos ven todas las mesas; esto deja a la vista solo las que atiende quien mira.
       {
         key: 'mine',
-        count: role !== 'waiter' && othersCount > 0 ? mineCount : 0,
+        count: othersCount > 0 ? mineCount : 0,
         label: mineCount === 1 ? 'mesa mía' : 'mesas mías',
         icon: UserRound,
       },
@@ -982,6 +980,18 @@ export function FloorLive({
             {occupancy} · <b>{clock}</b>
           </span>
         )}
+        {/* Editar el plano (dueño y caja, 28/11/2026): entra al editor y se vuelve con la flecha. */}
+        {canEditPlan && !empty ? (
+          <Link
+            href={planEditHref}
+            className="pos-plan-edit"
+            title="Editar el plano"
+            data-testid="plan-edit"
+          >
+            <PencilRuler aria-hidden strokeWidth={2.2} />
+            <span>Editar plano</span>
+          </Link>
+        ) : null}
         {/* Descuentos y bajas que esperan el OK: solo se dibuja si hay algo para esta persona. */}
         {canOperate ? (
           <ApprovalsBell
@@ -1021,7 +1031,7 @@ export function FloorLive({
             Después, acá vas a ver en vivo qué le pasa a cada mesa.
           </p>
           {canEditPlan ? (
-            <Link href={planHref(slug, snapshot.branch.slug)} className="pos-btn pos-btn-primary">
+            <Link href={planEditHref} className="pos-btn pos-btn-primary">
               Dibujar el plano
             </Link>
           ) : (
@@ -1055,7 +1065,6 @@ export function FloorLive({
                         entry.state.urgency === 'late' && 'pos-urg-late',
                         entry.state.urgency === 'warn' && 'pos-urg-warn',
                         picked === entry.tableId && 'is-picked',
-                        entry.locked && 'is-taken',
                       )}
                       aria-pressed={picked === entry.tableId ? true : undefined}
                       onClick={(event) =>
@@ -1071,12 +1080,7 @@ export function FloorLive({
                               : (areaName[entry.areaId ?? ''] ?? 'Sin nombre'))}
                           {people ? <em> ×{people}</em> : null}
                         </span>
-                        {entry.locked ? (
-                          <span className="pos-row-note">
-                            <Lock className="inline size-3.5" aria-hidden /> La atiende{' '}
-                            {entry.session?.waiter ?? 'otra persona'}
-                          </span>
-                        ) : entry.state.nextCourseDue ? (
+                        {entry.state.nextCourseDue ? (
                           <span className="pos-row-note">Hay una tanda para marchar</span>
                         ) : null}
                       </span>
@@ -1216,7 +1220,6 @@ export function FloorLive({
                   ? {
                       owner: pickedEntry.owner,
                       name: pickedEntry.session.waiter ?? null,
-                      locked: pickedEntry.locked,
                       canChange: canOperate && (pickedMoves?.pass || pickedMoves?.take) === true,
                     }
                   : null
@@ -1227,6 +1230,7 @@ export function FloorLive({
               onFire={quickFire}
               onAdd={quickAdd}
               onBill={() => void quickBill()}
+              onRelease={canOperate && isReleasable(pickedEntry.session) ? quickRelease : undefined}
               onOpen={quickOpen}
               onClose={closeQuick}
               onHeight={setQuickHeight}
@@ -1338,7 +1342,7 @@ export function FloorLive({
         open={legend}
         onClose={() => setLegend(false)}
         thresholds={snapshot.settings}
-        settingsHref={canEditPlan ? settingsHref(slug, 'avisos') : null}
+        settingsHref={role === 'owner' ? settingsHref(slug, 'avisos') : null}
       />
 
       <OpenTableSheet
