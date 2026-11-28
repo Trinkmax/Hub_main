@@ -17,6 +17,7 @@ import {
   paymentAccess,
   pickRegister,
   restoreCountDraft,
+  SHIFT_LABELS,
   serializeCountDraft,
   serviceDayAt,
   setBillCount,
@@ -177,12 +178,14 @@ describe('en qué momento está la caja', () => {
     expect(shiftTitle({ label: null, register: 'Caja barra' }, 2)).toBe('Caja barra')
   })
 
-  it('propone el nombre del turno por la hora del bar', () => {
-    expect(suggestShiftLabel(at('08:30'), TIME_ZONE)).toBe('Mañana')
-    expect(suggestShiftLabel(at('12:02'), TIME_ZONE)).toBe('Mediodía')
-    expect(suggestShiftLabel(at('17:00'), TIME_ZONE)).toBe('Tarde')
-    expect(suggestShiftLabel(at('20:14'), TIME_ZONE)).toBe('Noche')
-    expect(suggestShiftLabel(at('01:30'), TIME_ZONE)).toBe('Noche')
+  it('propone uno de los dos turnos del bar por la hora: el corte es a las 15', () => {
+    expect(SHIFT_LABELS).toEqual(['Mañana y mediodía', 'Tarde y noche'])
+    expect(suggestShiftLabel(at('08:30'), TIME_ZONE)).toBe('Mañana y mediodía')
+    expect(suggestShiftLabel(at('12:02'), TIME_ZONE)).toBe('Mañana y mediodía')
+    expect(suggestShiftLabel(at('14:59'), TIME_ZONE)).toBe('Mañana y mediodía')
+    expect(suggestShiftLabel(at('15:00'), TIME_ZONE)).toBe('Tarde y noche')
+    expect(suggestShiftLabel(at('20:14'), TIME_ZONE)).toBe('Tarde y noche')
+    expect(suggestShiftLabel(at('01:30'), TIME_ZONE)).toBe('Tarde y noche')
   })
 })
 
