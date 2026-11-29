@@ -34,6 +34,8 @@ export type EditorToolbarProps = {
   /** El lienzo, para acercar y alejar. Mirando solo la maqueta no hay nada que acercar. */
   stage: React.RefObject<StageApi | null>
   zoomLabelRef: React.RefObject<HTMLSpanElement | null>
+  /** Las plantillas del plano (guardar cómo está y volver a eso). Sin sucursal, no hay. */
+  templates?: React.ReactNode
 }
 
 /**
@@ -59,6 +61,7 @@ export function EditorToolbar({
   onDeleteTable,
   stage,
   zoomLabelRef,
+  templates,
 }: EditorToolbarProps) {
   // Sin ancho para partir, «plano y maqueta» se ve como plano.
   const shown: EditorView = view === 'split' && !canSplit ? 'plan' : view
@@ -194,6 +197,13 @@ export function EditorToolbar({
             <span>Maqueta</span>
           </button>
         </fieldset>
+
+        {templates ? (
+          <>
+            <span className="fpe-toolbar-sep" aria-hidden />
+            {templates}
+          </>
+        ) : null}
 
         <Popover>
           <PopoverTrigger asChild>

@@ -196,6 +196,26 @@ por sector: Entrada 1–8, Salón 10–27, Barra 30–48, Patio 50–73, Lateral
 el respaldo del 27/11 más un candado (huella md5 de piezas, números y lugares) que se deshace solo si algo no
 coincide; el primer intento frenó (la base no deja poner la pieza de una mesa apagada) y no cambió nada.
 
+## Plantillas del plano (29/11/2026)
+
+Nacho: «en el salón, cuando editan, que puedan guardar plantillas de disposición de sectores y del bar
+completo (todos los sectores juntos en una general del bar)». En el editor (panel y salón), «Plantillas» en la
+fila de arriba:
+
+- **Guardar lo que ves:** «Este sector» o «Todo el local». Se guarda una foto: sectores (tamaño y desde qué
+  número arrancan), mesas (número, lugares, forma, lugar) y la decoración (`fp_save_template`; «Guardar lo de
+  ahora acá» pisa una que ya existe).
+- **Usar:** pide confirmar y deja el sector o el local como en la foto (`fp_apply_template`, todo o nada). Las
+  mesas con una cuenta abierta no se tocan (quedan donde están y el aviso dice cuáles); las que la foto no
+  tiene se apagan; una que ya no existe se vuelve a crear (con QR nuevo).
+- **Siempre se puede volver:** antes de usar una plantilla la base guarda sola cómo estaba («Antes de «X»»,
+  `kind = 'auto'`, las 10 últimas por sucursal). El aviso trae «Deshacer» y el panel las lista en «Para volver
+  atrás».
+- **Quién:** dueño y caja (lo mismo que editar el plano; Nacho eligió que los mozos no). Tabla
+  `floor_plan_templates` (solo lectura por RLS; se escribe por las funciones `fp_*_template`), migración
+  `20261129200315_plano_plantillas`. Pruebas: `tests/lib/floor-plan-templates.test.ts` y
+  `tests/rls/floor-plan-templates.test.ts`.
+
 ## Editor (modo Editar)
 
 ### El encuadre: el dibujo manda (13/11/2026)

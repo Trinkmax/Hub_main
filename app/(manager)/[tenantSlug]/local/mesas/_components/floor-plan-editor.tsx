@@ -90,6 +90,7 @@ import { SectorCreateForm, SectorTabs } from './sector-tabs'
 import { GroupPanel } from './side-panel'
 import { TableInspector } from './table-inspector'
 import { TablesListFallback } from './tables-list-fallback'
+import { TemplatesButton } from './templates-panel'
 import { useGeometryQueue } from './use-geometry-queue'
 import { useLiveModel } from './use-live-model'
 import { type PaletteKind, usePaletteDrag } from './use-palette-drag'
@@ -1718,6 +1719,18 @@ export function FloorPlanEditor({
                     onDeleteTable={onDeleteTrayTable}
                     stage={stageApiRef}
                     zoomLabelRef={zoomLabelRef}
+                    templates={
+                      branch ? (
+                        <TemplatesButton
+                          slug={slug}
+                          branch={{ id: branch.id, name: branch.name }}
+                          area={{ id: activeArea.id, name: activeArea.name }}
+                          areaNames={Object.fromEntries(areas.map((a) => [a.id, a.name]))}
+                          timeZone={timeZone}
+                          onApplied={() => router.refresh()}
+                        />
+                      ) : null
+                    }
                   />
 
                   <div ref={planRef} className="fpe-pane fpe-pane-plan">
