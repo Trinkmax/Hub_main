@@ -75,9 +75,11 @@ import {
   updateCategory,
 } from '@/lib/menu/actions'
 import { availabilityWords, hiddenCategoryIds } from '@/lib/menu/availability'
+import { subtreeItemIds } from '@/lib/menu/branch-sales'
 import type { MenuCategory, MenuItem } from '@/lib/menu/queries'
 import { buildCategoryTree, categoryPath, type MenuTreeNode } from '@/lib/menu/tree'
 import { useMinuteNow } from './availability-field'
+import { CategoryBranchControl, CategoryWhereSold, useCategoryCoverage } from './branch-carta'
 import { CategoryEditDialog } from './category-edit-dialog'
 import { CategoryRow } from './category-row'
 import { CategoryTreePicker } from './category-tree-picker'
@@ -132,6 +134,7 @@ export function MenuBoard({
   const current = currentId ? (nodeById.get(currentId) ?? null) : null
   const levelNodes = current ? current.children : tree
   const levelItems = current ? current.items : []
+  const levelItemIds = useMemo(() => levelItems.map((item) => item.id), [levelItems])
   const breadcrumb = current ? categoryPath(categories, current.id) : []
   // La categoría en la que se está parado: su horario y si ahora la carta la muestra (por el suyo o
   // por el de una de arriba). Quien carga ítems acá sabe por qué no los ve en la carta.
@@ -301,9 +304,13 @@ export function MenuBoard({
 
       {current && (levelItems.length > 0 || current.children.length === 0) ? (
         <div className="card-hairline rounded-xl border border-border/70 bg-card p-4 sm:p-5">
-          <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
-            Ítems de {current.name}
-          </p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              Ítems de {current.name}
+            </p>
+            {/* Mirando una sucursal: cuánto de esta categoría se vende ahí, con prender/apagar todo. */}
+            <CategoryBranchControl name={current.name} itemIds={levelItemIds} />
+          </div>
           {/* key por categoría: CategoryRow tiene estado optimista propio (useState
               de items) y sin remount arrastraría los ítems del nivel anterior. */}
           <CategoryRow
@@ -472,6 +479,10 @@ function SubcategoryRow({
   const subcats = node.children.length
   const totalItems = totalItemsOf(node)
   const schedule = availabilityWords(node.availability ?? null)
+  // Con varias sucursales: lo que tiene adentro (con las subcategorías) y cuánto se vende en la que se mira.
+  const subtreeIds = useMemo(() => subtreeItemIds(node), [node])
+  const branchCoverage = useCategoryCoverage(subtreeIds)
+  const offHere = branchCoverage?.coverage === 'none'
 
   const onToggle = () => {
     startTransition(async () => {
@@ -529,7 +540,7 @@ function SubcategoryRow({
     <div
       ref={setNodeRef}
       style={style}
-      className="card-hairline group flex items-center gap-2 rounded-xl border border-border/70 bg-card p-2 pr-3 transition-[box-shadow,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:shadow-md"
+      className="card-hairline group flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-card p-2 pr-3 transition-[box-shadow,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:shadow-md sm:flex-nowrap"
     >
       <button
         {...attributes}
@@ -545,7 +556,7 @@ function SubcategoryRow({
         onClick={() => setEditing(true)}
         aria-label={`Editar foto y nombre de ${node.name}`}
         title="Foto de la categoría"
-        className="group/foto relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-secondary/50 transition-shadow hover:ring-2 hover:ring-primary/50"
+        className={`group/foto relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-secondary/50 transition-[box-shadow,opacity,filter] hover:ring-2 hover:ring-primary/50 ${offHere ? 'opacity-50 grayscale' : ''}`}
       >
         {node.image_url ? (
           <StorageImage src={node.image_url} alt="" sizes="48px" />
@@ -563,7 +574,9 @@ function SubcategoryRow({
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className="truncate font-serif text-base font-semibold tracking-tight">
+            <span
+              className={`truncate font-serif text-base font-semibold tracking-tight ${offHere ? 'text-muted-foreground' : ''}`}
+            >
               {node.name}
             </span>
             {!node.active ? (
@@ -580,6 +593,8 @@ function SubcategoryRow({
                 ? `${subcats} subcategoría${subcats === 1 ? '' : 's'} · ${totalItems} ítem${totalItems === 1 ? '' : 's'} en total`
                 : `${directItems} ítem${directItems === 1 ? '' : 's'}`}
             </span>
+            {/* Mirando «Todas»: en qué sucursal no va todo lo suyo. */}
+            <CategoryWhereSold itemIds={subtreeIds} />
             {schedule || hiddenNow ? (
               <span className="flex items-center gap-x-1.5" data-testid="categoria-horario">
                 <span aria-hidden>·</span>
@@ -595,6 +610,13 @@ function SubcategoryRow({
           </span>
         </span>
       </button>
+      {/* Mirando una sucursal: cuánto se vende ahí. En el celular va en su propio renglón, debajo del nombre
+          (al lado le comía el lugar al texto). */}
+      {branchCoverage && branchCoverage.coverage !== 'empty' ? (
+        <span className="order-last flex w-full pb-1 pl-[5.5rem] sm:order-none sm:w-auto sm:pb-0 sm:pl-0">
+          <CategoryBranchControl name={node.name} itemIds={subtreeIds} compact />
+        </span>
+      ) : null}
       <span className="hidden shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground/80 transition-colors group-hover:text-foreground sm:flex">
         Entrar
         <ChevronRight

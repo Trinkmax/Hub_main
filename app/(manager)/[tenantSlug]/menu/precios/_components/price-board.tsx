@@ -21,6 +21,7 @@ import {
 } from 'react'
 import { AdmHeader, AdmPage } from '@/components/administracion/kit/adm-page'
 import { EmptyTeach } from '@/components/administracion/kit/empty-teach'
+import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { applyPriceChanges, setBranchAvailability } from '@/lib/menu/prices/actions'
@@ -161,15 +162,32 @@ export function PriceBoard({
   // Con una sola sucursal no hay nada que elegir… salvo que esa sucursal tenga precios propios
   // o productos que no vende: ahí hay que poder verlos (es lo que cobra la caja).
   const showBranches = snapshot.branches.length > 1 || snapshot.overrides.length > 0
-  const [pickedView, setPickedView] = useState<ViewId>(
-    () => snapshot.branches.find((branch) => branch.slug === initialBranchSlug)?.id ?? null,
-  )
+  const viewOfSlug = (slug: string | null): ViewId =>
+    snapshot.branches.find((branch) => branch.slug === slug)?.id ?? null
+  const [pickedView, setPickedView] = useState<ViewId>(() => viewOfSlug(initialBranchSlug))
+  // La sucursal sale del selector de arriba (la misma de la carta): si se cambia ahí, esta pantalla la sigue.
+  const [seenInitial, setSeenInitial] = useState(initialBranchSlug)
+  if (initialBranchSlug !== seenInitial) {
+    setSeenInitial(initialBranchSlug)
+    setPickedView(viewOfSlug(initialBranchSlug))
+  }
   const view: ViewId =
     showBranches && pickedView !== null && branchesById.has(pickedView) ? pickedView : null
   const branch: PriceBranch | null = view === null ? null : (branchesById.get(view) ?? null)
 
+  // Y al revés: elegir acá mueve el selector de arriba («Toda la carta» = «Todas»), así la carta y los precios
+  // muestran siempre la misma sucursal. Si la persona no tiene esa elección arriba, queda solo en esta pantalla.
+  const branchScope = useBranchScope()
   const changeView = (next: ViewId) => {
     setPickedView(next)
+    const scope = branchScope?.scope
+    const followsTop =
+      scope?.multi === true &&
+      (next === null ? scope.canAll : scope.branches.some((candidate) => candidate.id === next))
+    if (branchScope && followsTop) {
+      branchScope.switchTo(next ?? 'all')
+      return
+    }
     const slug = next === null ? null : (branchesById.get(next)?.slug ?? null)
     const url = new URL(window.location.href)
     if (slug) url.searchParams.set('sucursal', slug)

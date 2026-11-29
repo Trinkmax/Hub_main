@@ -69,6 +69,11 @@ export function stepLinks(
       ]
     case 'menu': {
       const carta: StepLink = { label: 'Ir a la carta', href: `/${tenantSlug}/menu` }
+      // La carta parada en esta sucursal: un interruptor por producto y prender/apagar por categoría.
+      const soldHere: StepLink = {
+        label: 'Qué se vende acá',
+        href: `/${tenantSlug}/menu?sucursal=${here}`,
+      }
       const prices: StepLink = {
         label: 'Precios de acá',
         href: `/${tenantSlug}/menu/precios?sucursal=${here}`,
@@ -78,9 +83,9 @@ export function stepLinks(
         href: `/${tenantSlug}/menu/cocina`,
       }
       if (step.issue === 'empty_menu') return [carta]
-      if (step.issue === 'nothing_sold') return [prices, stations]
-      if (step.issue === 'unassigned') return [stations, prices]
-      return [prices, stations]
+      if (step.issue === 'nothing_sold') return [soldHere, stations]
+      if (step.issue === 'unassigned') return [stations, soldHere]
+      return [soldHere, prices]
     }
     case 'kitchen':
       return []

@@ -13,13 +13,45 @@ Sale de `menu_item_branches`, la misma fila que usa el punto de venta. Sin fila,
 - Lo que en esa sucursal **no se vende** no aparece: tampoco en el buscador ni en los destacados.
 - Lo que tiene **precio propio** se muestra con ese precio.
 
-Se cambia en el panel, en **Carta → Precios**, eligiendo la sucursal arriba: el interruptor «Se vende acá» y el
-precio de cada producto. Los mismos cambios valen para el punto de venta de esa sucursal: lo que no se vende ahí no
-aparece en su menú y el pedido se rechaza.
+Se cambia en el panel, en la **Carta** (qué se vende) y en **Carta → Precios** (el precio propio), con la sucursal
+elegida en el selector de arriba (ver «En el panel»). Los mismos cambios valen para el punto de venta de esa
+sucursal: lo que no se vende ahí no aparece en su menú y el pedido se rechaza.
 
 Desde la migración `20261127150000_carta_al_dia_por_sucursal`, cambiar esa fila sube la versión de la carta del bar
 (`menu_revisions`): las cartas abiertas en los celulares se ponen al día solas, igual que con cualquier otro cambio
 (ver `carta-al-dia.md`).
+
+## En el panel
+
+Pedido de Nacho (29/11/2026): «en la elección de sucursales de carta no me deja elegir sucursal y hoy en el Cerro
+hay algunas cosas y otras que no». Desde entonces la Carta (`/<bar>/menu`) y Precios se miran por sucursal con el
+selector de arriba (`lib/branches/sections.ts`: `menu` es por sucursal; «Cocina y aclaraciones» sigue siendo del bar).
+
+- **Una sucursal elegida** (por ejemplo, Cerro): es «la carta del Cerro».
+  - Al lado del título, la sucursal; abajo, «En Cerro se venden 229 de 238 ítems».
+  - Cada categoría dice cuánto de lo suyo (con sus subcategorías) se vende ahí: «Se vende todo», «Se venden 59 de
+    68» (con un anillo del color de la sucursal) o «No se vende». Al tocarlo: «Prender todo» / «Apagar todo».
+  - Cada producto lleva al pie el interruptor «Se vende en Cerro». Apagado, la tarjeta queda punteada y atenuada.
+  - El precio que se ve es el que se cobra ahí (el propio, si lo tiene, con «propio · carta $…»).
+  - «Seleccionar» suma «Vender en Cerro» / «No vender en Cerro» para lo elegido.
+  - «Ver carta» abre la carta pública de esa sucursal.
+- **«Todas»**: la carta del bar entera. Lo que no va en todas lo anota: en el producto «Solo en Alta Córdoba» (o
+  «No va en …», «No se vende en ninguna sucursal»); en la categoría, «Cerro: 15 de 17».
+- **La ficha del producto** («Editar ítem») tiene «Dónde se vende», con un interruptor por sucursal; se guarda con
+  «Guardar», junto con lo demás.
+- **Un producto nuevo** se carga con «Se vende en» (todas tildadas, como siempre); lo destildado queda sin vender ahí
+  en el mismo paso (`createMenuItem` recibe `unsold_branch_id`).
+- **Precios** arranca en la sucursal de arriba, y sus píldoras mueven el selector de arriba («Toda la carta» =
+  «Todas»): la carta y los precios muestran siempre la misma sucursal.
+
+Todo se guarda solo y al instante (optimista, con «Deshacer» en el aviso) con la misma acción de Precios
+(`setBranchAvailability`): solo viajan los productos que cambian. El nombre, la foto, la descripción, el orden y el
+precio de la carta son de todo el bar.
+
+Archivos: `lib/menu/branch-sales.ts` (lo puro, pruebas en `tests/lib/menu-branch-sales.test.ts`),
+`listMenuBranchSales` en `lib/menu/queries.ts` (con la sesión de quien mira; si falla, la Carta lo dice y no muestra
+nada de sucursales), `app/(manager)/[tenantSlug]/menu/_components/branch-carta.tsx` (el proveedor y las piezas).
+El paso «Carta» del checklist de apertura del punto de venta lleva a «Qué se vende acá» (`/menu?sucursal=…`).
 
 ## La inauguración de una sucursal
 

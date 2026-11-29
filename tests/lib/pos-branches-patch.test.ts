@@ -145,10 +145,13 @@ describe('stepLinks', () => {
       href: '/hub/menu/cocina',
     })
     expect(stepLinks({ id: 'menu', state: 'todo', issue: 'nothing_sold' }, ctx)[0]).toEqual({
-      label: 'Precios de acá',
-      href: '/hub/menu/precios?sucursal=cerro',
+      label: 'Qué se vende acá',
+      href: '/hub/menu?sucursal=cerro',
     })
-    expect(stepLinks({ id: 'menu', state: 'done', issue: null }, ctx)).toHaveLength(2)
+    expect(stepLinks({ id: 'menu', state: 'done', issue: null }, ctx)).toEqual([
+      { label: 'Qué se vende acá', href: '/hub/menu?sucursal=cerro' },
+      { label: 'Precios de acá', href: '/hub/menu/precios?sucursal=cerro' },
+    ])
   })
 
   it('la cocina no lleva enlaces (su link es para la tele) y la caja tampoco hasta que llega', () => {

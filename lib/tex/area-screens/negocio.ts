@@ -21,7 +21,7 @@ export const negocioScreens: readonly TexScreenDef[] = [
   {
     id: 'carta.items',
     label: 'Carta',
-    what: 'Categorías y productos: alta, precios, fotos y videos, orden, disponibilidad y el botón «Ver carta».',
+    what: 'Categorías y productos: alta, precios, fotos y videos, orden, disponibilidad y el botón «Ver carta». Con varias sucursales, la sucursal del selector de arriba dice qué se vende en cada una: un interruptor por producto y «Prender todo» / «Apagar todo» por categoría.',
     path: '/menu',
     root: true,
     roles: MENU_EDIT_ROLES,

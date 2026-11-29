@@ -5,6 +5,7 @@ import { getTagsByTenant, type ItemTag } from '@/lib/item-tags/queries'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { type Availability, parseAvailability } from './availability'
+import type { BranchSaleRow } from './branch-sales'
 import type { ItemBranchOverride } from './carta-branch'
 
 export type MenuCategory = {
@@ -231,6 +232,49 @@ export async function listItemBranchOverrides(
       price_cents: price !== null && Number.isFinite(price) && price >= 0 ? price : null,
       available: row.available,
     })
+  }
+  return out
+}
+
+/** Filas por lectura: el tope de PostgREST. */
+const BRANCH_SALES_PAGE = 1000
+
+/**
+ * Lo que cada sucursal tiene de distinto (`menu_item_branches`), para el editor de la carta: qué no se vende dónde y
+ * qué tiene precio propio. Lee con la sesión de quien mira (la política deja leer a quien edita la carta) y solo las
+ * filas que cambian algo: una fila «se vende, sin precio propio» es lo mismo que no tenerla.
+ *
+ * Devuelve `null` si la lectura falla: el editor no puede mostrar todo «se vende» sin saberlo, porque alguien apagaría
+ * o prendería cosas a ciegas.
+ */
+export async function listMenuBranchSales(tenantId: string): Promise<BranchSaleRow[] | null> {
+  const supabase = await createClient()
+  const out: BranchSaleRow[] = []
+  for (let from = 0; ; from += BRANCH_SALES_PAGE) {
+    const { data, error } = await supabase
+      .from('menu_item_branches')
+      .select('branch_id, menu_item_id, available, price_cents')
+      .eq('tenant_id', tenantId)
+      .or('available.eq.false,price_cents.not.is.null')
+      .order('branch_id', { ascending: true })
+      .order('menu_item_id', { ascending: true })
+      .range(from, from + BRANCH_SALES_PAGE - 1)
+    if (error) {
+      console.error('[menu.listMenuBranchSales]', error.code, error.message)
+      return null
+    }
+    const rows = data ?? []
+    for (const row of rows) {
+      if (typeof row.branch_id !== 'string' || typeof row.menu_item_id !== 'string') continue
+      const price = row.price_cents === null ? null : Number(row.price_cents)
+      out.push({
+        branchId: row.branch_id,
+        itemId: row.menu_item_id,
+        available: row.available !== false,
+        priceCents: price !== null && Number.isFinite(price) && price >= 0 ? price : null,
+      })
+    }
+    if (rows.length < BRANCH_SALES_PAGE) break
   }
   return out
 }

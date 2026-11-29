@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { AdmHeader, AdmPage } from '@/components/administracion/kit/adm-page'
 import { PanelError } from '@/components/administracion/kit/panel-states'
+import { getBranchScope } from '@/lib/branches/scope'
 import { getPriceSnapshot } from '@/lib/menu/prices/queries'
 import type { PriceSnapshot } from '@/lib/menu/prices/types'
 import { requireFeature } from '@/lib/platform/guards'
@@ -20,15 +21,8 @@ export const metadata = { title: 'Precios' }
  * Es de quien edita la carta (dueño y contenido). Lee todo de una vez; lo demás (buscar,
  * cambiar de sucursal, la vista previa de un aumento) pasa en el navegador, sin esperar.
  */
-export default async function PreciosPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ tenantSlug: string }>
-  searchParams: Promise<Record<string, string | string[] | undefined>>
-}) {
+export default async function PreciosPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params
-  const { sucursal } = await searchParams
 
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
@@ -41,6 +35,11 @@ export default async function PreciosPage({
   // Por ahora viene con el punto de venta (precios por sucursal, historial): los bares que no lo
   // tienen prendido siguen cambiando precios desde la carta, como siempre.
   await requireFeature(access.tenant, 'pos')
+
+  // La sucursal que se mira es la del selector de arriba (o la del link `?sucursal=`, que el proxy le pasa al alcance):
+  // la misma que en la carta. «Todas» = los precios de la carta.
+  const scope = await getBranchScope(tenantSlug)
+  const viewSlug = scope.multi && !scope.isAll ? (scope.current?.slug ?? null) : null
 
   let snapshot: PriceSnapshot
   try {
@@ -58,11 +57,5 @@ export default async function PreciosPage({
     )
   }
 
-  return (
-    <PriceBoard
-      tenantSlug={tenantSlug}
-      snapshot={snapshot}
-      initialBranchSlug={typeof sucursal === 'string' ? sucursal : null}
-    />
-  )
+  return <PriceBoard tenantSlug={tenantSlug} snapshot={snapshot} initialBranchSlug={viewSlug} />
 }

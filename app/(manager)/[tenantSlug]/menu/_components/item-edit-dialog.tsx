@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
+import { BranchAwning } from '@/components/branches/awning'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,9 +34,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { createItemTag } from '@/lib/item-tags/actions'
 import type { ItemTag, ItemTagRow } from '@/lib/item-tags/queries'
 import { deleteMenuItem, updateMenuItem } from '@/lib/menu/actions'
+import { isSoldIn, ownPriceIn } from '@/lib/menu/branch-sales'
 import type { MenuCategory, MenuItem } from '@/lib/menu/queries'
 import { deleteMenuImageByUrl } from '@/lib/menu/upload-image'
 import { deleteMenuVideoByUrl } from '@/lib/menu/upload-video'
+import { useCartaBranch } from './branch-carta'
 import { CategoryTreePicker } from './category-tree-picker'
 import { MenuImageUploader } from './image-uploader'
 import { MenuVideoUploader } from './video-uploader'
@@ -101,6 +104,19 @@ export function ItemEditDialog({
   const [newTagColor, setNewTagColor] = useState(NEW_TAG_DEFAULT_COLOR)
   const [newTagError, setNewTagError] = useState<string | null>(null)
 
+  // Con varias sucursales: dónde se vende. Se guarda con «Guardar», junto con lo demás.
+  const cartaBranch = useCartaBranch()
+  const branchList =
+    cartaBranch?.ready && cartaBranch.branches.length > 1 ? cartaBranch.branches : []
+  const [soldIn, setSoldIn] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(
+      branchList.map((branch) => [
+        branch.id,
+        cartaBranch ? isSoldIn(cartaBranch.sales, branch.id, item.id) : true,
+      ]),
+    ),
+  )
+
   const [pending, startTransition] = useTransition()
   const [creatingTag, startCreatingTag] = useTransition()
   const [deleting, startDelete] = useTransition()
@@ -142,6 +158,21 @@ export function ItemEditDialog({
         tag_ids: selectedTagIds,
       })
       if (r.ok) {
+        // Dónde se vende: solo lo que cambió, una sucursal por vez (la acción de Precios).
+        if (cartaBranch) {
+          for (const branch of branchList) {
+            const wanted = soldIn[branch.id]
+            if (wanted === undefined) continue
+            if (wanted === isSoldIn(cartaBranch.sales, branch.id, item.id)) continue
+            await cartaBranch.setSold({
+              branchId: branch.id,
+              itemIds: [item.id],
+              available: wanted,
+              what: { item: name.trim() },
+              quiet: true,
+            })
+          }
+        }
         // Si se reemplazó o quitó la foto/el video, borrar los archivos
         // previos del bucket para no dejar huérfanos (mismo patrón que
         // category-edit-dialog; best-effort, no bloquea el guardado).
@@ -334,6 +365,64 @@ export function ItemEditDialog({
                   </p>
                 </div>
               </div>
+
+              {branchList.length > 0 ? (
+                <fieldset className="grid gap-2" data-testid="item-sucursales">
+                  <legend className="mb-1.5 text-sm font-medium">Dónde se vende</legend>
+                  <ul className="card-hairline divide-y divide-border/60 overflow-hidden rounded-lg border bg-card">
+                    {branchList.map((branch) => {
+                      const sold = soldIn[branch.id] ?? true
+                      const own = cartaBranch
+                        ? ownPriceIn(cartaBranch.sales, branch.id, item.id)
+                        : null
+                      const switchId = `item-${item.id}-suc-${branch.id}`
+                      return (
+                        <li key={branch.id} className="flex items-center gap-3 px-3 py-2">
+                          <BranchAwning
+                            colors={[branch.color]}
+                            muted={!sold}
+                            className="h-3.5 w-[1.35rem]"
+                          />
+                          <label
+                            htmlFor={switchId}
+                            className={`min-w-0 flex-1 text-sm ${sold ? 'font-medium' : 'text-muted-foreground'}`}
+                          >
+                            {branch.name}
+                            <span className="block text-[11px] font-normal text-muted-foreground tabular-nums">
+                              {!sold
+                                ? 'No se vende acá: no sale en su carta ni en su caja'
+                                : own !== null && own !== priceCents
+                                  ? `Precio propio: ${fmtARS(own)}`
+                                  : `Al precio de la carta${priceValid ? `: ${fmtARS(priceCents)}` : ''}`}
+                            </span>
+                          </label>
+                          <Switch
+                            id={switchId}
+                            checked={sold}
+                            onCheckedChange={(next) =>
+                              setSoldIn((prev) => ({ ...prev, [branch.id]: next }))
+                            }
+                            style={sold ? { backgroundColor: branch.color } : undefined}
+                          />
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  {cartaBranch?.pricesHref ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      El precio de arriba es el de la carta. Un precio distinto para una sucursal se
+                      pone en{' '}
+                      <Link
+                        href={cartaBranch.pricesHref}
+                        className="font-medium text-foreground underline underline-offset-4"
+                      >
+                        Precios
+                      </Link>
+                      .
+                    </p>
+                  ) : null}
+                </fieldset>
+              ) : null}
 
               <MenuImageUploader
                 tenantId={tenantId}

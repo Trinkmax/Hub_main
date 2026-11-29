@@ -1,13 +1,15 @@
 'use client'
 
-import { Plus } from 'lucide-react'
+import { Check, Plus } from 'lucide-react'
 import { useActionState, useEffect, useRef, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import { toast } from 'sonner'
+import { BranchAwning } from '@/components/branches/awning'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { createMenuItem, type MenuActionState } from '@/lib/menu/actions'
+import { useCartaBranch } from './branch-carta'
 import { MenuImageUploader } from './image-uploader'
 import { MenuVideoUploader } from './video-uploader'
 
@@ -43,6 +45,11 @@ export function NewItemForm({
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   // Input en pesos (entero); el hidden mirror manda centavos al action.
   const [pricePesos, setPricePesos] = useState('')
+  // Con varias sucursales: dónde se vende. Arranca en todas (lo de siempre); lo destildado viaja como
+  // `unsold_branch_id` y la acción lo deja sin vender ahí en el mismo paso.
+  const cartaBranch = useCartaBranch()
+  const branches = cartaBranch?.ready && cartaBranch.branches.length > 1 ? cartaBranch.branches : []
+  const [unsold, setUnsold] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
     if (state.ok && state.message) {
@@ -51,6 +58,7 @@ export function NewItemForm({
       setImageUrl(null)
       setVideoUrl(null)
       setPricePesos('')
+      setUnsold(new Set())
       onCreated?.()
     } else if (!state.ok) {
       toast.error(state.message)
@@ -130,6 +138,51 @@ export function NewItemForm({
         </div>
         <SubmitBtn />
       </div>
+
+      {branches.length > 0 ? (
+        <fieldset
+          className="flex flex-wrap items-center gap-1.5"
+          data-testid="nuevo-item-sucursales"
+        >
+          <legend className="sr-only">Dónde se vende</legend>
+          <span
+            aria-hidden
+            className="mr-0.5 text-[11px] uppercase tracking-wider text-muted-foreground"
+          >
+            Se vende en
+          </span>
+          {branches.map((branch) => {
+            const sold = !unsold.has(branch.id)
+            return (
+              <button
+                key={branch.id}
+                type="button"
+                aria-pressed={sold}
+                onClick={() =>
+                  setUnsold((prev) => {
+                    const next = new Set(prev)
+                    if (next.has(branch.id)) next.delete(branch.id)
+                    else next.add(branch.id)
+                    return next
+                  })
+                }
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors pointer-coarse:h-10 ${
+                  sold
+                    ? 'border-foreground/25 bg-card text-foreground'
+                    : 'border-dashed border-border text-muted-foreground line-through'
+                }`}
+              >
+                <BranchAwning colors={[branch.color]} muted={!sold} className="h-3 w-[1.15rem]" />
+                {branch.name}
+                {sold ? <Check className="size-3" aria-hidden /> : null}
+              </button>
+            )
+          })}
+          {[...unsold].map((branchId) => (
+            <input key={branchId} type="hidden" name="unsold_branch_id" value={branchId} />
+          ))}
+        </fieldset>
+      ) : null}
 
       <MenuImageUploader tenantId={tenantId} value={imageUrl} onChange={setImageUrl} />
 

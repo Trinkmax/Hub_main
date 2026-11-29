@@ -15,6 +15,8 @@ const PER_BRANCH: ReadonlyArray<string> = [
   'eventos',
   'ventas-online',
   'entradas',
+  // La carta: qué se vende en cada sucursal (y su precio propio, en Precios). Nombre, foto y orden son del bar.
+  'menu',
   'mis-numeros',
   'estadisticas/comisiones',
   'estadisticas/como-nos-fue',
@@ -40,7 +42,7 @@ const PER_BRANCH_EXACT: ReadonlyArray<string> = ['administracion']
 export type BranchSectionScope = 'branch' | 'bar'
 
 /** Adentro de una sección por sucursal, lo que igual es de todo el bar. */
-const BAR_INSIDE: ReadonlyArray<string> = ['eventos/templates']
+const BAR_INSIDE: ReadonlyArray<string> = ['eventos/templates', 'menu/cocina']
 
 function startsWithSegments(rest: ReadonlyArray<string>, prefix: string): boolean {
   const parts = prefix.split('/')
@@ -64,7 +66,7 @@ const BAR_SECTION_NAMES: ReadonlyArray<[string, string]> = [
   ['mensajeria', 'Mensajería'],
   ['club', 'El club'],
   ['clientes', 'Clientes'],
-  ['menu', 'La carta'],
+  ['menu/cocina', 'Cocina y aclaraciones'],
   ['tareas', 'Marketing'],
   ['enlaces', 'Marketing'],
   ['paginas', 'Marketing'],
