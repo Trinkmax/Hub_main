@@ -5,6 +5,7 @@ import type { z } from 'zod'
 import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
+  FLOOR_PLAN_EDIT_ROLES,
   RoleRequiredError,
   requireRole,
   requireTenantAccess,
@@ -20,7 +21,9 @@ export type TableActionState =
 async function authorize(slug: string) {
   try {
     const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner'])
+    // Número y lugares de una mesa: lo cambian los que editan el plano (dueño y caja). Nacho, 28/11: «que Mili
+    // y Simón, que son los encargados (cajeros), puedan sumar lugares a las mesas y cambiarles los números».
+    requireRole(role, FLOOR_PLAN_EDIT_ROLES)
     return { tenant, role }
   } catch (error) {
     if (
@@ -94,5 +97,6 @@ export async function updateTable(
   })
 
   revalidatePath(`/${slug}/local/mesas`)
+  revalidatePath(`/${slug}/salon/plano`)
   return { ok: true, tableId: parsed.data.id }
 }

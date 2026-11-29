@@ -984,7 +984,8 @@ export function FloorLive({
         {canEditPlan && !empty ? (
           <Link
             href={planEditHref}
-            className="pos-plan-edit"
+            // La caja lo ve también en el celular (los encargados acomodan mesas recorriendo el salón).
+            className={cn('pos-plan-edit', role === 'cashier' && 'is-always')}
             title="Editar el plano"
             data-testid="plan-edit"
           >

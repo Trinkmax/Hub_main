@@ -36,6 +36,11 @@
     display: inline-flex;
   }
 }
+/* La caja (los encargados) lo tiene también en el celular: solo el ícono. */
+.pos-plan-edit.is-always {
+  display: inline-flex;
+  padding: 0 0.55rem;
+}
 @media (max-width: 1099px) {
   .pos-plan-edit span {
     position: absolute;
