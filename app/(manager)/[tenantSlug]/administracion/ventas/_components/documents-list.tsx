@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { AccBranchTag } from '@/components/administracion/branch-bits'
 import { DueStatus } from '@/components/administracion/due-status'
 import { StatusPill } from '@/components/administracion/kit'
 import { PRow, PTable, PTd, PTh } from '@/components/administracion/planilla'
@@ -55,6 +56,8 @@ export function SalesInvoicesList({
                 <Link href={`${base}/comprobantes/${row.id}`} className={NAME_LINK}>
                   {row.title}
                 </Link>
+                {/* Mirando «Todas»: de qué sucursal es. */}
+                <AccBranchTag branchId={row.branchId} className="ml-2" />
               </PTd>
               <PTd className="text-muted-foreground">{row.partyName ?? '—'}</PTd>
               <PTd>

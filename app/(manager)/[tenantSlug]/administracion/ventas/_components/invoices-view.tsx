@@ -21,6 +21,7 @@ import { listSalesPoints } from '@/lib/accounting/queries/settings'
 import { settleQuery } from '@/lib/accounting/queries/shared'
 import { getArcaEmissionSetup } from '@/lib/arca/emit-queries'
 import { invoicedSummary } from '../_lib/invoiced-view'
+import { type VentasBranch, ventasBranchFilter, WHOLE_BAR_VENTAS } from '../_lib/planilla'
 import { periodWords, rangeOrError } from '../_lib/ventas-view'
 import { ChannelTable } from './channel-table'
 import { SalesInvoicesList } from './documents-list'
@@ -47,6 +48,7 @@ export async function InvoicesView({
   today,
   sp,
   canWrite,
+  branch = WHOLE_BAR_VENTAS,
 }: {
   tenantId: string
   tenantSlug: string
@@ -55,6 +57,8 @@ export async function InvoicesView({
   today: string
   sp: PageSearchParams
   canWrite: boolean
+  /** La sucursal que se mira: lo facturado y las facturas de ella (en «Todas», de todas). */
+  branch?: VentasBranch
 }) {
   const { range, picker } = rangeOrError(sp, today)
   if (!range.ok) {
@@ -69,7 +73,7 @@ export async function InvoicesView({
   }
   const after = firstParam(sp.despues)
   const [summary, page, points, arca] = await Promise.all([
-    settleQuery(getSalesSummary(tenantId, { from: range.from, to: range.to })),
+    settleQuery(getSalesSummary(tenantId, { from: range.from, to: range.to }, branch.id)),
     settleQuery(
       listDocuments(tenantId, {
         from: range.from,
@@ -77,6 +81,7 @@ export async function InvoicesView({
         kinds: SALES_INVOICE_KINDS,
         status: 'all',
         after,
+        branch: ventasBranchFilter(branch),
       }),
     ),
     settleQuery(listSalesPoints(tenantId)),

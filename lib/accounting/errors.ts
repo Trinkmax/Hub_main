@@ -344,6 +344,12 @@ export const ACC_ERRORS = {
     code: 'invalid',
     message: 'Esa caja es de otra sucursal. Elegí una de esta sucursal o de todo el bar.',
   },
+  // Solo del motor (`buildSalesClose`): el efectivo de un cierre va a la caja en efectivo de su sucursal.
+  branch_cash_missing: {
+    code: 'invalid',
+    message:
+      'Esta sucursal no tiene caja en efectivo: el efectivo no se puede cargar. Creala en Ajustes › Cajas.',
+  },
   // Un retiro de la caja del salón que ya tiene comprobante (lo pasó otra persona recién).
   pos_cash_already_passed: {
     code: 'conflict',

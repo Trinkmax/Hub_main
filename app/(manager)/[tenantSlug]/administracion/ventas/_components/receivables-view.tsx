@@ -25,6 +25,7 @@ import {
   walletBoxes,
 } from '../_lib/incoming'
 import { getIncomingByDay } from '../_lib/incoming-data'
+import { type VentasBranch, WHOLE_BAR_VENTAS } from '../_lib/planilla'
 import { ArrivalRule } from './arrival-rule'
 import { PlanillaFold } from './fold'
 import {
@@ -57,6 +58,8 @@ type Props = {
   today: string
   sp: PageSearchParams
   canWrite: boolean
+  /** La sucursal que se mira: lo que le deben a ella (en «Todas», a todas). */
+  branch?: VentasBranch
 }
 
 function matches(row: PartyListRow, filter: ReceivableFilter, wallet: boolean): boolean {
@@ -73,14 +76,27 @@ function matches(row: PartyListRow, filter: ReceivableFilter, wallet: boolean): 
   }
 }
 
-export async function ReceivablesView({ tenantId, tenantSlug, base, today, sp, canWrite }: Props) {
+export async function ReceivablesView({
+  tenantId,
+  tenantSlug,
+  base,
+  today,
+  sp,
+  canWrite,
+  branch = WHOLE_BAR_VENTAS,
+}: Props) {
   const q = firstParam(sp.q)
   const filter = parseReceivableFilter(firstParam(sp.filtro))
-  const everyone = settleQuery(listParties(tenantId, { group: 'receivables', filter: 'all' }))
+  const branchId = branch.id
+  const everyone = settleQuery(
+    listParties(tenantId, { group: 'receivables', filter: 'all', branchId }),
+  )
   const [all, found, boxes, methods] = await Promise.all([
     everyone,
     // Con búsqueda, la lista se pide aparte: los totales de arriba son siempre los de todos.
-    q ? settleQuery(listParties(tenantId, { group: 'receivables', q, filter: 'all' })) : everyone,
+    q
+      ? settleQuery(listParties(tenantId, { group: 'receivables', q, filter: 'all', branchId }))
+      : everyone,
     settleQuery(listTreasuryAccounts(tenantId)),
     settleQuery(listSalesMethods(tenantId)),
   ])
@@ -212,7 +228,7 @@ export async function ReceivablesView({ tenantId, tenantSlug, base, today, sp, c
         <Suspense
           fallback={<p className="text-sm text-muted-foreground">Armando el día por día…</p>}
         >
-          <IncomingDaysBlock tenantId={tenantId} owing={owing} today={today} />
+          <IncomingDaysBlock tenantId={tenantId} owing={owing} today={today} branchId={branchId} />
         </Suspense>
       </PlanillaFold>
 
@@ -226,12 +242,14 @@ async function IncomingDaysBlock({
   tenantId,
   owing,
   today,
+  branchId,
 }: {
   tenantId: string
   owing: readonly string[]
   today: string
+  branchId: string | null
 }) {
-  const result = await settleQuery(getIncomingByDay(tenantId, owing))
+  const result = await settleQuery(getIncomingByDay(tenantId, owing, branchId))
   if (!result.ok || result.data.kind === 'too_many') {
     return (
       <p className="text-sm text-muted-foreground text-pretty">

@@ -161,7 +161,7 @@ export async function getMonthSpending(
       .in('kind', [...SPENDING_DOCUMENT_KINDS])
       .gte('accounting_date', range.from)
       .lte('accounting_date', range.to)
-    // Compras y pagos mira la sucursal; el Resumen, todo el bar.
+    // La sucursal que se mira (Compras y pagos); sin ella, todo el bar.
     query = applyBranchFilter(query, branch)
     return query.order('id', { ascending: true }).range(from, to)
   })

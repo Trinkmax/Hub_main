@@ -11,6 +11,7 @@ import { listDocuments } from '@/lib/accounting/queries/documents'
 import { exportHref } from '@/lib/accounting/queries/labels'
 import { settleQuery } from '@/lib/accounting/queries/shared'
 import { collectionAmounts } from '../_lib/net-view'
+import { type VentasBranch, ventasBranchFilter, WHOLE_BAR_VENTAS } from '../_lib/planilla'
 import { periodWords, rangeOrError } from '../_lib/ventas-view'
 import { CollectionsList } from './collections-list'
 import { Pager } from './pager'
@@ -26,6 +27,7 @@ export async function CollectionsView({
   today,
   sp,
   canWrite,
+  branch = WHOLE_BAR_VENTAS,
 }: {
   tenantId: string
   tenantSlug: string
@@ -34,6 +36,8 @@ export async function CollectionsView({
   today: string
   sp: PageSearchParams
   canWrite: boolean
+  /** La sucursal que se mira: sus cobros (en «Todas», los de todas). */
+  branch?: VentasBranch
 }) {
   const { range, picker } = rangeOrError(sp, today)
   const bar = (
@@ -64,6 +68,7 @@ export async function CollectionsView({
       kinds: ['collection'],
       status: 'all',
       after,
+      branch: ventasBranchFilter(branch),
     }),
   )
   if (!page.ok) {

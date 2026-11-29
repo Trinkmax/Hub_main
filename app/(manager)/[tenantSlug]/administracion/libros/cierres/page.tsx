@@ -174,7 +174,10 @@ export default async function CierreDeMesPage({
     overview,
     url,
   ] = await Promise.all([
-    period && !closed ? settleQuery(getCloseChecklist(tenantId, period.month)) : null,
+    // El cierre de mes es de la empresa; con las sucursales del bar, los avisos dicen lo de cada una.
+    period && !closed
+      ? settleQuery(getCloseChecklist(tenantId, period.month, { branches: access.branches }))
+      : null,
     period && !closed ? settleQuery(getDailyCloseCalendar(tenantId, month.month)) : null,
     period ? settleQuery(getTrialBalance(tenantId, { from: month.from, to: month.to })) : null,
     settleQuery(getAccountSystemKeys(tenantId)),
@@ -292,6 +295,7 @@ export default async function CierreDeMesPage({
         today,
         calendar,
         settings: settings ? { openingStatus: settings.openingStatus, cuit: settings.cuit } : null,
+        branches: access.branches,
       })
     : null
   const headline = closeHeadline({

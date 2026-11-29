@@ -22,8 +22,17 @@
  *
  * E8 · lunes 05/10: vendido 170.000.000, faltante 50.000, sin factura salón
  * 28.000.000 y delivery 2.850.000, IVA 24.150.000.
+ *
+ * **Por sucursal (entrega 2):** el cierre es de la sucursal que eligió el
+ * formulario (`meta.branchId`). Lo cobrado en efectivo entra a la caja en
+ * efectivo de ESA sucursal (`closeCashBox`): si el medio «Efectivo» apunta a la
+ * caja de otra, va la primera caja en efectivo activa de la del cierre. Si la
+ * sucursal no tiene ninguna, el efectivo no se puede cargar
+ * (`branch_cash_missing`). La vista previa, su hash y lo que se guarda llevan la
+ * caja real.
  */
 
+import { closeCashBox } from '@/lib/accounting/branch'
 import {
   ALIQUOT_COLUMNS,
   checkVat,
@@ -356,6 +365,23 @@ export function buildSalesClose(
   if (input.cashCountedCents !== null && (input.cashCountedCents < 0 || !cashEntry)) {
     fatal.push(postingError('cash_count_invalid', 'cashCountedCents'))
   }
+  // La caja de cada medio «a caja» en la sucursal del cierre (el efectivo, la de esa sucursal).
+  const treasuryList = [...ctx.treasuries.values()]
+  const boxOf = (method: SalesMethodRef) =>
+    closeCashBox(treasuryList, method.treasuryAccountId, meta.branchId ?? null)
+  for (const e of entries) {
+    if (e.method.kind !== 'treasury' || boxOf(e.method)?.kind !== 'missing') continue
+    // Sin caja en efectivo en esta sucursal: no se puede cargar efectivo (ni contarlo).
+    const counted = e === cashEntry && input.cashCountedCents !== null
+    if (e.amountCents !== 0 || counted) {
+      fatal.push(
+        postingError(
+          'branch_cash_missing',
+          e.amountCents !== 0 ? `methods.${e.index}.amountCents` : 'cashCountedCents',
+        ),
+      )
+    }
+  }
 
   if (fatal.length > 0) return failed(fatal)
   const computed = computeRows(input, ctx)
@@ -382,9 +408,8 @@ export function buildSalesClose(
     if (m.amountCents === 0 && !(e === cashEntry && input.cashCountedCents !== null)) continue
     switch (method.kind) {
       case 'treasury': {
-        const treasury = method.treasuryAccountId
-          ? ctx.treasuries.get(method.treasuryAccountId)
-          : undefined
+        const box = boxOf(method)
+        const treasury = box && box.kind !== 'missing' ? box.treasury : undefined
         if (!treasury)
           return failed([postingError('treasury_mismatch', `methods.${e.index}.salesMethodId`)])
         const counted =

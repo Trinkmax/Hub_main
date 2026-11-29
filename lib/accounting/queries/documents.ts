@@ -1684,8 +1684,15 @@ export type DailyCloseDay = {
    * arranque Administración.
    */
   status: DailyCloseDayStatus
-  /** Los cierres de ese día (uno por turno), en orden de carga. */
-  closes: Array<{ id: string; seq: number; shift: string | null; totalCents: number }>
+  /** Los cierres de ese día (uno por turno y sucursal), en orden de carga. */
+  closes: Array<{
+    id: string
+    seq: number
+    shift: string | null
+    totalCents: number
+    /** La sucursal del cierre (en «Todas» se ven los de todas). */
+    branchId?: string | null
+  }>
   /** Σ de los cierres del día; `null` si no hay ninguno. */
   totalCents: number | null
 }
@@ -1749,11 +1756,15 @@ export function missingCloseWindow(
  * El calendario de cierres del día de un mes (H.9 «Cierres del día»): cada día
  * con ✓ y su total o «Falta», lo vendido en el mes y el primer día que falta
  * (para el botón «Cargar cierre»). `month` = `yyyy-MM` o un día del mes.
+ *
+ * Con `branchId` (Ventas por sucursal), solo los cierres de esa sucursal. Lo que
+ * «falta» acá se cuenta desde el arranque de los libros; desde cuándo una sucursal
+ * debe cierres lo dice `closes_due` de la proyección (`missingCloseDays`).
  */
 export async function getDailyCloseCalendar(
   tenantId: string,
   month: string,
-  opts: { serviceDay?: string | null } = {},
+  opts: { serviceDay?: string | null; branchId?: string | null } = {},
 ): Promise<DailyCloseCalendar> {
   const from = requireMonth(month)
   const to = endOfMonth(from)
@@ -1770,29 +1781,33 @@ export async function getDailyCloseCalendar(
 
   const lookback = missingCloseWindow(booksStartDate, serviceDay)
 
+  const branchId = opts.branchId ?? null
+  let monthQuery = supabase
+    .from('acc_documents')
+    .select('id, seq, accounting_date, shift, total_cents, branch_id')
+    .eq('tenant_id', tenantId)
+    .eq('kind', 'sales_close')
+    .eq('status', 'posted')
+    .gte('accounting_date', from)
+    .lte('accounting_date', to)
+  if (branchId) monthQuery = monthQuery.eq('branch_id', branchId)
+  let windowQuery = lookback
+    ? supabase
+        .from('acc_documents')
+        .select('accounting_date')
+        .eq('tenant_id', tenantId)
+        .eq('kind', 'sales_close')
+        .eq('status', 'posted')
+        .gte('accounting_date', lookback.from)
+        .lte('accounting_date', lookback.to)
+    : null
+  if (windowQuery && branchId) windowQuery = windowQuery.eq('branch_id', branchId)
   const [monthCloses, windowCloses] = await Promise.all([
-    supabase
-      .from('acc_documents')
-      .select('id, seq, accounting_date, shift, total_cents')
-      .eq('tenant_id', tenantId)
-      .eq('kind', 'sales_close')
-      .eq('status', 'posted')
-      .gte('accounting_date', from)
-      .lte('accounting_date', to)
+    monthQuery
       .order('accounting_date', { ascending: true })
       .order('seq', { ascending: true })
       .limit(1000),
-    lookback
-      ? supabase
-          .from('acc_documents')
-          .select('accounting_date')
-          .eq('tenant_id', tenantId)
-          .eq('kind', 'sales_close')
-          .eq('status', 'posted')
-          .gte('accounting_date', lookback.from)
-          .lte('accounting_date', lookback.to)
-          .limit(1000)
-      : null,
+    windowQuery ? windowQuery.limit(1000) : null,
   ])
   if (monthCloses.error) throw queryError('acc_documents', monthCloses.error)
   if (windowCloses?.error) throw queryError('acc_documents', windowCloses.error)
@@ -1808,6 +1823,7 @@ export async function getDailyCloseCalendar(
       seq: int(row.seq),
       shift: strOrNull(row.shift),
       totalCents: cents(row.total_cents),
+      branchId: strOrNull(row.branch_id),
     })
     byDay.set(date, list)
   }

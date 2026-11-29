@@ -34,6 +34,7 @@ import {
   PTh,
   PTotalRow,
 } from '@/components/administracion/planilla'
+import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { HideDock } from '@/components/shell/dock/hide-dock'
 import { Button } from '@/components/ui/button'
 import {
@@ -80,6 +81,7 @@ import { CHANNELS } from '@/lib/accounting/types'
 import { voucherLabel } from '@/lib/accounting/voucher-types'
 import { formatCents } from '@/lib/money'
 import { MoneyCell } from '../../_components/money-cell'
+import { noCashBoxText } from '../_lib/close-branch'
 import {
   type CloseMethodGroup,
   closeTaxView,
@@ -117,6 +119,11 @@ export type CloseMethod = {
   payer: string | null
   /** Es de Mercado Pago: su grupo se titula así. */
   mercadoPago: boolean
+  /**
+   * El efectivo de una sucursal sin caja en efectivo (entrega 2): la caja del medio es de otra sucursal y la del
+   * cierre no tiene ninguna. No se puede cargar: se crea la caja en Ajustes › Cajas.
+   */
+  noCashBox?: boolean
 }
 
 export type CloseSalesPoint = { number: number; label: string; defaultChannel: Channel }
@@ -255,6 +262,7 @@ export function SalesCloseForm({
   rangeDefaults,
   customers,
   existing,
+  branch = null,
   afterSaveHref,
   afterSaveLabel,
   mercadoPago,
@@ -272,8 +280,13 @@ export function SalesCloseForm({
   salesPoints: CloseSalesPoint[]
   rangeDefaults: CloseRangeDefault[]
   customers: CloseCustomer[]
-  /** Cierres ya cargados ese día (otro turno). */
+  /** Cierres ya cargados ese día en esta sucursal (otro turno). */
   existing: ExistingClose[]
+  /**
+   * La sucursal del cierre (entrega 2: uno por sucursal por día y turno). Va en lo que se guarda y decide la caja
+   * del efectivo. `null` en un bar sin sucursales (la base pone la principal).
+   */
+  branch?: { id: string; name: string } | null
   afterSaveHref: string
   /** «domingo 04/10» si después falta otro día. */
   afterSaveLabel: string | null
@@ -390,8 +403,13 @@ export function SalesCloseForm({
   }
 
   const needsShift = existing.length > 0
-  const cashMethod = methods.find((m) => m.isCash) ?? null
+  // El efectivo que se puede contar (si la sucursal no tiene caja en efectivo, no se carga ni se cuenta).
+  const cashRow = methods.find((m) => m.isCash) ?? null
+  const cashMethod = cashRow && !cashRow.noCashBox ? cashRow : null
   const simpleMethods = methods.filter((m) => m.kind !== 'customer_account')
+  // «Ese día ya hay un cierre de Cerro»: con varias sucursales, el aviso habla de la del cierre.
+  const multiBranch = Boolean(useBranchScope()?.scope.multi)
+  const ofBranch = branch && multiBranch ? ` de ${branch.name}` : ''
 
   const methodNames = useMemo(() => new Map(methods.map((m) => [m.id, m.name])), [methods])
 
@@ -428,6 +446,8 @@ export function SalesCloseForm({
 
   const values = useMemo(
     () => ({
+      // La sucursal del cierre: va al comprobante y decide a qué caja entra el efectivo (vista previa incluida).
+      ...(branch ? { branchId: branch.id } : {}),
       date,
       shift: needsShift && shift.trim() !== '' ? shift.trim() : null,
       methods: methodValues,
@@ -450,7 +470,7 @@ export function SalesCloseForm({
       overrideReason: null,
       instantSettlements: [],
     }),
-    [date, needsShift, shift, methodValues, included, cashMethod, cashCounted, control],
+    [branch, date, needsShift, shift, methodValues, included, cashMethod, cashCounted, control],
   )
   const preview = useDocumentPreview('sales_close', values, ctx, firstOpenDate)
 
@@ -736,7 +756,9 @@ export function SalesCloseForm({
     if (needsShift && shift.trim() === '') {
       posting.setBanner({
         tone: 'error',
-        message: 'Ese día ya tiene un cierre: poné el turno de este (por ejemplo, «noche»).',
+        message: ofBranch
+          ? `Ese día ya hay un cierre${ofBranch}: poné el turno de este (por ejemplo, «noche»).`
+          : 'Ese día ya tiene un cierre: poné el turno de este (por ejemplo, «noche»).',
       })
       requestAnimationFrame(() => document.getElementById(`${id}-shift`)?.focus())
       return
@@ -840,6 +862,8 @@ export function SalesCloseForm({
     const inputId = `${id}-m-${m.id}`
     // El error del motor gana; si no hay, el de lectura (un importe que no se entiende).
     const amountError = methodError(m.id, 'amountCents') ?? readErrors[m.id] ?? null
+    // La sucursal no tiene caja en efectivo: el efectivo no se carga; la salida es crearla en Ajustes.
+    const blocked = m.noCashBox === true
     return (
       <PRow key={m.id}>
         <PTd>
@@ -848,9 +872,28 @@ export function SalesCloseForm({
           </Label>
         </PTd>
         <PTd className="text-muted-foreground">
-          {m.entersTo}
-          {m.destination.startsWith('Entra a') ? null : (
-            <small className="block text-xs">{m.destination}</small>
+          {blocked ? (
+            <span className="block whitespace-normal text-xs text-warning-text text-pretty">
+              {noCashBoxText(branch?.name ?? null)}{' '}
+              {/* En otra pestaña: los importes del día ya están cargados y salir los borraba. */}
+              <Link
+                href={`${base}/ajustes?tab=cajas`}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Ir a Ajustes › Cajas
+                <ExternalLink className="size-3" aria-hidden />
+                <span className="sr-only">(se abre en otra pestaña)</span>
+              </Link>
+            </span>
+          ) : (
+            <>
+              {m.entersTo}
+              {m.destination.startsWith('Entra a') ? null : (
+                <small className="block text-xs">{m.destination}</small>
+              )}
+            </>
           )}
         </PTd>
         <PTd align="right">
@@ -861,6 +904,7 @@ export function SalesCloseForm({
             onValueChange={(cents) => setAmount(m.id, cents)}
             onPaste={(e) => onMethodPaste(e, m.id)}
             invalid={Boolean(amountError)}
+            disabled={blocked}
             aria-describedby={amountError ? `${inputId}-error` : undefined}
             onErrorChange={readErrorHandler(m.id)}
           />
@@ -1308,6 +1352,7 @@ export function SalesCloseForm({
         <ExistingCloses
           closes={existing}
           dayLabel={dayLabel}
+          branchName={multiBranch ? (branch?.name ?? null) : null}
           base={base}
           canAddShift={!showForm}
           onAddShift={() => setShowForm(true)}
@@ -1357,7 +1402,11 @@ export function SalesCloseForm({
                   id={`${id}-shift`}
                   label="Turno"
                   required
-                  hint="Ese día ya tiene un cierre: ponele nombre a este para distinguirlos."
+                  hint={
+                    ofBranch
+                      ? `Ese día ya hay un cierre${ofBranch}: ponele nombre a este para distinguirlos.`
+                      : 'Ese día ya tiene un cierre: ponele nombre a este para distinguirlos.'
+                  }
                   error={errorOf('shift')}
                   className="max-w-xs"
                 >

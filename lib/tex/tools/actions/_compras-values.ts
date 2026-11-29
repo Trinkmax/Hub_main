@@ -1289,7 +1289,7 @@ export function proveedorPlan(input: {
 
 export type PlanSemanaPlan = {
   ok: true
-  values: { weekStart: string; items: BudgetItem[] }
+  values: { weekStart: string; items: BudgetItem[]; branchId?: string }
   ticket: TexTicketDraft
 }
 
@@ -1298,6 +1298,8 @@ export function planSemanaPlan(input: {
   weekStart: string
   items: ReadonlyArray<{ partyId: string; name: string; cents: number }>
   current: ReadonlyArray<Pick<WeekPlanRow, 'partyId' | 'budgetCents'>>
+  /** La sucursal del plan (cada una tiene el suyo). Sin ella no se manda: la resuelve el servidor. */
+  branchId?: string | null
 }): PlanFailure | PlanSemanaPlan {
   const seen = new Set<string>()
   for (const item of input.items) {
@@ -1314,6 +1316,7 @@ export function planSemanaPlan(input: {
     values: {
       weekStart: input.weekStart,
       items: input.items.map((i) => ({ partyId: i.partyId, amountCents: i.cents })),
+      ...(input.branchId ? { branchId: input.branchId } : {}),
     },
     ticket: {
       kind: 'plan_semana',

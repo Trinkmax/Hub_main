@@ -1,18 +1,21 @@
 import { z } from 'zod'
-import { treasuryFitsBranch } from '@/lib/accounting/branch'
+import { type AccBranchView, treasuryFitsBranch } from '@/lib/accounting/branch'
+import { branchWithArticle } from '@/lib/accounting/branch-words'
 import { accErrorMessage } from '@/lib/accounting/errors'
 import { branchFilterOf } from '@/lib/branches/filter'
-import type { BranchScope } from '@/lib/branches/types'
+import type { BranchRef, BranchScope } from '@/lib/branches/types'
+import { capitalizeFirst } from '@/lib/dates/format'
 import type { TexTicketRow, TexTicketWarning } from './protocol'
-import type { TexBranch, TexBranchView } from './tools/types'
+import { money, type TexBranch, type TexBranchView } from './tools/types'
 
 /**
- * La sucursal en Tex (Administración por sucursal, entrega 1). Puro: lo usan las herramientas y las pruebas.
+ * La sucursal en Tex (Administración por sucursal, entregas 1 y 2). Puro: lo usan las herramientas y las pruebas.
  *
- * Compras y pagos, Gastos fijos y Caja son de cada local: Tex lee lo de la sucursal que se mira (en «Todas»,
- * todo) y lo que prepara ahí lleva su sucursal (`branchToWrite`). Mercado Pago y los bancos son de todo el bar:
- * sirven en todas. El resto de Administración (Resumen, Ventas, Sueldos, Contabilidad) sigue siendo de todo el
- * bar y no manda sucursal: la pone la base.
+ * Compras y pagos, Gastos fijos, Caja, Ventas y el Resumen son de cada local: Tex lee lo de la sucursal que se mira
+ * (en «Todas», la suma) y lo que prepara ahí lleva su sucursal (`branchToWrite`): las compras y los pagos, el
+ * cierre del día, los objetivos, las facturas de venta, los cobros y el plan de pagos. Mercado Pago y los bancos
+ * son de todo el bar: sirven en todas. El efectivo del cierre entra a la caja en efectivo de la sucursal del
+ * cierre. Sueldos y la contabilidad (el IVA, los libros, el cierre de mes) siguen siendo de todo el bar.
  */
 
 export function texBranchView(scope: BranchScope): TexBranchView {
@@ -76,6 +79,71 @@ export function rowBranchTag(
 ): (branchId: string | null | undefined) => string | null {
   const tag = isMultiBranch(view) && mixed
   return (branchId) => (tag ? branchName(view, branchId) : null)
+}
+
+/** ¿Mira «Todas» con más de una? Ahí las lecturas suman y lo que es de una sola dice de cuál. */
+export function isAllBranches(view: TexBranchView): boolean {
+  return view.isAll && isMultiBranch(view)
+}
+
+/**
+ * La parte de cada sucursal en un número mirando «Todas» (la barrita de debajo de los números del Resumen), en el
+ * orden de las sucursales. Sin la parte de alguna, nada: una barrita a medias dice mal cuánto es de cada una.
+ */
+export function branchSplitRows(
+  view: TexBranchView,
+  split: Readonly<Record<string, number>> | null | undefined,
+): Array<{ sucursal: string; monto: string }> | null {
+  if (!split || !isAllBranches(view)) return null
+  const parts = view.branches.map((branch) => ({ branch, cents: split[branch.id] }))
+  if (parts.some((part) => part.cents === undefined)) return null
+  return parts.map(({ branch, cents }) => ({ sucursal: branch.name, monto: money(cents ?? 0) }))
+}
+
+/**
+ * La sucursal que mira Tex, como la piden las lecturas del Resumen (`loadHome`). Del alcance el Resumen usa las
+ * sucursales (el id y el nombre), si se mira «Todas» y cuál; lo demás de cada sucursal (el color, el slug de los
+ * links con `?sucursal=`) no le sirve a Tex, que lleva a las pantallas con `ir_a`, y va vacío. Sin sucursales a la
+ * vista, `null`: todo el bar, como antes de las sucursales.
+ */
+export function texAccBranch(view: TexBranchView): AccBranchView | null {
+  if (view.branches.length === 0) return null
+  const refs: BranchRef[] = view.branches.map((branch, position) => ({
+    id: branch.id,
+    name: branch.name,
+    shortName: branch.shortName,
+    slug: '',
+    color: '',
+    address: null,
+    position,
+    isDefault: branch.isDefault,
+    openedOn: null,
+    seatCapacity: null,
+  }))
+  const multi = refs.length > 1
+  const scope: BranchScope = {
+    branches: refs,
+    current: view.isAll ? null : (refs.find((ref) => ref.id === view.currentId) ?? null),
+    isAll: view.isAll,
+    ids: view.filter.ids ? [...view.filter.ids] : refs.map((ref) => ref.id),
+    unrestricted: view.filter.ids === null,
+    multi,
+    canAll: multi,
+    needsChoice: false,
+    device: null,
+    source: 'cookie',
+  }
+  return { scope, filter: view.filter, id: branchReadId(view) }
+}
+
+/**
+ * Las sucursales para los avisos del cierre de mes (`getCloseChecklist`, `closeReview`): con más de una, los cierres
+ * del día que faltan, cada caja y cada gasto fijo dicen de cuál son. El slug solo arma links, que Tex no usa.
+ */
+export function reviewBranches(
+  view: TexBranchView,
+): Array<{ id: string; name: string; slug: string }> {
+  return view.branches.map((branch) => ({ id: branch.id, name: branch.name, slug: '' }))
 }
 
 // ─── Escribir ────────────────────────────────────────────────────────────────
@@ -263,6 +331,16 @@ export function preferFitting<T extends { branchId?: string | null }>(
   if (!branchId || items.length < 2) return items
   const fit = items.filter((item) => treasuryFitsBranch(item, branchId))
   return fit.length === 1 ? fit : items
+}
+
+/**
+ * El efectivo del cierre de una sucursal sin caja en efectivo (la del medio «Efectivo» es de otra): no se carga, y
+ * la salida es crearla. Como la pantalla del cierre, con el nombre de la sucursal.
+ */
+export function noCashBoxMessage(view: TexBranchView, branchId: string | null): string {
+  const name = branchId ? branchById(view, branchId)?.name : null
+  const who = name ? capitalizeFirst(branchWithArticle(name)) : 'Esta sucursal'
+  return `${who} no tiene caja en efectivo: el efectivo no se puede cargar ni contar. Se crea en Ajustes › Cajas (ir_a ajustes, solapa cajas).`
 }
 
 /**

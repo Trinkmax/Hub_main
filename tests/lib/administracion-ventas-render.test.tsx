@@ -14,7 +14,10 @@ import { NetView } from '@/app/(manager)/[tenantSlug]/administracion/ventas/_com
 import { NightSheet } from '@/app/(manager)/[tenantSlug]/administracion/ventas/_components/night-sheet'
 import { ReceivablesList } from '@/app/(manager)/[tenantSlug]/administracion/ventas/_components/receivables-list'
 import { ReceivablesView } from '@/app/(manager)/[tenantSlug]/administracion/ventas/_components/receivables-view'
-import { cashTitle } from '@/app/(manager)/[tenantSlug]/administracion/ventas/_lib/planilla'
+import {
+  cashTitle,
+  type VentasBranch,
+} from '@/app/(manager)/[tenantSlug]/administracion/ventas/_lib/planilla'
 import { OpenItems } from '@/app/(manager)/[tenantSlug]/administracion/ventas/clientes/[id]/_components/open-items'
 import { PartyData } from '@/app/(manager)/[tenantSlug]/administracion/ventas/clientes/[id]/_components/party-data'
 import ClientePage from '@/app/(manager)/[tenantSlug]/administracion/ventas/clientes/[id]/page'
@@ -144,6 +147,12 @@ vi.mock('@/components/administracion/cajas-ventas/page-access', () => ({
   requireAdminPage: async () => ({
     access: { tenant: { id: 'tenant' }, role: db.canWrite ? 'owner' : 'accountant' },
     canWrite: db.canWrite,
+    // Un bar sin sucursales a la vista: todo el bar, como antes.
+    branch: {
+      scope: { branches: [], current: null, isAll: false, ids: [], multi: false },
+      filter: { ids: null },
+      id: null,
+    },
   }),
 }))
 
@@ -184,6 +193,8 @@ function text(markup: string): string {
 type MonthInput = {
   /** Hasta qué día (sin incluirlo) hay cierres cargados. */
   closedBefore?: string
+  /** Para cambiar los renglones de la base (sucursales: `closesDue`). */
+  rows?: (rows: ProjectionSourceDay[]) => ProjectionSourceDay[]
   /** Objetivo por día (en centavos); `null`: el mes no tiene objetivos. */
   targetCents?: number | null
   booksStartDate?: string
@@ -293,7 +304,7 @@ const PARTIES: PartyListRow[] = [
 
 function monthData(input: MonthInput = {}): MonthData {
   const booksStartDate = input.booksStartDate ?? '2026-10-01'
-  const rows = rowsOf(input)
+  const rows = input.rows ? input.rows(rowsOf(input)) : rowsOf(input)
   const canWrite = input.canWrite ?? true
   return {
     calendar: ok(calendarOf(rows, booksStartDate)),
@@ -301,7 +312,7 @@ function monthData(input: MonthInput = {}): MonthData {
     events: canWrite ? ok({ '2026-10-17': ['Noche de tacos'] }) : null,
     counts: canWrite ? ok({}) : null,
     treasuries: canWrite
-      ? ok([{ id: 'caja', name: 'Caja', kind: 'cash' as const, active: true }])
+      ? ok([{ id: 'caja', name: 'Caja', kind: 'cash' as const, active: true, branchId: null }])
       : null,
     previousTargets: canWrite ? ok(input.previousTargets ?? []) : null,
     catalog: null,
@@ -315,6 +326,7 @@ async function renderMonth(
     requestedDay?: string | null
     detail?: boolean
     today?: string
+    branch?: VentasBranch
   } = {},
 ): Promise<string> {
   const canWrite = input.canWrite ?? true
@@ -333,6 +345,7 @@ async function renderMonth(
       focus: over.focus ?? null,
       initialDetail: over.detail ?? over.focus != null,
       canWrite,
+      branch: over.branch,
     }),
   )
 }
@@ -650,6 +663,75 @@ describe('el bar recién arrancado (así está HUB)', () => {
     expect(text(await renderMonth({ targetCents: 150_000_000 }))).not.toContain(
       'Los cierres arrancan',
     )
+  })
+})
+
+// ─── Por sucursal (entrega 2) ────────────────────────────────────────────────
+
+describe('mirando «Todas»: el objetivo es la suma de las sucursales', () => {
+  const ALL: VentasBranch = { id: null, summed: true }
+
+  it('el objetivo se ve pero no se escribe; «Pegar una lista» y «lo que entró» piden la sucursal', async () => {
+    const markup = await renderMonth(
+      {
+        targetCents: 150_000_000,
+        previousTargets: [{ day: '2026-09-07', targetCents: 100_000_000 }],
+      },
+      { branch: ALL, detail: true },
+    )
+    const read = text(markup)
+    expect(markup).not.toContain('aria-label="Objetivo del')
+    expect(read).toContain('$ 1.500.000')
+    expect(read).toContain(
+      'Mirando «Todas», el objetivo de cada día es la suma de las sucursales: se escribe mirando una.',
+    )
+    expect(read).toContain('Pegar una lista')
+    // La nota tampoco se escribe (en «Todas» son las de cada sucursal juntas).
+    expect(read).not.toContain('Agregar nota')
+    // Lo que entró sí se carga: el diálogo pide la sucursal.
+    expect(markup).toContain('aria-label="Cargar lo que entró el lunes 05/10"')
+    // Copiar el mes pasado sumaría las sucursales: no se ofrece.
+    expect(read).not.toContain('Copiar septiembre')
+  })
+
+  it('un día con el cierre de una sucursal y sin el de la otra: «Ver cierre» y «Falta 1»', async () => {
+    const markup = await renderMonth(
+      {
+        rows: (rows) =>
+          rows.map((row) => ({
+            ...row,
+            // Las dos sucursales deben cierre desde el 1; el 5 solo cargó una.
+            closesDue: row.day < TODAY ? 2 : 0,
+            closes: row.closes > 0 ? (row.day === '2026-10-05' ? 1 : 2) : 0,
+          })),
+      },
+      { branch: ALL },
+    )
+    const partial = rowOf(markup, 'lu 05')
+    expect(partial).toContain('Ver cierre')
+    expect(text(partial)).toContain('Falta 1')
+    expect(partial).not.toContain('/ventas/cierre')
+    // Un día con los dos cierres, como siempre.
+    expect(text(rowOf(markup, 'do 04'))).not.toContain('Falta')
+  })
+})
+
+describe('mirando el Cerro antes de su primer cierre', () => {
+  const CERRO: VentasBranch = { id: 'cerro', summed: false }
+  const input = {
+    closedBefore: '2026-10-01',
+    // La base dice que no debe ninguno (closes_due = 0) hasta que cargue el primero.
+    rows: (rows: ProjectionSourceDay[]) => rows.map((row) => ({ ...row, closesDue: 0 })),
+  }
+
+  it('no le reclama cierres: solo el de hoy se puede cargar, y dice desde cuándo se piden', async () => {
+    const markup = await renderMonth(input, { branch: CERRO })
+    expect(rowOf(markup, 'lu 05')).not.toContain('/ventas/cierre')
+    expect(rowOf(markup, 'ma 13')).toContain(`href="${BASE}/ventas/cierre?fecha=2026-10-13"`)
+    expect(text(markup)).toContain('Los cierres se piden desde el primero que cargues.')
+    expect(text(markup)).not.toContain('Sin cierre')
+    // El objetivo de la sucursal se escribe.
+    expect(markup).toContain('aria-label="Objetivo del lunes 05/10"')
   })
 })
 

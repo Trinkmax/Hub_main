@@ -3,6 +3,8 @@
 import { ListPlus } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { useAccounting } from '@/components/administracion/accounting-provider'
+import { BranchField } from '@/components/branches/branch-field'
+import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -30,10 +32,14 @@ import { parseTargetsList, type TargetsImportResult } from '../_lib/targets-impo
  * siguiente (el mes todavía no tiene objetivo y no hay de dónde copiarlo) y
  * `quiet` cuando acompaña a otra cosa. El diálogo y lo que se guarda son los
  * mismos.
+ *
+ * Los objetivos son de una sucursal (entrega 2): la que se mira (`branchId`) o,
+ * mirando «Todas», la que se elige en el diálogo.
  */
 export function TargetsImportDialog({
   month,
   monthLabel,
+  branchId = null,
   variant = 'quiet',
   className,
 }: {
@@ -41,31 +47,53 @@ export function TargetsImportDialog({
   month: string
   /** «Octubre». */
   monthLabel: string
+  /** La sucursal que se mira; `null` mirando «Todas» (se elige en el diálogo). */
+  branchId?: string | null
   variant?: 'quiet' | 'primary'
   className?: string
 }) {
   const uid = useId()
   const { tenantSlug } = useAccounting()
   const { pending, run } = useMasterAction()
+  const branchScope = useBranchScope()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
+  const [chosen, setChosen] = useState<string | null>(branchId)
   const [error, setError] = useState<string | null>(null)
+  const [branchError, setBranchError] = useState<string | null>(null)
   const parsed = useMemo(() => parseTargetsList(text, month), [text, month])
   const count = parsed.items.length
+  // Mirando «Todas» con varias sucursales, hay que decir de cuál son los objetivos.
+  const asksBranch = branchId === null && Boolean(branchScope?.scope.multi)
+  const target = branchId ?? chosen
 
   const submit = () => {
     setError(null)
+    if (asksBranch && !target) {
+      setBranchError('Elegí en qué sucursal.')
+      return
+    }
     if (count === 0) {
       setError('Pegá al menos un renglón con un monto.')
       return
     }
-    run(() => saveSalesTargets(tenantSlug, { items: parsed.items }), {
-      onSuccess: () => {
-        setOpen(false)
-        setText('')
+    run(
+      () =>
+        saveSalesTargets(tenantSlug, {
+          items: parsed.items,
+          ...(target ? { branchId: target } : {}),
+        }),
+      {
+        onSuccess: () => {
+          setOpen(false)
+          setText('')
+        },
+        onFailure: (state) => {
+          if (state.fieldErrors?.branchId) setBranchError(state.fieldErrors.branchId)
+          setError(state.message)
+        },
       },
-      onFailure: (state) => setError(state.message),
-    })
+    )
   }
 
   return (
@@ -77,6 +105,8 @@ export function TargetsImportDialog({
         className={className}
         onClick={() => {
           setError(null)
+          setBranchError(null)
+          setChosen(branchId)
           setOpen(true)
         }}
       >
@@ -92,6 +122,17 @@ export function TargetsImportDialog({
               primer renglón es el día 1. Un renglón vacío deja ese día sin objetivo.
             </DialogDescription>
           </DialogHeader>
+          {asksBranch ? (
+            <BranchField
+              value={target}
+              onChange={(next) => {
+                setChosen(next)
+                setBranchError(null)
+              }}
+              error={branchError}
+              disabled={pending}
+            />
+          ) : null}
           <div className="grid gap-2">
             <Label htmlFor={`${uid}-list`}>Objetivo de cada día</Label>
             <Textarea

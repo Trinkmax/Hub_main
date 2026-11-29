@@ -1,4 +1,5 @@
 import 'server-only'
+import { branchRpcParam } from '@/lib/accounting/branch'
 import type { PosCloseDay } from '@/lib/accounting/pos-close'
 import {
   POS_METHOD_SYSTEM_KEY,
@@ -35,6 +36,10 @@ import {
  * reporte por día (`acc_report_sales_projection`), lo que entró en cada caja y
  * los eventos del calendario del bar. Las cuentas se hacen en
  * `lib/accounting/projection.ts`.
+ *
+ * Por sucursal (entrega 2): cada lectura recibe como último parámetro la sucursal que se mira
+ * (`branchId`; `null` = «Todas», lo de siempre). Los informes la reciben como `p_branch_id`
+ * (`branchRpcParam`: sin sucursal no se manda) y las tablas se filtran por `branch_id`.
  */
 
 export function parseProjectionRow(row: UnknownRecord): ProjectionSourceDay | null {
@@ -45,6 +50,8 @@ export function parseProjectionRow(row: UnknownRecord): ProjectionSourceDay | nu
     targetCents: centsOrNull(row.target_cents),
     note: strOrNull(row.note),
     closes: int(row.closes),
+    // Desde la entrega 2 de sucursales: cuántos cierres se deben ese día (una base de antes no lo trae).
+    closesDue: intOrNull(row.closes_due),
     salonCents: cents(row.salon_cents),
     deliveryCents: cents(row.delivery_cents),
     eventsCents: cents(row.events_cents),
@@ -64,11 +71,19 @@ export type SalesProjectionOptions = {
   pos?: boolean
 }
 
-/** Una fila por día del rango (también los días sin nada), del más viejo al más nuevo. */
+/**
+ * Una fila por día del rango (también los días sin nada), del más viejo al más nuevo. Con `branchId`, lo de esa
+ * sucursal (sus objetivos, sus cierres, lo que entró en ella y lo que cobró su punto de venta); sin ella, todo el
+ * bar: los objetivos y «lo que entró» sumados y los cierres contados entre sucursales.
+ *
+ * En «Todas», un día en que una sucursal ya cargó su cierre y otra no, suma lo del cierre (lo que cobró el punto de
+ * venta de la otra entra con su cierre, o mirándola sola): es lo de siempre, y `closesDue` dice que falta uno.
+ */
 export async function getSalesProjection(
   tenantId: string,
   range: { from: string; to: string },
   options: SalesProjectionOptions = {},
+  branchId: string | null = null,
 ): Promise<ProjectionSourceDay[]> {
   const { from, to } = requireRange(range.from, range.to)
   const [raw, pos] = await Promise.all([
@@ -76,8 +91,9 @@ export async function getSalesProjection(
       p_tenant_id: tenantId,
       p_from: from,
       p_to: to,
+      ...branchRpcParam(branchId),
     }),
-    options.pos ? getPosSales(tenantId, { from, to }) : null,
+    options.pos ? getPosSales(tenantId, { from, to }, branchId) : null,
   ])
   const rows = raw.map(parseProjectionRow).filter((row): row is ProjectionSourceDay => row !== null)
   return pos ? withPosSales(rows, pos.days, pos.rates) : rows
@@ -140,13 +156,19 @@ export function posCommissionRates(
 async function getPosSales(
   tenantId: string,
   range: { from: string; to: string },
+  branchId: string | null,
 ): Promise<{ days: PosSalesOfDay[]; rates: PosCommissionRates } | null> {
   const supabase = await readerClient()
   const keys = POS_METHODS.map((m) => POS_METHOD_SYSTEM_KEY[m]).filter(
     (k): k is string => k !== null,
   )
   const [sales, methods] = await Promise.all([
-    supabase.rpc('pos_sales_days', { p_tenant_id: tenantId, p_from: range.from, p_to: range.to }),
+    supabase.rpc('pos_sales_days', {
+      p_tenant_id: tenantId,
+      p_from: range.from,
+      p_to: range.to,
+      ...branchRpcParam(branchId),
+    }),
     supabase
       .from('acc_sales_methods')
       .select('system_key, party_id')
@@ -188,30 +210,42 @@ async function getPosSales(
 
 /**
  * Solo los objetivos de un rango, sin el reporte: lo que necesita «Copiar el mes pasado». Vienen los días que
- * tienen objetivo (una fila puede guardar solo la nota: esa no).
+ * tienen objetivo (una fila puede guardar solo la nota: esa no). Con `branchId`, los de esa sucursal; sin ella, los
+ * de todas sumados por día (como los suma la proyección en «Todas»).
  */
 export async function listSalesTargets(
   tenantId: string,
   range: { from: string; to: string },
+  branchId: string | null = null,
 ): Promise<TargetOfDay[]> {
   const { from, to } = requireRange(range.from, range.to)
   const supabase = await readerClient()
-  const { data, error } = await supabase
+  let query = supabase
     .from('acc_sales_targets')
     .select('day, target_cents')
     .eq('tenant_id', tenantId)
     .gte('day', from)
     .lte('day', to)
     .not('target_cents', 'is', null)
-    .order('day', { ascending: true })
-    .limit(100)
+  if (branchId) query = query.eq('branch_id', branchId)
+  const { data, error } = await query.order('day', { ascending: true }).limit(500)
   if (error) throw queryError('acc_sales_targets', error)
-  const out: TargetOfDay[] = []
-  for (const row of ((data ?? []) as unknown[]).filter(isRecord)) {
+  return sumTargetsByDay(((data ?? []) as unknown[]).filter(isRecord))
+}
+
+/** Un objetivo por día: en «Todas» vienen los de cada sucursal y se suman. Del más viejo al más nuevo. */
+export function sumTargetsByDay(rows: readonly UnknownRecord[]): TargetOfDay[] {
+  const byDay = new Map<string, number | null>()
+  for (const row of rows) {
     const day = dayOrNull(row.day)
-    if (day) out.push({ day, targetCents: centsOrNull(row.target_cents) })
+    if (!day) continue
+    const cents = centsOrNull(row.target_cents)
+    const prev = byDay.get(day)
+    byDay.set(day, cents === null ? (prev ?? null) : (prev ?? 0) + cents)
   }
-  return out
+  return [...byDay.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([day, targetCents]) => ({ day, targetCents }))
 }
 
 /** Un día de `pos_sales_days` → lo que necesita el cierre precargado. `null` si no trae el día. */
@@ -228,19 +262,25 @@ export function parsePosCloseDay(row: UnknownRecord): PosCloseDay | null {
 }
 
 /**
- * Lo que cobró el punto de venta UN día de servicio, para precargar su cierre (`posCloseFill`).
+ * Lo que cobró el punto de venta UN día de servicio, para precargar su cierre (`posCloseFill`). Con
+ * `branchId`, lo de esa sucursal (el cierre es de una sucursal).
  *
  * `null` si ese día no cobró nada o si no se pudo leer: el cierre arranca en blanco, como siempre, y
  * queda anotado (la función y el código, sin datos de nadie). Quién puede pedirlo lo decide quien
  * llama (`projectionUsesPos`); la base lo vuelve a decidir en `pos_sales_days`.
  */
-export async function getPosCloseDay(tenantId: string, day: string): Promise<PosCloseDay | null> {
+export async function getPosCloseDay(
+  tenantId: string,
+  day: string,
+  branchId: string | null = null,
+): Promise<PosCloseDay | null> {
   const { from, to } = requireRange(day, day)
   const supabase = await readerClient()
   const { data, error } = await supabase.rpc('pos_sales_days', {
     p_tenant_id: tenantId,
     p_from: from,
     p_to: to,
+    ...branchRpcParam(branchId),
   })
   if (error) {
     console.error('[acc.close.pos] pos_sales_days', error.code ?? 'sin-codigo')
@@ -260,10 +300,18 @@ export type CashCountTreasury = {
   name: string
   kind: TreasuryKind
   active: boolean
+  /** La sucursal de la caja; `null` = de todo el bar (cada sucursal carga ahí su parte). */
+  branchId: string | null
 }
 
 /** Por día, lo cargado en cada caja: `{ '2026-10-05': { '<caja>': 6000000 } }`. */
 export type DailyCashCounts = Record<string, Record<string, number>>
+
+/**
+ * Lo cargado por sucursal (cada sucursal carga «lo que entró» en sus filas, también en las cajas de todo el bar):
+ * `{ '<sucursal>': { '2026-10-05': { '<caja>': 6000000 } } }`.
+ */
+export type BranchCashCounts = Record<string, DailyCashCounts>
 
 function treasuryKind(value: unknown): TreasuryKind {
   return typeof value === 'string' && (TREASURY_KINDS as readonly string[]).includes(value)
@@ -274,13 +322,15 @@ function treasuryKind(value: unknown): TreasuryKind {
 /**
  * Las cajas donde puede entrar plata (todas menos la tarjeta de la empresa),
  * en el orden de Ajustes. Vienen también las desactivadas: un día viejo puede
- * tener algo cargado en una que ya no se usa.
+ * tener algo cargado en una que ya no se usa. Vienen las de todas las sucursales,
+ * cada una con la suya: el diálogo ofrece las de la sucursal y las de todo el bar
+ * (`treasuriesForBranch`).
  */
 export async function listCashCountTreasuries(tenantId: string): Promise<CashCountTreasury[]> {
   const supabase = await readerClient()
   const { data, error } = await supabase
     .from('acc_treasury_accounts')
-    .select('id, name, kind, active, sort')
+    .select('id, name, kind, active, sort, branch_id')
     .eq('tenant_id', tenantId)
     .neq('kind', 'credit_card')
     .order('sort', { ascending: true })
@@ -292,33 +342,47 @@ export async function listCashCountTreasuries(tenantId: string): Promise<CashCou
     name: str(row.name),
     kind: treasuryKind(row.kind),
     active: bool(row.active),
+    branchId: strOrNull(row.branch_id),
   }))
 }
 
-/** Lo que entró cada día del rango, caja por caja (para abrir el diálogo con lo ya cargado). */
+/**
+ * Lo que entró cada día del rango, por sucursal y caja por caja (para abrir el diálogo con lo ya cargado). Con
+ * `branchId`, solo lo de esa sucursal.
+ */
 export async function listDailyCashCounts(
   tenantId: string,
   range: { from: string; to: string },
-): Promise<DailyCashCounts> {
+  branchId: string | null = null,
+): Promise<BranchCashCounts> {
   const { from, to } = requireRange(range.from, range.to)
   const supabase = await readerClient()
-  const { data, error } = await supabase
+  let query = supabase
     .from('acc_daily_cash_counts')
-    .select('day, treasury_account_id, amount_cents')
+    .select('day, branch_id, treasury_account_id, amount_cents')
     .eq('tenant_id', tenantId)
     .gte('day', from)
     .lte('day', to)
-    .limit(5000)
+  if (branchId) query = query.eq('branch_id', branchId)
+  const { data, error } = await query.limit(5000)
   if (error) throw queryError('acc_daily_cash_counts', error)
-  const out: DailyCashCounts = {}
-  for (const row of ((data ?? []) as unknown[]).filter(isRecord)) {
+  return groupCashCounts(((data ?? []) as unknown[]).filter(isRecord))
+}
+
+/** Las filas de `acc_daily_cash_counts` → sucursal → día → caja. Una fila sin sucursal no se muestra. */
+export function groupCashCounts(rows: readonly UnknownRecord[]): BranchCashCounts {
+  const out: BranchCashCounts = {}
+  for (const row of rows) {
+    const branchId = strOrNull(row.branch_id)
     const day = dayOrNull(row.day)
     const treasuryId = strOrNull(row.treasury_account_id)
     const amount = centsOrNull(row.amount_cents)
-    if (!day || !treasuryId || amount === null) continue
-    const byTreasury = out[day] ?? {}
+    if (!branchId || !day || !treasuryId || amount === null) continue
+    const byDay = out[branchId] ?? {}
+    const byTreasury = byDay[day] ?? {}
     byTreasury[treasuryId] = amount
-    out[day] = byTreasury
+    byDay[day] = byTreasury
+    out[branchId] = byDay
   }
   return out
 }
@@ -332,20 +396,24 @@ export type DayEvents = Record<string, string[]>
  * Los eventos programados en el calendario del bar, por día (la columna
  * «Evento» de la planilla). Solo lectura y solo el nombre: un grupo privado no
  * es un evento para mostrar. La contadora no lee el calendario (está aislada de
- * todo lo que no es Administración): para ella vuelve vacío.
+ * todo lo que no es Administración): para ella vuelve vacío. Con `branchId`, los
+ * de esa sucursal (cada fecha del calendario es de una sucursal).
  */
 export async function listDayEvents(
   tenantId: string,
   range: { from: string; to: string },
+  branchId: string | null = null,
 ): Promise<DayEvents> {
   const { from, to } = requireRange(range.from, range.to)
   const supabase = await readerClient()
-  const { data, error } = await supabase
+  let query = supabase
     .from('scheduled_events')
     .select('event_date, name_override, private_group, template:scheduled_event_templates(name)')
     .eq('tenant_id', tenantId)
     .gte('event_date', from)
     .lte('event_date', to)
+  if (branchId) query = query.eq('branch_id', branchId)
+  const { data, error } = await query
     .order('event_date', { ascending: true })
     .order('starts_at_local', { ascending: true })
     .limit(1000)

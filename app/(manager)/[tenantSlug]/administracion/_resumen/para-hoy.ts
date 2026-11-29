@@ -5,6 +5,10 @@
  *
  * Las reglas de siempre: `null` no es cero (un dato que falta se dibuja «—», nunca `$ 0`) y nunca un
  * menos pelado.
+ *
+ * Por sucursal (entrega 2): todo es de la sucursal que se mira. Mirando «Todas», los números del panel
+ * llevan la parte de cada sucursal (`heroSplits`) y los renglones que son de una sola (los cierres que
+ * le faltan, un gasto fijo vencido) dicen cuál (`branchId`); el de los cierres lleva a ESA sucursal.
  */
 
 import {
@@ -18,7 +22,7 @@ import {
   type SetupStrip,
   type TodayItem,
 } from '@/lib/accounting/home'
-import type { PayrollTotals } from '@/lib/accounting/payroll'
+import { type PayrollEmployee, type PayrollTotals, payrollTotals } from '@/lib/accounting/payroll'
 import type { Projection } from '@/lib/accounting/projection'
 import type { IntegrationAttentionItem } from '@/lib/accounting/queries/integrations'
 import type { AccSummary, SummaryAttentionItem } from '@/lib/accounting/queries/summary'
@@ -218,6 +222,79 @@ export function heroNumbers(input: {
   ]
 }
 
+// ─── La parte de cada sucursal («Todas») ─────────────────────────────────────
+
+/** Centavos por id de sucursal: lo que dibuja `MoneyBranchSplit` debajo de un número. */
+export type HeroSplit = Readonly<Record<string, number>>
+
+/** La parte de cada sucursal en los números del panel, mirando «Todas». Un número sin la suya no la lleva. */
+export type HeroSplits = Partial<Record<HeroNumber['key'], HeroSplit>>
+
+/** Lo que se lee de cada sucursal para partir los números. `null`: esa lectura no se pudo hacer. */
+export type HeroSplitInput = {
+  branchIds: readonly string[]
+  today: string
+  /** Lo que se les debe a los proveedores, de a una sucursal (`acc_report_party_balances` con `p_branch_id`). */
+  debts: Readonly<Record<string, readonly { debtCents: number }[] | null>>
+  /** Lo vendido en el mes, de a una sucursal (la proyección de cada una). */
+  sold: Readonly<Record<string, Pick<Projection, 'summary'> | null>>
+  /** Los gastos fijos de todas (cada uno dice su sucursal), con lo pagado. */
+  recurring: readonly HomeRecurringRow[] | null
+  payments: RecurringPayments | null
+  /** Los empleados de todas (cada uno dice dónde trabaja), de la planilla de Sueldos del mes. */
+  employees: readonly PayrollEmployee[] | null
+}
+
+/**
+ * La parte de cada sucursal en «Le debés a proveedores», «Falta de fijos y sueldos» y «Vendiste»: las mismas
+ * cuentas de cada número, hechas con lo de cada sucursal. Si a una sucursal le falta su dato, ese número no se
+ * parte (una barrita a medias dice mal cuánto es de cada una); tampoco si no hay nada que partir.
+ */
+export function heroSplits(input: HeroSplitInput): HeroSplits {
+  const { branchIds } = input
+  const out: HeroSplits = {}
+  const split = (partOf: (branchId: string) => number | null): HeroSplit | null => {
+    const values: Record<string, number> = {}
+    let total = 0
+    for (const id of branchIds) {
+      const value = partOf(id)
+      if (value === null) return null
+      values[id] = Math.max(0, value)
+      total += values[id] ?? 0
+    }
+    return total > 0 ? values : null
+  }
+
+  const debt = split((id) => {
+    const rows = input.debts[id]
+    return rows ? rows.reduce((sum, row) => sum + Math.max(0, row.debtCents), 0) : null
+  })
+  if (debt) out.debt = debt
+
+  const sold = split((id) => input.sold[id]?.summary.soldCents ?? null)
+  if (sold) out.sold = sold
+
+  const { recurring, employees } = input
+  if (recurring !== null || employees !== null) {
+    const fixed = split((id) => {
+      const progress = recurring
+        ? fixedProgress(
+            recurring.filter((row) => row.branchId === id),
+            input.payments,
+            input.today,
+          )
+        : null
+      const fixedCents = progress?.state === 'progress' ? progress.remainingCents : 0
+      const owed = employees
+        ? payrollTotals(employees.filter((employee) => employee.branchId === id)).owedCents
+        : 0
+      return fixedCents + owed
+    })
+    if (fixed) out.fixed = fixed
+  }
+  return out
+}
+
 // ─── «Para hoy» ──────────────────────────────────────────────────────────────
 
 export type ParaHoyRow = {
@@ -230,6 +307,11 @@ export type ParaHoyRow = {
   action: HomeAction | null
   /** No hay acción: lo que no cargó se vuelve a pedir («Reintentar»). */
   retry: boolean
+  /**
+   * El renglón es de UNA sucursal (los cierres que le faltan, un gasto fijo): mirando «Todas» lleva su
+   * etiqueta. Sin la clave, es de lo que se mira o de todo el bar.
+   */
+  branchId?: string
 }
 
 function row(
@@ -237,9 +319,19 @@ function row(
   title: string,
   detail: string | null,
   action: HomeAction | null,
-  extra: Partial<Pick<ParaHoyRow, 'late' | 'retry'>> = {},
+  extra: Partial<Pick<ParaHoyRow, 'late' | 'retry' | 'branchId'>> = {},
 ): ParaHoyRow {
-  return { key, title, detail, action, late: false, retry: false, ...extra }
+  const { branchId, ...flags } = extra
+  return {
+    key,
+    title,
+    detail,
+    action,
+    late: false,
+    retry: false,
+    ...flags,
+    ...(branchId ? { branchId } : {}),
+  }
 }
 
 /** «martes 03/11». */
@@ -253,6 +345,26 @@ function closeDateOf(action: HomeAction): string | null {
   if (action.kind !== 'href') return null
   const fecha = new URLSearchParams(action.href.split('?')[1] ?? '').get('fecha')
   return fecha && isRealIsoDay(fecha) ? fecha : null
+}
+
+/**
+ * Mirando «Todas», un renglón por cada sucursal que debe cierres, como lo arma `buildToday`: «Faltan 3
+ * cierres del Cerro · empezá por el domingo 22/11», con su etiqueta y «Cargar» en el cierre de ESA
+ * sucursal. Si no, el renglón de siempre (`closeRow`).
+ */
+function closeRows(items: readonly TodayItem[]): ParaHoyRow[] {
+  const perBranch = items.filter((i) => i.id === 'daily_close' && i.branchId)
+  if (perBranch.length === 0) {
+    const single = closeRow(items)
+    return single ? [single] : []
+  }
+  const rows: ParaHoyRow[] = []
+  for (const item of perBranch) {
+    if (item.done || item.action === null) continue
+    const action: HomeAction = { ...item.action, label: 'Cargar' }
+    rows.push(row('close', item.title, item.detail ?? null, action, { branchId: item.branchId }))
+  }
+  return rows
 }
 
 /**
@@ -362,7 +474,8 @@ function overdueRow(input: {
       more,
     ),
     { kind: 'sheet', sheet: 'gasto', params: { 'gasto-fijo': oldestFixed.id }, label: 'Pagar' },
-    { late: true },
+    // El gasto fijo es de una sucursal: mirando «Todas», el renglón lo dice.
+    oldestFixed.branchId ? { late: true, branchId: oldestFixed.branchId } : { late: true },
   )
 }
 
@@ -416,7 +529,10 @@ function setupRow(setup: SetupStrip, countKnown: boolean): ParaHoyRow | null {
   )
 }
 
-/** Máximo cinco renglones, uno por cada cosa, en el orden del día. */
+/**
+ * Un renglón por cada cosa (son cinco), en el orden del día. Mirando «Todas», los cierres van uno por
+ * cada sucursal que los debe, y cada uno lleva a la suya.
+ */
 export function paraHoyRows(input: {
   items: readonly TodayItem[]
   setup: SetupStrip
@@ -431,7 +547,7 @@ export function paraHoyRows(input: {
   base: string
 }): ParaHoyRow[] {
   const rows = [
-    closeRow(input.items),
+    ...closeRows(input.items),
     planRow(input.weekPlan, input.base),
     overdueRow(input),
     integrationRow(input),

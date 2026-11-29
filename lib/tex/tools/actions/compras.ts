@@ -21,7 +21,6 @@ import { loadFirstOpenDate } from '@/lib/accounting/server/document-context'
 import type { PartyKind, VoucherType } from '@/lib/accounting/types'
 import { mondayOf, saveWeekBudgetsSchema } from '@/lib/accounting/week-plan'
 import {
-  branchById,
   branchName,
   branchNotices,
   branchReadId,
@@ -949,7 +948,7 @@ export const comprasActionTools = [
   defineTool({
     name: 'preparar_plan_semana',
     description:
-      'Prepara cuánto se le va a pagar a cada proveedor en una semana (el Plan de la semana). Es un presupuesto: no mueve plata. No guarda nada: muestra un tique para confirmar.',
+      'Prepara cuánto se le va a pagar a cada proveedor en una semana (el Plan de la semana). Es un presupuesto: no mueve plata. Cada sucursal tiene el suyo. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       semana: dayField('Cualquier día de esa semana, yyyy-MM-dd. Si no lo dijo, esta.').optional(),
       pagos: z
@@ -961,22 +960,20 @@ export const comprasActionTools = [
         )
         .min(1)
         .max(100),
+      sucursal: sucursalField,
     }),
     need: 'write',
     mood: 'working',
     doing: () => 'Preparando el plan de la semana',
     done: () => 'Preparé el plan de la semana',
     run: async (input, ctx) => {
-      // Los presupuestos todavía son uno por proveedor y semana: como en su pantalla, se escriben mirando
-      // «Todas» o la principal, que es donde quedan. Desde otra sucursal, la semana se mira.
-      const viewed = branchById(ctx.branch, ctx.branch.currentId)
-      if (!ctx.branch.isAll && viewed && !viewed.isDefault) {
-        const main = ctx.branch.branches.find((b) => b.isDefault)
-        return {
-          kind: 'error',
-          message: `El plan de la semana todavía es uno solo para todo el bar: se arma mirando «Todas»${main ? ` o ${main.name}` : ''}. Desde ${viewed.name} se mira, no se cambia.`,
-        }
-      }
+      // Cada sucursal tiene su plan de pagos (entrega 2): va a la que dijo, la que se mira o la única. Mirando
+      // «Todas», pregunta en cuál.
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return { kind: 'error', message: said.message }
+      const branch = branchToWrite(ctx.branch, { said: said.id })
+      if (!branch.ok) return { kind: 'error', message: branch.message }
+      const { branchId } = branch
       const catalog = await loadPostingCatalog(ctx.tenantId)
       const items: Array<{ partyId: string; name: string; cents: number }> = []
       const found = await Promise.all(
@@ -991,12 +988,21 @@ export const comprasActionTools = [
         })
       }
       const weekStart = mondayOf(input.semana ?? ctx.today)
-      const current = await optional(getWeekPlan(ctx.tenantId, weekStart, branchReadId(ctx.branch)))
-      const plan = planSemanaPlan({ weekStart, items, current: current ?? [] })
+      // Lo que ya tiene el plan de esa sucursal, para el «antes → ahora» del tique.
+      const current = await optional(getWeekPlan(ctx.tenantId, weekStart, branchId))
+      const plan = planSemanaPlan({ weekStart, items, current: current ?? [], branchId })
       if (!plan.ok) return { kind: 'error', message: plan.message }
+      const ticket = withBranchTicket(plan.ticket, ctx.branch, branchId)
       return {
         kind: 'prepared',
-        prepared: { executor: 'compras.plan_semana', payload: plan.values, ticket: plan.ticket },
+        prepared: {
+          executor: 'compras.plan_semana',
+          payload: plan.values,
+          ticket: {
+            ...ticket,
+            warnings: [...ticket.warnings, ...branchNotices(ctx.branch, branchId)],
+          },
+        },
       }
     },
   }),

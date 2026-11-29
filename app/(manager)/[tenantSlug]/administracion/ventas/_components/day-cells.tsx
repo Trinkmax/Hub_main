@@ -17,6 +17,9 @@ import { useMasterAction } from '../../ajustes/_components/use-master-action'
  * carga): el objetivo del día y su nota. Un toque abre el campo; Enter o salir
  * del campo guarda, Escape cancela. Lo guardado se ve enseguida y la tabla se
  * recalcula sola (acumulados y cumplimiento).
+ *
+ * Son de la sucursal que se mira (`branchId`): mirando «Todas» el objetivo y la
+ * nota son sumas y estas celdas no se dibujan.
  */
 
 const CELL_BUTTON =
@@ -59,12 +62,15 @@ export function TargetCell({
   day,
   dayLabel,
   targetCents,
+  branchId = null,
   align = 'end',
 }: {
   day: string
   /** «lunes 12/10», para lectores de pantalla. */
   dayLabel: string
   targetCents: number | null
+  /** La sucursal del objetivo (la que se mira). */
+  branchId?: string | null
   align?: 'start' | 'end'
 }) {
   const { tenantSlug } = useAccounting()
@@ -83,7 +89,7 @@ export function TargetCell({
     const next = draft === 0 ? null : draft
     if (next === shown) return
     setSaved({ from: targetCents, value: next })
-    run(() => saveSalesTargets(tenantSlug, { items: [{ day, targetCents: next }] }), {
+    run(() => saveSalesTargets(tenantSlug, { items: [{ day, targetCents: next }], branchId }), {
       quiet: true,
       onFailure: (state) => {
         setSaved(null)
@@ -153,10 +159,13 @@ export function NoteCell({
   day,
   dayLabel,
   note,
+  branchId = null,
 }: {
   day: string
   dayLabel: string
   note: string | null
+  /** La sucursal de la nota (la que se mira). */
+  branchId?: string | null
 }) {
   const { tenantSlug } = useAccounting()
   const { pending, run } = useMasterAction()
@@ -170,7 +179,7 @@ export function NoteCell({
     const next = draft.replace(/\s+/g, ' ').trim() || null
     if (next === shown) return
     setSaved({ from: note, value: next })
-    run(() => saveSalesTargets(tenantSlug, { items: [{ day, note: next }] }), {
+    run(() => saveSalesTargets(tenantSlug, { items: [{ day, note: next }], branchId }), {
       quiet: true,
       onFailure: (state) => {
         setSaved(null)

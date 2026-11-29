@@ -120,7 +120,11 @@ function asSummary(row: TreasuryBalanceRow): SummaryTreasury {
   }
 }
 
-/** Los mismos totales que arma `acc_report_summary`, con las cajas activas. */
+/**
+ * Los mismos totales que arma `acc_report_summary`, con las cajas activas. Caja lee los saldos de la
+ * sucursal que se mira (`listTreasuryBalances` con su `branchId`: las cajas de ella y las de todo el bar),
+ * las mismas que el Resumen de esa sucursal: las dos pantallas dicen la misma plata.
+ */
 export function walletTotals(rows: readonly TreasuryBalanceRow[]): {
   availableCents: number
   pendingWalletCents: number

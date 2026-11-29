@@ -22,6 +22,7 @@ import {
 import {
   closeHeadline,
   closeReview,
+  type ReviewBranch,
   type ReviewChecklist,
 } from '@/app/(manager)/[tenantSlug]/administracion/libros/cierres/_lib/review'
 import { lineDetail } from '@/app/(manager)/[tenantSlug]/administracion/libros/mayor/_lib/ledger-rows'
@@ -77,6 +78,7 @@ import {
 import { isReimputableLine, REIMPUTABLE_ROLES } from '@/lib/accounting/reimpute'
 import { loadFirstOpenDate } from '@/lib/accounting/server/document-context'
 import { isoDayInCordoba, monthOf } from '@/lib/dates'
+import { reviewBranches } from '../../branch'
 import { resolveAccount } from '../../resolve'
 import { capped, dayText, defineTool, money, monthField, type TexToolContext } from '../types'
 import {
@@ -499,6 +501,8 @@ type ReviewParts = {
   checklist: ReviewChecklist & Pick<CloseChecklist, 'iva' | 'entriesCount' | 'debitTotalCents'>
   calendar: DailyCloseCalendar | null
   settings: { openingStatus: 'pending' | 'posted' | 'skipped'; cuit: string | null } | null
+  /** Las sucursales del bar: con más de una, los cierres del día que faltan, las cajas y los gastos fijos dicen la suya. */
+  branches?: readonly ReviewBranch[]
 }
 
 /** Qué falta para cerrar un mes: lo mismo que dice Cierre de mes, renglón por renglón. */
@@ -513,6 +517,7 @@ export function monthReviewData(parts: ReviewParts) {
     today,
     calendar,
     settings,
+    branches: parts.branches ?? null,
   })
   const headline = closeHeadline({
     month,
@@ -853,8 +858,10 @@ export const librosReadTools = [
           },
         }
       }
+      // El cierre de mes es de la empresa; con las sucursales del bar, cada aviso dice lo de cada una.
+      const branches = reviewBranches(ctx.branch)
       const [checklist, calendar] = await Promise.all([
-        getCloseChecklist(ctx.tenantId, period.month),
+        getCloseChecklist(ctx.tenantId, period.month, { branches }),
         settleQuery(getDailyCloseCalendar(ctx.tenantId, month)),
       ])
       const earlier = earlierOpenMonth(periods, month)
@@ -877,6 +884,7 @@ export const librosReadTools = [
               settings: settingsData
                 ? { openingStatus: settingsData.openingStatus, cuit: settingsData.cuit }
                 : null,
+              branches,
             }),
           },
         },

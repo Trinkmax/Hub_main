@@ -1,6 +1,13 @@
 import 'server-only'
-import { buildSetup, buildToday, type SetupStrip, type TodayItem } from '@/lib/accounting/home'
-import { type PayrollTotals, payrollTotals } from '@/lib/accounting/payroll'
+import type { AccBranchView } from '@/lib/accounting/branch'
+import {
+  buildSetup,
+  buildToday,
+  type HomeBranchView,
+  type SetupStrip,
+  type TodayItem,
+} from '@/lib/accounting/home'
+import { type PayrollReport, type PayrollTotals, payrollTotals } from '@/lib/accounting/payroll'
 import { buildProjection, type Projection } from '@/lib/accounting/projection'
 import {
   type AccountingSettings,
@@ -8,6 +15,7 @@ import {
   getAccountingSettings,
   getSummary,
   getSupplierCategoryCount,
+  listPartyBalances,
   listRecurringExpenses,
   type QueryOutcome,
   type RecurringExpenseRow,
@@ -24,7 +32,9 @@ import { listRecurringPayments } from '@/lib/accounting/queries/recurring'
 import { getWeekPlan } from '@/lib/accounting/queries/week-plan'
 import type { RecurringPaymentFacts } from '@/lib/accounting/recurring-status'
 import { mondayOf, type WeekPlanTotals, weekPlanTotals } from '@/lib/accounting/week-plan'
+import { WHOLE_BAR } from '@/lib/branches/filter'
 import { monthOf, monthRange } from '@/lib/dates'
+import { type HeroSplits, heroSplits } from './para-hoy'
 
 /**
  * Las lecturas del Resumen, pedidas todas juntas y SIN esperarlas: la página
@@ -35,6 +45,11 @@ import { monthOf, monthRange } from '@/lib/dates'
  * Cada promesa se crea UNA vez y se reparte: el módulo no cachea lecturas, dos
  * bloques que pidieran lo mismo harían dos viajes. `settleQuery` nunca rechaza,
  * así que una lectura que falla se dice ahí y el resto sale igual.
+ *
+ * Por sucursal (entrega 2): cada lectura va con la sucursal que se mira (`branch`);
+ * en «Todas», todo el bar. Lo de la empresa (los ajustes, la guía, ARCA y los
+ * archivos, los proveedores sin categoría) es igual en cualquier sucursal. Sin
+ * `branch` (Tex), todo el bar, como siempre.
  */
 
 type Settled<T> = Promise<QueryOutcome<T>>
@@ -61,6 +76,13 @@ export type HomeData = {
   settings: Settled<AccountingSettings | null>
   /** La proyección del mes ya armada (`buildProjection`): la misma de Ventas › Proyección. */
   projection: Settled<Projection>
+  /** La sucursal que se mira; `null`: todo el bar. */
+  branch?: AccBranchView | null
+  /**
+   * Mirando «Todas» con más de una sucursal, la parte de cada una en los números del panel
+   * (`heroSplits`); si no, `null`. Nunca rechaza.
+   */
+  splits?: Promise<HeroSplits | null>
   recurring: Settled<RecurringExpenseRow[]>
   payments: Settled<Map<string, RecurringPaymentFacts>>
   /** Los sueldos del mes: lo que falta pagar es `owedCents`. */
@@ -81,29 +103,58 @@ export function loadHome(input: {
   canWrite: boolean
   /** Los días sin cierre toman lo que cobró el punto de venta (`projectionUsesPos`). */
   pos: boolean
+  /** La sucursal que se mira (`accBranchView(await getBranchScope(slug))`). Sin ella, todo el bar. */
+  branch?: AccBranchView | null
 }): HomeData {
   const { tenantId, tenantSlug, today, serviceDay, canWrite } = input
   const base = `/${tenantSlug}/administracion`
+  const branch = input.branch ?? null
+  // El `p_branch_id` de los informes (`null` = todas) y el filtro de lo que se lee de las tablas.
+  const branchId = branch?.id ?? null
+  const filter = branch?.filter ?? WHOLE_BAR
 
-  const summary = settleQuery(getSummary(tenantId, { asOf: today }))
+  const summary = settleQuery(getSummary(tenantId, { asOf: today }, branchId))
   const settings = settleQuery(getAccountingSettings(tenantId))
   const projection = settleQuery(
-    getSalesProjection(tenantId, monthRange(today), { pos: input.pos }).then((rows) =>
+    getSalesProjection(tenantId, monthRange(today), { pos: input.pos }, branchId).then((rows) =>
       buildProjection(rows, { serviceDay }),
     ),
   )
   // Con los inactivos: un gasto en cuotas que terminó este mes se apaga solo, pero lo que
   // se pagó sigue contando (así el número coincide con el de la pestaña Gastos fijos).
-  const recurring = settleQuery(listRecurringExpenses(tenantId, { includeInactive: true, today }))
-  const payments = settleQuery(listRecurringPayments(tenantId))
-  const payroll = settleQuery(
-    getPayrollReport(tenantId, monthOf(today)).then((report) => payrollTotals(report.employees)),
+  const recurring = settleQuery(
+    listRecurringExpenses(tenantId, { includeInactive: true, today, branch: filter }),
   )
-  const weekPlan = settleQuery(getWeekPlan(tenantId, mondayOf(today)).then(weekPlanTotals))
+  const payments = settleQuery(listRecurringPayments(tenantId, branchId))
+  const payrollReport = settleQuery(getPayrollReport(tenantId, monthOf(today), branchId))
+  const payroll = payrollReport.then(
+    (outcome): QueryOutcome<PayrollTotals> =>
+      outcome.ok ? { ok: true, data: payrollTotals(outcome.data.employees) } : outcome,
+  )
+  const weekPlan = settleQuery(
+    getWeekPlan(tenantId, mondayOf(today), branchId).then(weekPlanTotals),
+  )
   const onboarding = settleQuery(getOnboarding(tenantId))
   const integration = canWrite ? settleQuery(getIntegrationAttention(tenantId)) : null
   // Solo para la puesta en marcha, que quien solo lee no recibe con acciones.
   const suppliers = canWrite ? settleQuery(getSupplierCategoryCount(tenantId)) : null
+  // «Todas» con más de una sucursal: la parte de cada una en los números del panel.
+  const splits =
+    branch?.scope.isAll && branch.scope.multi
+      ? loadSplits({
+          tenantId,
+          today,
+          serviceDay,
+          pos: input.pos,
+          branchIds: branch.scope.branches.map((b) => b.id),
+          recurring,
+          payments,
+          payrollReport,
+        })
+      : Promise.resolve(null)
+  const branchView: HomeBranchView | null = branch
+    ? { branches: branch.scope.branches, isAll: branch.scope.isAll }
+    : null
 
   const agenda = Promise.all([
     summary,
@@ -130,6 +181,7 @@ export function loadHome(input: {
         serviceDay,
         canWrite,
         base,
+        branch: branchView,
       }),
       setup: buildSetup({
         summary: summaryData,
@@ -153,6 +205,8 @@ export function loadHome(input: {
     summary,
     settings,
     projection,
+    branch,
+    splits,
     recurring,
     payments,
     payroll,
@@ -161,4 +215,53 @@ export function loadHome(input: {
     integration,
     agenda,
   }
+}
+
+/**
+ * Lo de cada sucursal para partir los números del panel mirando «Todas»: lo que se les debe a los
+ * proveedores y lo vendido en el mes, de a una sucursal; los gastos fijos y los sueldos ya vienen de
+ * todas (cada uno dice la suya). Se pide junto con lo demás y no frena nada: lo que falla no parte su
+ * número.
+ */
+async function loadSplits(input: {
+  tenantId: string
+  today: string
+  serviceDay: string
+  pos: boolean
+  branchIds: readonly string[]
+  recurring: Settled<RecurringExpenseRow[]>
+  payments: Settled<Map<string, RecurringPaymentFacts>>
+  payrollReport: Settled<PayrollReport>
+}): Promise<HeroSplits | null> {
+  const { tenantId, today, serviceDay } = input
+  const range = monthRange(today)
+  const [perBranch, recurring, payments, payroll] = await Promise.all([
+    Promise.all(
+      input.branchIds.map(async (id) => {
+        const [debts, sold] = await Promise.all([
+          settleQuery(
+            listPartyBalances(tenantId, { group: 'payables', asOf: today, branchId: id }),
+          ),
+          settleQuery(
+            getSalesProjection(tenantId, range, { pos: input.pos }, id).then((rows) =>
+              buildProjection(rows, { serviceDay }),
+            ),
+          ),
+        ])
+        return { id, debts: debts.ok ? debts.data : null, sold: sold.ok ? sold.data : null }
+      }),
+    ),
+    input.recurring,
+    input.payments,
+    input.payrollReport,
+  ])
+  return heroSplits({
+    branchIds: input.branchIds,
+    today,
+    debts: Object.fromEntries(perBranch.map((b) => [b.id, b.debts])),
+    sold: Object.fromEntries(perBranch.map((b) => [b.id, b.sold])),
+    recurring: recurring.ok ? recurring.data : null,
+    payments: payments.ok ? payments.data : null,
+    employees: payroll.ok ? payroll.data.employees : null,
+  })
 }

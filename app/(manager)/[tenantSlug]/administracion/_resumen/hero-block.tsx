@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { MoneyBranchSplit } from '@/components/administracion/branch-bits'
 import { HeroPanel } from '@/components/administracion/kit/hero'
 import { MoneyTicker } from '@/components/administracion/kit/money-ticker'
 import { RetryButton } from '@/components/administracion/kit/retry-button'
@@ -22,9 +23,13 @@ const ACCOUNT_LINK =
  *
  * Los números van en la letra de los datos, no en Fraunces, y el mismo panel se lee en claro y en
  * oscuro: adentro del verde rigen los tokens del modo oscuro (`HeroPanel`).
+ *
+ * Todo es de la sucursal que se mira (las cuentas: las suyas y las de todo el bar). Mirando «Todas», cada
+ * uno de los tres números lleva debajo la barrita con la parte de cada sucursal (`heroSplits`); la plata
+ * no, porque Mercado Pago y el banco son de todo el bar.
  */
 export async function HeroBlock({ data }: { data: HomeData }) {
-  const [summaryResult, settingsResult, projection, recurring, payments, payroll] =
+  const [summaryResult, settingsResult, projection, recurring, payments, payroll, splits] =
     await Promise.all([
       data.summary,
       data.settings,
@@ -32,6 +37,7 @@ export async function HeroBlock({ data }: { data: HomeData }) {
       data.recurring,
       data.payments,
       data.payroll,
+      data.splits ?? null,
     ])
 
   if (!summaryResult.ok) {
@@ -126,26 +132,32 @@ export async function HeroBlock({ data }: { data: HomeData }) {
         </div>
 
         <div className="grid min-w-0 grid-cols-2 gap-3.5 @min-[32rem]:grid-cols-3">
-          {numbers.map((number) => (
-            <Link
-              key={number.key}
-              href={number.href}
-              className="-mx-1.5 -my-0.5 block min-w-0 rounded-lg px-1.5 py-0.5 outline-none transition-colors hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              <span className={`block ${SMALL}`}>{number.label}</span>
-              <span className="block text-lg leading-snug font-semibold tracking-[-0.015em] whitespace-nowrap tabular-nums text-adm-hero-fg">
-                {number.cents === null ? (
-                  <>
-                    <span aria-hidden>—</span>
-                    <span className="sr-only">Sin dato</span>
-                  </>
-                ) : (
-                  <MoneyTicker cents={number.cents} />
-                )}
-              </span>
-              {number.hint ? <span className={`block ${SMALL}`}>{number.hint}</span> : null}
-            </Link>
-          ))}
+          {numbers.map((number) => {
+            // La parte de cada sucursal, solo de un número que es un dato (nunca debajo de «—»).
+            const split =
+              number.cents !== null && number.cents > 0 ? (splits?.[number.key] ?? null) : null
+            return (
+              <Link
+                key={number.key}
+                href={number.href}
+                className="-mx-1.5 -my-0.5 block min-w-0 rounded-lg px-1.5 py-0.5 outline-none transition-colors hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              >
+                <span className={`block ${SMALL}`}>{number.label}</span>
+                <span className="block text-lg leading-snug font-semibold tracking-[-0.015em] whitespace-nowrap tabular-nums text-adm-hero-fg">
+                  {number.cents === null ? (
+                    <>
+                      <span aria-hidden>—</span>
+                      <span className="sr-only">Sin dato</span>
+                    </>
+                  ) : (
+                    <MoneyTicker cents={number.cents} />
+                  )}
+                </span>
+                {number.hint ? <span className={`block ${SMALL}`}>{number.hint}</span> : null}
+                {split ? <MoneyBranchSplit values={split} className="mt-1.5" /> : null}
+              </Link>
+            )
+          })}
         </div>
       </HeroPanel>
     </div>

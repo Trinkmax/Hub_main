@@ -57,10 +57,10 @@ export default async function WeekPlanPage({
   const tenantId = access.tenant.id
   // Lo de la sucursal que se mira (en «Todas», `null`: todo el bar).
   const branchId = branch.id
-  // Los presupuestos todavía son uno por proveedor y semana (su clave por sucursal llega en la tanda 2): se
-  // escriben mirando «Todas» o la principal, que es donde quedan. En otra sucursal, la semana se mira.
-  const budgetsWritable =
-    canWrite && (branch.scope.isAll || branch.scope.current?.isDefault !== false)
+  // Cada sucursal tiene su plan (entrega 2: clave por sucursal): se escribe mirando una. Mirando «Todas», cada
+  // celda es la suma de las sucursales y la semana se mira.
+  const summed = branch.scope.isAll && branch.scope.multi
+  const budgetsWritable = canWrite && !summed
   const today = todayInCordoba()
   const thisWeek = mondayOf(today)
   const weekStart = parseWeekParam(firstParam(sp.semana), today)
@@ -137,6 +137,11 @@ export default async function WeekPlanPage({
           weekStart={weekStart}
           canWrite={budgetsWritable}
           branchId={branchId}
+          summedNote={
+            canWrite && summed
+              ? 'Mirando «Todas», cada fila suma las sucursales: el presupuesto se carga mirando una.'
+              : null
+          }
         />
       </Suspense>
     </SimplePage>
@@ -160,12 +165,14 @@ async function WeekBody({
   weekStart,
   canWrite,
   branchId,
+  summedNote,
 }: {
   tenantId: string
   tenantSlug: string
   weekStart: string
   canWrite: boolean
   branchId: string | null
+  summedNote: string | null
 }) {
   const [plan, parties] = await Promise.all([
     settleQuery(getWeekPlan(tenantId, weekStart, branchId)),
@@ -188,6 +195,8 @@ async function WeekBody({
       parties={parties?.ok ? parties.data : null}
       canWrite={canWrite}
       monthHref={weekPlanHref(tenantSlug, { vista: 'mes', mes: monthOf(weekStart) })}
+      branchId={branchId}
+      summedNote={summedNote}
     />
   )
 }

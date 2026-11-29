@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { closesByDay, missingDays } from '@/components/administracion/cajas-ventas/closes'
+import { closesByDay } from '@/components/administracion/cajas-ventas/closes'
 import { requireAdminPage } from '@/components/administracion/cajas-ventas/page-access'
 import {
   firstParam,
@@ -13,11 +13,12 @@ import { SimplePage } from '@/components/administracion/planilla'
 import { ReadOnlyBadge, ReadOnlyNotice } from '@/components/administracion/read-only'
 import { Button } from '@/components/ui/button'
 import { projectionUsesPos } from '@/lib/accounting/access'
+import { closeCashBox } from '@/lib/accounting/branch'
 import { loadPostingCatalog, loadPostingContext } from '@/lib/accounting/context'
 import { posCloseFill } from '@/lib/accounting/pos-close'
 import { listDocuments } from '@/lib/accounting/queries/documents'
 import { getSalesRangeDefaults } from '@/lib/accounting/queries/forms'
-import { getPosCloseDay } from '@/lib/accounting/queries/projection'
+import { getPosCloseDay, getSalesProjection } from '@/lib/accounting/queries/projection'
 import { settleQuery } from '@/lib/accounting/queries/shared'
 import { loadFirstOpenDate } from '@/lib/accounting/server/document-context'
 import { CHANNELS, type Channel } from '@/lib/accounting/types'
@@ -35,6 +36,7 @@ import { mpCloseTargets } from '@/lib/imports/mercadopago/daily-close'
 import { getMpImportSettings } from '@/lib/imports/server/queries'
 import { importSourceHref } from '@/lib/imports/ui/labels'
 import { formatCents } from '@/lib/money'
+import { CloseBranchPicker } from './_components/close-branch-picker'
 import type { CloseMercadoPago } from './_components/mp-close-fill'
 import {
   type CloseCustomer,
@@ -44,12 +46,16 @@ import {
   type ExistingClose,
   SalesCloseForm,
 } from './_components/sales-close-form'
+import { closeBranchOf, closeDayHref, closeMissingDays } from './_lib/close-branch'
 import { describeCloseMethod } from './_lib/close-view'
 
 export const metadata = { title: 'Cierre del día' }
 
 /** Cuántos días que faltan se muestran arriba como atajo. */
 const MISSING_SHORTCUTS = 4
+
+/** Hasta cuántos días atrás se buscan los cierres que faltan (el mismo tope que el calendario). */
+const MISSING_LOOKBACK_DAYS = 30
 
 const TITLE = 'font-serif text-2xl font-semibold tracking-tight'
 
@@ -67,6 +73,12 @@ function dayTitle(day: string): string {
  * faltan) y le pasa al formulario los medios ya «vestidos»: a qué grupo va
  * cada uno, a dónde entra la plata y cuándo. Lo que se guarda lo decide el
  * formulario, igual que siempre.
+ *
+ * Por sucursal (entrega 2): el cierre es de la sucursal que se mira (uno por
+ * sucursal por día y turno). Mirando «Todas», primero se elige de cuál
+ * (`CloseBranchPicker`). Todo lo del día es de esa sucursal: los cierres ya
+ * cargados, lo que cobró su punto de venta, los últimos números facturados y la
+ * caja en efectivo a la que entra lo cobrado en efectivo (`closeCashBox`).
  */
 export default async function CierreDelDiaPage({
   params,
@@ -78,7 +90,7 @@ export default async function CierreDelDiaPage({
   const { tenantSlug } = await params
   const sp = await searchParams
   const base = `/${tenantSlug}/administracion`
-  const { access, canWrite } = await requireAdminPage(tenantSlug, `${base}/ventas/cierre`)
+  const { access, canWrite, branch } = await requireAdminPage(tenantSlug, `${base}/ventas/cierre`)
 
   const back = (
     <Link
@@ -109,7 +121,17 @@ export default async function CierreDelDiaPage({
 
   const tenantId = access.tenant.id
   const serviceDay = serviceDayInCordoba()
-  const [catalog, ctx, firstOpenDate, recent, mp] = await Promise.all([
+  // La sucursal del cierre: la que se mira; mirando «Todas», se elige acá.
+  const closing = closeBranchOf(branch.scope)
+  const closeBranch = closing.branch
+  const branchId = closeBranch?.id ?? null
+  const branchFilter = branchId ? { ids: [branchId] } : { ids: null }
+  const dayHref = (day: string) => closeDayHref(base, day, closing.keep)
+  const lookback = {
+    from: addDays(serviceDay, -MISSING_LOOKBACK_DAYS),
+    to: addDays(serviceDay, -1),
+  }
+  const [catalog, ctx, firstOpenDate, recent, mp, due] = await Promise.all([
     loadPostingCatalog(tenantId),
     loadPostingContext(tenantId),
     loadFirstOpenDate(tenantId),
@@ -121,20 +143,24 @@ export default async function CierreDelDiaPage({
         kinds: ['sales_close'],
         status: 'posted',
         limit: 200,
+        branch: branchFilter,
       }),
     ),
     // Para «Completar con Mercado Pago»: el medio de cada cobro y qué día cuenta.
     settleQuery(getMpImportSettings(tenantId)),
+    // Cuántos cierres debe cada día (desde que la sucursal abrió o desde su primer cierre).
+    lookback.from <= lookback.to
+      ? settleQuery(getSalesProjection(tenantId, lookback, {}, branchId))
+      : null,
   ])
   const booksStart = catalog.settings.booksStartDate
 
-  const missing = recent.ok
-    ? missingDays({
-        closedDays: new Set(closesByDay(recent.data.rows).keys()),
-        booksStart,
-        serviceDay,
-      })
-    : []
+  const missing = closeMissingDays({
+    due: due?.ok ? due.data : null,
+    closedDays: recent.ok ? new Set(closesByDay(recent.data.rows).keys()) : null,
+    booksStart,
+    serviceDay,
+  })
   const requested = firstParam(sp.fecha)
   const date =
     requested && isRealIsoDay(requested)
@@ -172,7 +198,7 @@ export default async function CierreDelDiaPage({
               // En ámbar: «falta» es un estado, y lo dice la palabra de al lado.
               <PillLink
                 key={d}
-                href={hrefWith(`${base}/ventas/cierre`, { fecha: d })}
+                href={dayHref(d)}
                 className="h-11 border-warning/30 bg-warning/15 text-warning-text hover:bg-warning/25 md:pointer-fine:h-8"
               >
                 {formatWeekdayDayMonth(d)}
@@ -184,16 +210,10 @@ export default async function CierreDelDiaPage({
           </div>
         ) : null}
         <nav aria-label="Día del cierre" className="ml-auto flex items-center gap-1">
-          <DayStep
-            href={canPrev ? hrefWith(`${base}/ventas/cierre`, { fecha: prev }) : null}
-            label={`Día anterior: ${dayTitle(prev)}`}
-          >
+          <DayStep href={canPrev ? dayHref(prev) : null} label={`Día anterior: ${dayTitle(prev)}`}>
             <ChevronLeft className="size-4" />
           </DayStep>
-          <DayStep
-            href={canNext ? hrefWith(`${base}/ventas/cierre`, { fecha: next }) : null}
-            label={`Día siguiente: ${dayTitle(next)}`}
-          >
+          <DayStep href={canNext ? dayHref(next) : null} label={`Día siguiente: ${dayTitle(next)}`}>
             <ChevronRight className="size-4" />
           </DayStep>
         </nav>
@@ -203,6 +223,11 @@ export default async function CierreDelDiaPage({
       </h1>
     </>
   )
+  // De qué sucursal es (mirando «Todas», todavía no se sabe; ya elegida acá, para pasar a la otra).
+  const picker = (closes?: ReadonlyArray<ExistingClose & { branchId: string | null }>) =>
+    closing.picker ? (
+      <CloseBranchPicker value={branchId} date={date} closes={closes} base={base} />
+    ) : null
 
   // ─── Días que no se cargan acá ─────────────────────────────────────────────
   const notice = (message: string, link: { href: string; label: string } | null) => (
@@ -229,7 +254,7 @@ export default async function CierreDelDiaPage({
     return notice(
       `Administración arranca el ${formatIsoDay(booksStart)}: las ventas de antes no se cargan acá.`,
       {
-        href: hrefWith(`${base}/ventas/cierre`, { fecha: maxDay(booksStart, serviceDay) }),
+        href: dayHref(maxDay(booksStart, serviceDay)),
         label: `Ir al ${formatDayMonth(maxDay(booksStart, serviceDay))}`,
       },
     )
@@ -238,15 +263,16 @@ export default async function CierreDelDiaPage({
     return notice(
       `El ${dayTitle(date)} todavía no llegó: el cierre se carga después de la noche.`,
       {
-        href: hrefWith(`${base}/ventas/cierre`, { fecha: serviceDay }),
+        href: dayHref(serviceDay),
         label: `Ir al cierre del ${weekdayName(serviceDay)} ${formatDayMonth(serviceDay)}`,
       },
     )
   }
 
   // Ya se sabe qué día es: lo de ese día se pide junto (antes iba una lectura atrás de la otra).
+  // Mirando «Todas» todavía no hay sucursal: solo hacen falta los cierres que ese día ya tiene cada una.
   const [dayCloses, ranges, posDay] = await Promise.all([
-    // Los cierres ya cargados de ese día (un día puede tener varios turnos).
+    // Los cierres ya cargados de ese día en esa sucursal (un día puede tener varios turnos).
     settleQuery(
       listDocuments(tenantId, {
         from: date,
@@ -254,12 +280,15 @@ export default async function CierreDelDiaPage({
         kinds: ['sales_close'],
         status: 'posted',
         limit: 20,
+        branch: branchFilter,
       }),
     ),
-    // El último «hasta» de cada tipo y punto de venta (la base lo trae desde la #13).
-    settleQuery(getSalesRangeDefaults(tenantId)),
-    // En un bar con punto de venta: lo que cobró ese día, para que el cierre arranque precargado.
-    projectionUsesPos(access) ? getPosCloseDay(tenantId, date) : null,
+    // El último «hasta» de cada tipo y punto de venta de esa sucursal (la base lo trae desde la #13).
+    closing.choosing ? null : settleQuery(getSalesRangeDefaults(tenantId, branchId)),
+    // En un bar con punto de venta: lo que cobró ese día esa sucursal, para que el cierre arranque precargado.
+    projectionUsesPos(access) && !closing.choosing
+      ? getPosCloseDay(tenantId, date, branchId)
+      : null,
   ])
   const existing: ExistingClose[] = dayCloses.ok
     ? dayCloses.data.rows.map((d) => ({
@@ -268,6 +297,25 @@ export default async function CierreDelDiaPage({
         totalCents: d.totalCents,
       }))
     : []
+
+  // ─── Mirando «Todas»: primero, de qué sucursal es ──────────────────────────
+  if (closing.choosing) {
+    return (
+      <SimplePage>
+        {frame}
+        {picker(
+          dayCloses.ok
+            ? dayCloses.data.rows.map((d) => ({
+                id: d.id,
+                title: d.description.trim() !== '' ? d.description : d.title,
+                totalCents: d.totalCents,
+                branchId: d.branchId ?? null,
+              }))
+            : [],
+        )}
+      </SimplePage>
+    )
+  }
 
   if (firstOpenDate && date < firstOpenDate) {
     const first = existing[0]
@@ -290,7 +338,17 @@ export default async function CierreDelDiaPage({
       const isCash =
         m.kind === 'treasury' &&
         catalog.treasuries.some((t) => t.id === m.treasuryAccountId && t.kind === 'cash')
-      const treasury = catalog.treasuries.find((t) => t.id === m.treasuryAccountId) ?? null
+      // A dónde entra en ESTA sucursal: el efectivo, a su caja en efectivo (la misma cuenta del motor).
+      const box =
+        m.kind === 'treasury'
+          ? closeCashBox(catalog.treasuries, m.treasuryAccountId, branchId)
+          : null
+      const treasury =
+        box === null
+          ? (catalog.treasuries.find((t) => t.id === m.treasuryAccountId) ?? null)
+          : box.kind === 'missing'
+            ? null
+            : box.treasury
       const party = catalog.parties.find((p) => p.id === m.partyId) ?? null
       // Es de Mercado Pago el medio que completa su reporte (QR y transferencias) y lo que
       // entra a su billetera. Una app de delivery que paga Mercado Pago sigue siendo delivery.
@@ -317,6 +375,8 @@ export default async function CierreDelDiaPage({
         group: view.group,
         payer: view.payer,
         mercadoPago: isMercadoPago,
+        // La sucursal no tiene caja en efectivo: el efectivo no se puede cargar (se crea en Ajustes › Cajas).
+        noCashBox: box?.kind === 'missing',
       }
     })
 
@@ -325,7 +385,7 @@ export default async function CierreDelDiaPage({
     .sort((a, b) => a.number - b.number)
     .map((p) => ({ number: p.number, label: p.label, defaultChannel: p.defaultChannel }))
 
-  const rangeDefaults: CloseRangeDefault[] = ranges.ok
+  const rangeDefaults: CloseRangeDefault[] = ranges?.ok
     ? ranges.data
         .filter((r) => r.pointOfSale > 0 && r.lastNumberTo >= 0)
         .map((r) => ({
@@ -365,6 +425,7 @@ export default async function CierreDelDiaPage({
   return (
     <SimplePage>
       {frame}
+      {picker()}
       {!recent.ok || !dayCloses.ok ? (
         <div
           role="status"
@@ -389,10 +450,9 @@ export default async function CierreDelDiaPage({
         rangeDefaults={rangeDefaults}
         customers={customers}
         existing={existing}
+        branch={closeBranch ? { id: closeBranch.id, name: closeBranch.name } : null}
         afterSaveHref={
-          after
-            ? hrefWith(`${base}/ventas/cierre`, { fecha: after })
-            : hrefWith(`${base}/ventas`, { mes: date.slice(0, 7) })
+          after ? dayHref(after) : hrefWith(`${base}/ventas`, { mes: date.slice(0, 7) })
         }
         afterSaveLabel={after ? `${weekdayName(after)} ${formatDayMonth(after)}` : null}
         mercadoPago={mercadoPago}

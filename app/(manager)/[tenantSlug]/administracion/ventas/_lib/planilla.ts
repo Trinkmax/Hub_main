@@ -12,16 +12,19 @@
 import { hrefWith } from '@/components/administracion/cajas-ventas/periods'
 import type { TotalizerItem } from '@/components/administracion/planilla/totalizer'
 import type { PostingCatalog } from '@/lib/accounting/context'
-import type { MonthDayState } from '@/lib/accounting/home'
+import type { MonthDay, MonthDayState } from '@/lib/accounting/home'
 import type {
   CashCheck,
   CashTotals,
   Compliance,
   ComplianceTone,
+  ProjectionDay,
   ProjectionSummary,
   ProjectionTotals,
 } from '@/lib/accounting/projection'
 import { cashDiffText, complianceTone } from '@/lib/accounting/projection'
+import type { BranchFilter } from '@/lib/branches/filter'
+import type { BranchScope } from '@/lib/branches/types'
 import {
   capitalizeFirst,
   formatDayMonth,
@@ -32,6 +35,67 @@ import {
   weekdayOf,
 } from '@/lib/dates'
 import { formatCents, formatCentsShort, NBSP } from '@/lib/money'
+
+// ─── La sucursal ─────────────────────────────────────────────────────────────
+
+/**
+ * La sucursal que mira Ventas (entrega 2 de sucursales): con una elegida arriba se ve y se carga lo suyo; mirando
+ * «Todas» los números son sumas y lo que se carga pide la sucursal (`BranchField`).
+ */
+export type VentasBranch = {
+  /** La sucursal de las lecturas y de lo que se guarda (`p_branch_id`); `null` = «Todas» (o un bar sin sucursales). */
+  id: string | null
+  /** Mirando «Todas» con varias sucursales: el objetivo y lo que entró son sumas, y se cargan eligiendo una. */
+  summed: boolean
+}
+
+/** Todo el bar, como antes de las sucursales (y lo que ven las pruebas sin sucursal). */
+export const WHOLE_BAR_VENTAS: VentasBranch = { id: null, summed: false }
+
+export function ventasBranchOf(
+  scope: Pick<BranchScope, 'isAll' | 'multi' | 'current'>,
+): VentasBranch {
+  return {
+    id: scope.isAll ? null : (scope.current?.id ?? null),
+    summed: scope.isAll && scope.multi,
+  }
+}
+
+/**
+ * El filtro de las listas de comprobantes (`listDocuments`): los de esa sucursal; mirando «Todas», todos (también
+ * los de todo el bar). Ventas pide el nivel completo, que solo tienen los dueños y la contadora: ven todas.
+ */
+export function ventasBranchFilter(branch: VentasBranch): BranchFilter {
+  return branch.id ? { ids: [branch.id] } : { ids: null }
+}
+
+/**
+ * La oración del pie sobre desde cuándo se piden cierres, cuando el mes tiene días que no deben ninguno. Con
+ * `closesDue` (cada sucursal debe cierres desde que abrió o desde su primer cierre), el primer día que debe; sin él,
+ * el arranque de los libros, como siempre. `null` si todos los días que pasaron deben su cierre.
+ */
+export function closesStartNote(
+  days: ReadonlyArray<Pick<MonthDay, 'state'>>,
+  projectionDays: ReadonlyArray<Pick<ProjectionDay, 'day' | 'closes' | 'closesDue'>>,
+  opts: { booksStart: string | null; reader?: boolean },
+): string | null {
+  if (!days.some((d) => d.state === 'before')) return null
+  const known = projectionDays.length > 0 && projectionDays.every((d) => d.closesDue !== null)
+  if (!known) {
+    return opts.booksStart ? `Los cierres arrancan el ${formatDayMonth(opts.booksStart)}.` : null
+  }
+  const first = projectionDays.find((d) => (d.closesDue ?? 0) > 0 || d.closes > 0)
+  if (first) return `Los cierres arrancan el ${formatDayMonth(first.day)}.`
+  return opts.reader
+    ? 'Los cierres se piden desde el primero que se cargue.'
+    : 'Los cierres se piden desde el primero que cargues.'
+}
+
+/** Al lado de «Ver cierre» de un día al que le falta el de otra sucursal: «Falta 1». */
+export function missingClosesHint(missing: number): string | null {
+  if (!Number.isFinite(missing) || missing <= 0) return null
+  return missing === 1 ? 'Falta 1' : `Faltan ${missing}`
+}
 
 // ─── Los días ────────────────────────────────────────────────────────────────
 
@@ -114,24 +178,34 @@ export type RowAction = 'view' | 'load' | 'none'
  * «Ver cierre» si el día lo tiene; «Cargar cierre» si ya llegó y falta, para quien carga. Antes del
  * arranque de los libros y en lo que todavía no llegó no hay nada que hacer. Quien solo mira no
  * carga: ve «Ver cierre» y nada más.
+ *
+ * Mirando «Todas», un día puede tener el cierre de una sucursal y deber el de otra (`hasClose` con el
+ * día `missing` o `today`): se ve el que está y lo que falta se dice al lado (y se carga desde la noche).
  */
-export function rowAction(state: MonthDayState | undefined, canWrite: boolean): RowAction {
+export function rowAction(
+  state: MonthDayState | undefined,
+  canWrite: boolean,
+  hasClose = false,
+): RowAction {
   if (state === 'loaded') return 'view'
+  if (hasClose && (state === 'missing' || state === 'today')) return 'view'
   if ((state === 'missing' || state === 'today') && canWrite) return 'load'
   return 'none'
 }
 
 /**
- * El cierre que toca cargar en este mes: el primero que falta o, si no falta ninguno, el de hoy. Su
- * «Cargar cierre» es el botón lleno del renglón; los demás van en contorno.
+ * El cierre que toca cargar en este mes: el primero que falta (sin ningún cierre: el que tiene el de
+ * otra sucursal se carga desde la noche) o, si no falta ninguno, el de hoy. Su «Cargar cierre» es el
+ * botón lleno del renglón; los demás van en contorno.
  */
 export function nextCloseDay(
-  days: ReadonlyArray<{ day: string }>,
+  days: ReadonlyArray<{ day: string; closes?: number }>,
   states: Readonly<Record<string, MonthDayState>>,
 ): string | null {
-  const missing = days.find((d) => states[d.day] === 'missing')
+  const loadable = (d: { closes?: number }) => !((d.closes ?? 0) > 0)
+  const missing = days.find((d) => states[d.day] === 'missing' && loadable(d))
   if (missing) return missing.day
-  return days.find((d) => states[d.day] === 'today')?.day ?? null
+  return days.find((d) => states[d.day] === 'today' && loadable(d))?.day ?? null
 }
 
 /** Dónde se carga el cierre de un día. */
@@ -161,15 +235,19 @@ export function planillaHref(link: PlanillaLink, day: string | null): string {
 }
 
 /**
- * La noche que se abre con `?dia=`: solo un día de este mes que tenga su cierre. Un `?dia=` viejo o de
- * un día sin cierre no abre nada (en ese renglón está «Cargar cierre»).
+ * La noche que se abre con `?dia=`: solo un día de este mes que tenga su cierre (mirando «Todas», también
+ * uno que tiene el de una sucursal y le falta el de otra). Un `?dia=` viejo o de un día sin cierre no abre
+ * nada (en ese renglón está «Cargar cierre»).
  */
 export function openNight(
   requested: string | null,
-  days: ReadonlyArray<{ date: string; state: MonthDayState }>,
+  days: ReadonlyArray<{ date: string; state: MonthDayState; closes?: number }>,
 ): string | null {
   if (!requested) return null
-  return days.find((d) => d.date === requested && d.state === 'loaded')?.date ?? null
+  return (
+    days.find((d) => d.date === requested && (d.state === 'loaded' || (d.closes ?? 0) > 0))?.date ??
+    null
+  )
 }
 
 // ─── Los números ─────────────────────────────────────────────────────────────

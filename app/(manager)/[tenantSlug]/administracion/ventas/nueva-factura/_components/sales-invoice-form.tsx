@@ -54,6 +54,8 @@ import { MoneyField, MoneyInput } from '@/components/administracion/money-input'
 import { PartyCombobox, type PartyOption } from '@/components/administracion/party-combobox'
 import { TreasuryPicker } from '@/components/administracion/treasury-picker'
 import type { TreasuryOption } from '@/components/administracion/treasury-select'
+import { BranchField, useDefaultBranchId } from '@/components/branches/branch-field'
+import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -74,6 +76,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { ACC_UNREACHABLE, issuePath } from '@/lib/accounting/action-state'
 import { postSalesInvoice } from '@/lib/accounting/actions/documents'
+import { keepTreasuryForBranch, treasuriesForBranch } from '@/lib/accounting/branch'
 import { netFromGross, vatFromNet } from '@/lib/accounting/iva'
 import { letterFor } from '@/lib/accounting/letter'
 import { CHANNEL_LABELS, vatRateLabel } from '@/lib/accounting/queries/labels'
@@ -159,6 +162,7 @@ const RATES: readonly VatRateBp[] = [2100, 1050, 2700, 500, 250, 0]
 const CHANNELS: readonly Channel[] = ['events', 'salon', 'delivery']
 
 const KNOWN_FIELDS = new Set([
+  'branchId',
   'docKind',
   'partyId',
   'voucherType',
@@ -289,9 +293,19 @@ export function SalesInvoiceForm({
   const [exempt, setExempt] = useState<number | null>(null)
   const [relatedId, setRelatedId] = useState<string | null>(prefill.relatedDocumentId)
   const [related, setRelated] = useState<RelatedOption[]>([])
+  // La sucursal de la factura (entrega 2): la que se mira; mirando «Todas», hay que elegir. «¿A dónde
+  // entró?» ofrece las cajas de esa sucursal y las de todo el bar.
+  const branchScope = useBranchScope()
+  const viewedBranchId = useDefaultBranchId()
+  const [branchId, setBranchId] = useState<string | null>(viewedBranchId)
+  const [branchError, setBranchError] = useState<string | null>(null)
+  const branchTreasuries = useMemo(
+    () => treasuriesForBranch(treasuries, branchId),
+    [treasuries, branchId],
+  )
   const [collectNow, setCollectNow] = useState(false)
   const [collectTreasury, setCollectTreasury] = useState<string | null>(
-    treasuries.find((t) => t.kind === 'bank')?.id ?? treasuries[0]?.id ?? null,
+    () => branchTreasuries.find((t) => t.kind === 'bank')?.id ?? branchTreasuries[0]?.id ?? null,
   )
   const [collectAmount, setCollectAmount] = useState<number | null>(null)
   const [notes, setNotes] = useState('')
@@ -423,6 +437,8 @@ export function SalesInvoiceForm({
   const values = useMemo(() => {
     const parsedNumber = number.trim() === '' ? null : Number(number)
     return {
+      // De qué sucursal es la factura (va al comprobante y a la vista previa).
+      ...(branchId ? { branchId } : {}),
       docKind,
       partyId: partyId ?? '',
       voucherType: arcaMode ? arcaVoucherType : voucherType,
@@ -475,6 +491,7 @@ export function SalesInvoiceForm({
     collectTreasury,
     collectAmount,
     notes,
+    branchId,
   ])
   // Mientras ARCA no dio el número, el asiento se ve igual (el número no cambia los importes).
   const previewValues = useMemo(
@@ -692,9 +709,30 @@ export function SalesInvoiceForm({
     if (salesPoints.some((p) => p.number === parsed.pointOfSale)) setPointOfSale(parsed.pointOfSale)
   }
 
+  /** Otra sucursal: la caja del cobro queda solo si también se usa ahí (si no, se propone otra). */
+  function changeBranch(next: string) {
+    if (next === branchId) return
+    setBranchId(next)
+    setBranchError(null)
+    setCollectTreasury((prev) => {
+      if (keepTreasuryForBranch(treasuries, prev, next) !== null) return prev
+      const fits = treasuriesForBranch(treasuries, next)
+      return fits.find((t) => t.kind === 'bank')?.id ?? fits[0]?.id ?? null
+    })
+    clearError('branchId')
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     setAttempted(true)
+    // Mirando «Todas» hay que decir de qué sucursal es la factura.
+    if (branchScope?.scope.multi && !branchId) {
+      setBranchError('Elegí en qué sucursal.')
+      requestAnimationFrame(() => {
+        formRef.current?.querySelector<HTMLElement>('[role="radiogroup"] button')?.focus()
+      })
+      return
+    }
     if (arcaMode) {
       submitArca()
       return
@@ -977,6 +1015,14 @@ export function SalesInvoiceForm({
                 title={<span id={`${id}-kind`}>¿Qué vas a hacer?</span>}
                 summary="Una factura nueva, o una nota que corrige una que ya hiciste."
               >
+                {/* De qué sucursal es la factura. Con una sola sucursal no se ve. */}
+                <BranchField
+                  value={branchId}
+                  onChange={changeBranch}
+                  error={branchError ?? errorOf('branchId')}
+                  disabled={posting.pending || emission.pending || lock !== null}
+                  className="mb-5"
+                />
                 <div
                   role="radiogroup"
                   aria-labelledby={`${id}-kind`}
@@ -1642,7 +1688,7 @@ export function SalesInvoiceForm({
                           id={`${id}-ctreasury-pick`}
                           value={collectTreasury}
                           onValueChange={(nextTreasury) => setCollectTreasury(nextTreasury)}
-                          treasuries={treasuries}
+                          treasuries={branchTreasuries}
                           excludeCards
                           invalid={Boolean(errorOf('collectNow.treasuryAccountId'))}
                           aria-labelledby={`${id}-ctreasury`}

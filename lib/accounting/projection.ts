@@ -64,8 +64,14 @@ export type ProjectionSourceDay = {
   targetCents: number | null
   /** «Evento y acciones» de la planilla, escrito a mano. */
   note: string | null
-  /** Cierres del día vigentes de ese día (0 = no se cargó). */
+  /** Cierres del día vigentes de ese día (0 = no se cargó). En «Todas», contados entre sucursales. */
   closes: number
+  /**
+   * Cuántos cierres se deben ese día (`closes_due`, entrega 2 de sucursales): cuántas sucursales del alcance ya
+   * llevaban cierres (0 antes de la apertura o del primer cierre de una sucursal). Falta cierre ⇔ el día ya pasó y
+   * `closes < closesDue`. Sin la clave (o `null`, una base de antes): no se sabe y se cuenta como siempre.
+   */
+  closesDue?: number | null
   salonCents: number
   deliveryCents: number
   eventsCents: number
@@ -108,6 +114,10 @@ export type ProjectionDay = {
   moment: DayMoment
   /** Tiene su cierre del día: es lo que va a los libros. */
   hasClose: boolean
+  /** Cuántos cierres tiene (en «Todas», entre sucursales). */
+  closes: number
+  /** Cuántos se deben (`ProjectionSourceDay.closesDue`); `null` si la base no lo dice. */
+  closesDue: number | null
   /** De dónde sale lo vendido que se muestra. */
   source: SalesSource
   /** Hay algo vendido que mostrar (con cierre, o del punto de venta). */
@@ -225,6 +235,45 @@ function momentOf(day: string, serviceDay: string): DayMoment {
   return day > serviceDay ? 'future' : day === serviceDay ? 'today' : 'past'
 }
 
+/** `closesDue` de una fila, solo si es un número de verdad (una base de antes no lo trae). */
+function closesDueOf(row: Pick<ProjectionSourceDay, 'closesDue'>): number | null {
+  const due = row.closesDue
+  return typeof due === 'number' && Number.isFinite(due) ? Math.max(0, Math.trunc(due)) : null
+}
+
+/**
+ * Cuántos cierres le faltan a un día (entrega 2 de sucursales): solo los que ya pasaron, y solo si la base dice
+ * cuántos se deben. Una sucursal que todavía no abrió (o que nunca cargó un cierre) no debe nada; en «Todas», un día
+ * con el cierre de una sucursal y sin el de la otra debe uno. `null`: la base no lo dice (se cuenta como siempre).
+ */
+export function missingCloses(
+  day: Pick<ProjectionSourceDay, 'closes' | 'closesDue'> & { day: string },
+  serviceDay: string,
+): number | null {
+  const due = closesDueOf(day)
+  if (due === null) return null
+  if (day.day >= serviceDay) return 0
+  return Math.max(0, due - Math.max(0, day.closes))
+}
+
+/**
+ * Los días que ya pasaron y deben algún cierre (`closes < closes_due`), del más viejo al más nuevo: los del cierre
+ * del día («Faltan…») y el aviso de la planilla. `null` si alguna fila no dice cuántos se deben (una base de antes):
+ * quien llama usa la cuenta de siempre (desde el arranque de los libros).
+ */
+export function missingCloseDays(
+  rows: ReadonlyArray<Pick<ProjectionSourceDay, 'day' | 'closes' | 'closesDue'>>,
+  serviceDay: string,
+): string[] | null {
+  const out: string[] = []
+  for (const row of [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))) {
+    const missing = missingCloses(row, serviceDay)
+    if (missing === null) return null
+    if (missing > 0) out.push(row.day)
+  }
+  return out
+}
+
 /**
  * Arma la proyección de un período (un mes) a partir de las filas de la base.
  * `serviceDay` es el día de servicio del bar (antes de las 5:00 es ayer): lo
@@ -322,6 +371,8 @@ export function buildProjection(
       day: row.day,
       moment,
       hasClose,
+      closes: row.closes,
+      closesDue: closesDueOf(row),
       source,
       hasSales,
       depositCents,

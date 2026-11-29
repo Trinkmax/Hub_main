@@ -79,6 +79,7 @@ export function CloseFold({
 export function ExistingCloses({
   closes,
   dayLabel,
+  branchName = null,
   base,
   canAddShift,
   onAddShift,
@@ -88,6 +89,8 @@ export function ExistingCloses({
   closes: ReadonlyArray<{ id: string; title: string; totalCents: number }>
   /** «lunes 05/10». */
   dayLabel: string
+  /** Con varias sucursales, de cuál es el cierre (cada una tiene el suyo): «Cierre del lunes 05/10 de Cerro». */
+  branchName?: string | null
   /** `/<bar>/administracion`. */
   base: string
   /** Todavía no se abrió el formulario del otro turno. */
@@ -108,7 +111,8 @@ export function ExistingCloses({
             {single ? 'Ya está cargado' : 'Ya están cargados'}
           </StatusPill>
           <p className="text-sm text-pretty">
-            {single ? `Cierre del ${dayLabel}` : `${closes.length} cierres del ${dayLabel}`}:{' '}
+            {single ? `Cierre del ${dayLabel}` : `${closes.length} cierres del ${dayLabel}`}
+            {branchName ? ` de ${branchName}` : ''}:{' '}
             <span className="font-semibold tabular-nums">{moneyLabel(total)}</span>
           </p>
           <p className="text-xs text-muted-foreground text-pretty">

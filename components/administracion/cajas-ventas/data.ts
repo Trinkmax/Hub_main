@@ -16,6 +16,7 @@
 import { z } from 'zod'
 import { authorizeAccounting } from '@/lib/accounting/access'
 import type { AccFailureState } from '@/lib/accounting/action-state'
+import { isEmptyBranchFilter, rpcBranchIdOfFilter } from '@/lib/accounting/branch'
 import {
   AccountingContextError,
   buildPostingContext,
@@ -23,11 +24,13 @@ import {
   loadPostingCatalog,
 } from '@/lib/accounting/context'
 import { getTreasuryCheck } from '@/lib/accounting/queries/forms'
-import { listPartyBalances } from '@/lib/accounting/queries/parties'
+import { listOpenItems, listPartyBalances } from '@/lib/accounting/queries/parties'
 import { AccQueryError } from '@/lib/accounting/queries/shared'
 import { isoDay } from '@/lib/accounting/schemas'
 import { loadFirstOpenDate } from '@/lib/accounting/server/document-context'
 import type { OpenItemRef } from '@/lib/accounting/types'
+import { type BranchFilter, clampBranchFilter } from '@/lib/branches/filter'
+import { getBranchScope } from '@/lib/branches/scope'
 import type { CajasVentasCatalog, ReceivableSummary, SheetLoad, TreasuryCheckData } from './types'
 
 const LOAD_FAILED = 'No pudimos cargar los datos. Probá de nuevo; si sigue, avisanos.'
@@ -48,6 +51,20 @@ function failed<T>(op: string, error: unknown): SheetLoad<T> {
 }
 
 const uuid = z.uuid()
+
+/** El filtro de sucursal con el que se dibujó la pantalla (`useBranchScope().filter`), tal como llega. */
+const branchFilterInput = z
+  .object({ ids: z.array(uuid).max(50).nullable() })
+  .nullish()
+  .catch(null)
+
+/**
+ * Lo que pidió el navegador, recortado a lo que la persona ve hoy (docs/features/sucursales.md, regla 2):
+ * nunca se relee la cookie. Sin filtro, lo que la persona ve.
+ */
+async function clampedBranch(slug: string, raw: unknown): Promise<BranchFilter> {
+  return clampBranchFilter(branchFilterInput.parse(raw), await getBranchScope(slug))
+}
 
 /**
  * El catálogo del bar para las hojas: el contexto del motor (cuentas, cajas
@@ -130,12 +147,23 @@ export async function loadCajasVentasCatalog(slug: string): Promise<SheetLoad<Ca
   }
 }
 
-/** Quién te debe (clientes, tarjetas, billeteras y plataformas), hoy. */
-export async function loadReceivables(slug: string): Promise<SheetLoad<ReceivableSummary[]>> {
+/**
+ * Quién te debe (clientes, tarjetas, billeteras y plataformas), hoy. Con `branch` (el filtro con el que se
+ * dibujó la pantalla), lo que le deben a esa sucursal (Ventas por sucursal); sin él, a todo el bar.
+ */
+export async function loadReceivables(
+  slug: string,
+  branch: BranchFilter | null = null,
+): Promise<SheetLoad<ReceivableSummary[]>> {
   const auth = await authorizeAccounting(slug, 'write')
   if (!auth.ok) return denied(auth.state)
   try {
-    const rows = await listPartyBalances(auth.tenantId, { group: 'receivables' })
+    const clamped = await clampedBranch(slug, branch)
+    if (isEmptyBranchFilter(clamped)) return { ok: true, data: [] }
+    const rows = await listPartyBalances(auth.tenantId, {
+      group: 'receivables',
+      branchId: rpcBranchIdOfFilter(clamped),
+    })
     return {
       ok: true,
       data: rows
@@ -153,24 +181,50 @@ export async function loadReceivables(slug: string): Promise<SheetLoad<Receivabl
   }
 }
 
+/** Las partidas abiertas (las dos puntas) de los comprobantes de una sucursal, por su renglón. */
+async function branchOpenLines(
+  tenantId: string,
+  partyId: string,
+  branchId: string,
+): Promise<Set<string>> {
+  const [debt, credit] = await Promise.all([
+    listOpenItems(tenantId, { partyId, side: 'debt', branchId }),
+    listOpenItems(tenantId, { partyId, side: 'credit', branchId }),
+  ])
+  return new Set([...debt, ...credit].map((item) => item.lineId))
+}
+
 /**
  * Las partidas abiertas de un cliente, tarjeta, billetera o plataforma en sus
  * cuentas «nos debe» (las ventas a cobrar del lado Debe; los saldos a favor y
  * lo que le debemos del lado Haber), con su abierto de hoy: las mismas que va
  * a leer la acción al guardar. Sin «IVA a documentar» (no es plata a cobrar).
+ *
+ * Con `branchId` (la sucursal del cobro), solo las de los comprobantes de esa
+ * sucursal: las mismas que muestra «Por cobrar» mirándola (`acc_report_open_items`
+ * con `p_branch_id`).
  */
 export async function loadPartyOpenItems(
   slug: string,
   partyId: string,
+  branchId: string | null = null,
 ): Promise<SheetLoad<OpenItemRef[]>> {
   const auth = await authorizeAccounting(slug, 'write')
   if (!auth.ok) return denied(auth.state)
   const parsed = uuid.safeParse(partyId)
   if (!parsed.success) return { ok: false, code: 'invalid', message: 'Elegí quién te pagó.' }
+  const branch = branchId === null ? null : uuid.safeParse(branchId)
+  if (branch && !branch.success) {
+    return { ok: false, code: 'invalid', message: 'Elegí la sucursal.' }
+  }
   try {
-    const [catalog, items] = await Promise.all([
+    const clamped = branch ? await clampedBranch(slug, { ids: [branch.data] }) : null
+    if (clamped && isEmptyBranchFilter(clamped)) return { ok: true, data: [] }
+    const ofBranch = clamped ? rpcBranchIdOfFilter(clamped) : null
+    const [catalog, items, branchLines] = await Promise.all([
       loadPostingCatalog(auth.tenantId),
       loadOpenItems(auth.tenantId, { openItemsOf: [{ partyId: parsed.data }] }),
+      ofBranch ? branchOpenLines(auth.tenantId, parsed.data, ofBranch) : null,
     ])
     const party = catalog.parties.find((p) => p.id === parsed.data)
     if (!party) return { ok: false, code: 'invalid', message: 'Ese cliente no existe en este bar.' }
@@ -180,6 +234,7 @@ export async function loadPartyOpenItems(
       ok: true,
       data: items
         .filter((item) => item.openCents > 0 && control.has(item.accountId))
+        .filter((item) => branchLines === null || branchLines.has(item.lineId))
         .sort(
           (a, b) =>
             (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31') ||

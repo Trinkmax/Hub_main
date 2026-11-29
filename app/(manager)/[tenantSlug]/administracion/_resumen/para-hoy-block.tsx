@@ -1,5 +1,6 @@
 import { RetryButton } from '@/components/administracion/kit/retry-button'
 import { Planilla, PlanillaTitle, PRow, PTable, PTd } from '@/components/administracion/planilla'
+import { BranchTag } from '@/components/branches/branch-tag'
 import { heroState } from '@/lib/accounting/home'
 import { cn } from '@/lib/utils'
 import { HomeActionButton } from './home-action'
@@ -9,6 +10,7 @@ import { paraHoyRows } from './para-hoy'
 /**
  * «Para hoy»: lo que hay que hacer, en renglones con su botón. Máximo cinco, y solo lo que toca: el
  * cierre que falta, el Plan de la semana, lo vencido más urgente, lo de ARCA y la puesta en marcha.
+ * Mirando «Todas», los cierres van uno por sucursal y lo que es de una sola lleva su etiqueta.
  *
  * Un solo botón relleno en la pantalla: el del primer renglón, salvo que el panel de arriba ya ofrezca
  * el paso que lo destraba («Cargar lo que había»).
@@ -44,7 +46,8 @@ export async function ParaHoyBlock({ data }: { data: HomeData }) {
     today: data.today,
     base: data.base,
   })
-  const filled = heroHasAction ? null : (rows.find((row) => row.action !== null)?.key ?? null)
+  // Por posición: mirando «Todas» puede haber más de un renglón de cierres.
+  const filled = heroHasAction ? -1 : rows.findIndex((row) => row.action !== null)
 
   return (
     <Planilla>
@@ -56,10 +59,12 @@ export async function ParaHoyBlock({ data }: { data: HomeData }) {
       ) : (
         <PTable label="Para hoy" minWidth={0}>
           <tbody>
-            {rows.map((row) => (
-              <PRow key={row.key}>
+            {rows.map((row, index) => (
+              <PRow key={`${row.key}-${row.branchId ?? ''}`}>
                 <PTd>
                   <span className="font-semibold">{row.title}</span>
+                  {/* Mirando «Todas»: de qué sucursal es (al final de la primera línea). */}
+                  {row.branchId ? <BranchTag branchId={row.branchId} className="ml-1.5" /> : null}
                   {row.detail ? (
                     <span
                       className={cn(
@@ -75,7 +80,7 @@ export async function ParaHoyBlock({ data }: { data: HomeData }) {
                   {row.action ? (
                     <HomeActionButton
                       action={row.action}
-                      variant={row.key === filled ? 'default' : 'outline'}
+                      variant={index === filled ? 'default' : 'outline'}
                       className="min-h-10 px-3 py-1 whitespace-nowrap sm:min-h-8"
                     />
                   ) : row.retry ? (

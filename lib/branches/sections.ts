@@ -24,13 +24,18 @@ const PER_BRANCH: ReadonlyArray<string> = [
   'local/mesas',
   'menu/precios',
   'salon',
-  // Administración, entrega 1: lo de cada local (un solo libro). El resto de Administración (el Resumen,
-  // Ventas, Sueldos, Contabilidad, Ajustes, la guía, Configurar e Importar) sigue siendo de todo el bar.
+  // Administración: lo de cada local (un solo libro). Compras, gastos fijos, caja y comprobantes desde la entrega 1;
+  // Ventas (cierre del día, planilla, objetivos, cobros) y el Resumen desde la entrega 2. Sueldos, Contabilidad,
+  // Ajustes, la guía, Configurar e Importar siguen siendo de todo el bar.
   'administracion/compras',
   'administracion/gastos-fijos',
   'administracion/cajas',
   'administracion/comprobantes',
+  'administracion/ventas',
 ]
+
+/** Pantallas por sucursal que se nombran solas (la ruta entera, no un prefijo): el Resumen de Administración. */
+const PER_BRANCH_EXACT: ReadonlyArray<string> = ['administracion']
 
 export type BranchSectionScope = 'branch' | 'bar'
 
@@ -49,6 +54,7 @@ export function branchScopeForPath(pathname: string, slug: string): BranchSectio
   const rest = segments.slice(1)
   // El Resumen: lo de la noche es de la sucursal (los clientes y el club dicen «de todo el bar»).
   if (rest.length === 0) return 'branch'
+  if (PER_BRANCH_EXACT.includes(rest.join('/'))) return 'branch'
   if (BAR_INSIDE.some((prefix) => startsWithSegments(rest, prefix))) return 'bar'
   return PER_BRANCH.some((prefix) => startsWithSegments(rest, prefix)) ? 'branch' : 'bar'
 }
@@ -64,8 +70,7 @@ const BAR_SECTION_NAMES: ReadonlyArray<[string, string]> = [
   ['paginas', 'Marketing'],
   ['configuracion', 'La configuración'],
   ['local/sucursales', 'Sucursales'],
-  // Lo de Administración que todavía es de todo el bar (entrega 1), con el nombre de su sección.
-  ['administracion/ventas', 'Ventas'],
+  // Lo de Administración que es de todo el bar, con el nombre de su sección.
   ['administracion/sueldos', 'Sueldos'],
   ['administracion/libros', 'La contabilidad'],
   ['administracion/asientos', 'La contabilidad'],
@@ -77,18 +82,11 @@ const BAR_SECTION_NAMES: ReadonlyArray<[string, string]> = [
   ['docs', 'La guía'],
 ]
 
-/** Las pantallas que se nombran solas (la ruta entera, no un prefijo). */
-const BAR_SCREEN_NAMES: ReadonlyArray<[string, string]> = [
-  ['administracion', 'El resumen de Administración'],
-]
-
 export function barSectionName(pathname: string, slug: string): string {
   const segments = pathname.split('?')[0]?.split('/').filter(Boolean) ?? []
   if (segments[0] !== slug) return 'Esta pantalla'
   const rest = segments.slice(1)
   if (rest.length === 0) return 'El resumen'
-  const exact = BAR_SCREEN_NAMES.find(([path]) => rest.join('/') === path)
-  if (exact) return exact[1]
   const match = BAR_SECTION_NAMES.find(([prefix]) => startsWithSegments(rest, prefix))
   return match ? match[1] : 'Esta pantalla'
 }

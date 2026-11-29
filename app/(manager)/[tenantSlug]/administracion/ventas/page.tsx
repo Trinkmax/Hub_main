@@ -22,6 +22,7 @@ import {
   NetSkeleton,
   ReceivablesSkeleton,
 } from './_components/skeletons'
+import { ventasBranchOf } from './_lib/planilla'
 import { parseDetail, parseTab, tabHref, VIEW_TITLES, ventasView } from './_lib/ventas-view'
 
 export const metadata = { title: 'Ventas' }
@@ -35,6 +36,9 @@ export const metadata = { title: 'Ventas' }
  * nada.
  *
  * Cada vista pide lo suyo y va en su `Suspense`, con un esqueleto de su forma.
+ *
+ * Por sucursal (entrega 2): con una sucursal elegida arriba se ve y se carga lo suyo; mirando
+ * «Todas» se suma, y lo que se carga pide la sucursal.
  */
 export default async function VentasPage({
   params,
@@ -47,11 +51,13 @@ export default async function VentasPage({
   const sp = await searchParams
   const base = `/${tenantSlug}/administracion`
   const tab = parseTab(firstParam(sp.tab))
-  const { access, canWrite } = await requireAdminPage(tenantSlug, tabHref(base, tab))
+  const { access, canWrite, branch } = await requireAdminPage(tenantSlug, tabHref(base, tab))
   const tenantId = access.tenant.id
   const today = todayInCordoba()
   const { view, focus } = ventasView(tab)
-  const shared = { tenantId, tenantSlug, base, today, sp, canWrite }
+  // La sucursal que se mira: sus lecturas y lo que se carga (en «Todas», sumado).
+  const ventasBranch = ventasBranchOf(branch.scope)
+  const shared = { tenantId, tenantSlug, base, today, sp, canWrite, branch: ventasBranch }
 
   let body: ReactNode
   if (view === 'mes') {
@@ -77,6 +83,7 @@ export default async function VentasPage({
         // Administración): para ella la planilla va sin los eventos.
         canReadCalendar: access.role !== 'accountant',
         pos: projectionUsesPos(access),
+        branch: ventasBranch,
       })
       body = (
         <Suspense fallback={<MonthSkeleton />}>
@@ -93,6 +100,7 @@ export default async function VentasPage({
             focus={focus}
             initialDetail={parseDetail(firstParam(sp.detalle), focus)}
             canWrite={canWrite}
+            branch={ventasBranch}
           />
         </Suspense>
       )

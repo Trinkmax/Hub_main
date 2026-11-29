@@ -1,4 +1,5 @@
 import 'server-only'
+import { branchRpcParam } from '@/lib/accounting/branch'
 import { todayInCordoba } from '@/lib/dates/zone'
 import {
   asRecord,
@@ -173,9 +174,18 @@ export async function findPossibleDuplicate(
   }
 }
 
-/** Para el cierre del día: el último «hasta» de cada tipo y punto de venta. */
-export async function getSalesRangeDefaults(tenantId: string): Promise<SalesRangeDefault[]> {
-  const data = await callRpc('acc_sales_range_defaults', { p_tenant_id: tenantId })
+/**
+ * Para el cierre del día: el último «hasta» de cada tipo y punto de venta. Con `branchId`, el de los comprobantes
+ * de esa sucursal (el cierre es de una sucursal).
+ */
+export async function getSalesRangeDefaults(
+  tenantId: string,
+  branchId: string | null = null,
+): Promise<SalesRangeDefault[]> {
+  const data = await callRpc('acc_sales_range_defaults', {
+    p_tenant_id: tenantId,
+    ...branchRpcParam(branchId),
+  })
   return asRecords(data).map((row) => ({
     voucherType: str(row.voucher_type),
     pointOfSale: intOrNull(row.point_of_sale) ?? 0,

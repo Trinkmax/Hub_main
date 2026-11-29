@@ -49,8 +49,15 @@ const targetItem = z
     message: 'Falta el objetivo o la nota.',
   })
 
+/**
+ * La sucursal de lo que se guarda (entrega 2): la que se mira o la que se eligió mirando «Todas». Sin ella, la que
+ * se mira (la resuelve el servidor con `writeBranchOf`).
+ */
+const branchIdField = uuidField('Elegí la sucursal.').nullish()
+
 export const salesTargetsSchema = z.object(
   {
+    branchId: branchIdField,
     items: z
       .array(targetItem, { message: 'Revisá la lista.' })
       .min(1, 'Cargá al menos un día.')
@@ -74,6 +81,7 @@ const cashAmount = z
 
 export const dailyCashSchema = z.object(
   {
+    branchId: branchIdField,
     day: isoDay,
     items: z
       .array(

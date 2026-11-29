@@ -1,6 +1,7 @@
 import { Plus, ReceiptText } from 'lucide-react'
 import { Suspense } from 'react'
 import { PanelLink, RetryButton, StatusPill } from '@/components/administracion/kit'
+import { BranchTag } from '@/components/branches/branch-tag'
 import {
   type ComplianceTone,
   cashDiffText,
@@ -12,7 +13,14 @@ import type { CashCountTreasury } from '@/lib/accounting/queries/projection'
 import { settleQuery } from '@/lib/accounting/queries/shared'
 import { capitalizeFirst } from '@/lib/dates'
 import { formatCents, formatCentsShort } from '@/lib/money'
-import { longDay, longDayTitle, nightPaceText, nightSentence } from '../_lib/planilla'
+import {
+  longDay,
+  longDayTitle,
+  nightPaceText,
+  nightSentence,
+  type VentasBranch,
+  WHOLE_BAR_VENTAS,
+} from '../_lib/planilla'
 import { CloseTicket } from '../cierre/_components/close-ticket'
 import { closeTicketProps } from '../cierre/_lib/close-ticket-props'
 import { CashCountDialog } from './cash-count-dialog'
@@ -45,10 +53,12 @@ export type NightSheetProps = {
   closes: DailyCloseDay['closes']
   /** Los eventos del calendario de esa noche (vacío para quien no lee el calendario). */
   events: readonly string[]
-  /** Lo ya anotado que entró esa noche, por caja. */
-  counts: Readonly<Record<string, number>>
+  /** Lo ya anotado que entró esa noche, por sucursal y por caja. */
+  counts: Readonly<Record<string, Readonly<Record<string, number>>>>
   treasuries: readonly CashCountTreasury[]
   canWrite: boolean
+  /** La sucursal que se mira. Mirando «Todas», el objetivo y la nota son sumas: no se escriben acá. */
+  branch?: VentasBranch
 }
 
 const SECTION = 'space-y-3 border-t border-border/70 pt-4'
@@ -65,10 +75,12 @@ function TargetLine({
   day,
   projectionDay,
   canWrite,
+  branchId,
 }: {
   day: string
   projectionDay: ProjectionDay | null
   canWrite: boolean
+  branchId: string | null
 }) {
   const target = projectionDay?.targetCents ?? null
   const compliance = projectionDay?.compliance
@@ -79,7 +91,7 @@ function TargetLine({
       <span className="text-sm text-muted-foreground">Objetivo de esa noche</span>
       <span className="flex flex-wrap items-center justify-end gap-2">
         {canWrite ? (
-          <TargetCell day={day} dayLabel={longDay(day)} targetCents={target} />
+          <TargetCell day={day} dayLabel={longDay(day)} targetCents={target} branchId={branchId} />
         ) : (
           <span className="text-sm font-medium tabular-nums">
             {target === null ? 'Sin objetivo' : formatCentsShort(target)}
@@ -101,11 +113,13 @@ function EventLine({
   note,
   events,
   canWrite,
+  branchId,
 }: {
   day: string
   note: string | null
   events: readonly string[]
   canWrite: boolean
+  branchId: string | null
 }) {
   if (!canWrite && events.length === 0 && !note) return null
   return (
@@ -119,7 +133,7 @@ function EventLine({
       {canWrite ? (
         <div className="flex flex-wrap items-center gap-x-2 text-sm">
           <span className="text-muted-foreground">Nota</span>
-          <NoteCell day={day} dayLabel={longDay(day)} note={note} />
+          <NoteCell day={day} dayLabel={longDay(day)} note={note} branchId={branchId} />
         </div>
       ) : note ? (
         <p className="text-sm text-pretty">
@@ -133,15 +147,20 @@ function EventLine({
 
 export function NightSheet(props: NightSheetProps) {
   const { day, base, canWrite, monthName, projectionDay, events } = props
+  const branch = props.branch ?? WHOLE_BAR_VENTAS
+  // El objetivo y la nota se escriben mirando una sucursal (en «Todas» son sumas).
+  const editTargets = canWrite && !branch.summed
   const loadedCents = props.closes.reduce((sum, close) => sum + close.totalCents, 0)
   const netCents = projectionDay?.netCents ?? loadedCents
   const sentence = nightSentence({ loadedCents, netCents })
   const bar = projectionDay?.barCents ?? 0
   const delivery = projectionDay?.deliveryCents ?? 0
   const cash = projectionDay?.cash
-  const dialogTreasuries = props.treasuries.filter(
-    (t) => t.active || props.counts[t.id] !== undefined,
-  )
+  // Mirando «Todas»: la noche tiene el cierre de una sucursal y le falta el de otra.
+  const missing =
+    projectionDay && projectionDay.moment === 'past' && projectionDay.closesDue !== null
+      ? Math.max(0, projectionDay.closesDue - projectionDay.closes)
+      : 0
 
   return (
     <div className="grid gap-4">
@@ -170,6 +189,19 @@ export function NightSheet(props: NightSheetProps) {
               Salón {formatCentsShort(bar)} · Delivery {formatCentsShort(delivery)}
             </p>
           ) : null}
+          {missing > 0 ? (
+            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-warning-text text-pretty">
+              {missing === 1
+                ? 'Falta el cierre de 1 sucursal: lo de arriba es lo que ya se cargó.'
+                : `Falta el cierre de ${missing} sucursales: lo de arriba es lo que ya se cargó.`}
+              {canWrite ? (
+                <PanelLink href={`${base}/ventas/cierre?fecha=${day}`}>
+                  <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  Cargar el que falta
+                </PanelLink>
+              ) : null}
+            </p>
+          ) : null}
         </div>
       </section>
 
@@ -186,12 +218,18 @@ export function NightSheet(props: NightSheetProps) {
       </Suspense>
 
       <section className={SECTION}>
-        <TargetLine day={day} projectionDay={projectionDay} canWrite={canWrite} />
+        <TargetLine
+          day={day}
+          projectionDay={projectionDay}
+          canWrite={editTargets}
+          branchId={branch.id}
+        />
         <EventLine
           day={day}
           note={projectionDay?.note ?? null}
           events={events}
-          canWrite={canWrite}
+          canWrite={editTargets}
+          branchId={branch.id}
         />
       </section>
 
@@ -226,8 +264,10 @@ export function NightSheet(props: NightSheetProps) {
             trigger="button"
             day={day}
             dayLabel={longDay(day)}
-            treasuries={dialogTreasuries}
-            initial={props.counts}
+            treasuries={props.treasuries}
+            counts={props.counts}
+            branchId={branch.id}
+            summed={branch.summed}
             salesCents={projectionDay.hasClose ? projectionDay.realCents : null}
             countedCents={projectionDay.cashCountedCents}
           />
@@ -262,21 +302,25 @@ async function NightTicket({
     closes.map((close) => settleQuery(getDocument(tenantId, close.id))),
   )
   const docs = results.flatMap((result) => (result.ok && result.data ? [result.data] : []))
+  // Mirando «Todas», cada sucursal trae su cierre: sin turno, se distinguen por la sucursal.
+  const branches = new Set(closes.map((close) => close.branchId ?? ''))
   const links = closes.map((close) => ({
     id: close.id,
+    branchId: close.branchId ?? null,
     label:
-      closes.length === 1
+      closes.length === 1 || (branches.size === closes.length && !close.shift?.trim())
         ? 'Ver el comprobante'
         : `Ver el turno «${close.shift?.trim() || String(close.seq)}»`,
   }))
   const vouchers = (
     <ul className="flex flex-wrap gap-x-4 gap-y-1">
       {links.map((link) => (
-        <li key={link.id}>
+        <li key={link.id} className="inline-flex items-center gap-1.5">
           <PanelLink href={`${base}/comprobantes/${link.id}`}>
             <ReceiptText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             {link.label}
           </PanelLink>
+          <BranchTag branchId={link.branchId} />
         </li>
       ))}
     </ul>

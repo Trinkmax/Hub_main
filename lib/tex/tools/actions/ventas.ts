@@ -2,9 +2,11 @@ import 'server-only'
 
 import { z } from 'zod'
 import { saveSalesTargets } from '@/lib/accounting/actions/projection'
+import { treasuryFitsBranch } from '@/lib/accounting/branch'
 import {
   buildPostingContext,
   type CatalogParty,
+  type CatalogTreasury,
   loadOpenItems,
   loadPostingCatalog,
   type PostingCatalog,
@@ -12,13 +14,28 @@ import {
 import { salesTargetsSchema } from '@/lib/accounting/projection-schemas'
 import { listDocuments } from '@/lib/accounting/queries/documents'
 import { getSalesRangeDefaults } from '@/lib/accounting/queries/forms'
+import { listOpenItems } from '@/lib/accounting/queries/parties'
 import { listSalesTargets } from '@/lib/accounting/queries/projection'
 import { DEDUCTION_KINDS } from '@/lib/accounting/schemas'
 import { loadFirstOpenDate } from '@/lib/accounting/server/document-context'
 import { CHANNELS, type Channel } from '@/lib/accounting/types'
+import { WHOLE_BAR } from '@/lib/branches/filter'
 import { addMonthsToYearMonth, monthOf, monthRange, serviceDayInCordoba } from '@/lib/dates'
+import {
+  branchName,
+  branchNotices,
+  branchReadId,
+  branchToWrite,
+  isMultiBranch,
+  noCashBoxMessage,
+  otherBranchBoxMessage,
+  saidBranch,
+  sucursalField,
+  withBranchTicket,
+} from '../../branch'
 import { prepareDocument } from '../../document-action'
-import { type Resolved, resolveTreasury } from '../../resolve'
+import type { TexTicketWarning } from '../../protocol'
+import { type Resolved, type ResolvedTreasury, resolveTreasury } from '../../resolve'
 import { texScreenHref } from '../../screens'
 import { simpleExecutor } from '../../simple-action'
 import {
@@ -29,6 +46,7 @@ import {
   pesosToCents,
   type TexExecutor,
   type TexToolContext,
+  type TexToolResult,
 } from '../types'
 import { alicuotaField, rateBpOf, type TreasuryFacts, withNotices } from './_compras-values'
 import {
@@ -38,6 +56,7 @@ import {
   COBRO_SCOPES,
   COMMISSION_MODES,
   cierrePlan,
+  closeCashBoxesOf,
   closeMethodsOf,
   cobroPlan,
   facturaVentaPlan,
@@ -79,31 +98,81 @@ function salesPointsOf(catalog: PostingCatalog) {
     .map((p) => ({ number: p.number, label: p.label, defaultChannel: p.defaultChannel }))
 }
 
-/** Adónde entra la plata: la que dijo, o el banco y si no la caja. La tarjeta de la empresa no. */
-async function incomeTreasury(
+const NO_INCOME = 'Ahí no puede entrar plata: elegí una caja, un banco o una billetera.'
+
+/**
+ * La caja que nombró, si nombró una. Se resuelve antes de saber la sucursal: mirando «Todas», la caja de un local
+ * dice de qué sucursal es lo que se carga. `prefer`: entre dos que se llaman igual, la de esa sucursal.
+ */
+async function namedTreasury(
+  ctx: TexToolContext,
+  wanted: string | undefined,
+  prefer: string | null,
+): Promise<Resolved<ResolvedTreasury | null>> {
+  if (!wanted) return { ok: true, value: null }
+  return resolveTreasury(ctx, wanted, { prefer })
+}
+
+/**
+ * Adónde entra la plata: la que nombró, o el banco y si no la caja. Siempre una de esa sucursal o de todo el bar
+ * (las hojas solo ofrecen esas); la de otra se rechaza con el mismo mensaje. La tarjeta de la empresa no.
+ */
+function incomeTreasury(
   ctx: TexToolContext,
   catalog: PostingCatalog,
-  wanted: string | undefined,
-): Promise<Resolved<TreasuryFacts>> {
+  named: ResolvedTreasury | null,
+  branchId: string | null,
+): Resolved<TreasuryFacts> {
   const usable = catalog.treasuries
     .filter((t) => t.active && t.kind !== 'credit_card')
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'es'))
-  let id: string | null
-  if (wanted) {
-    const resolved = await resolveTreasury(ctx, wanted)
-    if (!resolved.ok) return resolved
-    id = resolved.value.id
-  } else {
-    id =
-      usable.find((t) => t.kind === 'bank')?.id ??
-      usable.find((t) => t.kind === 'cash')?.id ??
-      usable[0]?.id ??
-      null
+  const facts = (t: CatalogTreasury): TreasuryFacts => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    branchId: t.branchId ?? null,
+  })
+  if (named) {
+    const found = usable.find((t) => t.id === named.id)
+    if (!found) return { ok: false, message: NO_INCOME }
+    if (!treasuryFitsBranch(found, branchId)) {
+      return { ok: false, message: otherBranchBoxMessage(ctx.branch, branchId, usable) }
+    }
+    return { ok: true, value: facts(found) }
   }
-  const found = usable.find((t) => t.id === id)
-  return found
-    ? { ok: true, value: { id: found.id, name: found.name, kind: found.kind } }
-    : { ok: false, message: 'Ahí no puede entrar plata: elegí una caja, un banco o una billetera.' }
+  const fits = usable.filter((t) => treasuryFitsBranch(t, branchId))
+  const found =
+    fits.find((t) => t.kind === 'bank') ?? fits.find((t) => t.kind === 'cash') ?? fits[0]
+  return found ? { ok: true, value: facts(found) } : { ok: false, message: NO_INCOME }
+}
+
+/**
+ * Las partidas abiertas de los comprobantes de una sucursal (las dos puntas), por su renglón: las mismas que ofrece
+ * la hoja «Registrar un cobro» mirándola (`acc_report_open_items` con `p_branch_id`).
+ */
+async function branchOpenLines(
+  tenantId: string,
+  partyId: string,
+  branchId: string,
+): Promise<Set<string>> {
+  const [debt, credit] = await Promise.all([
+    listOpenItems(tenantId, { partyId, side: 'debt', branchId }),
+    listOpenItems(tenantId, { partyId, side: 'credit', branchId }),
+  ])
+  return new Set([...debt, ...credit].map((item) => item.lineId))
+}
+
+/**
+ * El tique con su sucursal: «Sucursal» primero y, si queda en otra que la que se mira, el aviso. Con una sola
+ * sucursal, como siempre.
+ */
+function inBranch(
+  ctx: TexToolContext,
+  result: TexToolResult,
+  branchId: string | null,
+  notices: readonly TexTicketWarning[] = [],
+): TexToolResult {
+  return withNotices(result, [...notices, ...branchNotices(ctx.branch, branchId)])
 }
 
 const canalField = z.enum(CHANNELS).optional()
@@ -114,7 +183,7 @@ export const ventasActionTools = [
   defineTool({
     name: 'preparar_cierre',
     description:
-      'Prepara el cierre del día: lo vendido por cada medio de cobro, el efectivo contado y lo facturado. Los medios que no diga van en cero. No guarda nada: muestra un tique para confirmar.',
+      'Prepara el cierre del día: lo vendido por cada medio de cobro, el efectivo contado y lo facturado. Los medios que no diga van en cero. Es de una sucursal: el efectivo entra a su caja en efectivo. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       fecha: dayField(
         'El día que se cierra, yyyy-MM-dd. Si no lo dijo, la noche de hoy (antes de las 5, la de ayer).',
@@ -164,12 +233,20 @@ export const ventasActionTools = [
         .max(300)
         .optional()
         .describe('Por qué se facturó más de lo vendido (una factura de otro día).'),
+      sucursal: sucursalField,
     }),
     need: 'write',
     mood: 'working',
     doing: () => 'Preparando el cierre',
     done: () => 'Preparé el cierre',
     run: async (input, ctx) => {
+      // El cierre es de una sucursal (uno por día y turno): la que dijo, la que se mira o la única. Mirando
+      // «Todas», pregunta antes de armar nada.
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return { kind: 'error', message: said.message }
+      const branch = branchToWrite(ctx.branch, { said: said.id })
+      if (!branch.ok) return { kind: 'error', message: branch.message }
+      const { branchId } = branch
       const date = input.fecha ?? serviceDayInCordoba()
       const catalog = await loadPostingCatalog(ctx.tenantId)
 
@@ -211,6 +288,7 @@ export const ventasActionTools = [
         })
       }
 
+      // Lo de ese día en esa sucursal: sus cierres (otro turno) y sus últimos números facturados.
       const [firstOpenDate, closes, ranges] = await Promise.all([
         loadFirstOpenDate(ctx.tenantId),
         listDocuments(ctx.tenantId, {
@@ -219,8 +297,9 @@ export const ventasActionTools = [
           kinds: ['sales_close'],
           status: 'posted',
           limit: 20,
+          branch: branchId ? { ids: [branchId] } : WHOLE_BAR,
         }),
-        getSalesRangeDefaults(ctx.tenantId),
+        getSalesRangeDefaults(ctx.tenantId, branchId),
       ])
 
       const plan = cierrePlan({
@@ -246,9 +325,22 @@ export const ventasActionTools = [
           serviceDay: serviceDayInCordoba(),
           firstOpenDate,
         },
+        branchId,
+        branchName: branchId && isMultiBranch(ctx.branch) ? branchName(ctx.branch, branchId) : null,
+        // El efectivo, a la caja en efectivo de esa sucursal (si no tiene, no se carga).
+        cashBoxes: closeCashBoxesOf(catalog, branchId, noCashBoxMessage(ctx.branch, branchId)),
       })
       if (!plan.ok) return { kind: 'error', message: plan.message }
-      return prepareDocument(ctx, plan.form, plan.values, plan.ticket)
+      return inBranch(
+        ctx,
+        await prepareDocument(
+          ctx,
+          plan.form,
+          plan.values,
+          withBranchTicket(plan.ticket, ctx.branch, branchId),
+        ),
+        branchId,
+      )
     },
   }),
 
@@ -303,21 +395,33 @@ export const ventasActionTools = [
         .max(60)
         .optional()
         .describe('El n.º de liquidación o de transferencia.'),
+      sucursal: sucursalField,
     }),
     need: 'write',
     mood: 'working',
     doing: () => 'Preparando el cobro',
     done: () => 'Preparé el cobro',
     run: async (input, ctx) => {
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return { kind: 'error', message: said.message }
       const catalog = await loadPostingCatalog(ctx.tenantId)
       const found = await findParty(ctx, catalog, input.quien, RECEIVABLE_KINDS)
       if (!found.ok) return { kind: 'error', message: found.message }
       const party = found.value
-      const treasury = await incomeTreasury(ctx, catalog, input.caja)
+      // La sucursal del cobro: la que dijo, la que se mira o, mirando «Todas», la de la caja si es de un local.
+      const named = await namedTreasury(ctx, input.caja, said.id ?? branchReadId(ctx.branch))
+      if (!named.ok) return { kind: 'error', message: named.message }
+      const branch = branchToWrite(ctx.branch, { said: said.id, box: named.value?.branchId })
+      if (!branch.ok) return { kind: 'error', message: branch.message }
+      const { branchId } = branch
+      const treasury = incomeTreasury(ctx, catalog, named.value, branchId)
       if (!treasury.ok) return { kind: 'error', message: treasury.message }
 
-      // Las mismas que lee la hoja: sus cuentas «nos debe», sin «IVA a documentar».
-      const all = await loadOpenItems(ctx.tenantId, { openItemsOf: [{ partyId: party.id }] })
+      // Las mismas que lee la hoja: sus cuentas «nos debe», sin «IVA a documentar», y de esa sucursal.
+      const [all, ofBranch] = await Promise.all([
+        loadOpenItems(ctx.tenantId, { openItemsOf: [{ partyId: party.id }] }),
+        branchId ? branchOpenLines(ctx.tenantId, party.id, branchId) : null,
+      ])
       const customersAccount = catalog.accounts.find(
         (a) => a.systemKey === 'receivable_customers',
       )?.id
@@ -325,7 +429,12 @@ export const ventasActionTools = [
         party.receivableAccountId,
         ...(customersAccount ? [customersAccount] : []),
       ])
-      const items = all.filter((item) => item.openCents > 0 && control.has(item.accountId))
+      const items = all.filter(
+        (item) =>
+          item.openCents > 0 &&
+          control.has(item.accountId) &&
+          (ofBranch === null || ofBranch.has(item.lineId)),
+      )
 
       const plan = cobroPlan({
         date: input.fecha ?? ctx.today,
@@ -363,10 +472,18 @@ export const ventasActionTools = [
           party.kind === 'payment_wallet'
             ? (catalog.treasuries.find((t) => t.bankPartyId === party.id)?.name ?? null)
             : null,
+        branchId,
       })
       if (!plan.ok) return { kind: 'error', message: plan.message }
-      return withNotices(
-        await prepareDocument(ctx, plan.form, plan.values, plan.ticket),
+      return inBranch(
+        ctx,
+        await prepareDocument(
+          ctx,
+          plan.form,
+          plan.values,
+          withBranchTicket(plan.ticket, ctx.branch, branchId),
+        ),
+        branchId,
         plan.notices,
       )
     },
@@ -404,18 +521,31 @@ export const ventasActionTools = [
         .optional()
         .describe('Si ya se la pagaron: se guarda junto con el cobro.'),
       nota: z.string().max(1000).optional(),
+      sucursal: sucursalField,
     }),
     need: 'write',
     mood: 'working',
     doing: () => 'Preparando la factura',
     done: () => 'Preparé la factura',
     run: async (input, ctx) => {
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return { kind: 'error', message: said.message }
       const catalog = await loadPostingCatalog(ctx.tenantId)
       const customer = await findCustomer(ctx, catalog, input.cliente)
       if (!customer.ok) return { kind: 'error', message: customer.message }
+      // La sucursal de la factura: la que dijo, la que se mira o, mirando «Todas», la de la caja del cobro.
+      const named = await namedTreasury(
+        ctx,
+        input.cobrada?.caja,
+        said.id ?? branchReadId(ctx.branch),
+      )
+      if (!named.ok) return { kind: 'error', message: named.message }
+      const branch = branchToWrite(ctx.branch, { said: said.id, box: named.value?.branchId })
+      if (!branch.ok) return { kind: 'error', message: branch.message }
+      const { branchId } = branch
       let collect = null
       if (input.cobrada) {
-        const treasury = await incomeTreasury(ctx, catalog, input.cobrada.caja)
+        const treasury = incomeTreasury(ctx, catalog, named.value, branchId)
         if (!treasury.ok) return { kind: 'error', message: treasury.message }
         collect = {
           treasury: treasury.value,
@@ -448,16 +578,26 @@ export const ventasActionTools = [
         exemptCents: input.exento === undefined ? null : pesosToCents(input.exento),
         collect,
         notes: input.nota ?? null,
+        branchId,
       })
       if (!plan.ok) return { kind: 'error', message: plan.message }
-      return prepareDocument(ctx, plan.form, plan.values, plan.ticket)
+      return inBranch(
+        ctx,
+        await prepareDocument(
+          ctx,
+          plan.form,
+          plan.values,
+          withBranchTicket(plan.ticket, ctx.branch, branchId),
+        ),
+        branchId,
+      )
     },
   }),
 
   defineTool({
     name: 'preparar_objetivos',
     description:
-      'Prepara los objetivos de venta de la Proyección: por día, pegando una lista de un mes o copiando otro mes. No guarda nada: muestra un tique para confirmar.',
+      'Prepara los objetivos de venta de la Proyección: por día, pegando una lista de un mes o copiando otro mes. Cada sucursal tiene los suyos. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       dias: z
         .array(
@@ -482,6 +622,7 @@ export const ventasActionTools = [
           desde_dia: z.number().int().min(1).max(31).optional(),
         })
         .optional(),
+      sucursal: sucursalField,
     }),
     need: 'write',
     mood: 'working',
@@ -492,29 +633,34 @@ export const ventasActionTools = [
       if (given.length !== 1) {
         return { kind: 'error', message: 'Mandá dias, copiar o lista: uno de los tres.' }
       }
+      // Los objetivos son de una sucursal: mirando «Todas» (donde se ven sumados), pregunta de cuál.
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return { kind: 'error', message: said.message }
+      const branch = branchToWrite(ctx.branch, { said: said.id })
+      if (!branch.ok) return { kind: 'error', message: branch.message }
+      const { branchId } = branch
+      // Lo que ya tiene (y lo que se copia) es de esa misma sucursal.
+      const targetsOf = (month: string) =>
+        listSalesTargets(ctx.tenantId, monthRange(month), branchId)
       let plan: ReturnType<typeof objetivosPorDia>
       if (input.copiar) {
         const month = input.copiar.mes
         const fromMonth = input.copiar.de_mes ?? addMonthsToYearMonth(month, -1)
-        const [targets, current] = await Promise.all([
-          listSalesTargets(ctx.tenantId, monthRange(fromMonth)),
-          listSalesTargets(ctx.tenantId, monthRange(month)),
-        ])
-        plan = objetivosCopiados({ month, fromMonth, targets, current })
+        const [targets, current] = await Promise.all([targetsOf(fromMonth), targetsOf(month)])
+        plan = objetivosCopiados({ month, fromMonth, targets, current, branchId })
       } else if (input.lista) {
-        const current = await listSalesTargets(ctx.tenantId, monthRange(input.lista.mes))
+        const current = await targetsOf(input.lista.mes)
         plan = objetivosDeLista({
           month: input.lista.mes,
           text: input.lista.texto,
           fromDay: input.lista.desde_dia ?? null,
           current,
+          branchId,
         })
       } else {
         const days = input.dias ?? []
         const first = days[0]
-        const current = first
-          ? await listSalesTargets(ctx.tenantId, monthRange(monthOf(first.fecha)))
-          : []
+        const current = first ? await targetsOf(monthOf(first.fecha)) : []
         plan = objetivosPorDia({
           days: days.map((d) => ({
             day: d.fecha,
@@ -522,12 +668,21 @@ export const ventasActionTools = [
             note: d.nota ?? null,
           })),
           current,
+          branchId,
         })
       }
       if (!plan.ok) return { kind: 'error', message: plan.message }
+      const ticket = withBranchTicket(plan.ticket, ctx.branch, branchId)
       return {
         kind: 'prepared',
-        prepared: { executor: 'ventas.objetivos', payload: plan.values, ticket: plan.ticket },
+        prepared: {
+          executor: 'ventas.objetivos',
+          payload: plan.values,
+          ticket: {
+            ...ticket,
+            warnings: [...ticket.warnings, ...branchNotices(ctx.branch, branchId)],
+          },
+        },
       }
     },
   }),

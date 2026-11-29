@@ -1,5 +1,9 @@
 import 'server-only'
-import { closeWarningText, isCloseWarningKey } from '@/lib/accounting/close-warnings'
+import {
+  type CloseWarningOptions,
+  closeWarningText,
+  isCloseWarningKey,
+} from '@/lib/accounting/close-warnings'
 import { accErrorMessage, detailVars, isAccErrorKey } from '@/lib/accounting/errors'
 import type { CloseWarningKey, MessageDetail } from '@/lib/accounting/types'
 import { formatCents } from '@/lib/money/format'
@@ -331,7 +335,11 @@ function blockerLabel(key: string, rec: UnknownRecord): string {
   return 'Este mes todavía no se puede cerrar.'
 }
 
-function parseItem(raw: unknown, severity: CloseChecklistSeverity): CloseChecklistItem | null {
+function parseItem(
+  raw: unknown,
+  severity: CloseChecklistSeverity,
+  opts: CloseWarningOptions = {},
+): CloseChecklistItem | null {
   const rec: UnknownRecord = typeof raw === 'string' ? { key: raw } : asRecord(raw)
   const key = str(rec.key ?? rec.code ?? rec.warning)
   if (!key) return null
@@ -343,7 +351,7 @@ function parseItem(raw: unknown, severity: CloseChecklistSeverity): CloseCheckli
   if (label === null) {
     if (severity === 'blocker') label = blockerLabel(key, detail)
     else if (severity === 'info') label = infoLabel(key, detail)
-    else label = isCloseWarningKey(key) ? closeWarningText(key, detail) : null
+    else label = isCloseWarningKey(key) ? closeWarningText(key, detail, opts) : null
   }
   if (label === null) {
     // Un aviso que esta versión no conoce igual se muestra (frena el cierre en la base).
@@ -392,8 +400,17 @@ function parseCloseIva(
  * También acepta la forma anidada de un borrador anterior (`blocks`,
  * `entries: {count, …}`, `numbering: {from, to, provisional}`, `iva`) y una
  * sola lista `items` con `severity`.
+ *
+ * El cierre de mes es de la empresa (no hay uno por sucursal). Con las
+ * sucursales del bar (`opts.branches`), el texto de cada aviso dice lo de cada
+ * una: los cierres del día que faltan (`missing_daily_closes.branches`) y la
+ * sucursal de cada caja y de cada gasto fijo de la lista (`branch_id`).
  */
-export function parseCloseChecklist(raw: unknown, month: string): CloseChecklist {
+export function parseCloseChecklist(
+  raw: unknown,
+  month: string,
+  opts: CloseWarningOptions = {},
+): CloseChecklist {
   const data = asRecord(raw)
   const blockers: CloseChecklistItem[] = []
   const warnings: CloseChecklistItem[] = []
@@ -405,13 +422,13 @@ export function parseCloseChecklist(raw: unknown, month: string): CloseChecklist
     else warnings.push(item)
   }
   for (const item of asRecords(data.items)) {
-    push(parseItem(item, severityOf(item.severity ?? item.level)))
+    push(parseItem(item, severityOf(item.severity ?? item.level), opts))
   }
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
-  for (const item of list(data.blocks)) push(parseItem(item, 'blocker'))
-  for (const item of list(data.blockers)) push(parseItem(item, 'blocker'))
-  for (const item of list(data.warnings)) push(parseItem(item, 'warning'))
-  for (const item of list(data.info)) push(parseItem(item, 'info'))
+  for (const item of list(data.blocks)) push(parseItem(item, 'blocker', opts))
+  for (const item of list(data.blockers)) push(parseItem(item, 'blocker', opts))
+  for (const item of list(data.warnings)) push(parseItem(item, 'warning', opts))
+  for (const item of list(data.info)) push(parseItem(item, 'info', opts))
 
   const first = dayOrNull(data.month) ?? month
   const status = data.status === 'closed' ? 'closed' : 'open'
@@ -463,14 +480,22 @@ export function parseCloseChecklist(raw: unknown, month: string): CloseChecklist
   }
 }
 
-/** Lo que hay que revisar antes de cerrar un mes (F.13): bloqueos, avisos, números e IVA. */
-export async function getCloseChecklist(tenantId: string, month: string): Promise<CloseChecklist> {
+/**
+ * Lo que hay que revisar antes de cerrar un mes (F.13): bloqueos, avisos, números e IVA. Es de la
+ * empresa en cualquier sucursal; con `opts.branches` (las sucursales del bar), los avisos dicen lo de
+ * cada una.
+ */
+export async function getCloseChecklist(
+  tenantId: string,
+  month: string,
+  opts: CloseWarningOptions = {},
+): Promise<CloseChecklist> {
   const first = requireMonth(month)
   const data = await callRpc('acc_report_close_checklist', {
     p_tenant_id: tenantId,
     p_month: first,
   })
-  return parseCloseChecklist(data, first)
+  return parseCloseChecklist(data, first, opts)
 }
 
 // ─── Integridad y verificación (F.14) ────────────────────────────────────────

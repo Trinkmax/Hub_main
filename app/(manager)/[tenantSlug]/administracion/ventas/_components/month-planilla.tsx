@@ -54,12 +54,12 @@ import {
   type TargetOfDay,
 } from '@/lib/accounting/projection'
 import type {
+  BranchCashCounts,
   CashCountTreasury,
-  DailyCashCounts,
   DayEvents,
 } from '@/lib/accounting/queries/projection'
 import { MAX_CENTS } from '@/lib/accounting/schemas'
-import { capitalizeFirst, formatDayMonth, monthName } from '@/lib/dates'
+import { capitalizeFirst, monthName } from '@/lib/dates'
 import { formatCentsShort, NBSP } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import {
@@ -74,6 +74,7 @@ import {
   dayExtra,
   liveTargets,
   longDay,
+  missingClosesHint,
   nextCloseDay,
   type PendingTargets,
   planillaHref,
@@ -82,6 +83,8 @@ import {
   posNote,
   rowAction,
   savedTarget,
+  type VentasBranch,
+  WHOLE_BAR_VENTAS,
 } from '../_lib/planilla'
 import { parseTargetsList } from '../_lib/targets-import'
 import { detailParam, type VentasFocus } from '../_lib/ventas-view'
@@ -108,6 +111,8 @@ const omit = <T,>(record: Readonly<Record<string, T>>, keys: readonly string[]) 
  */
 function useTargetsQueue(
   tenantSlug: string,
+  /** La sucursal de los objetivos (la que se mira). */
+  branchId: string | null,
   onFailure: (items: TargetItem[], message: string) => void,
 ) {
   const queue = useRef(new Map<string, number | null>())
@@ -128,7 +133,7 @@ function useTargetsQueue(
             const batch = [...queue.current].map(([day, targetCents]) => ({ day, targetCents }))
             queue.current.clear()
             try {
-              const result = await saveSalesTargets(tenantSlug, { items: batch })
+              const result = await saveSalesTargets(tenantSlug, { items: batch, branchId })
               if (!result.ok) failure.current(batch, result.message)
             } catch {
               failure.current(batch, ACC_UNREACHABLE.offline)
@@ -139,7 +144,7 @@ function useTargetsQueue(
         }
       })()
     },
-    [tenantSlug],
+    [tenantSlug, branchId],
   )
 }
 
@@ -175,8 +180,11 @@ export type MonthPlanillaProps = {
   states: Readonly<Record<string, MonthDayState>>
   /** Eventos del calendario por día; `null` si quien mira no los puede leer. */
   events: DayEvents | null
-  /** Lo que entró por caja y la lista de cajas: solo para quien carga. */
-  counts: DailyCashCounts
+  /**
+   * Lo que entró por caja (por sucursal) y la lista de cajas: solo para quien carga. Las cajas son las de la
+   * sucursal y las de todo el bar (mirando «Todas», todas: el diálogo pide la sucursal).
+   */
+  counts: BranchCashCounts
   treasuries: readonly CashCountTreasury[]
   /** El mes pasado y sus objetivos, para copiarlos. `null`: quien mira no copia. */
   previous: { month: string; targets: readonly TargetOfDay[] } | null
@@ -187,11 +195,13 @@ export type MonthPlanillaProps = {
   focus: VentasFocus | null
   /** Con qué abre «Ver detalle» (`parseDetail`). */
   initialDetail: boolean
-  /** Desde cuándo se llevan las cuentas, si el mes empezó antes: los cierres arrancan ahí. */
-  closesFrom: string | null
+  /** Desde cuándo se piden cierres, si el mes tiene días que no deben ninguno (`closesStartNote`). */
+  closesNote: string | null
   canWrite: boolean
   /** Lo que el servidor manda aparte: qué medios no tienen la comisión cargada. */
   commissionNote?: ReactNode
+  /** La sucursal que se mira. Mirando «Todas», el objetivo y la nota de cada día son sumas: no se escriben. */
+  branch?: VentasBranch
 }
 
 /**
@@ -219,11 +229,15 @@ export function MonthPlanilla({
   monthParam,
   focus,
   initialDetail,
-  closesFrom,
+  closesNote,
   canWrite,
   commissionNote,
+  branch = WHOLE_BAR_VENTAS,
 }: MonthPlanillaProps) {
   const { tenantSlug } = useAccounting()
+  // Mirando «Todas», el objetivo y la nota de cada día son la suma de las sucursales: se escriben mirando
+  // una (o con «Pegar una lista», que pide la sucursal). «Lo que entró» sí se carga: el diálogo la pide.
+  const editTargets = canWrite && !branch.summed
   const [detail, setDetail] = useState(initialDetail)
   // Lo que se está escribiendo: manda sobre lo guardado hasta salir de la celda.
   const [typed, setTyped] = useState<Readonly<Record<string, number | null>>>({})
@@ -263,7 +277,7 @@ export function MonthPlanilla({
     )
   }, [])
 
-  const enqueue = useTargetsQueue(tenantSlug, (items, message) => {
+  const enqueue = useTargetsQueue(tenantSlug, branch.id, (items, message) => {
     undoOptimistic(items)
     toast.error(message, {
       action: { label: 'Reintentar', onClick: () => save(items) },
@@ -352,7 +366,7 @@ export function MonthPlanilla({
         : [],
     [month, previous],
   )
-  const canCopy = canWrite && copyItems.length > 0
+  const canCopy = editTargets && copyItems.length > 0
   const copyLabel = `Copiar ${fromMonthName}`
   const copy = () => saveBatch(copyItems, `Objetivos de ${fromMonthName} copiados`)
   const overwritten = changedTargets(copyItems, savedOf).filter(
@@ -397,22 +411,35 @@ export function MonthPlanilla({
   const pending = cashPending(cash)
 
   const action = (d: ProjectionDay): ReactNode => {
-    const kind = rowAction(states[d.day], canWrite)
+    const kind = rowAction(states[d.day], canWrite, d.closes > 0)
     if (kind === 'view') {
+      // Mirando «Todas»: tiene el cierre de una sucursal y le falta el de otra (se carga desde la noche).
+      const short =
+        states[d.day] === 'missing' && d.closesDue !== null
+          ? missingClosesHint(d.closesDue - d.closes)
+          : null
       return (
-        <Button
-          asChild
-          size="sm"
-          variant="outline"
-          className={cn('relative h-7 pointer-coarse:h-10', ROW_ACTION)}
-        >
-          {/* Sin prefetch: un mes son 31 renglones y no queremos 31 pedidos al entrar. */}
-          <Link href={planillaHref(link, d.day)} prefetch={false} replace scroll={false}>
-            Ver cierre
-            <span className="sr-only"> del {longDay(d.day)}</span>
-            <LinkPending />
-          </Link>
-        </Button>
+        <>
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className={cn('relative h-7 pointer-coarse:h-10', ROW_ACTION)}
+          >
+            {/* Sin prefetch: un mes son 31 renglones y no queremos 31 pedidos al entrar. */}
+            <Link href={planillaHref(link, d.day)} prefetch={false} replace scroll={false}>
+              Ver cierre
+              <span className="sr-only"> del {longDay(d.day)}</span>
+              <LinkPending />
+            </Link>
+          </Button>
+          {short ? (
+            <small className="mt-0.5 block text-xs font-medium text-warning-text">
+              {short}
+              <span className="sr-only"> el cierre de otra sucursal</span>
+            </small>
+          ) : null}
+        </>
       )
     }
     if (kind === 'load') {
@@ -444,13 +471,19 @@ export function MonthPlanilla({
         formatCentsShort(d.cashCountedCents)
       )
     }
-    const initial = counts[d.day] ?? {}
+    const ofDay: Record<string, Readonly<Record<string, number>>> = {}
+    for (const [branchId, byDay] of Object.entries(counts)) {
+      const loaded = byDay[d.day]
+      if (loaded) ofDay[branchId] = loaded
+    }
     return (
       <CashCountDialog
         day={d.day}
         dayLabel={longDay(d.day)}
-        treasuries={treasuries.filter((t) => t.active || initial[t.id] !== undefined)}
-        initial={initial}
+        treasuries={treasuries}
+        counts={ofDay}
+        branchId={branch.id}
+        summed={branch.summed}
         // Lo que tenía que entrar: la venta real, sin las señas que ya se habían cobrado antes.
         salesCents={d.hasSales ? d.realCents - d.depositCents : null}
         countedCents={d.cashCountedCents}
@@ -516,9 +549,11 @@ export function MonthPlanilla({
             <p className="min-w-0 text-sm text-pretty">
               {name} todavía no tiene objetivos.
               {canWrite
-                ? canCopy
-                  ? ` Copiá los de ${fromMonthName} y ajustá lo que cambie, o escribilos día por día.`
-                  : ' Escribilos día por día o pegá la columna de tu Excel.'
+                ? branch.summed
+                  ? ' Pegá la columna de tu Excel de una sucursal, o elegí una arriba para escribirlos día por día.'
+                  : canCopy
+                    ? ` Copiá los de ${fromMonthName} y ajustá lo que cambie, o escribilos día por día.`
+                    : ' Escribilos día por día o pegá la columna de tu Excel.'
                 : null}
             </p>
             {canCopy ? (
@@ -529,6 +564,7 @@ export function MonthPlanilla({
               <TargetsImportDialog
                 month={month}
                 monthLabel={name}
+                branchId={branch.id}
                 variant="primary"
                 className="pointer-coarse:h-10"
               />
@@ -598,7 +634,7 @@ export function MonthPlanilla({
                     <TypeTag type={types[d.day] ?? 'none'} />
                   </PTd>
                   <PTd align="right">
-                    {canWrite ? (
+                    {editTargets ? (
                       <MoneyCell
                         // Lo escrito tal cual: un cero es «sin objetivo» recién al salir de la celda.
                         value={d.day in typed ? (typed[d.day] ?? null) : d.targetCents}
@@ -681,8 +717,13 @@ export function MonthPlanilla({
                         {dayEvents.length > 0 ? (
                           <span className="block text-pretty">{dayEvents.join(' · ')}</span>
                         ) : null}
-                        {canWrite ? (
-                          <NoteCell day={d.day} dayLabel={longDay(d.day)} note={d.note} />
+                        {editTargets ? (
+                          <NoteCell
+                            day={d.day}
+                            dayLabel={longDay(d.day)}
+                            note={d.note}
+                            branchId={branch.id}
+                          />
                         ) : d.note ? (
                           <span className="block text-pretty">{d.note}</span>
                         ) : null}
@@ -758,7 +799,10 @@ export function MonthPlanilla({
         <PlanillaFoot>
           <span className="min-w-0 text-xs text-muted-foreground text-pretty">
             {DAY_TYPE_LEGEND}
-            {closesFrom ? ` Los cierres arrancan el ${formatDayMonth(closesFrom)}.` : null}
+            {closesNote ? ` ${closesNote}` : null}
+            {branch.summed
+              ? ' Mirando «Todas», el objetivo de cada día es la suma de las sucursales: se escribe mirando una.'
+              : null}
             {posExplained ? (
               <>
                 {' '}
@@ -775,6 +819,7 @@ export function MonthPlanilla({
               <TargetsImportDialog
                 month={month}
                 monthLabel={name}
+                branchId={branch.id}
                 className="pointer-coarse:h-10"
               />
             ) : null}
