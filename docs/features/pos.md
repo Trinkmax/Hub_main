@@ -964,6 +964,24 @@ tele de 42 pulgadas la cocina y las otras dos pantallas más chicas […] deben 
 - **Las pantallas de HUB**: la tele grande es la de Cocina (el encargado, que ve las cuatro), y hay tres
   monitores, uno para Barra, otro para Pizzeros y otro para Plancha.
 
+### El nombre en cocina (28/11/2026)
+
+Nacho, en pleno servicio: «en cocina llegan comandas que dicen CLASICAS nomás y no se especifica qué es, si
+papas clásicas, milanesa clásica… cosas como esta no deben pasar». En la carta un producto se lee dentro de su
+rubro («Clasicas» bajo «Papas, rabas, nuggets y nachos»), pero la comanda de cocina lo muestra suelto: en el
+papel no va el rubro, y en la Plancha conviven «Clasicas» (papas) y «Clasica SIMPLE» (hamburguesa).
+
+- `menu_items.kitchen_name` (migración `20261129000000_menu_items_kitchen_name`): cómo se llama el producto
+  en la cocina. Si está cargado, `pos_kitchen_queue` lo manda como nombre del renglón; la pantalla del pase y
+  las comanderas (que leen esa cola) lo usan sin cambiar nada más, y el programa de las impresoras no hay que
+  volver a bajarlo. La carta, el salón y la cuenta siguen con el nombre de siempre.
+- En HUB se cargaron 32 (por soporte, auditoría `menu.kitchen_name_set`): las papas («Papas clásicas»), las
+  hamburguesas sin «burger» en el nombre («Hamburguesa clásica SIMPLE», «Hamburguesa La provo»), las pizzas
+  y sus mitades («Pizza especial», «1/2 Pizza jamón y queso»), los tostones del brunch («Tostón Mexicana») y
+  lo de Sin TACC que se llamaba igual que lo común («Proteico HUB SIN TACC», «Pizza individual SIN TACC»).
+- Falta: editarlo desde el panel (Carta › Cocina y aclaraciones) y que la reimpresión a mano de una tanda
+  (que sale del detalle de la mesa) también lo use.
+
 ### Qué se ve
 
 - **El pase, sin la barra** (pedido de Nacho del 27/11: «barra es más independiente; lo importante es que

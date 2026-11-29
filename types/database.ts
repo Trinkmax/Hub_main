@@ -6507,6 +6507,7 @@ export type Database = {
           id: string
           image_url: string | null
           kitchen_first: boolean | null
+          kitchen_name: string | null
           name: string
           points_override: number | null
           position: number
@@ -6525,6 +6526,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           kitchen_first?: boolean | null
+          kitchen_name?: string | null
           name: string
           points_override?: number | null
           position?: number
@@ -6543,6 +6545,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           kitchen_first?: boolean | null
+          kitchen_name?: string | null
           name?: string
           points_override?: number | null
           position?: number
