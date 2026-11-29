@@ -13606,7 +13606,12 @@ export type Database = {
         Returns: Json
       }
       pos_kitchen_call: {
-        Args: { p_station_id: string; p_ticket_ids: string[]; p_undo?: boolean }
+        Args: {
+          p_parent_ids?: string[]
+          p_station_id: string
+          p_ticket_ids: string[]
+          p_undo?: boolean
+        }
         Returns: Json
       }
       pos_kitchen_companion_move: {

@@ -260,4 +260,65 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
     const tanda = ticketIn(await queueOf(owner.client))
     expect(tanda.waiting.map((entry) => entry.name)).toEqual(['Pizza'])
   })
+
+  it('si la cocina termina sin avisar, la pizza sale sola y no vuelve a esconderse', async () => {
+    const svc = getServiceClient()
+    const { data: mila } = await svc
+      .from('ticket_items')
+      .select('id')
+      .eq('ticket_id', ticketId)
+      .neq('id', comboItemId)
+      .neq('station_id', pizzeros)
+      .single()
+    if (!mila) throw new Error('sin milanesa')
+    await svc
+      .from('ticket_items')
+      .update({ prep_status: 'ready' })
+      .eq('ticket_id', ticketId)
+      .neq('station_id', pizzeros)
+    let tanda = ticketIn(await queueOf(owner.client))
+    expect(tanda.waiting.filter((entry) => entry.station_id === pizzeros)).toEqual([])
+    expect(tanda.items.some((entry) => entry.name === 'Pizza')).toBe(true)
+
+    // La cocina vuelve la milanesa para atrás: la pizza ya avisada no vuelve a esperar.
+    await svc.from('ticket_items').update({ prep_status: 'preparing' }).eq('id', mila.id)
+    tanda = ticketIn(await queueOf(owner.client))
+    expect(tanda.items.some((entry) => entry.name === 'Pizza')).toBe(true)
+    expect(tanda.waiting.filter((entry) => entry.station_id === pizzeros)).toEqual([])
+  })
+
+  it('el café de un combo que terminó sin pedirlo nace solo', async () => {
+    const svc = getServiceClient()
+    const { data: combo } = await svc
+      .from('ticket_items')
+      .select('menu_item_id')
+      .eq('id', comboItemId)
+      .single()
+    const { data: line, error } = await svc
+      .from('ticket_items')
+      .insert({
+        ticket_id: ticketId,
+        menu_item_id: combo?.menu_item_id,
+        quantity: 1,
+        unit_price_cents: 100,
+        line_total_cents: 100,
+        station_id: (
+          await svc
+            .from('kitchen_stations')
+            .select('id')
+            .eq('tenant_id', tenant.id)
+            .eq('name', 'Cocina')
+            .single()
+        ).data?.id,
+      })
+      .select('id')
+      .single()
+    if (error || !line) throw new Error(`line failed: ${error?.message}`)
+    await svc.from('ticket_items').update({ prep_status: 'ready' }).eq('id', line.id)
+    const { data: parts } = await svc
+      .from('ticket_item_companions')
+      .select('station_id')
+      .eq('ticket_item_id', line.id)
+    expect(parts).toEqual([{ station_id: barra }])
+  })
 })
