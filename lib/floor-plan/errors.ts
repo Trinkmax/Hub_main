@@ -17,6 +17,17 @@ export const PG_ERROR_MESSAGES: Record<string, string> = {
   owner_required: 'No tenés permiso para esta acción.',
 }
 
+/**
+ * Una mesa con la cuenta abierta no sale del plano: seguiría abierta sin verse en el mapa. Pasó el 28/11/2026 en
+ * el Cerro: la 97 y la 102 salieron del plano con gente sentada, las mozas las volvieron a cargar en otras mesas y
+ * la caja avisaba «2 mesas abiertas» en cada cierre. Desactivar, borrar, juntar y las plantillas ya lo frenan en
+ * la base; esto cubre «Sacar del plano».
+ */
+export function openTableRemovalMessage(label: string | null | undefined): string {
+  const name = label?.trim() ? `La mesa ${label.trim()}` : 'Esa mesa'
+  return `${name} tiene una cuenta abierta: cobrala o liberala y después sacala del plano.`
+}
+
 /** Dos sectores de la misma sucursal no pueden llamarse igual. */
 export const SECTOR_NAME_TAKEN = 'Ya existe un sector con ese nombre. Probá con otro.'
 

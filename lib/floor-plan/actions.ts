@@ -14,7 +14,7 @@ import {
   UnauthenticatedError,
 } from '@/lib/tenant'
 import { canUseFloorPlan } from './access'
-import { mapPgError } from './errors'
+import { mapPgError, openTableRemovalMessage } from './errors'
 import { clampToArea, ELEMENT_DEFAULTS, GRID, TABLE_PRESETS } from './grid'
 import { suggestNextLabel } from './numbering'
 import type {
@@ -866,6 +866,9 @@ export async function placeTableAction(
   return { ok: true, data: { id: data.id } }
 }
 
+/** No se pudo leer si la mesa está ocupada: no se saca a ciegas. */
+const CHECK_FAILED = 'No pudimos comprobar si la mesa tiene una cuenta abierta. Probá de nuevo.'
+
 export async function removeFromPlanAction(
   slug: string,
   elementId: string,
@@ -877,6 +880,42 @@ export async function removeFromPlanAction(
   if (!parsed.success) return { ok: false, message: 'Id inválido.' }
 
   const supabase = await createClient()
+
+  // Una mesa con la cuenta abierta no sale del plano (ver `openTableRemovalMessage`).
+  const { data: element, error: readError } = await supabase
+    .from('floor_plan_elements')
+    .select('physical_table_id')
+    .eq('id', parsed.data.id)
+    .eq('tenant_id', access.tenant.id)
+    .eq('kind', 'table')
+    .maybeSingle()
+  if (readError) {
+    console.error('[floor-plan.removeFromPlan] read element', readError.message)
+    return { ok: false, message: CHECK_FAILED }
+  }
+  const tableId = element?.physical_table_id ?? null
+  if (tableId) {
+    const { count, error: openError } = await supabase
+      .from('table_sessions')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', access.tenant.id)
+      .eq('physical_table_id', tableId)
+      .eq('status', 'open')
+    if (openError) {
+      console.error('[floor-plan.removeFromPlan] open sessions', openError.message)
+      return { ok: false, message: CHECK_FAILED }
+    }
+    if ((count ?? 0) > 0) {
+      const { data: table } = await supabase
+        .from('physical_tables')
+        .select('label')
+        .eq('id', tableId)
+        .eq('tenant_id', access.tenant.id)
+        .maybeSingle()
+      return { ok: false, message: openTableRemovalMessage(table?.label ?? null) }
+    }
+  }
+
   // Borra solo el elemento visual; la mesa sigue activa y vuelve a la bandeja.
   const { error } = await supabase
     .from('floor_plan_elements')
