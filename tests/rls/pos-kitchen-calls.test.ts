@@ -78,7 +78,13 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
     const { data: stations, error: stationsError } = await svc
       .from('kitchen_stations')
       .insert([
-        { tenant_id: tenant.id, name: 'Cocina', kind: 'food', position: 0 },
+        {
+          tenant_id: tenant.id,
+          name: 'Cocina',
+          kind: 'food',
+          position: 0,
+          waits_for_kitchen: false,
+        },
         {
           tenant_id: tenant.id,
           name: 'Pizzeros',
@@ -86,7 +92,13 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
           position: 1,
           waits_for_kitchen: true,
         },
-        { tenant_id: tenant.id, name: 'Barra', kind: 'drink', position: 2 },
+        {
+          tenant_id: tenant.id,
+          name: 'Barra',
+          kind: 'drink',
+          position: 2,
+          waits_for_kitchen: false,
+        },
       ])
       .select('id, name')
     if (stationsError || !stations) throw new Error(`stations failed: ${stationsError?.message}`)
