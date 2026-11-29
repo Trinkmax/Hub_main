@@ -1144,7 +1144,7 @@ body:has(.kds) {
 }
 .kds-chip.is-expecting span {
   display: inline-block;
-  max-width: calc(var(--ps) * 280);
+  max-width: 18em;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: bottom;

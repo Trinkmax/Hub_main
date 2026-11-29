@@ -181,6 +181,23 @@ describe('Enter: el aviso es un paso antes de «Listo»', () => {
     expect(despues && nextStep(despues)).toEqual({ kind: 'move', to: 'ready' })
   })
 
+  it('con pizza y café, primero la pizza (tarda más) y el café último, justo antes de «Listo»', () => {
+    const mesa = mesaConCombo({
+      items: [
+        item({ id: 'combo', name: 'Infusión + Chocotorta', quantity: 2, prep_status: 'preparing' }),
+      ],
+    })
+    mesa.waiting?.push(
+      item({ id: 'pizza', name: 'Pizza muzzarella', station_id: PIZZEROS, category: 'Pizza' }),
+    )
+    // La barra va antes que la pizzería en la lista de estaciones: igual, el café queda último.
+    const q = queue([mesa])
+    q.stations = [...q.stations].sort((a) => (a.id === BARRA ? -1 : 0))
+    const [card] = buildTableCards(q, [COCINA])
+    expect(card?.calls.map((call) => call.label)).toEqual(['Preparar pizza', CALL_COFFEE])
+    expect(card && nextStep(card)).toMatchObject({ call: { label: 'Preparar pizza' } })
+  })
+
   it('una comanda que salió sin avisar todavía puede dar su aviso; sin avisos, lo listo ya no avanza', () => {
     const lista = mesaConPizza({
       items: [item({ id: 'mila', prep_status: 'ready', ready_at: ago(1) })],

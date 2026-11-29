@@ -416,8 +416,16 @@ export function PassPane({
       </ol>
       {wall.length === 0 ? (
         <p className="kds-pane-empty">
-          {done.length > 0 ? 'Todo salió.' : 'Sin comandas.'}
-          <small>Lo que entre aparece acá.</small>
+          {expecting.length > 0
+            ? 'Nada para empezar todavía.'
+            : done.length > 0
+              ? 'Todo salió.'
+              : 'Sin comandas.'}
+          <small>
+            {expecting.length > 0
+              ? `${expecting.length === 1 ? 'Una mesa espera' : `${expecting.length} mesas esperan`} el aviso de cocina: abajo, en «Espera a cocina».`
+              : 'Lo que entre aparece acá.'}
+          </small>
         </p>
       ) : null}
 

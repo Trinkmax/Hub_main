@@ -521,6 +521,9 @@ function pendingCalls(
     }
   }
   const order = (id: string) => stations.get(id)?.index ?? 9999
+  // El café va último: se pide «cuando falten x minutos» (Nacho), justo antes de «Listo». La pizza tarda más
+  // y se avisa antes.
+  const coffeeLast = (call: CardCall) => Number(call.label === CALL_COFFEE)
   return [...byStation.entries()]
     .map(([stationId, group]) => {
       const station = stations.get(stationId)
@@ -535,7 +538,7 @@ function pendingCalls(
         ticketIds: group.ticketIds,
       }
     })
-    .sort((a, b) => order(a.stationId) - order(b.stationId))
+    .sort((a, b) => coffeeLast(a) - coffeeLast(b) || order(a.stationId) - order(b.stationId))
 }
 
 /**
