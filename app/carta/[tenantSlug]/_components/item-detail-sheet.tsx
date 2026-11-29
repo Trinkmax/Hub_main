@@ -35,6 +35,7 @@ function HeroMedia({ item }: { item: MenuItem }): React.JSX.Element {
         name={item.name}
         sizes="(max-width: 672px) 100vw, 672px"
         priority
+        preview
       />
     )
   }

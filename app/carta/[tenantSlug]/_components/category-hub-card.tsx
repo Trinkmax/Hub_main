@@ -49,14 +49,20 @@ export function CategoryHubCard({
     >
       <div className="absolute inset-0">
         {imageUrl ? (
-          <StorageImage
-            src={imageUrl}
-            sizes="(max-width: 672px) 50vw, 320px"
-            priority={priority}
-            className="transition-transform duration-[var(--duration-slow)] group-hover:scale-105"
-          >
-            <CategoryMonogram name={name} />
-          </StorageImage>
+          <>
+            {/* Mientras baja la foto, el monograma: la tarjeta nunca queda vacía. */}
+            <div aria-hidden className="absolute inset-0">
+              <CategoryMonogram name={name} />
+            </div>
+            <StorageImage
+              src={imageUrl}
+              sizes="(max-width: 672px) 50vw, 320px"
+              priority={priority}
+              className="transition-transform duration-[var(--duration-slow)] group-hover:scale-105"
+            >
+              <CategoryMonogram name={name} />
+            </StorageImage>
+          </>
         ) : (
           <CategoryMonogram name={name} />
         )}

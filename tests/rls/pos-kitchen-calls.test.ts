@@ -49,19 +49,22 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
   beforeAll(async () => {
     owner = await createUserClient({ email: uniqueEmail('paseA') })
     other = await createUserClient({ email: uniqueEmail('paseB') })
-    tenant = await createTenant({
-      name: 'Pase A',
-      slug: uniqueSlug('pase-a'),
-      ownerId: owner.userId,
-    })
-    await createTenant({ name: 'Pase B', slug: uniqueSlug('pase-b'), ownerId: other.userId })
     const svc = getServiceClient()
-
-    const flag = await svc
+    // El punto de venta prendido va en el INSERT: el UPDATE de `feature_flags` lo bloquea el guard (solo un
+    // superadmin de plataforma lo cambia).
+    const slug = uniqueSlug('pase-a')
+    const { data: created, error: tenantError } = await svc
       .from('tenants')
-      .update({ feature_flags: { pos: true } })
-      .eq('id', tenant.id)
-    if (flag.error) throw new Error(`flag failed: ${flag.error.message}`)
+      .insert({ name: 'Pase A', slug, feature_flags: { pos: true } })
+      .select('id')
+      .single()
+    if (tenantError || !created) throw new Error(`tenant failed: ${tenantError?.message}`)
+    tenant = { id: created.id, slug }
+    const member = await svc
+      .from('memberships')
+      .insert({ tenant_id: tenant.id, user_id: owner.userId, role: 'owner' })
+    if (member.error) throw new Error(`membership failed: ${member.error.message}`)
+    await createTenant({ name: 'Pase B', slug: uniqueSlug('pase-b'), ownerId: other.userId })
     const { data: branch } = await svc
       .from('branches')
       .select('id')

@@ -3,6 +3,7 @@
 import { UtensilsCrossed } from 'lucide-react'
 import { StorageImage } from '@/components/media/storage-image'
 import type { ItemTag } from '@/lib/item-tags/queries'
+import { isStorageUrl, thumbUrlFor } from '@/lib/menu/media-urls'
 import { cn } from '@/lib/utils'
 import { monogram, pickContrastText } from './format'
 
@@ -23,6 +24,10 @@ function ItemMonogram({ name }: { name: string }): React.JSX.Element {
  * Imagen del ítem servida directo de Storage (variantes pregeneradas vía
  * StorageImage — el optimizer de Vercel está agotado). Si no hay `src` o la
  * carga falla dos veces, cae al monograma.
+ *
+ * Mientras la foto baja (StorageImage la muestra recién al terminar) no queda un hueco: debajo va el monograma
+ * y, en la ficha (`preview`), la miniatura que ya bajó la lista, difuminada. Nacho, 28/11, desde el celular en el
+ * local: la ficha del Lomito Explosivo se veía en blanco hasta que terminaba de bajar la foto grande.
  */
 export function ItemImage({
   src,
@@ -30,18 +35,37 @@ export function ItemImage({
   className,
   sizes,
   priority = false,
+  preview = false,
 }: {
   src: string | null
   name: string
   className?: string
   sizes: string
   priority?: boolean
+  /** Debajo, la miniatura difuminada (ya está en caché si se abrió desde la lista): la foto grande aparece encima. */
+  preview?: boolean
 }): React.JSX.Element {
   if (src) {
+    const thumb = preview && isStorageUrl(src) ? thumbUrlFor(src) : null
     return (
-      <StorageImage src={src} sizes={sizes} className={className} priority={priority}>
-        <ItemMonogram name={name} />
-      </StorageImage>
+      <>
+        <div aria-hidden className="absolute inset-0">
+          <ItemMonogram name={name} />
+        </div>
+        {thumb && thumb !== src ? (
+          // biome-ignore lint/performance/noImgElement: la miniatura de Storage, sin el optimizer de Vercel (agotado)
+          <img
+            src={thumb}
+            alt=""
+            aria-hidden
+            decoding="async"
+            className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl"
+          />
+        ) : null}
+        <StorageImage src={src} sizes={sizes} className={className} priority={priority}>
+          <ItemMonogram name={name} />
+        </StorageImage>
+      </>
     )
   }
   return <ItemMonogram name={name} />
