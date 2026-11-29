@@ -70,7 +70,8 @@ nunca se suma entre sucursales (no comparten sillas); en una sucursal sin planta
 | Administración: compras y pagos, gastos fijos, cajas, comprobantes («Cambiar de sucursal») | sí, un solo libro (migración `20261123160922_acc_sucursales`; ver docs/features/administracion-simple.md › Por sucursal) | 3a, en main |
 | Administración: cierre del día, ventas, Proyección y objetivos, Resumen | sí, un solo libro | 3b |
 | Administración: sueldos, accesos | sí (los lleva la sesión de las revisiones del 22/11) | — |
-| Carta, club, Mensajería, páginas, tareas, configuración | del bar | — |
+| Carta: qué se vende en cada sucursal y su precio propio (Carta y Precios siguen al selector) | sí; nombre, foto, orden y precio de la carta son del bar (ver `carta-por-sucursal.md` › En el panel) | 29/11 |
+| Club, Mensajería, páginas, tareas, configuración, «Cocina y aclaraciones» | del bar | — |
 
 ## Base de datos
 

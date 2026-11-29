@@ -20,6 +20,8 @@ import {
   Pencil,
   Play,
   Plus,
+  Power,
+  PowerOff,
   Sparkles,
   Tag,
   Trash2,
@@ -69,6 +71,13 @@ import {
   updateMenuItem,
 } from '@/lib/menu/actions'
 import type { MenuCategory, MenuItem } from '@/lib/menu/queries'
+import {
+  ItemBranchSwitch,
+  ItemWhereSold,
+  useBranchPrice,
+  useCartaBranch,
+  useSoldHere,
+} from './branch-carta'
 import { CategoryTreePicker } from './category-tree-picker'
 import { ItemEditDialog } from './item-edit-dialog'
 import { NewItemForm } from './new-item-form'
@@ -95,6 +104,9 @@ export function CategoryRow({
   hideAddButton?: boolean
 }) {
   const [items, setItems] = useState(initialItems)
+  // Con varias sucursales y una elegida arriba: lo elegido se puede prender o apagar ahí, de una.
+  const cartaBranch = useCartaBranch()
+  const branchHere = cartaBranch?.ready ? cartaBranch.current : null
   const [, startTransition] = useTransition()
   const [bulkPending, startBulk] = useTransition()
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null)
@@ -485,6 +497,46 @@ export function CategoryRow({
               <Tag className="size-3.5" />
               Etiquetar
             </Button>
+            {cartaBranch && branchHere ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  data-testid="seleccion-vender-aca"
+                  onClick={() => {
+                    void cartaBranch.setSold({
+                      branchId: branchHere.id,
+                      itemIds: selectedList.map((i) => i.id),
+                      available: true,
+                      what: { group: category.name },
+                    })
+                    exitSelection()
+                  }}
+                >
+                  <Power className="size-3.5" />
+                  Vender en {branchHere.name}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  data-testid="seleccion-no-vender-aca"
+                  onClick={() => {
+                    void cartaBranch.setSold({
+                      branchId: branchHere.id,
+                      itemIds: selectedList.map((i) => i.id),
+                      available: false,
+                      what: { group: category.name },
+                    })
+                    exitSelection()
+                  }}
+                >
+                  <PowerOff className="size-3.5" />
+                  No vender en {branchHere.name}
+                </Button>
+              </>
+            ) : null}
             <Button size="sm" variant="ghost" onClick={exitSelection}>
               Cancelar
             </Button>
@@ -746,19 +798,30 @@ function SortableItemCard({
     opacity: isDragging ? 0.5 : 1,
   }
 
+  // Mirando una sucursal: si ahí no se vende, la tarjeta se atenúa; el precio es el que se cobra ahí.
+  const soldHere = useSoldHere(item.id)
+  const price = useBranchPrice(item.id, item.price_cents)
+
   // Mostramos hasta 3 tags inline en la card. El resto va detrás de "+N".
   const visibleTags = item.tags.slice(0, 3)
   const hiddenCount = item.tags.length - visibleTags.length
 
-  const cardClass = `card-hairline group relative flex flex-col gap-3 rounded-xl border bg-card p-3 transition-colors ${
+  // Lo que no se vende en la sucursal que se mira queda como un lugar vacío: borde punteado y sin fondo.
+  const cardClass = `card-hairline group relative flex flex-col gap-3 rounded-xl border p-3 transition-colors ${
+    soldHere ? 'bg-card' : 'border-dashed bg-transparent'
+  } ${
     selected
       ? 'border-primary ring-2 ring-primary/60'
-      : 'border-border/70 hover:border-foreground/20'
+      : soldHere
+        ? 'border-border/70 hover:border-foreground/20'
+        : 'border-border hover:border-foreground/30'
   }`
 
   // Bloques compartidos entre modo normal y modo selección.
   const media = (
-    <div className="relative size-16 shrink-0 overflow-hidden rounded-lg bg-secondary/60">
+    <div
+      className={`relative size-16 shrink-0 overflow-hidden rounded-lg bg-secondary/60 transition-[opacity,filter] ${soldHere ? '' : 'opacity-45 grayscale'}`}
+    >
       {item.image_url ? (
         <Image src={item.image_url} alt="" fill sizes="64px" className="object-cover" />
       ) : (
@@ -781,12 +844,22 @@ function SortableItemCard({
   const details = (
     <div className="min-w-0 flex-1">
       <h4
-        className={`truncate text-sm font-medium ${!item.active ? 'text-muted-foreground line-through' : ''}`}
+        className={`truncate text-sm font-medium ${!item.active ? 'text-muted-foreground line-through' : !soldHere ? 'text-muted-foreground' : ''}`}
       >
         {item.name}
       </h4>
-      <p className="mt-0.5 font-serif text-base font-semibold tabular-nums tracking-tight">
-        {fmtARS(item.price_cents)}
+      <p
+        className={`mt-0.5 flex flex-wrap items-baseline gap-x-1.5 font-serif text-base font-semibold tabular-nums tracking-tight ${soldHere ? '' : 'text-muted-foreground'}`}
+      >
+        {fmtARS(price.cents)}
+        {price.own ? (
+          <span
+            className="font-sans text-[10px] font-medium tracking-normal text-muted-foreground"
+            title={`Precio propio de ${price.branchName ?? 'la sucursal'}. En la carta: ${fmtARS(item.price_cents)}`}
+          >
+            propio · carta {fmtARS(item.price_cents)}
+          </span>
+        ) : null}
       </p>
       {item.description ? (
         <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
@@ -827,6 +900,8 @@ function SortableItemCard({
           +{hiddenCount}
         </Badge>
       ) : null}
+      {/* Mirando «Todas»: si no va en todas las sucursales, dónde sí. */}
+      <ItemWhereSold itemId={item.id} />
     </>
   )
 
@@ -925,6 +1000,9 @@ function SortableItemCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      {/* Mirando una sucursal: si se vende ahí. Lo demás de la tarjeta es de todo el bar. */}
+      <ItemBranchSwitch itemId={item.id} itemName={item.name} />
     </article>
   )
 }

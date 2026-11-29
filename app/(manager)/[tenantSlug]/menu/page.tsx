@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation'
+import { getBranchScope } from '@/lib/branches/scope'
 import { listItemTags } from '@/lib/item-tags/queries'
-import { listMenu } from '@/lib/menu/queries'
+import { listMenu, listMenuBranchSales } from '@/lib/menu/queries'
 import { getMenuRevisionStatus } from '@/lib/menu/revision'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import {
@@ -44,11 +45,16 @@ export default async function MenuPage({
     throw error
   }
   const tenantId = access.tenant.id
+  // Con varias sucursales, la carta se mira por sucursal con el selector de arriba: qué se vende en cada una
+  // (docs/features/carta-por-sucursal.md › En el panel). Con una sola, la carta es una y no se lee nada más.
+  const multiBranch = access.branches.length > 1
 
-  const [menu, tags, cartaStatus] = await Promise.all([
+  const [menu, tags, cartaStatus, scope, branchSales] = await Promise.all([
     listMenu({ tenantId }),
     listItemTags(tenantId),
     getMenuRevisionStatus(tenantId),
+    getBranchScope(tenantSlug),
+    multiBranch ? listMenuBranchSales(tenantId) : Promise.resolve([]),
   ])
 
   return (
@@ -66,6 +72,15 @@ export default async function MenuPage({
       // `access.isPlatformAdmin` ya viene sin el superadmin cuando mira el panel con otro rol.
       showPrices={isFeatureEnabled(access.tenant, 'pos') || access.isPlatformAdmin}
       cartaStatus={cartaStatus}
+      branch={
+        scope.multi
+          ? {
+              branches: scope.branches,
+              currentId: scope.isAll ? null : (scope.current?.id ?? null),
+              rows: branchSales,
+            }
+          : null
+      }
     />
   )
 }

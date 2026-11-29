@@ -323,6 +323,12 @@ export async function deleteCategory(slug: string, id: string): Promise<MenuActi
   }
 }
 
+/**
+ * Las sucursales donde un producto nuevo NO se vende (el formulario manda una `unsold_branch_id` por cada una que se
+ * destildó). Vacío = se vende en todas, como siempre.
+ */
+const unsoldBranchesSchema = z.array(z.guid()).max(50)
+
 export async function createMenuItem(
   slug: string,
   _prev: MenuActionState,
@@ -330,6 +336,12 @@ export async function createMenuItem(
 ): Promise<MenuActionState> {
   const tenant = await authorizeOwner(slug)
   if (!tenant) return { ok: false, message: 'No tenés permiso.' }
+  const unsold = unsoldBranchesSchema.safeParse(
+    formData
+      .getAll('unsold_branch_id')
+      .filter((value) => typeof value === 'string' && value !== ''),
+  )
+  if (!unsold.success) return { ok: false, message: 'No pudimos leer las sucursales elegidas.' }
 
   const parsed = createMenuItemSchema.safeParse({
     category_id: formData.get('category_id'),
@@ -399,6 +411,21 @@ export async function createMenuItem(
     }
   }
 
+  // Dónde no se vende: una fila «no se vende» por sucursal destildada (la misma de Carta → Precios y del punto de
+  // venta). El producto ya quedó creado: si esto falla, se dice y se apaga desde la carta de esa sucursal.
+  const unsoldIds = [...new Set(unsold.data)]
+  let branchesWarning: string | null = null
+  if (unsoldIds.length > 0) {
+    // Ya pasó por `authorizeOwner`: el acceso está en la caché de este pedido (no vuelve a la base).
+    const { user } = await requireTenantAccess(slug)
+    branchesWarning = await markUnsoldInBranches(supabase, {
+      tenantId: tenant.id,
+      userId: user.id,
+      itemId: created.id,
+      branchIds: unsoldIds,
+    })
+  }
+
   await logAudit({
     tenantId: tenant.id,
     userId: null,
@@ -410,14 +437,60 @@ export async function createMenuItem(
       price_cents: parsed.data.price_cents,
       featured: parsed.data.featured,
       tag_ids: parsed.data.tag_ids,
+      ...(unsoldIds.length > 0 ? { unsold_branch_ids: unsoldIds } : {}),
     },
   })
 
   revalidatePath(`/${slug}/menu`)
-  if (tagsWarning) {
-    return { ok: true, message: `Ítem creado, pero: ${tagsWarning}` }
+  revalidatePath(`/${slug}/menu/precios`)
+  const warnings = [tagsWarning, branchesWarning].filter((w): w is string => w !== null)
+  if (warnings.length > 0) {
+    return { ok: true, message: `Ítem creado, pero: ${warnings.join(' ')}` }
   }
   return { ok: true, message: 'Ítem creado.' }
+}
+
+/**
+ * Deja un producto recién creado sin vender en esas sucursales. Devuelve el aviso si algo no se pudo (o `null`).
+ * Solo sucursales de este bar: una que no es suya no se escribe.
+ */
+async function markUnsoldInBranches(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  {
+    tenantId,
+    userId,
+    itemId,
+    branchIds,
+  }: { tenantId: string; userId: string; itemId: string; branchIds: string[] },
+): Promise<string | null> {
+  const failed =
+    'no pudimos dejarlo sin vender en las sucursales que destildaste. Apagalo desde la carta de cada una.'
+  const { data: branches, error: readError } = await supabase
+    .from('branches')
+    .select('id')
+    .eq('tenant_id', tenantId)
+    .in('id', branchIds)
+  if (readError) {
+    console.error('[menu.createMenuItem] branches', readError.code, readError.message)
+    return failed
+  }
+  const own = (branches ?? []).map((row) => row.id)
+  if (own.length === 0) return null
+  const { error } = await supabase.from('menu_item_branches').upsert(
+    own.map((branchId) => ({
+      branch_id: branchId,
+      menu_item_id: itemId,
+      tenant_id: tenantId,
+      available: false,
+      updated_by: userId,
+    })),
+    { onConflict: 'branch_id,menu_item_id' },
+  )
+  if (error) {
+    console.error('[menu.createMenuItem] menu_item_branches', error.code, error.message)
+    return failed
+  }
+  return null
 }
 
 export async function updateMenuItem(
