@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { formatCentsShort } from '@/lib/money/format'
+import { type BrandSize, brandRows } from '@/lib/pos/order/brand'
 import {
   buildBrowseTree,
   categoryLabel,
@@ -344,17 +345,30 @@ export function ProductPicker({
                           <h3 className="cmd-h is-sub">{section.heading}</h3>
                         ) : null}
                         <ul className="cmd-rows">
-                          {section.items.map((item) => (
-                            <ProductRow
-                              key={item.id}
-                              item={item}
-                              quantity={quantities.get(item.id) ?? 0}
-                              path={null}
-                              enter={false}
-                              offHours={offHours.has(item.id)}
-                              {...actions}
-                            />
-                          ))}
+                          {/* Marca y medida (28/11/2026): las bebidas de una marca, en un renglón. */}
+                          {brandRows(section.items).map((row) =>
+                            row.kind === 'item' ? (
+                              <ProductRow
+                                key={row.item.id}
+                                item={row.item}
+                                quantity={quantities.get(row.item.id) ?? 0}
+                                path={null}
+                                enter={false}
+                                offHours={offHours.has(row.item.id)}
+                                {...actions}
+                              />
+                            ) : (
+                              <BrandRow
+                                key={`brand:${row.key}`}
+                                brand={row.brand}
+                                sizes={row.sizes}
+                                quantities={quantities}
+                                offHours={offHours}
+                                onAdd={actions.onAdd}
+                                onMenu={actions.onMenu}
+                              />
+                            ),
+                          )}
                         </ul>
                       </section>
                     ))
@@ -515,6 +529,92 @@ function ProductRow({
         </button>
       )}
     </li>
+  )
+}
+
+/**
+ * Una marca con sus medidas: «Fanta» y un botón por medida con su precio. Un toque carga esa medida;
+ * mantenerlo apretado la marca agotada. Cuántas van se ve en el botón (para sacar una, en el pedido de abajo).
+ */
+function BrandRow({
+  brand,
+  sizes,
+  quantities,
+  offHours,
+  onAdd,
+  onMenu,
+}: {
+  brand: string
+  sizes: BrandSize<MenuItem>[]
+  quantities: ReadonlyMap<string, number>
+  offHours: ReadonlySet<string>
+  onAdd: (item: MenuItem) => void
+  onMenu: (item: MenuItem) => void
+}) {
+  const total = sizes.reduce((sum, { item }) => sum + (quantities.get(item.id) ?? 0), 0)
+  return (
+    <li className={cn('cmd-brand', total > 0 && 'has-qty')} data-testid={`brand-${brand}`}>
+      <span className="cmd-brand-name">{brand}</span>
+      <span className="cmd-sizes">
+        {sizes.map(({ item, size }) => (
+          <SizeButton
+            key={item.id}
+            item={item}
+            size={size}
+            quantity={quantities.get(item.id) ?? 0}
+            offHours={offHours.has(item.id)}
+            onAdd={onAdd}
+            onMenu={onMenu}
+          />
+        ))}
+      </span>
+    </li>
+  )
+}
+
+function SizeButton({
+  item,
+  size,
+  quantity,
+  offHours,
+  onAdd,
+  onMenu,
+}: {
+  item: MenuItem
+  size: string
+  quantity: number
+  offHours: boolean
+  onAdd: (item: MenuItem) => void
+  onMenu: (item: MenuItem) => void
+}) {
+  const press = useLongPress(() => onMenu(item))
+  const tap = () => {
+    if (press.consume()) return
+    if (item.sold_out) onMenu(item)
+    else onAdd(item)
+  }
+  return (
+    <button
+      type="button"
+      className={cn(
+        'cmd-size',
+        quantity > 0 && 'has-qty',
+        item.sold_out && 'is-out',
+        offHours && !item.sold_out && 'is-off',
+      )}
+      onClick={tap}
+      {...press.handlers}
+      aria-label={`${item.name}${item.sold_out ? ', agotado' : `, ${formatCentsShort(item.price_cents)}`}${quantity > 0 ? `, ${quantity} en el pedido` : ''}`}
+      data-testid={`size-${item.id}`}
+    >
+      <b>{size}</b>
+      <small>{item.sold_out ? 'Agotado' : formatCentsShort(item.price_cents)}</small>
+      {quantity > 0 ? (
+        <span className="cmd-badge cmd-bump" key={quantity} aria-hidden>
+          {quantity}
+        </span>
+      ) : null}
+    </button>
   )
 }
 

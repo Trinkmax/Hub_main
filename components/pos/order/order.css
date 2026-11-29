@@ -2160,3 +2160,110 @@ button.cmd-line:active {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* ── Marca y medida (28/11/2026): una marca por renglón, un botón por medida ── */
+.cmd-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.75rem;
+  padding: 0.45rem 0.75rem 0.45rem 0.9rem;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.cmd-prod + .cmd-brand,
+.cmd-brand + .cmd-brand,
+.cmd-brand + .cmd-prod {
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--pos-rule) 65%, transparent);
+}
+.cmd-brand.has-qty {
+  background: color-mix(in oklch, var(--pos-ink) 6%, var(--pos-paper));
+}
+.cmd-brand-name {
+  min-width: 0;
+  flex: 1;
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.cmd-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  max-width: 72%;
+}
+.cmd-size {
+  position: relative;
+  display: grid;
+  min-width: 5.5rem;
+  min-height: 3rem;
+  align-content: center;
+  justify-items: center;
+  gap: 0.1rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 0.8rem;
+  background: var(--pos-paper);
+  box-shadow: inset 0 0 0 1.5px var(--pos-rule);
+  color: var(--pos-ink);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 120ms var(--pos-ease),
+    background-color 120ms var(--pos-ease);
+}
+.cmd-size b {
+  font-size: 0.95rem;
+  font-weight: 800;
+  font-stretch: 86%;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.cmd-size small {
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--pos-ink-soft);
+}
+.cmd-size:active {
+  transform: scale(0.96);
+}
+.cmd-size.has-qty {
+  background: var(--pos-ink);
+  box-shadow: none;
+  color: var(--pos-paper);
+}
+.cmd-size.has-qty small {
+  color: color-mix(in oklab, var(--pos-paper) 80%, transparent);
+}
+.cmd-size .cmd-badge {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.4rem;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  background: var(--pos-st-ready);
+  color: var(--pos-on-light);
+  font-size: 0.86rem;
+}
+.cmd-size.is-out {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--pos-rule) 60%, transparent);
+}
+.cmd-size.is-out b {
+  color: var(--cmd-faint);
+  text-decoration: line-through;
+}
+.cmd-size.is-out small {
+  color: var(--cmd-late-ink);
+  font-weight: 800;
+}
+.cmd-size.is-off:not(.has-qty) b {
+  color: var(--cmd-faint);
+}
+.cmd-size:focus-visible {
+  outline: 3px solid var(--pos-st-bill);
+  outline-offset: 2px;
+}
