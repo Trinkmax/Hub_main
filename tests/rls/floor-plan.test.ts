@@ -184,12 +184,26 @@ describeIfRls('RLS — floor plan editor', () => {
 
   // ── (b) owner_required en los RPC fp_* ─────────────────────────────────
 
-  it('cashier no puede llamar fp_create_table (owner_required)', async () => {
-    const { error } = await cashierA.client.rpc('fp_create_table', {
+  // Desde el 28/11/2026 la caja también edita el plano (migración plano_editable_caja): el mozo no.
+  it('la caja sí puede llamar fp_create_table (edita el plano desde el salón)', async () => {
+    const { data, error } = await cashierA.client.rpc('fp_create_table', {
       p_area_id: areaA1.id,
       p_label: '50',
       p_shape: 'rect',
       p_x: 200,
+      p_y: 200,
+      p_capacity: 4,
+    })
+    expect(error).toBeNull()
+    expect((data as { table_id: string } | null)?.table_id).toBeTruthy()
+  })
+
+  it('waiter no puede llamar fp_create_table (owner_required)', async () => {
+    const { error } = await waiterA.client.rpc('fp_create_table', {
+      p_area_id: areaA1.id,
+      p_label: '51',
+      p_shape: 'rect',
+      p_x: 260,
       p_y: 200,
       p_capacity: 4,
     })

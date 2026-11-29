@@ -62,14 +62,18 @@ describeIfRls('RLS — physical_tables', () => {
     expect(data?.qr_token).toMatch(/^[A-Za-z0-9]{16}$/)
   })
 
-  it('cashier and waiter can SELECT but not INSERT', async () => {
+  // Desde el 28/11/2026 la caja también edita el plano (migración plano_editable_caja); el mozo solo mira.
+  it('cashier can SELECT and INSERT; waiter can SELECT but not INSERT', async () => {
     const { data: cashierRead } = await cashierA.client.from('physical_tables').select('id, label')
     expect(cashierRead?.length).toBeGreaterThan(0)
 
     const { error: cashierInsert } = await cashierA.client
       .from('physical_tables')
-      .insert({ tenant_id: tenantA.id, label: 'Mesa Forbidden' })
-    expect(cashierInsert).not.toBeNull()
+      .insert({ tenant_id: tenantA.id, label: 'Mesa de la caja' })
+    expect(cashierInsert).toBeNull()
+
+    const { data: waiterRead } = await waiterA.client.from('physical_tables').select('id, label')
+    expect(waiterRead?.length).toBeGreaterThan(0)
 
     const { error: waiterInsert } = await waiterA.client
       .from('physical_tables')
