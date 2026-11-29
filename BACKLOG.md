@@ -2031,3 +2031,14 @@ Detalle en `docs/features/impresoras-wifi.md`.
   cerveza), el café que se pide después sale en la pantalla pero no en el papel.
 - «Nombre en cocina» (`menu_items.kitchen_name`): editarlo desde el panel, y que la reimpresión a mano de una
   tanda (sale del detalle de la mesa) también lo use.
+- Comandera de un solo tique por tanda (todas las estaciones juntas, como la del navegador por defecto): la pizza
+  avisada después no se imprime (la clave de la tanda ya está impresa). Recordar qué renglones se imprimieron por
+  clave e imprimir un «agregado» con lo nuevo.
+- Deshacer un aviso no recupera el papel: la comandera imprime al segundo y «−» da siete. Esperar el plazo de
+  deshacer antes de imprimir lo avisado, o imprimir «ANULADO».
+- «En vivo» (Resumen) mide la pizzería desde `fired_at`: con «Preparar pizza» la espera a propósito cuenta como
+  pizzería lenta. Contar desde `called_at` (leerlo en `lib/pos/today/queries.ts`).
+- `pos_kitchen_move` no sabe mover el café de un combo: una pantalla con el código viejo no puede marcarlo. Hoy
+  se resuelve recargando las pantallas antes de prenderlo; hacerlo tolerante si vuelve a pasar.
+- `menu_items` tiene ahora dos relaciones con `kitchen_stations` (`station_id` y `kitchen_companion_station_id`):
+  cualquier embebido entre esas dos tablas tiene que nombrar la relación (PGRST201).

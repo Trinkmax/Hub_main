@@ -56,7 +56,12 @@ type Pending = {
   itemIds: ReadonlySet<string>
   change: ItemsChange
   /** Un aviso a otra estación, en lugar de un movimiento de renglones. */
-  call?: { ticketIds: ReadonlySet<string>; stationId: string }
+  call?: {
+    ticketIds: ReadonlySet<string>
+    stationId: string
+    /** El café de qué combos; `null` = todo lo que espera en esa estación. */
+    parentIds: ReadonlySet<string> | null
+  }
   at: string
   /** Número de la última lectura empezada cuando la base confirmó. `null` = todavía en viaje. */
   settledAt: number | null
@@ -327,7 +332,14 @@ export function KitchenLive({
             op,
             itemIds: new Set<string>(),
             change: {},
-            call: { ticketIds: new Set(request.ticketIds), stationId: request.stationId },
+            call: {
+              ticketIds: new Set(request.ticketIds),
+              stationId: request.stationId,
+              parentIds:
+                request.parentIds && request.parentIds.length > 0
+                  ? new Set(request.parentIds)
+                  : null,
+            },
             at,
             settledAt: null,
           },
@@ -339,6 +351,7 @@ export function KitchenLive({
           result = await kitchenCall(slug, {
             ticketIds: request.ticketIds,
             stationId: request.stationId,
+            parentIds: request.parentIds,
             undo: request.undo,
           })
         } catch {
@@ -382,7 +395,7 @@ export function KitchenLive({
       pending.reduce(
         (acc, p) =>
           p.call
-            ? applyCall(acc, p.call.ticketIds, p.call.stationId, p.at)
+            ? applyCall(acc, p.call.ticketIds, p.call.stationId, p.at, p.call.parentIds)
             : applyItemsMove(acc, p.itemIds, p.change, p.at),
         server,
       ),

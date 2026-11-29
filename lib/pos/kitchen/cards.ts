@@ -109,6 +109,11 @@ export type CardCall = {
   quantity: number
   /** Las tandas donde espera: a esas se les avisa. */
   ticketIds: string[]
+  /**
+   * El café de qué combos pide este aviso (los de esta comanda; uno de otra estación lo pide esa). Vacío en la
+   * pizza: ahí se avisa todo lo que espera en la pizzería.
+   */
+  parentIds: string[]
 }
 
 /**
@@ -536,6 +541,9 @@ function pendingCalls(
         label: callLabel(group.entries, station),
         quantity: group.entries.reduce((sum, entry) => sum + entry.quantity, 0),
         ticketIds: group.ticketIds,
+        parentIds: group.entries.flatMap((entry) =>
+          isCompanion(entry) && entry.companion_of ? [entry.companion_of] : [],
+        ),
       }
     })
     .sort((a, b) => coffeeLast(a) - coffeeLast(b) || order(a.stationId) - order(b.stationId))
@@ -645,13 +653,24 @@ function assembleCard(
     .sort((a, b) => order(a.stationId) - order(b.stationId) || a.name.localeCompare(b.name, 'es'))
 
   // El reloj corre desde la tanda más vieja que todavía tiene algo sin terminar (si ya está todo
-  // listo, desde la más vieja que sigue en la comanda).
+  // listo, desde la más vieja que sigue en la comanda). Lo que esperó el aviso de cocina (la pizza, el café
+  // del combo) cuenta desde el aviso: no llega a la pizzería ya «demorado».
   const unfinished = new Set(
     pending
       .filter(({ item }) => item.prep_status === 'queued' || item.prep_status === 'preparing')
       .map(({ ticket }) => ticket.id),
   )
   const clock = live.find((ticket) => unfinished.has(ticket.id)) ?? live[0] ?? head
+  const startOf = ({ item, ticket }: Sourced): number => {
+    const fired = time(ticket.fired_at) ?? 0
+    const called = time(item.called_at)
+    return called !== null && called > fired ? called : fired
+  }
+  const working = pending.filter(
+    ({ item }) => item.prep_status === 'queued' || item.prep_status === 'preparing',
+  )
+  const timed = working.length > 0 ? working : shown
+  const startMs = timed.length > 0 ? Math.min(...timed.map(startOf)) : (time(clock.fired_at) ?? 0)
 
   // Lo que esta mesa tiene esperando el aviso de cocina en otra estación (la pizza, el café del combo).
   const calls = givesCalls(filter, stations) ? pendingCalls(live, filter, stations) : []
@@ -664,7 +683,7 @@ function assembleCard(
     course > 1
       ? `la tanda ${course} ${named.spoken.startsWith('el ') ? `del ${named.spoken.slice(3)}` : `de ${named.spoken}`}`
       : named.spoken
-  const firedMs = time(clock.fired_at) ?? 0
+  const firedMs = startMs
   const unseenIds = live
     .filter((ticket) => ticket.kitchen_seen_at === null || ticket.kitchen_seen_at === undefined)
     .map((ticket) => ticket.id)
@@ -686,7 +705,8 @@ function assembleCard(
     event: clean(head.event),
     isPractice: live.some((ticket) => ticket.is_practice === true),
     alerts: kitchenAlerts(head.alerts),
-    firedAt: clock.fired_at,
+    firedAt:
+      startMs === (time(clock.fired_at) ?? 0) ? clock.fired_at : new Date(startMs).toISOString(),
     firedMs,
     status,
     doneMs,
@@ -928,21 +948,26 @@ export function applyCall(
   ticketIds: ReadonlySet<string>,
   stationId: string,
   atIso: string,
+  /** El café de qué combos se pidió; sin esto, el de todos los de la tanda. */
+  parentIds: ReadonlySet<string> | null = null,
 ): KitchenQueue {
+  const released = (entry: KitchenItem) =>
+    entry.station_id === stationId &&
+    (!isCompanion(entry) || parentIds === null || parentIds.has(entry.companion_of ?? ''))
   let touched = false
   const tickets = queue.tickets.map((ticket) => {
     if (!ticketIds.has(ticket.id)) return ticket
     const waiting = ticket.waiting ?? []
-    const released = waiting.filter((entry) => entry.station_id === stationId)
-    if (released.length === 0) return ticket
+    const leaving = waiting.filter(released)
+    if (leaving.length === 0) return ticket
     touched = true
-    const arriving = released
+    const arriving = leaving
       .filter((entry) => !isCompanion(entry))
       .map((entry) => ({ ...entry, prep_status: 'queued' as const, called_at: atIso }))
     return {
       ...ticket,
       items: [...ticket.items, ...arriving],
-      waiting: waiting.filter((entry) => entry.station_id !== stationId),
+      waiting: waiting.filter((entry) => !released(entry)),
     }
   })
   return touched ? { ...queue, tickets } : queue

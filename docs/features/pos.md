@@ -1041,10 +1041,24 @@ van enteros a Cocina y de los que la barra ni se enteraba. Los cafés pedidos su
   falten. «−» en los segundos siguientes deshace el aviso: lo que nadie empezó vuelve a esperar.
 - **En la estación que recibe**, a la izquierda de la franja de abajo, «Espera a cocina»: la mesa y qué viene
   («12 · 1 Pizza muzzarella»). Tocarla arranca ya, sin esperar el aviso.
-- `pos_kitchen_call(tandas, estación, deshacer)` hace las dos cosas: arranca lo que esperaba en esa estación y
-  crea el café de los combos que lo traen. Todo por RPC, como el resto del punto de venta.
-- Falta (BACKLOG): prenderlo y apagarlo desde el panel (por estación y por producto), el aviso al mozo cuando
-  el café está listo, y que el café salga en la comandera de la barra aunque esa tanda ya se haya impreso ahí.
+- `pos_kitchen_call(tandas, estación, deshacer, combos)` hace las dos cosas: arranca lo que esperaba en esa
+  estación y crea el café de los combos de la comanda que avisa (no los de otra estación de la misma tanda).
+  Todo por RPC, como el resto del punto de venta.
+- **Nada se pierde si nadie avisa** (migración `20261129020000_pase_avisos_ajustes`, por la revisión del código):
+  un disparador sobre `ticket_items` crea el café de un combo que llegó a listo o servido sin que se pidiera, y
+  deja avisada (`called_at`) la pizza cuando su tanda ya no tiene comida por hacer en otra estación. Así, si la
+  cocina vuelve algo para atrás, la pizza no se esconde de nuevo ni vuelve a sonar como nueva. Lo que se arrastra
+  a mano a la pizzería llega avisado.
+- **El reloj de lo avisado arranca con el aviso**: la pizza no llega a la pizzería ya «demorada», y su tique dice
+  la hora del aviso. Lo marcado «sale primero» no espera. El café listo queda en «Listos» de la barra sus diez
+  minutos aunque el combo ya se haya servido.
+- **Al prenderlo en un bar**, primero recargar todas las pantallas de cocina (con la alarma armada no se
+  actualizan solas): una pantalla vieja no muestra «Preparar pizza» y no sabe mover el café de un combo.
+- **Límites conocidos (BACKLOG)**: prenderlo y apagarlo desde el panel (por estación y por producto); el aviso al
+  mozo cuando el café está listo; una comandera que imprime todas las estaciones en un solo tique (sin «tique
+  aparte por estación») no imprime la pizza avisada después, porque la tanda ya figura impresa; y deshacer un aviso
+  no recupera el papel que ya salió. En HUB cada estación tiene su comandera, así que la pizza se imprime al
+  avisar. «En vivo» todavía mide el tiempo de la pizzería desde que se pidió, no desde el aviso.
 
 ### El teclado numérico
 

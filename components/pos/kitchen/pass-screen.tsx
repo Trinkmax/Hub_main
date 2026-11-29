@@ -120,6 +120,8 @@ export type KitchenCallRequest = {
   ticketIds: string[]
   /** La estación a la que se avisa. */
   stationId: string
+  /** El café de qué combos (los de la comanda que avisa). Vacío = todo lo que espera ahí en esas tandas. */
+  parentIds?: string[]
   undo?: boolean
   station: string
   cardId: string
@@ -209,10 +211,14 @@ type LastAction = {
   to: AdvanceTo
   /** A qué paso vuelve cada renglón si se deshace. */
   previous: { status: AdvanceTo; itemIds: string[] }[]
-  /** Fue un aviso («Preparar pizza»): deshacerlo es que lo que nadie empezó vuelva a esperar. */
-  call?: { stationId: string; ticketIds: string[] }
+  /**
+   * Los avisos que dio esta acción («Preparar pizza», o los que dio «+» antes de darla por lista): deshacerla
+   * es que lo que nadie empezó vuelva a esperar.
+   */
+  calls: CallRecord[]
   at: number
 }
+type CallRecord = { stationId: string; ticketIds: string[]; parentIds: string[] }
 const LIVE_WORD: Record<LiveStatus, string> = {
   live: 'En vivo',
   connecting: 'Conectando',
@@ -407,7 +413,14 @@ export function PassScreen({
 
   // ── Mover una comanda ──────────────────────────────────────────────────────
   /** Llevar una comanda a un paso. Devuelve si había algo que mover. */
-  const moveCard = (pane: BoardPane, card: KitchenCard, to: AdvanceTo, undo: boolean): boolean => {
+  const moveCard = (
+    pane: BoardPane,
+    card: KitchenCard,
+    to: AdvanceTo,
+    undo: boolean,
+    /** Los avisos que dio la misma acción («+»): se deshacen junto con el movimiento. */
+    calls: CallRecord[] = [],
+  ): boolean => {
     const ids = itemsToMove(card, to)
     if (ids.length === 0) return false
     const wanted = new Set(ids)
@@ -432,6 +445,7 @@ export function PassScreen({
       title: card.title,
       to,
       previous: [...byStatus.entries()].map(([status, itemIds]) => ({ status, itemIds })),
+      calls,
       at: Date.now(),
     })
     // Terminada una comanda, el marco vuelve solo a la más vieja que falta.
@@ -445,26 +459,39 @@ export function PassScreen({
   }
 
   /** Dar un aviso desde una comanda: «Preparar pizza» a la pizzería, «Preparar café» a la barra. */
-  const callCard = (pane: BoardPane, card: KitchenCard, call: CardCall) => {
-    onCall({
-      ticketIds: call.ticketIds,
+  const callCard = (
+    pane: BoardPane,
+    card: KitchenCard,
+    call: CardCall,
+    /** Anotarlo para deshacer con «−». «+» lo anota junto con su movimiento. */
+    record = true,
+  ): CallRecord => {
+    const done: CallRecord = {
       stationId: call.stationId,
+      ticketIds: call.ticketIds,
+      parentIds: call.parentIds,
+    }
+    onCall({
+      ...done,
       station: pane.station.id,
       cardId: card.id,
       what: `${call.label.toLocaleLowerCase('es')} para ${card.spoken}`,
     })
     flash(pane.station.id, card.id)
-    setLast({
-      station: pane.station.id,
-      cardId: card.id,
-      title: card.title,
-      to: card.status,
-      previous: [],
-      call: { stationId: call.stationId, ticketIds: call.ticketIds },
-      at: Date.now(),
-    })
+    if (record) {
+      setLast({
+        station: pane.station.id,
+        cardId: card.id,
+        title: card.title,
+        to: card.status,
+        previous: [],
+        calls: [done],
+        at: Date.now(),
+      })
+    }
     setAnnouncement(`${call.label}: avisado a ${call.name} para ${card.spoken}.`)
     select(pane.station.id, card.id)
+    return done
   }
 
   const stepForward = (pane: BoardPane, card: KitchenCard) => {
@@ -478,15 +505,28 @@ export function PassScreen({
     if (to) moveCard(pane, card, to, true)
   }
   const straightToReady = (pane: BoardPane, card: KitchenCard) => {
-    // Lista de una, pero nada queda esperando un aviso que ya no va a llegar: salen todos antes.
-    for (const call of card.calls) callCard(pane, card, call)
-    if (card.status !== 'ready') moveCard(pane, card, 'ready', false)
+    // Lista de una, pero nada queda esperando un aviso que ya no va a llegar: salen todos antes. «−» deshace
+    // todo junto (el movimiento y los avisos).
+    const calls = card.calls.map((call) => callCard(pane, card, call, false))
+    if (card.status !== 'ready') {
+      moveCard(pane, card, 'ready', false, calls)
+    } else if (calls.length > 0) {
+      setLast({
+        station: pane.station.id,
+        cardId: card.id,
+        title: card.title,
+        to: card.status,
+        previous: [],
+        calls,
+        at: Date.now(),
+      })
+    }
   }
   const undoLast = (): boolean => {
     if (!last || Date.now() - last.at > UNDO_WINDOW_MS) return false
-    if (last.call) {
+    for (const call of last.calls) {
       onCall({
-        ...last.call,
+        ...call,
         undo: true,
         station: last.station,
         cardId: last.cardId,
@@ -866,14 +906,24 @@ export function PassScreen({
   }, [])
   /** La estación que recibe arranca sin esperar el aviso (la pizzería que ya tiene el horno libre). */
   const onStartWaiting = useCallback((station: string, table: WaitingTable) => {
+    const done: CallRecord = { stationId: station, ticketIds: table.ticketIds, parentIds: [] }
     handlers.current.onCall({
-      ticketIds: table.ticketIds,
-      stationId: station,
+      ...done,
       station,
       cardId: table.id,
       what: `empezar lo de ${table.spoken}`,
     })
-    setLast(null)
+    // «−» en los segundos siguientes la vuelve a poner en espera.
+    setLast({
+      station,
+      cardId: table.id,
+      title: table.title,
+      to: 'queued',
+      previous: [],
+      calls: [done],
+      at: Date.now(),
+    })
+    setAnnouncement(`${table.spoken}: empezó sin esperar el aviso de cocina.`)
   }, [])
   const onAdvanceCard = useCallback((station: string, cardId: string) => {
     const pane = handlers.current.paneById.get(station)

@@ -236,6 +236,41 @@ describe('applyCall: el aviso al instante, antes de que conteste la base', () =>
   })
 })
 
+describe('el reloj y los combos de cada estación', () => {
+  it('lo avisado cuenta desde el aviso: no llega a la pizzería ya demorado', () => {
+    const avisada = applyCall(queue([mesaConPizza()]), new Set(['t1']), PIZZEROS, ago(1))
+    const [pizzeria] = buildTableCards(avisada, [PIZZEROS])
+    expect(pizzeria?.firedMs).toBe(NOW - 60_000)
+    // La comanda de cocina sigue contando desde que se pidió.
+    const [cocina] = buildTableCards(avisada, [COCINA])
+    expect(cocina?.firedMs).toBe(NOW - 4 * 60_000)
+  })
+
+  it('«Preparar café» pide solo el café de los combos de esa estación', () => {
+    const mesa = mesaConCombo()
+    const otro = item({ id: 'combo-plancha', name: 'Tostado + infusión', station_id: PLANCHA })
+    mesa.items.push(otro)
+    mesa.waiting?.push(
+      item({
+        id: 'cafe:combo-plancha',
+        name: 'Infusión · Tostado',
+        station_id: BARRA,
+        companion_of: 'combo-plancha',
+      }),
+    )
+    const [cocina] = buildTableCards(queue([mesa]), [COCINA])
+    const [plancha] = buildTableCards(queue([mesa]), [PLANCHA])
+    expect(cocina?.calls[0]?.parentIds).toEqual(['combo'])
+    expect(plancha?.calls[0]?.parentIds).toEqual(['combo-plancha'])
+
+    // El aviso de la cocina no se lleva el café del combo de la plancha.
+    const avisada = applyCall(queue([mesa]), new Set(['t1']), BARRA, ago(0), new Set(['combo']))
+    expect(avisada.tickets[0]?.waiting?.map((entry) => entry.companion_of)).toEqual([
+      'combo-plancha',
+    ])
+  })
+})
+
 describe('lo que espera, en la estación que lo va a preparar', () => {
   it('la pizzería ve «Espera a cocina» con la mesa y qué viene, y no tiene comanda todavía', () => {
     const q = queue([mesaConPizza()])

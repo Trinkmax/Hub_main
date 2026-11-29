@@ -687,6 +687,8 @@ const callSchema = z.object({
   stationId: id,
   /** Deshacer el aviso recién dado: lo que nadie empezó vuelve a esperar. */
   undo: z.boolean().optional(),
+  /** El café de qué combos (los de la comanda que avisa). Vacío = lo de toda la tanda. */
+  parentIds: z.array(id).max(400).optional(),
 })
 
 /**
@@ -705,6 +707,8 @@ export async function kitchenCall(
     p_ticket_ids: parsed.data.ticketIds,
     p_station_id: parsed.data.stationId,
     p_undo: parsed.data.undo ?? false,
+    p_parent_ids:
+      parsed.data.parentIds && parsed.data.parentIds.length > 0 ? parsed.data.parentIds : null,
   })
   if (!result.ok) return result
   return { ok: true, data: { called: result.data.called, parts: result.data.parts } }
