@@ -9,7 +9,14 @@
  * en la de la cocina su comida, y al pie de cada una lo que la mesa espera de las otras estaciones.
  */
 import type { KitchenItem, KitchenQueue, MenuStation } from '../types'
-import { buildTableCards, byArrival, hasExpired, type KitchenCard } from './cards'
+import {
+  buildTableCards,
+  buildWaitingTables,
+  byArrival,
+  hasExpired,
+  type KitchenCard,
+  type WaitingTable,
+} from './cards'
 
 /**
  * Las estaciones GRANDES de una pantalla; la primera es la de esa pantalla. Vacío = el pase con la
@@ -34,6 +41,8 @@ export type BoardPane = {
   wall: KitchenCard[]
   /** Listas (para retirar), la que más espera primero. */
   done: KitchenCard[]
+  /** Lo que espera el aviso de cocina para esta estación (la pizza que sale con el resto, el café de un combo). */
+  waiting: WaitingTable[]
   counts: PaneCounts
 }
 
@@ -170,6 +179,7 @@ export function buildBoard(queue: KitchenQueue, view: BoardView, nowMs: number):
       main: big.has(station.id),
       wall,
       done,
+      waiting: buildWaitingTables(normal, filter),
       counts: {
         open: wall.length,
         queued: wall.filter((card) => card.status === 'queued').length,

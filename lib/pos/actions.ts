@@ -680,6 +680,59 @@ export async function kitchenMove(
   return { ok: true, data: { moved: result.data.moved } }
 }
 
+const callSchema = z.object({
+  /** Las tandas de la mesa donde espera lo que se avisa. */
+  ticketIds: z.array(id).min(1).max(50),
+  /** La estación a la que se avisa (la pizzería, la barra). */
+  stationId: id,
+  /** Deshacer el aviso recién dado: lo que nadie empezó vuelve a esperar. */
+  undo: z.boolean().optional(),
+})
+
+/**
+ * «Preparar pizza» / «Preparar café» (pedido de Nacho, 28/11/2026): la cocina avisa a otra estación que
+ * arranque lo que esperaba para salir junto con el resto. Ver `pos_kitchen_call`.
+ */
+export async function kitchenCall(
+  slug: string,
+  input: z.input<typeof callSchema>,
+): Promise<ActionResult<{ called: number; parts: number }>> {
+  const access = await authorize(slug, POS_KITCHEN_ROLES)
+  if (isDenied(access)) return access
+  const parsed = callSchema.safeParse(input)
+  if (!parsed.success) return invalid
+  const result = await call<{ called: number; parts: number }>(access, 'pos_kitchen_call', {
+    p_ticket_ids: parsed.data.ticketIds,
+    p_station_id: parsed.data.stationId,
+    p_undo: parsed.data.undo ?? false,
+  })
+  if (!result.ok) return result
+  return { ok: true, data: { called: result.data.called, parts: result.data.parts } }
+}
+
+const companionMoveSchema = z.object({
+  /** El café de los combos (`ticket_item_companions`), no renglones de la cuenta. */
+  ids: z.array(id).min(1).max(400),
+  to: z.enum(['queued', 'preparing', 'ready']),
+})
+
+/** El paso del café de un combo en la barra (en cola → en preparación → listo), como `kitchenMove`. */
+export async function kitchenCompanionMove(
+  slug: string,
+  input: z.input<typeof companionMoveSchema>,
+): Promise<ActionResult<{ moved: number }>> {
+  const access = await authorize(slug, POS_KITCHEN_ROLES)
+  if (isDenied(access)) return access
+  const parsed = companionMoveSchema.safeParse(input)
+  if (!parsed.success) return invalid
+  const result = await call<{ moved: number }>(access, 'pos_kitchen_companion_move', {
+    p_ids: parsed.data.ids,
+    p_to: parsed.data.to,
+  })
+  if (!result.ok) return result
+  return { ok: true, data: { moved: result.data.moved } }
+}
+
 /** «Cocina lo vio»: una pantalla mostró estas tandas por primera vez. */
 export async function kitchenSeen(slug: string, ticketIds: string[]): Promise<ActionResult> {
   const access = await authorize(slug, POS_KITCHEN_ROLES)

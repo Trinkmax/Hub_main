@@ -31,8 +31,8 @@ import {
 } from '@/lib/pos/kitchen/board'
 import {
   type AdvanceTo,
-  advanceTarget,
   CARD_STATUS_LABEL,
+  type CardCall,
   type CardLine,
   type CardStatus,
   type ItemsChange,
@@ -40,8 +40,10 @@ import {
   type KitchenCard,
   knownTickets,
   newArrivals,
+  nextStep,
   undoTarget,
   unseenTickets,
+  type WaitingTable,
 } from '@/lib/pos/kitchen/cards'
 import {
   KEYPAD_IDLE,
@@ -110,6 +112,20 @@ export type KitchenMove = ItemsChange & {
   what: string
 }
 
+/**
+ * Un aviso pedido desde la pantalla («Preparar pizza», «Preparar café») o deshacerlo. `station` y `cardId`
+ * son dónde se apretó, para el cartel si falla.
+ */
+export type KitchenCallRequest = {
+  ticketIds: string[]
+  /** La estación a la que se avisa. */
+  stationId: string
+  undo?: boolean
+  station: string
+  cardId: string
+  what: string
+}
+
 type Props = {
   /** A dónde vuelve quien abrió la cocina desde un celular (la tele no lo ve). */
   backHref?: string
@@ -119,6 +135,8 @@ type Props = {
   view: string[]
   onView: (next: string[]) => void
   onMove: (move: KitchenMove) => void
+  /** Avisar a otra estación que arranque lo que esperaba (o deshacer ese aviso). */
+  onCall: (request: KitchenCallRequest) => void
   /** «Cocina lo vio», por tanda. Devuelve si se pudo avisar; si no, se reintenta en la próxima lectura. */
   onShown: (ticketIds: string[]) => Promise<boolean>
   /** Quien mira es la cocina (su usuario): es quien pone el tilde de «cocina lo vio». */
@@ -191,6 +209,8 @@ type LastAction = {
   to: AdvanceTo
   /** A qué paso vuelve cada renglón si se deshace. */
   previous: { status: AdvanceTo; itemIds: string[] }[]
+  /** Fue un aviso («Preparar pizza»): deshacerlo es que lo que nadie empezó vuelva a esperar. */
+  call?: { stationId: string; ticketIds: string[] }
   at: number
 }
 const LIVE_WORD: Record<LiveStatus, string> = {
@@ -209,6 +229,7 @@ export function PassScreen({
   view,
   onView,
   onMove,
+  onCall,
   onShown,
   isKitchen,
   link,
@@ -423,19 +444,55 @@ export function PassScreen({
     return true
   }
 
+  /** Dar un aviso desde una comanda: «Preparar pizza» a la pizzería, «Preparar café» a la barra. */
+  const callCard = (pane: BoardPane, card: KitchenCard, call: CardCall) => {
+    onCall({
+      ticketIds: call.ticketIds,
+      stationId: call.stationId,
+      station: pane.station.id,
+      cardId: card.id,
+      what: `${call.label.toLocaleLowerCase('es')} para ${card.spoken}`,
+    })
+    flash(pane.station.id, card.id)
+    setLast({
+      station: pane.station.id,
+      cardId: card.id,
+      title: card.title,
+      to: card.status,
+      previous: [],
+      call: { stationId: call.stationId, ticketIds: call.ticketIds },
+      at: Date.now(),
+    })
+    setAnnouncement(`${call.label}: avisado a ${call.name} para ${card.spoken}.`)
+    select(pane.station.id, card.id)
+  }
+
   const stepForward = (pane: BoardPane, card: KitchenCard) => {
-    const to = advanceTarget(card.status)
-    if (to) moveCard(pane, card, to, false)
+    const step = nextStep(card)
+    if (!step) return
+    if (step.kind === 'call') callCard(pane, card, step.call)
+    else moveCard(pane, card, step.to, false)
   }
   const stepBack = (pane: BoardPane, card: KitchenCard) => {
     const to = undoTarget(card.status)
     if (to) moveCard(pane, card, to, true)
   }
   const straightToReady = (pane: BoardPane, card: KitchenCard) => {
+    // Lista de una, pero nada queda esperando un aviso que ya no va a llegar: salen todos antes.
+    for (const call of card.calls) callCard(pane, card, call)
     if (card.status !== 'ready') moveCard(pane, card, 'ready', false)
   }
   const undoLast = (): boolean => {
     if (!last || Date.now() - last.at > UNDO_WINDOW_MS) return false
+    if (last.call) {
+      onCall({
+        ...last.call,
+        undo: true,
+        station: last.station,
+        cardId: last.cardId,
+        what: `deshacer el aviso de la ${last.title}`,
+      })
+    }
     for (const group of last.previous) {
       onMove({
         itemIds: group.itemIds,
@@ -779,7 +836,8 @@ export function PassScreen({
   const clock = clockFormat.format(new Date(now))
 
   // ── La barra del teclado: qué está enmarcado y qué hace cada tecla ─────────
-  const forward = current ? advanceTarget(current.status) : null
+  const step = current ? nextStep(current) : null
+  const forward = step?.kind === 'move' ? step.to : null
   const back = current ? undoTarget(current.status) : null
   const canUndoLast = last !== null
   const currentCode = current
@@ -797,8 +855,26 @@ export function PassScreen({
     },
     [select],
   )
-  const handlers = useRef({ stepForward, stepBack, onMove, paneById })
-  handlers.current = { stepForward, stepBack, onMove, paneById }
+  const handlers = useRef({ stepForward, stepBack, onMove, onCall, callCard, paneById })
+  handlers.current = { stepForward, stepBack, onMove, onCall, callCard, paneById }
+  const onCallCard = useCallback((station: string, cardId: string, call: CardCall) => {
+    const pane = handlers.current.paneById.get(station)
+    const card =
+      pane?.wall.find((other) => other.id === cardId) ??
+      pane?.done.find((other) => other.id === cardId)
+    if (pane && card) handlers.current.callCard(pane, card, call)
+  }, [])
+  /** La estación que recibe arranca sin esperar el aviso (la pizzería que ya tiene el horno libre). */
+  const onStartWaiting = useCallback((station: string, table: WaitingTable) => {
+    handlers.current.onCall({
+      ticketIds: table.ticketIds,
+      stationId: station,
+      station,
+      cardId: table.id,
+      what: `empezar lo de ${table.spoken}`,
+    })
+    setLast(null)
+  }, [])
   const onAdvanceCard = useCallback((station: string, cardId: string) => {
     const pane = handlers.current.paneById.get(station)
     const card =
@@ -1009,6 +1085,8 @@ export function PassScreen({
               onFocus={focusPaneById}
               onSelect={onSelectCard}
               onAdvance={onAdvanceCard}
+              onCall={onCallCard}
+              onStartWaiting={onStartWaiting}
               onLine={onLine}
               onDropItems={onDropItems}
               onPromote={onPromote}
@@ -1045,15 +1123,24 @@ export function PassScreen({
             <div className="kds-keys">
               <button
                 type="button"
-                className={cn('kds-key is-enter', forward && `to-${forward}`)}
-                disabled={!forward}
+                className={cn(
+                  'kds-key is-enter',
+                  step?.kind === 'call' ? 'to-call' : forward && `to-${forward}`,
+                )}
+                disabled={!step}
                 onClick={() => stepForward(focusPane, current)}
               >
                 <kbd>
                   <CornerDownLeft aria-hidden strokeWidth={3} />
                   <span className="sr-only">Enter</span>
                 </kbd>
-                {forward === 'preparing' ? 'Empezar' : forward === 'ready' ? 'Listo' : 'Ya salió'}
+                {step?.kind === 'call'
+                  ? step.call.label
+                  : forward === 'preparing'
+                    ? 'Empezar'
+                    : forward === 'ready'
+                      ? 'Listo'
+                      : 'Ya salió'}
               </button>
               {current.status === 'queued' ? (
                 <button

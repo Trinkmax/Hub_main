@@ -1,10 +1,16 @@
 'use client'
 
-import { AlarmClock, BellRing, Check, Expand, Shrink } from 'lucide-react'
+import { AlarmClock, BellRing, Check, Expand, Hourglass, Shrink } from 'lucide-react'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ageLevel, elapsedMinutes, formatElapsed } from '@/lib/pos/kitchen/age'
 import { type BoardPane, packWall } from '@/lib/pos/kitchen/board'
-import { type CardLine, type KitchenCard, totalsOf } from '@/lib/pos/kitchen/cards'
+import {
+  type CardCall,
+  type CardLine,
+  type KitchenCard,
+  totalsOf,
+  type WaitingTable,
+} from '@/lib/pos/kitchen/cards'
 import { stationIcon, stationKind } from '@/lib/pos/kitchen/station-kind'
 import type { KitchenQueue } from '@/lib/pos/types'
 import { cn } from '@/lib/utils'
@@ -18,6 +24,9 @@ import { DRAG_TYPE, type DragPayload, PassCard } from './pass-card'
  * arriba, de izquierda a derecha, es lo próximo que tiene que salir, y entran muchas más que una por
  * columna. Lo que no entra no se achica ni se esconde: espera en «En cola», abajo, con su número y su
  * reloj. Lo que ya salió va a «Listos» hasta que el mozo lo retira (y desde ahí se puede deshacer).
+ *
+ * En la estación que espera el aviso de cocina (la pizzería, la barra con el café de los combos), lo que
+ * espera va primero en esa franja, en «Espera a cocina»: se ve qué viene, y si hace falta se arranca ya.
  */
 
 /**
@@ -72,6 +81,10 @@ type Props = {
   onFocus: (stationId: string) => void
   onSelect: (stationId: string, cardId: string) => void
   onAdvance: (stationId: string, cardId: string) => void
+  /** Un aviso desde una comanda («Preparar pizza»). */
+  onCall: (stationId: string, cardId: string, call: CardCall) => void
+  /** Arrancar ya lo que una mesa tiene esperando el aviso de cocina en esta estación. */
+  onStartWaiting: (stationId: string, table: WaitingTable) => void
   onLine: (stationId: string, cardId: string, line: CardLine) => void
   onDropItems: (payload: DragPayload, stationId: string) => void
   /** Agrandar o achicar este panel en el pase. */
@@ -96,6 +109,8 @@ export function PassPane({
   onFocus,
   onSelect,
   onAdvance,
+  onCall,
+  onStartWaiting,
   onLine,
   onDropItems,
   onPromote,
@@ -260,6 +275,11 @@ export function PassPane({
     (cardId: string, target: CardLine) => onLine(stationId, cardId, target),
     [onLine, stationId],
   )
+  const call = useCallback(
+    (cardId: string, target: CardCall) => onCall(stationId, cardId, target),
+    [onCall, stationId],
+  )
+  const expecting = pane.waiting
 
   const icon = stationIcon(station)
   const late = wall.filter((card) => ageOf(card).level === 'late').length
@@ -388,6 +408,7 @@ export function PassPane({
               draggable={multi}
               onSelect={select}
               onAdvance={advance}
+              onCall={call}
               onLine={line}
             />
           )
@@ -402,8 +423,40 @@ export function PassPane({
 
       <footer
         className="kds-strip"
-        data-empty={done.length + waiting.length === 0 ? 'true' : undefined}
+        data-empty={done.length + waiting.length + expecting.length === 0 ? 'true' : undefined}
       >
+        {expecting.length > 0 ? (
+          <div className="kds-strip-group is-expecting">
+            <h3>
+              <Hourglass aria-hidden strokeWidth={2.8} />
+              Espera a cocina <b>{expecting.length}</b>
+            </h3>
+            <ul>
+              {expecting.map((table) => {
+                const minutes = elapsedMinutes(table.firedMs, now)
+                const { value, unit: word } = formatElapsed(minutes)
+                return (
+                  <li key={table.id}>
+                    <button
+                      type="button"
+                      className="kds-chip is-expecting"
+                      title={`${table.summary}. Tocá para empezar sin esperar el aviso de cocina.`}
+                      aria-label={`${table.spoken}: ${table.summary}, espera el aviso de cocina desde hace ${value} ${word}. Empezar ya.`}
+                      onClick={() => onStartWaiting(stationId, table)}
+                    >
+                      <b>{table.title}</b>
+                      <span>{table.summary}</span>
+                      <em>
+                        {value}
+                        {word ? '′' : ''}
+                      </em>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ) : null}
         {done.length > 0 ? (
           <div className="kds-strip-group is-done">
             <h3>

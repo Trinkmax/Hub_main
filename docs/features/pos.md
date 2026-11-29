@@ -1016,6 +1016,36 @@ papel no va el rubro, y en la Plancha conviven «Clasicas» (papas) y «Clasica 
 - **En un celular** se ve como lista, una estación por vez.
 - Sin conexión, la franja de arriba es el aviso, con la hora del último dato.
 
+### «Preparar pizza» y «Preparar café» (28/11/2026)
+
+Pedido de Nacho, «Para cocina»: «cuando se comande una mesa que incluya pizza, la cocina general tiene que
+tener un botón de “preparar pizza” antes del “listo para retirar” […] para que salga toda la comida junta», y
+«cuando se comande un producto que va con café, la cocina general tiene que tener un botón para decirle a barra
+“preparar café”, cuando falten x minutos para que salga la comida». Del café eligió: **solo los combos** que
+traen infusión («Infusión + …», Clásico en Córdoba y Full, Marquise MAS INFUSION, Cheesecake + infusión), que
+van enteros a Cocina y de los que la barra ni se enteraba. Los cafés pedidos sueltos siguen yendo directo.
+
+- **La pizza espera.** Una estación puede «esperar el aviso de cocina» (`kitchen_stations.waits_for_kitchen`;
+  en HUB, Pizzeros). Si una tanda trae algo de esa estación y comida de otra que no espera (Cocina, Plancha),
+  lo de la pizzería no entra a su cola hasta el aviso (`ticket_items.called_at`): `pos_kitchen_queue` lo manda
+  aparte, en `waiting`. Por eso la comandera de la pizzería lo imprime recién con el aviso (lee `items`), sin
+  tocar el programa del bar. Si la cocina termina lo suyo sin avisar, se libera solo.
+- **El café del combo.** Un producto puede traer algo que prepara otra estación
+  (`menu_items.kitchen_companion_station_id`; los 13 combos de HUB → Barra). Esa parte no es un renglón de la
+  cuenta: vive en `ticket_item_companions`, nace con el aviso y tiene su propio paso (en cola → en preparación
+  → listo, con `pos_kitchen_companion_move`). En la barra se ve como «Infusión · Chocotorta», con la nota del
+  mozo («café con leche»), y suena aunque la barra ya tuviera algo de esa tanda.
+- **En la comanda de cocina** (Cocina o Plancha), al pie, el botón «Preparar pizza» / «Preparar café» en el
+  color de la estación que lo recibe. El café lo pide solo la estación del combo. Enter lo da como un paso:
+  Nuevo → En preparación → Preparar pizza → (Preparar café) → Listo. «+» (listo de una) da los avisos que
+  falten. «−» en los segundos siguientes deshace el aviso: lo que nadie empezó vuelve a esperar.
+- **En la estación que recibe**, a la izquierda de la franja de abajo, «Espera a cocina»: la mesa y qué viene
+  («12 · 1 Pizza muzzarella»). Tocarla arranca ya, sin esperar el aviso.
+- `pos_kitchen_call(tandas, estación, deshacer)` hace las dos cosas: arranca lo que esperaba en esa estación y
+  crea el café de los combos que lo traen. Todo por RPC, como el resto del punto de venta.
+- Falta (BACKLOG): prenderlo y apagarlo desde el panel (por estación y por producto), el aviso al mozo cuando
+  el café está listo, y que el café salga en la comandera de la barra aunque esa tanda ya se haya impreso ahí.
+
 ### El teclado numérico
 
 Se usa como una calculadora: **el número de la mesa y Enter** (`lib/pos/kitchen/keypad.ts`).
