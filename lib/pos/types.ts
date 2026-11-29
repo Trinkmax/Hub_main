@@ -279,6 +279,11 @@ export type MenuStation = {
   kind?: string | null
   /** El dibujo (un emoji) con el que se la reconoce. */
   icon?: string | null
+  /**
+   * Lo de esta estación espera el aviso de cocina cuando la tanda trae comida de otra (la pizza que sale con
+   * el resto). Migración `pase_preparar_pizza_cafe`; sin ella no viene y nada espera.
+   */
+  waits_for_kitchen?: boolean | null
 }
 
 export type ModifierGroup = {
@@ -322,6 +327,13 @@ export type KitchenItem = {
   category_order?: number | null
   /** «Sale primero» (una entrada): lo marcó el bar en Carta › Cocina y aclaraciones. */
   priority?: boolean | null
+  /**
+   * Es la parte que esta estación prepara para un renglón de otra (el café de un combo, en la barra): el id
+   * de ese renglón. No es un renglón de la cuenta y se mueve con `pos_kitchen_companion_move`.
+   */
+  companion_of?: string | null
+  /** Cuándo la cocina avisó que arranque (lo que esperaba su aviso). */
+  called_at?: string | null
 }
 
 export type KitchenTicket = {
@@ -345,6 +357,11 @@ export type KitchenTicket = {
   waiter?: string | null
   waiter_id?: string | null
   items: KitchenItem[]
+  /**
+   * Lo que espera el aviso de cocina («Preparar pizza», «Preparar café»): todavía no está en `items` (ni en
+   * la pantalla de su estación ni en su comandera). Sin la migración `pase_preparar_pizza_cafe` no viene.
+   */
+  waiting?: KitchenItem[]
 }
 
 export type KitchenQueue = {

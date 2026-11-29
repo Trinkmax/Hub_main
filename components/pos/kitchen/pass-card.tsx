@@ -15,6 +15,7 @@ import { memo } from 'react'
 import { AGE_WORD, type AgeLevel, elapsedText, formatElapsed } from '@/lib/pos/kitchen/age'
 import {
   CARD_STATUS_LABEL,
+  type CardCall,
   type CardLine,
   type CardStatus,
   type KitchenCard,
@@ -36,6 +37,9 @@ import { StationIcon } from '../ui/station-icon'
  *
  * Con el mouse o con el dedo: un toque la enmarca, dos la avanzan; tocar la cantidad de un renglón lo
  * marca listo a él solo; y se puede arrastrar (entera, o un renglón) a otra estación.
+ *
+ * Si la mesa tiene algo esperando el aviso de cocina en otra estación, al pie va el botón: «Preparar pizza»,
+ * «Preparar café». Es también el paso de Enter antes de «Listo».
  */
 
 const STATUS_ICON = { queued: Circle, preparing: Flame, ready: Check } as const
@@ -76,6 +80,8 @@ type Props = {
   draggable: boolean
   onSelect: (cardId: string) => void
   onAdvance: (cardId: string) => void
+  /** Dar un aviso a otra estación («Preparar pizza»). */
+  onCall: (cardId: string, call: CardCall) => void
   onLine: (cardId: string, line: CardLine) => void
 }
 
@@ -129,6 +135,7 @@ function PassCardImpl({
   draggable,
   onSelect,
   onAdvance,
+  onCall,
   onLine,
 }: Props) {
   const critical = card.alerts.filter((alert) => alert.critical)
@@ -301,6 +308,32 @@ function PassCardImpl({
         </p>
       ) : null}
 
+      {card.calls.length > 0 ? (
+        <div className="kds-calls">
+          {card.calls.map((call) => (
+            <button
+              key={call.stationId}
+              type="button"
+              className="kds-call"
+              style={call.color ? { ['--call' as string]: call.color } : undefined}
+              tabIndex={hidden ? -1 : 0}
+              aria-label={`${call.label} para ${card.spoken}: avisa a ${call.name} (${call.quantity})`}
+              onClick={(event) => {
+                event.stopPropagation()
+                // Vale el primer toque: un doble clic no tiene que avanzar la comanda además del aviso.
+                if (event.detail > 1) return
+                onCall(card.id, call)
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <StationIcon icon={stationIcon(call)} strokeWidth={2.5} />
+              <span>{call.label}</span>
+              <b>{call.quantity}</b>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       <button
         type="button"
         className="sr-only"
@@ -426,5 +459,6 @@ export const PassCard = memo(
     a.draggable === b.draggable &&
     a.onSelect === b.onSelect &&
     a.onAdvance === b.onAdvance &&
+    a.onCall === b.onCall &&
     a.onLine === b.onLine,
 )

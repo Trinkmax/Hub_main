@@ -5587,6 +5587,7 @@ export type Database = {
           position: number
           tenant_id: string
           updated_at: string
+          waits_for_kitchen: boolean
         }
         Insert: {
           active?: boolean
@@ -5599,6 +5600,7 @@ export type Database = {
           position?: number
           tenant_id: string
           updated_at?: string
+          waits_for_kitchen?: boolean
         }
         Update: {
           active?: boolean
@@ -5611,6 +5613,7 @@ export type Database = {
           position?: number
           tenant_id?: string
           updated_at?: string
+          waits_for_kitchen?: boolean
         }
         Relationships: [
           {
@@ -6506,7 +6509,9 @@ export type Database = {
           featured: boolean
           id: string
           image_url: string | null
+          kitchen_companion_station_id: string | null
           kitchen_first: boolean | null
+          kitchen_name: string | null
           name: string
           points_override: number | null
           position: number
@@ -6524,7 +6529,9 @@ export type Database = {
           featured?: boolean
           id?: string
           image_url?: string | null
+          kitchen_companion_station_id?: string | null
           kitchen_first?: boolean | null
+          kitchen_name?: string | null
           name: string
           points_override?: number | null
           position?: number
@@ -6542,7 +6549,9 @@ export type Database = {
           featured?: boolean
           id?: string
           image_url?: string | null
+          kitchen_companion_station_id?: string | null
           kitchen_first?: boolean | null
+          kitchen_name?: string | null
           name?: string
           points_override?: number | null
           position?: number
@@ -10764,9 +10773,75 @@ export type Database = {
         }
         Relationships: []
       }
+      ticket_item_companions: {
+        Row: {
+          called_at: string
+          called_by: string | null
+          created_at: string
+          id: string
+          prep_status: string
+          ready_at: string | null
+          started_at: string | null
+          station_id: string
+          tenant_id: string
+          ticket_item_id: string
+          updated_at: string
+        }
+        Insert: {
+          called_at?: string
+          called_by?: string | null
+          created_at?: string
+          id?: string
+          prep_status?: string
+          ready_at?: string | null
+          started_at?: string | null
+          station_id: string
+          tenant_id: string
+          ticket_item_id: string
+          updated_at?: string
+        }
+        Update: {
+          called_at?: string
+          called_by?: string | null
+          created_at?: string
+          id?: string
+          prep_status?: string
+          ready_at?: string | null
+          started_at?: string | null
+          station_id?: string
+          tenant_id?: string
+          ticket_item_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticket_item_companions_station_fk"
+            columns: ["station_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "kitchen_stations"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "ticket_item_companions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ticket_item_companions_ticket_item_id_fkey"
+            columns: ["ticket_item_id"]
+            isOneToOne: true
+            referencedRelation: "ticket_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ticket_items: {
         Row: {
           assigned_to_guest_id: string | null
+          called_at: string | null
+          called_by: string | null
           cancellation_reason: string | null
           cancelled_at: string | null
           cancelled_by: string | null
@@ -10787,6 +10862,8 @@ export type Database = {
         }
         Insert: {
           assigned_to_guest_id?: string | null
+          called_at?: string | null
+          called_by?: string | null
           cancellation_reason?: string | null
           cancelled_at?: string | null
           cancelled_by?: string | null
@@ -10807,6 +10884,8 @@ export type Database = {
         }
         Update: {
           assigned_to_guest_id?: string | null
+          called_at?: string | null
+          called_by?: string | null
           cancellation_reason?: string | null
           cancelled_at?: string | null
           cancelled_by?: string | null
@@ -13524,6 +13603,19 @@ export type Database = {
       pos_floor_team: { Args: { p_branch_id: string }; Returns: Json }
       pos_kitchen_advance: {
         Args: { p_station_ids?: string[]; p_ticket_id: string; p_to: string }
+        Returns: Json
+      }
+      pos_kitchen_call: {
+        Args: {
+          p_parent_ids?: string[]
+          p_station_id: string
+          p_ticket_ids: string[]
+          p_undo?: boolean
+        }
+        Returns: Json
+      }
+      pos_kitchen_companion_move: {
+        Args: { p_ids: string[]; p_to: string }
         Returns: Json
       }
       pos_kitchen_move: {

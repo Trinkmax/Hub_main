@@ -28,6 +28,8 @@
   --kds-late: var(--pos-st-late);
   /* el marco de selección: lo único celeste de la pantalla */
   --kds-frame: oklch(0.87 0.085 232);
+  /* El aviso a otra estación («Preparar pizza»): ni nuevo, ni en preparación, ni listo. */
+  --kds-call: oklch(0.8 0.12 300);
   --kds-frame-ink: oklch(0.23 0.06 250);
 
   position: relative;
@@ -912,6 +914,65 @@ body:has(.kds) {
   color: color-mix(in oklab, var(--kds-done) 62%, black);
 }
 
+/* El aviso que la comanda le da a otra estación: «Preparar pizza», «Preparar café» (pedido de Nacho, 28/11).
+   En el color de la estación que lo recibe, grande para tocarlo con el mouse en la tele. */
+.kds-calls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em;
+  padding: 0.32em 0.4em 0.4em;
+  border-top: 1px dashed color-mix(in oklab, var(--pos-ink) 26%, transparent);
+}
+.kds-call {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  min-height: 2.1em;
+  padding: 0.2em 0.6em;
+  border: 0.12em solid var(--call, var(--kds-call));
+  border-radius: 0.4em;
+  background: color-mix(in oklab, var(--call, var(--kds-call)) 20%, var(--pos-paper));
+  color: color-mix(in oklab, var(--call, var(--kds-call)) 62%, black);
+  font-size: 0.82em;
+  font-weight: 800;
+  font-stretch: 84%;
+  line-height: 1.05;
+  cursor: pointer;
+}
+.kds-call svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+}
+.kds-call b {
+  min-width: 1.4em;
+  padding: 0.05em 0.3em;
+  border-radius: 0.3em;
+  background: var(--call, var(--kds-call));
+  color: var(--pos-on-dark);
+  text-align: center;
+}
+.kds-call:hover {
+  background: color-mix(in oklab, var(--call, var(--kds-call)) 32%, var(--pos-paper));
+}
+.kds-call:focus-visible {
+  outline: 0.14em solid var(--kds-frame-ink);
+  outline-offset: 0.1em;
+}
+/* En preparación es el momento de avisar: el botón respira, sin tapar nada. */
+@media (prefers-reduced-motion: no-preference) {
+  .kds-card.is-preparing .kds-call {
+    animation: kds-call-breathe 2.4s ease-in-out infinite;
+  }
+}
+@keyframes kds-call-breathe {
+  50% {
+    box-shadow: 0 0 0 0.22em color-mix(in oklab, var(--call, var(--kds-call)) 30%, transparent);
+  }
+}
+
 /* Lo que acaba de entrar: la franja late y un aro la marca. */
 @keyframes kds-arrive-band {
   0%,
@@ -999,6 +1060,14 @@ body:has(.kds) {
 .kds-strip-group.is-done {
   flex: 1 1 0;
 }
+/* Lo que espera el aviso de cocina para esta estación: primero, para saber qué viene. */
+.kds-strip-group.is-expecting {
+  flex: 0 1 auto;
+  max-width: 48%;
+}
+.kds-strip-group.is-expecting h3 svg {
+  color: var(--kds-call);
+}
 .kds-strip-group.is-waiting {
   flex: 0 1 auto;
   max-width: 62%;
@@ -1068,6 +1137,18 @@ body:has(.kds) {
 .kds-chip.is-done[data-level="late"] {
   background: var(--kds-late);
   color: var(--pos-on-dark);
+}
+.kds-chip.is-expecting {
+  box-shadow: inset 0 calc(var(--ps) * -5) 0 var(--kds-call);
+  opacity: 0.9;
+}
+.kds-chip.is-expecting span {
+  display: inline-block;
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  font-size: 0.86em;
 }
 .kds-chip.is-waiting {
   box-shadow: inset 0 calc(var(--ps) * -5) 0 var(--kds-new);
@@ -1216,6 +1297,11 @@ body:has(.kds) {
   background: var(--kds-done);
   color: var(--pos-on-light);
 }
+.kds-key.to-call {
+  background: var(--kds-call);
+  color: var(--pos-on-light);
+}
+.kds-key.to-call kbd,
 .kds-key.to-preparing kbd,
 .kds-key.to-ready kbd {
   background: oklch(0 0 0 / 0.18);

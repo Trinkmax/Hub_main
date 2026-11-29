@@ -1,9 +1,15 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { kitchenMove, kitchenSeen, refreshKitchen } from '@/lib/pos/actions'
+import {
+  kitchenCall,
+  kitchenCompanionMove,
+  kitchenMove,
+  kitchenSeen,
+  refreshKitchen,
+} from '@/lib/pos/actions'
 import { normalizeView } from '@/lib/pos/kitchen/board'
-import { applyItemsMove, type ItemsChange } from '@/lib/pos/kitchen/cards'
+import { applyCall, applyItemsMove, type ItemsChange } from '@/lib/pos/kitchen/cards'
 import { stationParam } from '@/lib/pos/kitchen/stations'
 import type { KitchenQueue } from '@/lib/pos/types'
 import { usePosPoke } from '@/lib/pos/use-poke'
@@ -11,7 +17,12 @@ import { useDebouncedRefresh } from '@/lib/realtime/use-debounced-refresh'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
 import { PrinterButton } from '../print/printer-button'
 import type { PosBrandInfo } from '../ui/pos-brand'
-import { type KitchenFailure, type KitchenMove, PassScreen } from './pass-screen'
+import {
+  type KitchenCallRequest,
+  type KitchenFailure,
+  type KitchenMove,
+  PassScreen,
+} from './pass-screen'
 
 /**
  * La pantalla de cocina hablando con el servidor.
@@ -20,6 +31,9 @@ import { type KitchenFailure, type KitchenMove, PassScreen } from './pass-screen
  *   · Al mover una comanda (avanzar, volver atrás, tildar un renglón, pasarla a otra estación) la cambia
  *     al instante y después le avisa a la base, en un solo viaje por movimiento (`pos_kitchen_move`). Si
  *     la base dice que no, la vuelve atrás y lo dice en grande.
+ *   · Los avisos a otra estación («Preparar pizza», «Preparar café») van por la misma fila que los
+ *     movimientos (`pos_kitchen_call`): lo que esperaba pasa a su estación al instante.
+ *   · El café de los combos no es un renglón de la cuenta: se mueve con `pos_kitchen_companion_move`.
  *   · Si se queda sin forma de saber qué pasa (se cayó la red, o el servidor no contesta), lo grita.
  *   · Recuerda en el dispositivo qué estaciones muestra, y lo deja en la dirección.
  */
@@ -41,6 +55,13 @@ type Pending = {
   op: number
   itemIds: ReadonlySet<string>
   change: ItemsChange
+  /** Un aviso a otra estación, en lugar de un movimiento de renglones. */
+  call?: {
+    ticketIds: ReadonlySet<string>
+    stationId: string
+    /** El café de qué combos; `null` = todo lo que espera en esa estación. */
+    parentIds: ReadonlySet<string> | null
+  }
   at: string
   /** Número de la última lectura empezada cuando la base confirmó. `null` = todavía en viaje. */
   settledAt: number | null
@@ -220,11 +241,33 @@ export function KitchenLive({
     skew.current = Date.parse(server.now) - Date.now()
   }, [server.now])
 
+  // El café de los combos, de la última lectura: se mueve con su propia función y no cambia de estación.
+  const serverRef = useRef(server)
+  serverRef.current = server
+  const companionIds = useCallback(
+    (): Set<string> =>
+      new Set(
+        serverRef.current.tickets.flatMap((ticket) =>
+          ticket.items.filter((item) => item.companion_of).map((item) => item.id),
+        ),
+      ),
+    [],
+  )
+
   const move = useCallback(
     (request: KitchenMove) => {
       const op = ++opCount.current
       const change: ItemsChange = { to: request.to, stationId: request.stationId }
-      const itemIds = new Set(request.itemIds)
+      const parts = companionIds()
+      // Pasar de estación es para renglones de la cuenta: el café de un combo es de la barra.
+      const wanted =
+        request.stationId === undefined
+          ? request.itemIds
+          : request.itemIds.filter((id) => !parts.has(id))
+      if (wanted.length === 0) return
+      const regular = wanted.filter((id) => !parts.has(id))
+      const companions = wanted.filter((id) => parts.has(id))
+      const itemIds = new Set(wanted)
       const at = new Date(Date.now() + skew.current).toISOString()
       setPending((prev) => [...prev, { op, itemIds, change, at, settledAt: null }])
       queued.current.set(op, itemIds)
@@ -235,13 +278,18 @@ export function KitchenLive({
         // Venía detrás de un movimiento que falló sobre estos mismos renglones: ya se volvió atrás en la
         // pantalla junto con aquel, así que no sale.
         if (cancelled.current.delete(op)) return
-        let result: { ok: true } | { ok: false; message: string }
+        let result: { ok: true } | { ok: false; message: string } = { ok: true }
         try {
-          result = await kitchenMove(slug, {
-            itemIds: request.itemIds,
-            to: request.to,
-            stationId: request.stationId,
-          })
+          if (regular.length > 0) {
+            result = await kitchenMove(slug, {
+              itemIds: regular,
+              to: request.to,
+              stationId: request.stationId,
+            })
+          }
+          if (result.ok && companions.length > 0 && request.to !== undefined) {
+            result = await kitchenCompanionMove(slug, { ids: companions, to: request.to })
+          }
         } catch {
           result = { ok: false, message: 'No hay conexión. Cuando vuelva, probá de nuevo.' }
         }
@@ -257,6 +305,63 @@ export function KitchenLive({
           setPending((prev) =>
             prev.filter((p) => p.op < op || ![...p.itemIds].some((id) => itemIds.has(id))),
           )
+          setFailure({
+            key: op,
+            station: request.station,
+            cardId: request.cardId,
+            title: `No se pudo ${request.what}`,
+            detail: result.message,
+          })
+        }
+        void reload()
+      })
+    },
+    [slug, reload, companionIds],
+  )
+
+  /** «Preparar pizza» / «Preparar café»: en la misma fila que los movimientos, para que salgan en orden. */
+  const call = useCallback(
+    (request: KitchenCallRequest) => {
+      const op = ++opCount.current
+      const at = new Date(Date.now() + skew.current).toISOString()
+      // Deshacer no se adelanta en pantalla (lo que vuelve a esperar llega con la lectura): avisar sí.
+      if (!request.undo) {
+        setPending((prev) => [
+          ...prev,
+          {
+            op,
+            itemIds: new Set<string>(),
+            change: {},
+            call: {
+              ticketIds: new Set(request.ticketIds),
+              stationId: request.stationId,
+              parentIds:
+                request.parentIds && request.parentIds.length > 0
+                  ? new Set(request.parentIds)
+                  : null,
+            },
+            at,
+            settledAt: null,
+          },
+        ])
+      }
+      chain.current = chain.current.then(async () => {
+        let result: { ok: true } | { ok: false; message: string }
+        try {
+          result = await kitchenCall(slug, {
+            ticketIds: request.ticketIds,
+            stationId: request.stationId,
+            parentIds: request.parentIds,
+            undo: request.undo,
+          })
+        } catch {
+          result = { ok: false, message: 'No hay conexión. Cuando vuelva, probá de nuevo.' }
+        }
+        if (result.ok) {
+          const settledAt = readCount.current
+          setPending((prev) => prev.map((p) => (p.op === op ? { ...p, settledAt } : p)))
+        } else {
+          setPending((prev) => prev.filter((p) => p.op !== op))
           setFailure({
             key: op,
             station: request.station,
@@ -286,7 +391,14 @@ export function KitchenLive({
 
   // ── Lo que se muestra ──────────────────────────────────────────────────────
   const queue = useMemo(
-    () => pending.reduce((acc, p) => applyItemsMove(acc, p.itemIds, p.change, p.at), server),
+    () =>
+      pending.reduce(
+        (acc, p) =>
+          p.call
+            ? applyCall(acc, p.call.ticketIds, p.call.stationId, p.at, p.call.parentIds)
+            : applyItemsMove(acc, p.itemIds, p.change, p.at),
+        server,
+      ),
     [server, pending],
   )
 
@@ -301,6 +413,7 @@ export function KitchenLive({
       view={view}
       onView={changeView}
       onMove={move}
+      onCall={call}
       onShown={shown}
       isKitchen={isKitchen}
       link={{

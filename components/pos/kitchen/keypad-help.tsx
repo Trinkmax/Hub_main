@@ -71,7 +71,11 @@ export function KeypadHelp({
           <kbd>↵</kbd> Nuevo → En preparación → Listo
         </li>
         <li>
-          <kbd>+</kbd> Listo de una (una gaseosa, un café)
+          <kbd>↵</kbd> Si la mesa tiene pizza o el café de un combo esperando, antes de Listo avisa:
+          «Preparar pizza», «Preparar café»
+        </li>
+        <li>
+          <kbd>+</kbd> Listo de una (una gaseosa, un café), y avisa lo que esté esperando
         </li>
         <li>
           <kbd>−</kbd> Un paso atrás, o deshace lo último

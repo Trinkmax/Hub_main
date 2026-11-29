@@ -964,6 +964,24 @@ tele de 42 pulgadas la cocina y las otras dos pantallas más chicas […] deben 
 - **Las pantallas de HUB**: la tele grande es la de Cocina (el encargado, que ve las cuatro), y hay tres
   monitores, uno para Barra, otro para Pizzeros y otro para Plancha.
 
+### El nombre en cocina (28/11/2026)
+
+Nacho, en pleno servicio: «en cocina llegan comandas que dicen CLASICAS nomás y no se especifica qué es, si
+papas clásicas, milanesa clásica… cosas como esta no deben pasar». En la carta un producto se lee dentro de su
+rubro («Clasicas» bajo «Papas, rabas, nuggets y nachos»), pero la comanda de cocina lo muestra suelto: en el
+papel no va el rubro, y en la Plancha conviven «Clasicas» (papas) y «Clasica SIMPLE» (hamburguesa).
+
+- `menu_items.kitchen_name` (migración `20261129000000_menu_items_kitchen_name`): cómo se llama el producto
+  en la cocina. Si está cargado, `pos_kitchen_queue` lo manda como nombre del renglón; la pantalla del pase y
+  las comanderas (que leen esa cola) lo usan sin cambiar nada más, y el programa de las impresoras no hay que
+  volver a bajarlo. La carta, el salón y la cuenta siguen con el nombre de siempre.
+- En HUB se cargaron 32 (por soporte, auditoría `menu.kitchen_name_set`): las papas («Papas clásicas»), las
+  hamburguesas sin «burger» en el nombre («Hamburguesa clásica SIMPLE», «Hamburguesa La provo»), las pizzas
+  y sus mitades («Pizza especial», «1/2 Pizza jamón y queso»), los tostones del brunch («Tostón Mexicana») y
+  lo de Sin TACC que se llamaba igual que lo común («Proteico HUB SIN TACC», «Pizza individual SIN TACC»).
+- Falta: editarlo desde el panel (Carta › Cocina y aclaraciones) y que la reimpresión a mano de una tanda
+  (que sale del detalle de la mesa) también lo use.
+
 ### Qué se ve
 
 - **El pase, sin la barra** (pedido de Nacho del 27/11: «barra es más independiente; lo importante es que
@@ -997,6 +1015,50 @@ tele de 42 pulgadas la cocina y las otras dos pantallas más chicas […] deben 
 - **Tamaño de la letra**: tres medidas (Chica, Media, Grande), por equipo. Con la chica entran más.
 - **En un celular** se ve como lista, una estación por vez.
 - Sin conexión, la franja de arriba es el aviso, con la hora del último dato.
+
+### «Preparar pizza» y «Preparar café» (28/11/2026)
+
+Pedido de Nacho, «Para cocina»: «cuando se comande una mesa que incluya pizza, la cocina general tiene que
+tener un botón de “preparar pizza” antes del “listo para retirar” […] para que salga toda la comida junta», y
+«cuando se comande un producto que va con café, la cocina general tiene que tener un botón para decirle a barra
+“preparar café”, cuando falten x minutos para que salga la comida». Del café eligió: **solo los combos** que
+traen infusión («Infusión + …», Clásico en Córdoba y Full, Marquise MAS INFUSION, Cheesecake + infusión), que
+van enteros a Cocina y de los que la barra ni se enteraba. Los cafés pedidos sueltos siguen yendo directo.
+
+- **La pizza espera.** Una estación puede «esperar el aviso de cocina» (`kitchen_stations.waits_for_kitchen`;
+  en HUB, Pizzeros). Si una tanda trae algo de esa estación y comida de otra que no espera (Cocina, Plancha),
+  lo de la pizzería no entra a su cola hasta el aviso (`ticket_items.called_at`): `pos_kitchen_queue` lo manda
+  aparte, en `waiting`. Por eso la comandera de la pizzería lo imprime recién con el aviso (lee `items`), sin
+  tocar el programa del bar. Si la cocina termina lo suyo sin avisar, se libera solo.
+- **El café del combo.** Un producto puede traer algo que prepara otra estación
+  (`menu_items.kitchen_companion_station_id`; los 13 combos de HUB → Barra). Esa parte no es un renglón de la
+  cuenta: vive en `ticket_item_companions`, nace con el aviso y tiene su propio paso (en cola → en preparación
+  → listo, con `pos_kitchen_companion_move`). En la barra se ve como «Infusión · Chocotorta», con la nota del
+  mozo («café con leche»), y suena aunque la barra ya tuviera algo de esa tanda.
+- **En la comanda de cocina** (Cocina o Plancha), al pie, el botón «Preparar pizza» / «Preparar café» en el
+  color de la estación que lo recibe. El café lo pide solo la estación del combo. Enter lo da como un paso:
+  Nuevo → En preparación → Preparar pizza → (Preparar café) → Listo. «+» (listo de una) da los avisos que
+  falten. «−» en los segundos siguientes deshace el aviso: lo que nadie empezó vuelve a esperar.
+- **En la estación que recibe**, a la izquierda de la franja de abajo, «Espera a cocina»: la mesa y qué viene
+  («12 · 1 Pizza muzzarella»). Tocarla arranca ya, sin esperar el aviso.
+- `pos_kitchen_call(tandas, estación, deshacer, combos)` hace las dos cosas: arranca lo que esperaba en esa
+  estación y crea el café de los combos de la comanda que avisa (no los de otra estación de la misma tanda).
+  Todo por RPC, como el resto del punto de venta.
+- **Nada se pierde si nadie avisa** (migración `20261129020000_pase_avisos_ajustes`, por la revisión del código):
+  un disparador sobre `ticket_items` crea el café de un combo que llegó a listo o servido sin que se pidiera, y
+  deja avisada (`called_at`) la pizza cuando su tanda ya no tiene comida por hacer en otra estación. Así, si la
+  cocina vuelve algo para atrás, la pizza no se esconde de nuevo ni vuelve a sonar como nueva. Lo que se arrastra
+  a mano a la pizzería llega avisado.
+- **El reloj de lo avisado arranca con el aviso**: la pizza no llega a la pizzería ya «demorada», y su tique dice
+  la hora del aviso. Lo marcado «sale primero» no espera. El café listo queda en «Listos» de la barra sus diez
+  minutos aunque el combo ya se haya servido.
+- **Al prenderlo en un bar**, primero recargar todas las pantallas de cocina (con la alarma armada no se
+  actualizan solas): una pantalla vieja no muestra «Preparar pizza» y no sabe mover el café de un combo.
+- **Límites conocidos (BACKLOG)**: prenderlo y apagarlo desde el panel (por estación y por producto); el aviso al
+  mozo cuando el café está listo; una comandera que imprime todas las estaciones en un solo tique (sin «tique
+  aparte por estación») no imprime la pizza avisada después, porque la tanda ya figura impresa; y deshacer un aviso
+  no recupera el papel que ya salió. En HUB cada estación tiene su comandera, así que la pizza se imprime al
+  avisar. «En vivo» todavía mide el tiempo de la pizzería desde que se pidió, no desde el aviso.
 
 ### El teclado numérico
 
