@@ -219,11 +219,24 @@ describe('buildReservationCandidate', () => {
       reservation_time_local: '21:00',
       scheduled_event_id: null,
       zone: 'planta_alta',
+      area_id: null,
       guests: 4,
       kind: 'normal',
       cake_count: 0,
       virtualEvent: null,
     })
+  })
+
+  it('el sector del plano viaja en la candidata (el selector cuenta la gente por sector)', () => {
+    const c = buildReservationCandidate({
+      mode: 'create',
+      values: { ...values(), zone: null, area_id: 'sector-terraza' },
+      loadedActualGuests: null,
+      templates: [],
+      eventsForDate: [],
+    })
+    expect(c.area_id).toBe('sector-terraza')
+    expect(c.zone).toBeNull()
   })
 
   it('edición con asistencia cargada: cuenta la real y reemplaza su fila', () => {

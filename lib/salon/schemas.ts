@@ -202,6 +202,17 @@ export const branchIdField = z
  * sucursal sin plantas la vacía siempre; en una con plantas, sin planta y sin evento pide elegir una.
  */
 const zoneField = salonZoneEnum.nullable()
+
+/**
+ * El sector del plano (una sucursal sin plantas: el Cerro). Mismo tri-estado que la torta:
+ *   - `'<uuid>'` → ese sector (la action valida que sea de la sucursal de la reserva)
+ *   - `''` o `null` → sin sector, a propósito («A definir»)
+ *   - ausente (`undefined`) → la action NO toca la columna (la edición rápida y Tex no lo mandan)
+ */
+export const areaIdField = z
+  .union([z.uuid('Sector inválido'), z.literal(''), z.null()])
+  .transform((v) => (v ? v : null))
+  .optional()
 export const salonStatusEnum = z.enum([
   'pending',
   'arrived',
@@ -226,6 +237,7 @@ export const createSalonReservationSchema = z
     reservation_time_local: timeField,
     reservation_end_time_local: optionalTimeField,
     zone: zoneField,
+    area_id: areaIdField,
     scheduled_event_id: z.string().uuid().optional().nullable(),
     // Para reservas especiales (cumple/recibida) que piden un formato calendarizado
     // que puede NO estar programado ese día. Si está seteado y no hay instance,
@@ -291,6 +303,7 @@ export const updateSalonReservationSchema = z
     reservation_time_local: timeField,
     reservation_end_time_local: optionalTimeField,
     zone: zoneField,
+    area_id: areaIdField,
     scheduled_event_id: z.string().uuid().optional().nullable(),
 
     estimated_guests: z.coerce.number().int().min(1).max(99),

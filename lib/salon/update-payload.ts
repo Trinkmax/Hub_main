@@ -33,6 +33,9 @@ export function fullUpdatePayload(
     service_alerts: r.service_alerts,
     highlight_comment: r.highlight_comment,
     zone: r.zone,
+    // Copia fiel: cambiar la hora o las personas no le saca el sector. Una fila leída sin la columna no lo manda (no
+    // se toca).
+    ...(r.area_id !== undefined ? { area_id: r.area_id } : {}),
     scheduled_event_id: r.scheduled_event_id,
     estimated_guests: r.estimated_guests,
     actual_guests: r.actual_guests,

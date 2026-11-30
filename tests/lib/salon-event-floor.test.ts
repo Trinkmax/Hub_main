@@ -154,15 +154,28 @@ describe('placeBreakdown (sucursales)', () => {
     )
   })
 
-  it('sin plantas: «Salón» con lo que no tiene planta, sin nombrar plantas que no existen', () => {
-    const cerro = { people: 16, byZone: { planta_alta: 0, planta_baja: 0, event_floating: 8 } }
-    expect(placeBreakdown(cerro, { hasFloors: false })).toBe('Salón 8 · Sin ubicar 8')
+  it('sin plantas: por sector del plano, en su orden, y «Sin ubicar»; nunca plantas que no existen', () => {
+    const sectors = [
+      { id: 't', name: 'Terraza', position: 5 },
+      { id: 'p', name: 'Patio', position: 3 },
+      { id: 'c', name: 'Cava', position: 7 },
+    ]
+    const cerro = {
+      people: 30,
+      byZone: { planta_alta: 0, planta_baja: 0, event_floating: 0 },
+      byArea: { t: 12, p: 10 },
+    }
+    // Patio va antes que Terraza (orden del plano); la Cava, sin gente, no se nombra.
+    expect(placeBreakdown(cerro, { hasFloors: false, sectors })).toBe(
+      'Patio 10 · Terraza 12 · Sin ubicar 8',
+    )
+    // Sin sectores conocidos (nadie eligió todavía): toda la gente está sin ubicar. «Salón» no: es un sector.
     expect(
       placeBreakdown(
         { people: 5, byZone: { planta_alta: 0, planta_baja: 0, event_floating: 0 } },
         { hasFloors: false },
       ),
-    ).toBe('Salón 5')
+    ).toBe('Sin ubicar 5')
   })
 
   it('en «Todas», cada sucursal con su nombre corto, en el orden de las sucursales', () => {

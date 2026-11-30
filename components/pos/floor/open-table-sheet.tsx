@@ -12,8 +12,9 @@ import {
 } from '@/components/ui/sheet'
 import { formatCentsShort } from '@/lib/money/format'
 import { openTable } from '@/lib/pos/actions'
+import { arrivalSuggestions } from '@/lib/pos/floor/arrivals'
 import { posFont } from '@/lib/pos/font'
-import { serviceMinutesOf, type TableState, tablesOfLabel } from '@/lib/pos/table-state'
+import type { TableState } from '@/lib/pos/table-state'
 import type { FloorReservation } from '@/lib/pos/types'
 import { cn } from '@/lib/utils'
 
@@ -25,8 +26,17 @@ import { cn } from '@/lib/utils'
 
 type Props = {
   slug: string
-  table: { tableId: string; label: string; capacity: number | null; state: TableState } | null
+  table: {
+    tableId: string
+    label: string
+    capacity: number | null
+    state: TableState
+    /** El sector de la mesa: las reservas de ese sector van primero. */
+    areaId?: string | null
+  } | null
   reservations: readonly FloorReservation[]
+  /** Los nombres de los sectores (id → nombre), para decir dónde reservó cada grupo. */
+  areaNames?: Readonly<Record<string, string>>
   nowService: number
   onClose: () => void
   onOpened: (sessionId: string) => void
@@ -38,6 +48,7 @@ export function OpenTableSheet({
   slug,
   table,
   reservations,
+  areaNames,
   nowService,
   onClose,
   onOpened,
@@ -54,31 +65,12 @@ export function OpenTableSheet({
     }
   }, [table])
 
-  // La reserva de ESTA mesa; después, las que llegan sin mesa, por cercanía. Una reserva con otra mesa no se ofrece:
-  // nadie sienta a un grupo en una mesa que no es la suya (Nacho, 27/11: «no deben poder elegir quién va en las mesas»).
-  const suggestions = useMemo(() => {
-    if (!table) return []
-    const wanted = table.label.trim().toLowerCase()
-    return reservations
-      .map((r) => {
-        const at = serviceMinutesOf(r.time)
-        const away = at === null ? 9999 : at - nowService
-        const mine = tablesOfLabel(r.table_label).includes(wanted)
-        return { r, away, mine }
-      })
-      .filter(
-        ({ away, mine, r }) =>
-          mine ||
-          (!r.table_label?.trim() && (r.status === 'arrived' || (away <= 60 && away >= -90))),
-      )
-      .sort(
-        (a, b) =>
-          Number(b.mine) - Number(a.mine) ||
-          Number(b.r.status === 'arrived') - Number(a.r.status === 'arrived') ||
-          Math.abs(a.away) - Math.abs(b.away),
-      )
-      .slice(0, 4)
-  }, [table, reservations, nowService])
+  // La reserva de ESTA mesa; después, las que llegan sin mesa: las del sector de esta mesa primero (la reservista
+  // ya dijo dónde se sientan) y por cercanía. Una reserva con otra mesa no se ofrece (`arrivalSuggestions`).
+  const suggestions = useMemo(
+    () => (table ? arrivalSuggestions(table, reservations, nowService) : []),
+    [table, reservations, nowService],
+  )
 
   const open = async (key: string, partySize: number, reservationId?: string) => {
     if (!table || busy) return
@@ -116,7 +108,7 @@ export function OpenTableSheet({
               <section className="mt-4">
                 <h3 className="pos-sheet-q">¿Son ellos?</h3>
                 <ul className="mt-2 grid gap-2">
-                  {suggestions.map(({ r, away, mine }) => (
+                  {suggestions.map(({ r, away, mine, sameSector }) => (
                     <li key={r.id}>
                       <button
                         type="button"
@@ -142,7 +134,9 @@ export function OpenTableSheet({
                               ? ' · reservó esta mesa'
                               : r.table_label
                                 ? ` · mesa ${r.table_label}`
-                                : ''}
+                                : r.area_id && areaNames?.[r.area_id]
+                                  ? ` · ${sameSector ? 'reservó este sector' : `reservó ${areaNames[r.area_id]}`}`
+                                  : ''}
                             {r.deposit_cents > 0
                               ? ` · seña ${formatCentsShort(r.deposit_cents)}`
                               : ''}

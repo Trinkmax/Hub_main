@@ -35,6 +35,12 @@ export const areaCanvasSchema = z.object({
   number_start: z.coerce.number().int().min(0).max(100000),
 })
 
+/** «Se puede reservar»: si el sector se ofrece al cargar una reserva (docs/reservas.md › «El sector del plano»). */
+export const areaReservableSchema = z.object({
+  id: z.string().uuid(),
+  reservable: z.boolean(),
+})
+
 export const areaReorderSchema = z.object({
   ids: z.array(z.string().uuid()).min(1),
 })

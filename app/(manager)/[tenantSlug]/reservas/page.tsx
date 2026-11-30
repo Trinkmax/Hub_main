@@ -49,6 +49,8 @@ import {
   PageOutOfRangeError,
 } from '@/lib/salon/queries'
 import { mealTypeEnum, salonStatusEnum, salonZoneEnum } from '@/lib/salon/schemas'
+import { sectorsOrEmpty } from '@/lib/salon/sector-queries'
+import { parseSectorParam, sectorParamOf } from '@/lib/salon/sectors'
 import { getDaySegmentsSnapshot } from '@/lib/salon/segment-queries'
 import { isoDaySchema } from '@/lib/salon/segment-schemas'
 import { computeDaySegments, type DaySegments, type SegmentEventInput } from '@/lib/salon/segments'
@@ -177,6 +179,11 @@ export default async function ReservasPage({
     typeof sp.zone === 'string' && salonZoneEnum.safeParse(sp.zone).success
       ? salonZoneEnum.parse(sp.zone)
       : undefined
+  // El sector del plano (`?sector=<id>` o `?sector=sin`): solo tiene sentido mirando una sucursal sin plantas (el
+  // Cerro). Las sucursales con plantas filtran por zona.
+  const sectorBranch =
+    segmentScope.capacity && segmentScope.floors === null ? segmentScope.capacity : null
+  const area = sectorBranch ? parseSectorParam(sp.sector) : undefined
   // Un uuid y nada más: el id va adentro de un `or()` de PostgREST.
   const managerId =
     typeof sp.manager === 'string' && z.uuid().safeParse(sp.manager).success
@@ -241,6 +248,7 @@ export default async function ReservasPage({
     Awaited<ReturnType<typeof listDayServiceRows>> | null,
     Awaited<ReturnType<typeof listDayCelebrations>> | null,
     Awaited<ReturnType<typeof listPartySizeRows>> | null,
+    Awaited<ReturnType<typeof sectorsOrEmpty>> | null,
   ]
   try {
     loaded = await Promise.all([
@@ -250,6 +258,7 @@ export default async function ReservasPage({
         q,
         status,
         zone,
+        area,
         mealType,
         partySize,
         managerId,
@@ -313,6 +322,7 @@ export default async function ReservasPage({
             branch,
             q,
             zone,
+            area,
             mealType,
             managerId,
             dateFrom,
@@ -331,6 +341,7 @@ export default async function ReservasPage({
             branch,
             // Todo menos el servicio: el chip cuenta lo que vas a ver si lo tocás.
             zone,
+            area,
             status,
             managerId,
             q,
@@ -351,12 +362,15 @@ export default async function ReservasPage({
             dateFrom,
             dateTo,
             zone,
+            area,
             status,
             mealType,
             managerId,
             q,
           })
         : null,
+      // Los sectores del plano de la sucursal que se mira (sin plantas): las opciones del filtro de sector.
+      sectorBranch ? sectorsOrEmpty(access.tenant.id, [sectorBranch]) : null,
     ])
   } catch (error) {
     // Cancelar una reserva achica el listado; si el usuario estaba en la última
@@ -377,7 +391,10 @@ export default async function ReservasPage({
     dayServiceRows,
     dayCelebrations,
     rangePartySizeRows,
+    sectorsOfView,
   ] = loaded
+  // Las opciones del filtro de sector (la sucursal sin plantas que se mira), en el orden del plano.
+  const sectorOptions = sectorBranch ? (sectorsOfView?.[sectorBranch.id] ?? []) : []
 
   // El borde exacto `offset === total` no da 416: devuelve una página vacía. Sin
   // esto el usuario ve "Sin resultados" cuando en realidad hay reservas, en la
@@ -398,7 +415,7 @@ export default async function ReservasPage({
   )
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
-  const hasFilters = Boolean(q || status || zone || managerId || mealType || partySize)
+  const hasFilters = Boolean(q || status || zone || area || managerId || mealType || partySize)
 
   // Corte por servicio del día entero: alimenta los chips de filtro (contadores
   // que no mienten cuando hay un servicio elegido).
@@ -469,6 +486,7 @@ export default async function ReservasPage({
     q,
     status,
     zone,
+    sector: sectorParamOf(area),
     mealType,
     partySize,
     managerId,
@@ -650,11 +668,14 @@ export default async function ReservasPage({
           tenantSlug={tenantSlug}
           // Las zonas son las plantas de la principal: sin ella en lo que se mira, no hay zona.
           showZone={segmentScope.floors !== null}
+          // Mirando una sucursal sin plantas (el Cerro): sus sectores del plano.
+          sectors={sectorOptions.map((sector) => ({ id: sector.id, name: sector.name }))}
           managers={managers.map((m) => ({ id: m.id, display_name: m.display_name }))}
           defaults={{
             q,
             status,
             zone,
+            sector: sectorParamOf(area),
             mealType,
             partySize,
             managerId,

@@ -15,11 +15,13 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import {
   createAreaAction,
   deleteAreaAction,
   renameAreaAction,
   reorderAreasAction,
+  setAreaReservableAction,
   updateAreaCanvasAction,
 } from '@/lib/floor-plan/actions'
 import { isSectorNameTaken } from '@/lib/floor-plan/branches'
@@ -191,6 +193,11 @@ type SectorSettingsProps = {
   index: number
   sectors: readonly AreaRow[]
   multiBranch: boolean
+  /**
+   * La sucursal reserva por sector (no tiene plantas: el Cerro). Ahí cada sector dice si se ofrece al cargar una
+   * reserva («Se puede reservar»). En una sucursal con plantas la reserva elige la planta y esto no aplica.
+   */
+  reservesBySector: boolean
   /** Hasta dónde llega lo dibujado: el piso no se puede achicar por debajo de eso. */
   extent: { width: number; height: number }
   onChanged: () => void
@@ -203,11 +210,32 @@ function SectorSettings({
   index,
   sectors,
   multiBranch,
+  reservesBySector,
   extent,
   onChanged,
   onClose,
 }: SectorSettingsProps) {
   const id = useId()
+  // «Se puede reservar»: se guarda al tocarlo (un interruptor no espera a «Guardar»), y si falla vuelve atrás.
+  const [reservable, setReservable] = useState(area.reservable !== false)
+  const [savingReservable, runReservable] = useTransition()
+  const toggleReservable = (next: boolean) => {
+    setReservable(next)
+    runReservable(async () => {
+      const result = await setAreaReservableAction(slug, { id: area.id, reservable: next })
+      if (!result.ok) {
+        setReservable(!next)
+        toast.error(result.message)
+        return
+      }
+      toast.success(
+        next
+          ? `«${area.name}» se ofrece al reservar.`
+          : `«${area.name}» ya no se ofrece al reservar.`,
+      )
+      onChanged()
+    })
+  }
   const initialCols = Math.ceil(area.width / GRID)
   const initialRows = Math.ceil(area.height / GRID)
   const [name, setName] = useState(area.name)
@@ -406,6 +434,28 @@ function SectorSettings({
         />
       </div>
 
+      {reservesBySector ? (
+        <div className="fpe-field">
+          <div className="fpe-row fpe-row-split">
+            <label className="fpe-label" htmlFor={`${id}-reservable`}>
+              Se puede reservar
+            </label>
+            <Switch
+              id={`${id}-reservable`}
+              checked={reservable}
+              disabled={savingReservable}
+              onCheckedChange={toggleReservable}
+              aria-describedby={`${id}-reservable-hint`}
+            />
+          </div>
+          <p id={`${id}-reservable-hint`} className="fpe-hint">
+            {reservable
+              ? 'Aparece en «¿En qué sector?» al cargar una reserva, con sus lugares.'
+              : 'No aparece al cargar una reserva. Las que ya lo tienen lo conservan.'}
+          </p>
+        </div>
+      ) : null}
+
       {problem ? (
         <p className="fpe-error" role="alert">
           {problem}
@@ -475,6 +525,8 @@ export type SectorTabsProps = {
   slug: string
   branchId: string | null
   multiBranch: boolean
+  /** La sucursal reserva por sector (no tiene plantas): los ajustes muestran «Se puede reservar». */
+  reservesBySector?: boolean
   areas: readonly AreaRow[]
   activeAreaId: string
   /** Mesas dibujadas en cada sector. */
@@ -502,6 +554,7 @@ export function SectorTabs({
   slug,
   branchId,
   multiBranch,
+  reservesBySector = false,
   areas,
   activeAreaId,
   counts,
@@ -613,6 +666,7 @@ export function SectorTabs({
               index={activeIndex}
               sectors={areas}
               multiBranch={multiBranch}
+              reservesBySector={reservesBySector}
               extent={extent}
               onChanged={onChanged}
               onClose={() => setSettings(false)}

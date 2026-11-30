@@ -18,6 +18,7 @@
  */
 
 import { type BranchRef, branchShortLabel } from '@/lib/branches/types'
+import { type ReservationArea, sectorBreakdown } from './sectors'
 import type { FloorZone } from './segments'
 import { type SalonZone, ZONE_LABELS } from './types'
 
@@ -34,7 +35,10 @@ export type { FloorZone }
  */
 export const UNPLACED_LABEL = 'Sin ubicar'
 
-/** Una reserva de una sucursal sin plantas (el Cerro): se sienta en el salón, sin planta. */
+/**
+ * La única tarjeta del alta en una sucursal sin plantas y sin sectores en el plano (todavía no dibujaron el plano):
+ * la reserva va al local, sin lugar elegido. Con sectores (el Cerro), se elige el sector.
+ */
 export const NO_FLOOR_LABEL = 'Salón'
 
 /**
@@ -186,14 +190,21 @@ export function zoneBreakdown(byZone: Record<SalonZone, number>): string {
 /**
  * «En la cena: …» del operativo, según dónde se mira:
  * - una sucursal con plantas: las plantas (aunque estén en 0) y «Sin ubicar» (`zoneBreakdown`);
- * - una sin plantas (el Cerro): «Salón» y «Sin ubicar»: nombrar plantas que no tiene confunde;
- * - «Todas»: cada sucursal, porque las plantas de una mezcladas con el salón de otra no dicen nada.
+ * - una sin plantas (el Cerro): sus sectores con gente, en el orden del plano, y «Sin ubicar» (`sectorBreakdown`);
+ * - «Todas»: cada sucursal, porque las plantas de una mezcladas con los sectores de otra no dicen nada.
  */
 export function placeBreakdown(
-  load: { people: number; byZone: Record<SalonZone, number>; byBranch?: Record<string, number> },
+  load: {
+    people: number
+    byZone: Record<SalonZone, number>
+    byArea?: Record<string, number>
+    byBranch?: Record<string, number>
+  },
   where: {
     hasFloors: boolean
     branches?: ReadonlyArray<Pick<BranchRef, 'id' | 'name' | 'shortName'>>
+    /** Los sectores que se pueden nombrar (los del plano, o los que traen las reservas en su join). */
+    sectors?: ReadonlyArray<Pick<ReservationArea, 'id' | 'name' | 'position'>>
   },
 ): string {
   if (where.branches && where.branches.length > 1 && load.byBranch) {
@@ -205,13 +216,6 @@ export function placeBreakdown(
     if (parts.length > 0) return parts.join(' · ')
   }
   if (where.hasFloors) return zoneBreakdown(load.byZone)
-  const unplaced = load.byZone.event_floating ?? 0
-  const inFloors = (load.byZone.planta_alta ?? 0) + (load.byZone.planta_baja ?? 0)
-  const salon = Math.max(0, load.people - inFloors - unplaced)
-  return [
-    salon > 0 ? `${NO_FLOOR_LABEL} ${salon}` : null,
-    unplaced > 0 ? `${UNPLACED_LABEL} ${unplaced}` : null,
-  ]
-    .filter((part): part is string => part !== null)
-    .join(' · ')
+  // Sin plantas: por sector. Lo que no tiene sector es «Sin ubicar» (nunca «Salón»: en el Cerro es un sector).
+  return sectorBreakdown(load.byArea ?? {}, where.sectors ?? [], load.people)
 }

@@ -410,6 +410,41 @@ function zoneForBranchWrite(
   return { ok: false, state: badInput('Elegí en qué planta se sientan.', 'zone') }
 }
 
+/**
+ * El sector del plano que se guarda (docs/reservas.md › «El sector del plano»):
+ * - en una sucursal con plantas (Alta Córdoba), ninguno: ahí manda la planta;
+ * - sin sector pedido, ninguno («A definir»: la reserva queda sin ubicar);
+ * - uno pedido tiene que ser un sector del plano de ESA sucursal y de este bar. La base también lo exige (FK con la
+ *   sucursal); acá se dice en castellano y en el campo. No hace falta que esté «para reservar»: una reserva vieja
+ *   conserva el suyo aunque después lo apaguen.
+ */
+async function sectorForBranchWrite(
+  supabase: SBAny,
+  scope: Pick<BranchScope, 'branches'>,
+  tenantId: string,
+  branchId: string,
+  areaId: string | null,
+): Promise<{ ok: true; areaId: string | null } | { ok: false; state: ActionState }> {
+  if (!areaId) return { ok: true, areaId: null }
+  const branch = scope.branches.find((b) => b.id === branchId)
+  if (branch && branchHasFloors(branch)) return { ok: true, areaId: null }
+  const { data, error } = await supabase
+    .from('floor_plan_areas')
+    .select('id')
+    .eq('tenant_id', tenantId)
+    .eq('branch_id', branchId)
+    .eq('id', areaId)
+    .maybeSingle()
+  if (error) return { ok: false, state: { ok: false, message: humanizeSalonError(error.message) } }
+  if (!data) {
+    return {
+      ok: false,
+      state: badInput('Ese sector no es del plano de esta sucursal. Elegí otro.', 'area_id'),
+    }
+  }
+  return { ok: true, areaId }
+}
+
 // ──────────────────────────────────────────────────────────
 // Reservas — CRUD
 // ──────────────────────────────────────────────────────────
@@ -543,6 +578,14 @@ export async function createSalonReservation(
 
   const zone = zoneForBranchWrite(scope, branchId, parsed.data.zone, Boolean(scheduledEventIdFinal))
   if (!zone.ok) return zone.state
+  const area = await sectorForBranchWrite(
+    supabase,
+    scope,
+    access.tenant.id,
+    branchId,
+    parsed.data.area_id ?? null,
+  )
+  if (!area.ok) return area.state
 
   const depositMethod = depositMethodForSave(parsed.data.deposit_cents, parsed.data.deposit_method)
   const { data, error } = await supabase
@@ -561,6 +604,7 @@ export async function createSalonReservation(
       reservation_time_local: parsed.data.reservation_time_local,
       reservation_end_time_local: parsed.data.reservation_end_time_local ?? null,
       zone: zone.zone,
+      area_id: area.areaId,
       scheduled_event_id: scheduledEventIdFinal,
       estimated_guests: parsed.data.estimated_guests,
       cake_count: parsed.data.cake_count,
@@ -616,6 +660,7 @@ export async function createSalonReservation(
       manager: parsed.data.primary_manager_id,
       origin: parsed.data.origin,
       branch_id: branchId,
+      area_id: area.areaId,
     },
   })
 
@@ -665,6 +710,7 @@ export async function updateSalonReservation(
     branchId = chosen.branchId
   }
 
+  let eventBranchId: string | null = null
   if (patch.scheduled_event_id) {
     const check = await checkEventMatchesDate(
       supabase,
@@ -674,21 +720,26 @@ export async function updateSalonReservation(
       { scope, expectedBranchId: branchId },
     )
     if (check.state) return check.state
+    eventBranchId = check.branchId
   }
+
+  // Cómo está hoy la reserva: su sucursal, su evento y su sector.
+  const { data: currentRow } = await supabase
+    .from('salon_reservations')
+    .select('branch_id, area_id, scheduled_event_id')
+    .eq('tenant_id', access.tenant.id)
+    .eq('id', id)
+    .maybeSingle()
+  const current = currentRow as {
+    branch_id: string | null
+    area_id: string | null
+    scheduled_event_id: string | null
+  } | null
 
   // La planta se acomoda a la sucursal de la reserva (sin plantas, ninguna):
   // la elegida en el pedido o, si no vino (la edición rápida, Tex), la que ya
   // tiene. Así una pantalla vieja no le pone planta a una reserva del Cerro.
-  let zoneBranchId = branchId
-  if (!zoneBranchId) {
-    const { data: current } = await supabase
-      .from('salon_reservations')
-      .select('branch_id')
-      .eq('tenant_id', access.tenant.id)
-      .eq('id', id)
-      .maybeSingle()
-    zoneBranchId = (current as { branch_id: string | null } | null)?.branch_id ?? null
-  }
+  const zoneBranchId = branchId ?? current?.branch_id ?? null
   let zone: SalonZone | null = patch.zone
   if (zoneBranchId) {
     const fixed = zoneForBranchWrite(
@@ -699,6 +750,32 @@ export async function updateSalonReservation(
     )
     if (!fixed.ok) return fixed.state
     zone = fixed.zone
+  }
+
+  // El sector del plano. La sucursal con la que queda la reserva: la elegida en el pedido, la del evento nuevo (la
+  // base mueve la reserva con su evento) o la que ya tenía. Ausente ≠ vacío: la edición rápida de otra cosa y Tex no
+  // lo mandan y no lo tocan; pero si la reserva cambia de sucursal, el sector que tenía era de la otra y se vacía.
+  const eventChanged =
+    Boolean(patch.scheduled_event_id) && patch.scheduled_event_id !== current?.scheduled_event_id
+  const finalBranchId =
+    branchId ?? (eventChanged && eventBranchId ? eventBranchId : (current?.branch_id ?? null))
+  let areaPatch: { area_id: string | null } | null = null
+  if (patch.area_id !== undefined) {
+    if (finalBranchId) {
+      const area = await sectorForBranchWrite(
+        supabase,
+        scope,
+        access.tenant.id,
+        finalBranchId,
+        patch.area_id,
+      )
+      if (!area.ok) return area.state
+      areaPatch = { area_id: area.areaId }
+    } else {
+      areaPatch = { area_id: null }
+    }
+  } else if (current?.area_id && finalBranchId && finalBranchId !== current.branch_id) {
+    areaPatch = { area_id: null }
   }
 
   // El socio vinculado tiene que ser de ESTE bar: la FK no lo garantiza y un
@@ -736,6 +813,7 @@ export async function updateSalonReservation(
         ? { reservation_end_time_local: patch.reservation_end_time_local }
         : {}),
       zone,
+      ...(areaPatch ?? {}),
       scheduled_event_id: patch.scheduled_event_id ?? null,
       estimated_guests: patch.estimated_guests,
       // Ausente ≠ vacío, igual que los avisos y el horario de fin. El form de
@@ -808,6 +886,10 @@ export async function updateSalonReservation(
     action: 'salon_reservation.updated',
     entity: 'salon_reservation',
     entityId: id,
+    // El sector que quedó, si este cambio lo tocó (quién la cambió de sector y a cuál).
+    ...(areaPatch && areaPatch.area_id !== (current?.area_id ?? null)
+      ? { payload: { area_id: areaPatch.area_id } }
+      : {}),
   })
 
   revalidatePath(`/${slug}/reservas`)

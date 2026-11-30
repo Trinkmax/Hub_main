@@ -33,7 +33,7 @@ import type { MealType, ReservationKind, SalonReservationStatus, SalonZone } fro
  * del bar con datos personales.
  */
 export const SEGMENT_RES_SELECT =
-  'id, reservation_date, meal_type, reservation_time_local, scheduled_event_id, zone, status, estimated_guests, actual_guests, kind, cake_count'
+  'id, reservation_date, meal_type, reservation_time_local, scheduled_event_id, zone, area_id, status, estimated_guests, actual_guests, kind, cake_count'
 
 /** Lo que devuelve un `.range()` de supabase-js, reducido a lo que se usa. */
 type PageResult<T> = { data: T[] | null; error: { message: string; code?: string } | null }
@@ -146,6 +146,8 @@ export function toSegmentReservationInput(row: Record<string, unknown>): Segment
     scheduled_event_id: asNullableString(row.scheduled_event_id),
     // Vacía en una sucursal sin plantas: no se inventa una planta (antes caía en Planta Alta).
     zone: row.zone == null ? null : (asString(row.zone, 'planta_alta') as SalonZone),
+    // El sector del plano (sucursales sin plantas): cuánta gente lleva cada uno en el servicio.
+    area_id: asNullableString(row.area_id),
     status: asString(row.status, 'pending') as SalonReservationStatus,
     estimated_guests: asNumber(row.estimated_guests),
     actual_guests: asNullableNumber(row.actual_guests),

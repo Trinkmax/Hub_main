@@ -22,6 +22,7 @@ import {
   listScheduledTemplates,
   type ScheduledEventWithTemplate,
 } from '@/lib/salon/queries'
+import { sectorsOrEmpty } from '@/lib/salon/sector-queries'
 import { getDaySegmentsSnapshot } from '@/lib/salon/segment-queries'
 import { firstParams, newReservationParamsSchema } from '@/lib/salon/segment-schemas'
 import {
@@ -127,6 +128,7 @@ export default async function NuevaReservaPage({
     requestedEvent,
     eventsForDate0,
     snapshot0,
+    sectorsByBranch,
   ] = await Promise.all([
     listManagers({ tenantId, onlyActive: true }),
     listScheduledTemplates({ tenantId, onlyActive: true }),
@@ -150,6 +152,8 @@ export default async function NuevaReservaPage({
       ? listScheduledEventsForDate({ tenantId, date: date0, branch: { ids: [viewBranch.id] } })
       : Promise.resolve([]),
     snapshotOrNull(tenantId, date0, viewBranch),
+    // Los sectores del plano de las sucursales sin plantas (el Cerro), con sus lugares: «Dónde se sienta» los ofrece.
+    sectorsOrEmpty(tenantId, branchScope.branches),
   ])
 
   // Reservar adentro de un evento es reservar en SU fecha y en SU sucursal. Si
@@ -229,6 +233,7 @@ export default async function NuevaReservaPage({
         managers={managers}
         templates={templates}
         initialEventsForDate={eventsForDate}
+        sectorsByBranch={sectorsByBranch}
         cakeOptions={cakeOptions}
         canManageCakes={access.role === 'owner'}
         rateTiers={tiers}

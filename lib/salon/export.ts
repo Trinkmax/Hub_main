@@ -15,6 +15,7 @@ import { depositMethodLabel } from './deposit-method'
 import { floorLabel } from './event-floor'
 import { formatInstagramHandle } from './instagram'
 import { serviceMinutes } from './operativo'
+import { NO_SECTOR_LABEL } from './sectors'
 import {
   describeCake,
   MEAL_TYPE_LABELS,
@@ -99,7 +100,8 @@ export function reservationToExportRow(r: ReservationWithJoins): string[] {
   // se puede filtrar por planta en la planilla (con "Pizza libre · Planta Alta"
   // en Zona, filtrar "Planta Alta" la perdía). Sin planta elegida: "Sin
   // ubicar", no "Evento", que repetía la columna de al lado sin decir dónde.
-  const zone = floorLabel(r.zone)
+  // En una sucursal sin plantas (el Cerro), el sector del plano; sin sector, «Sin ubicar».
+  const zone = r.area?.name ?? (r.zone === null ? NO_SECTOR_LABEL : floorLabel(r.zone))
   const cake =
     r.cake_count > 0
       ? `${r.cake_count > 1 ? `${r.cake_count} × ` : ''}${

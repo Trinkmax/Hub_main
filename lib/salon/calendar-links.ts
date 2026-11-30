@@ -105,6 +105,8 @@ export type ReservasExportHrefOptions = {
   q?: string
   status?: string
   zone?: string
+  /** El sector del plano (`?sector=` en la lista): un id o `sin`. */
+  sector?: string
   /** El servicio (`?servicio=` en la lista). */
   mealType?: string
   /** El tamaño de mesa (`?mesa=` en la lista): '1'…'6' o '7mas'. */
@@ -131,6 +133,7 @@ export function reservasExportHref(slug: string, opts: ReservasExportHrefOptions
     ['q', opts.q],
     ['status', opts.status],
     ['zone', opts.zone],
+    ['sector', opts.sector],
     ['servicio', opts.mealType],
     ['mesa', opts.partySize],
     ['manager', opts.managerId],

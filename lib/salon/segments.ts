@@ -204,6 +204,8 @@ export type SegmentReservationInput = {
   scheduled_event_id: string | null
   /** `null` en una sucursal sin plantas (el Cerro): cuenta en el servicio y en su evento, en ninguna planta. */
   zone: SalonZone | null
+  /** El sector del plano (sucursales sin plantas). `null`/ausente = sin ubicar: cuenta en el servicio, en ningún sector. */
+  area_id?: string | null
   status: SalonReservationStatus
   estimated_guests: number
   actual_guests: number | null
@@ -509,6 +511,8 @@ export type SegmentEventLoad = {
    * evento lo muestra cuando el día está filtrado por planta.
    */
   byZone: Record<SalonZone, number>
+  /** Lo mismo por sector del plano (id del sector → personas), en una sucursal sin plantas. Solo los que tienen gente. */
+  byArea: Record<string, number>
 }
 
 /** Lo que hay en una zona dentro de un servicio (solo reservas activas). */
@@ -542,6 +546,11 @@ export type SegmentLoad = {
   birthdays: { total: number; inEvents: number }
   cakes: { total: number; inEvents: number }
   byZone: Record<SalonZone, number> // = zones[z].people (lo leen el form y el operativo)
+  /**
+   * Personas por sector del plano (`area_id` → personas), en una sucursal sin plantas (el Cerro). Solo los sectores
+   * con gente; la que no tiene sector es `people` menos la suma (ver `sectorBreakdown`).
+   */
+  byArea: Record<string, number>
   /** Personas por sucursal (`branch_id` → personas), para mirar «Todas». Las que no traen sucursal no suman. */
   byBranch?: Record<string, number>
   /**
@@ -593,6 +602,7 @@ type SegmentTally = {
   birthdays: { total: number; inEvents: number }
   cakes: { total: number; inEvents: number }
   byZone: Record<SalonZone, number>
+  byArea: Record<string, number>
   byBranch: Record<string, number>
   zones: Record<SalonZone, ZoneTally>
   activeReservations: number
@@ -610,6 +620,7 @@ function emptyTally(): SegmentTally {
     birthdays: { total: 0, inEvents: 0 },
     cakes: { total: 0, inEvents: 0 },
     byZone: { planta_alta: 0, planta_baja: 0, event_floating: 0 },
+    byArea: {},
     byBranch: {},
     zones: {
       planta_alta: emptyZoneTally(),
@@ -686,6 +697,7 @@ function finishSegment(key: SegmentKey, cap: ResolvedSegmentCap, t: SegmentTally
     birthdays: t.birthdays,
     cakes: t.cakes,
     byZone: t.byZone,
+    byArea: t.byArea,
     byBranch: t.byBranch,
     zones: t.zones,
     activeReservations: t.activeReservations,
@@ -790,6 +802,7 @@ export function computeDaySegments(input: DaySegmentsInput): DaySegments {
       birthdays: 0,
       cakes: 0,
       byZone: { planta_alta: 0, planta_baja: 0, event_floating: 0 },
+      byArea: {},
     }
     loads.set(e.id, load)
     tallies[eventSegments.get(e.id) ?? 'dinner'].events.push(load)
@@ -806,6 +819,8 @@ export function computeDaySegments(input: DaySegmentsInput): DaySegments {
     t.activeReservations += 1
     // Sin planta (una sucursal sin plantas) no suma a ninguna: cuenta igual en el servicio y en su evento.
     if (r.zone) t.byZone[r.zone] = (t.byZone[r.zone] ?? 0) + guests
+    // El sector (sucursales sin plantas): sin sector no suma a ninguno, como la planta.
+    if (r.area_id) t.byArea[r.area_id] = (t.byArea[r.area_id] ?? 0) + guests
     if (r.branch_id) t.byBranch[r.branch_id] = (t.byBranch[r.branch_id] ?? 0) + guests
     if (isBirthday) t.birthdays.total += 1
     t.cakes.total += cakes
@@ -825,6 +840,7 @@ export function computeDaySegments(input: DaySegmentsInput): DaySegments {
       load.used += guests
       load.reservations += 1
       if (r.zone) load.byZone[r.zone] = (load.byZone[r.zone] ?? 0) + guests
+      if (r.area_id) load.byArea[r.area_id] = (load.byArea[r.area_id] ?? 0) + guests
       if (isBirthday) {
         load.birthdays += 1
         t.birthdays.inEvents += 1
@@ -1050,6 +1066,8 @@ export type ReservationCandidate = {
   reservation_time_local: string
   scheduled_event_id: string | null
   zone: SalonZone
+  /** El sector del plano elegido (sucursales sin plantas). Sin decir, sin sector. */
+  area_id?: string | null
   guests: number // lo que va a contar (actual ?? estimated)
   kind: ReservationKind
   cake_count: number
@@ -1120,6 +1138,7 @@ export function projectReservation(
     reservation_time_local: candidate.reservation_time_local,
     scheduled_event_id: scheduledEventId,
     zone: candidate.zone,
+    area_id: candidate.area_id ?? null,
     status: 'pending',
     estimated_guests: candidate.guests,
     actual_guests: null,

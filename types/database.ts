@@ -4972,6 +4972,7 @@ export type Database = {
           name: string
           number_start: number
           position: number
+          reservable: boolean
           tenant_id: string
           updated_at: string
           width: number
@@ -4984,6 +4985,7 @@ export type Database = {
           name: string
           number_start?: number
           position?: number
+          reservable?: boolean
           tenant_id: string
           updated_at?: string
           width?: number
@@ -4996,6 +4998,7 @@ export type Database = {
           name?: string
           number_start?: number
           position?: number
+          reservable?: boolean
           tenant_id?: string
           updated_at?: string
           width?: number
@@ -9847,6 +9850,7 @@ export type Database = {
       salon_reservations: {
         Row: {
           actual_guests: number | null
+          area_id: string | null
           arrived_at: string | null
           arrived_by: string | null
           assistant_manager_id: string | null
@@ -9890,6 +9894,7 @@ export type Database = {
         }
         Insert: {
           actual_guests?: number | null
+          area_id?: string | null
           arrived_at?: string | null
           arrived_by?: string | null
           assistant_manager_id?: string | null
@@ -9933,6 +9938,7 @@ export type Database = {
         }
         Update: {
           actual_guests?: number | null
+          area_id?: string | null
           arrived_at?: string | null
           arrived_by?: string | null
           assistant_manager_id?: string | null
@@ -9975,6 +9981,13 @@ export type Database = {
           zone?: Database["public"]["Enums"]["salon_zone"] | null
         }
         Relationships: [
+          {
+            foreignKeyName: "salon_reservations_area_fkey"
+            columns: ["area_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "floor_plan_areas"
+            referencedColumns: ["id", "branch_id"]
+          },
           {
             foreignKeyName: "salon_reservations_assistant_manager_id_fkey"
             columns: ["assistant_manager_id"]

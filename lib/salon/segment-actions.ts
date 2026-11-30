@@ -30,6 +30,8 @@ import {
   segmentScopeFromFilter,
   singleBranchSegmentScope,
 } from './branch-scope'
+import { listSectorsByBranch } from './sector-queries'
+import type { ReservationSector } from './sectors'
 import {
   type DayOverview,
   getDayOverview,
@@ -87,6 +89,7 @@ const FORBIDDEN = 'No tenés permiso para esa acción.'
 const INVALID_DATE = 'La fecha no es válida.'
 const DAY_FAILED = 'No pudimos leer el día. Probá de nuevo.'
 const SEARCH_FAILED = 'No pudimos buscar. Probá de nuevo.'
+const SECTORS_FAILED = 'No pudimos leer los sectores del plano. Probá de nuevo.'
 const CONFIG_FAILED = 'No se pudieron guardar los cupos. Probá de nuevo.'
 const OVERRIDE_FAILED = 'No se pudo guardar el cupo especial. Probá de nuevo.'
 const OVERRIDE_REMOVE_FAILED = 'No se pudo quitar el cupo especial. Probá de nuevo.'
@@ -300,6 +303,40 @@ export async function fetchDaySegments(
       code: errorCode(error),
     })
     return fail(DAY_FAILED)
+  }
+}
+
+/**
+ * Los sectores del plano de una sucursal, con sus lugares (docs/reservas.md › «El sector del plano»). Los pide la ficha
+ * rápida de una reserva para cambiarle el sector sin abrir el formulario. Una sucursal con plantas no tiene sectores
+ * que ofrecer (lista vacía).
+ */
+export async function fetchBranchSectors(
+  slug: string,
+  branchId: string,
+): Promise<SegmentActionResult<ReservationSector[]>> {
+  const parsed = z.uuid().safeParse(branchId)
+  if (!parsed.success) return fail(SECTORS_FAILED, 'branch_id')
+
+  const auth = await authorize(slug, SALON_READ_ROLES, 'sectors', SECTORS_FAILED)
+  if (!auth.ok) return auth.state
+
+  try {
+    const branchScope = await getBranchScope(slug)
+    const branch = branchScope.branches.find((b) => b.id === parsed.data)
+    if (!branch) return fail('Esa sucursal no es tuya. Elegí otra.', 'branch_id')
+    if (branchHasFloors(branch)) return { ok: true, data: [] }
+    const byBranch = await listSectorsByBranch({
+      tenantId: auth.access.tenantId,
+      branchIds: [branch.id],
+    })
+    return { ok: true, data: byBranch[branch.id] ?? [] }
+  } catch (error) {
+    console.error('[salon.segments.sectors]', {
+      tenantId: auth.access.tenantId,
+      code: errorCode(error),
+    })
+    return fail(SECTORS_FAILED)
   }
 }
 
