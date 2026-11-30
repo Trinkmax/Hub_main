@@ -441,6 +441,110 @@ describe('las lecturas usan la sucursal que se mira, como cada pantalla', () => 
     expect(data.filas[0]?.sucursal).toBe('Cerro')
   })
 
+  /** Alguien de la planilla de Sueldos, de esa sucursal. */
+  const person = (id: string, name: string, branchId: string, salaryCents: number) => ({
+    id,
+    name,
+    branchId,
+    payFrequency: 'monthly' as const,
+    active: true,
+    notes: null,
+    salaryCents,
+    advancesCents: 0,
+    paidCents: 0,
+    movements: [],
+  })
+  const cerroAccrual = { documentId: 'dc', date: '2026-10-31', amountCents: 550_00 }
+
+  it('ver_sueldos: el devengamiento de la sucursal que se mira; en «Todas», el de cada una', async () => {
+    twoBranches()
+    vi.mocked(getPayrollReport).mockResolvedValue({
+      month: '2026-10',
+      employees: [
+        person('e1', 'Ana Ríos', ALTA.id, 600_00),
+        person('e2', 'Luis Paz', CERRO.id, 550_00),
+      ],
+      accrual: cerroAccrual,
+      accruals: [{ ...cerroAccrual, branchId: CERRO.id }],
+    })
+    const all = await runTool(gastosReadTools, 'ver_sueldos', {}, as(viewingAll()))
+    expect(all).toMatchObject({
+      data: {
+        devengado_por_sucursal: [
+          { sucursal: 'Alta Córdoba', devengado: false },
+          { sucursal: 'Cerro', devengado: { comprobante_id: 'dc', total: '$ 550' } },
+        ],
+      },
+    })
+    expect((all as { data: object }).data).not.toHaveProperty('devengado')
+    expect(await runTool(gastosReadTools, 'ver_sueldos', {}, as(viewing(CERRO)))).toMatchObject({
+      data: { sucursal: 'Cerro', devengado: { comprobante_id: 'dc' } },
+    })
+    expect(await runTool(gastosReadTools, 'ver_sueldos', {}, as(viewing(ALTA)))).toMatchObject({
+      data: { sucursal: 'Alta Córdoba', devengado: false },
+    })
+  })
+
+  it('preparar_devengar_sueldos: el de la sucursal que se mira, con su sucursal; en «Todas», la pregunta', async () => {
+    twoBranches()
+    vi.mocked(getPayrollReport).mockResolvedValue({
+      month: '2026-10',
+      employees: [person('e2', 'Luis Paz', CERRO.id, 550_00)],
+      accrual: null,
+      accruals: [],
+    })
+    const prepared = asPrepared(
+      await runTool(gastosActionTools, 'preparar_devengar_sueldos', {}, as(viewing(CERRO))),
+    )
+    expect(getPayrollReport).toHaveBeenLastCalledWith(TENANT, '2026-10', CERRO.id)
+    expect(documentPayload(prepared).values).toMatchObject({
+      branchId: CERRO.id,
+      description: 'Sueldos de octubre de 2026 · Cerro',
+    })
+    expect(rowValue(prepared.ticket, 'Sucursal')).toBe('Cerro')
+    expect(prepared.ticket.total).toEqual({ label: 'Total', value: '$ 550' })
+    expect(prepared.ticket.confirmLabel).toBe('Devengar octubre en Cerro')
+
+    // Mirando «Todas», se pregunta de cuál; dicha, esa.
+    expect(
+      asError(await runTool(gastosActionTools, 'preparar_devengar_sueldos', {}, as(viewingAll()))),
+    ).toContain(QUESTION)
+    const said = asPrepared(
+      await runTool(
+        gastosActionTools,
+        'preparar_devengar_sueldos',
+        { sucursal: 'Cerro' },
+        as(viewingAll()),
+      ),
+    )
+    expect(documentPayload(said).values).toMatchObject({ branchId: CERRO.id })
+  })
+
+  it('preparar_devengar_sueldos: devengada esa sucursal no se repite; con la base de antes no se arma', async () => {
+    twoBranches()
+    vi.mocked(getPayrollReport).mockResolvedValue({
+      month: '2026-10',
+      employees: [person('e2', 'Luis Paz', CERRO.id, 550_00)],
+      accrual: cerroAccrual,
+      accruals: [{ ...cerroAccrual, branchId: CERRO.id }],
+    })
+    expect(
+      asError(
+        await runTool(gastosActionTools, 'preparar_devengar_sueldos', {}, as(viewing(CERRO))),
+      ),
+    ).toContain('Los sueldos de octubre en Cerro ya están devengados')
+    vi.mocked(getPayrollReport).mockResolvedValue({
+      month: '2026-10',
+      employees: [person('e2', 'Luis Paz', CERRO.id, 550_00)],
+      accrual: null,
+    })
+    expect(
+      asError(
+        await runTool(gastosActionTools, 'preparar_devengar_sueldos', {}, as(viewing(CERRO))),
+      ),
+    ).toContain('todavía no está disponible')
+  })
+
   it('Compras y pagos y Ventas por sucursal; los asientos, de todo el bar', async () => {
     twoBranches()
     vi.mocked(listDocuments).mockResolvedValue({

@@ -16,8 +16,8 @@ import { money, type TexBranch, type TexBranchView } from './tools/types'
  * cierre del día, los objetivos, las facturas de venta, los cobros y el plan de pagos. Mercado Pago y los bancos
  * son de todo el bar: sirven en todas. El efectivo del cierre entra a la caja en efectivo de la sucursal del
  * cierre. Sueldos también (30/11): la planilla es la de la sucursal que se mira y un alta trabaja en ella (en
- * «Todas», la pregunta); el devengamiento sigue siendo uno por mes para todo el bar. La contabilidad (el IVA, los
- * libros, el cierre de mes) sigue siendo de todo el bar.
+ * «Todas», la pregunta); el devengamiento es uno por mes y por sucursal, el de la que se mira (en «Todas», la
+ * pregunta). La contabilidad (el IVA, los libros, el cierre de mes) sigue siendo de todo el bar.
  */
 
 export function texBranchView(scope: BranchScope): TexBranchView {

@@ -28,8 +28,8 @@ const PER_BRANCH: ReadonlyArray<string> = [
   'salon',
   // Administración: lo de cada local (un solo libro). Compras, gastos fijos, caja y comprobantes desde la entrega 1;
   // Ventas (cierre del día, planilla, objetivos, cobros) y el Resumen desde la entrega 2; Sueldos desde el 30/11
-  // (el devengamiento sigue siendo uno por mes para todo el bar). Contabilidad, Ajustes, la guía, Configurar e
-  // Importar siguen siendo de todo el bar.
+  // (con su devengamiento: uno por mes y por sucursal). Contabilidad, Ajustes, la guía, Configurar e Importar
+  // siguen siendo de todo el bar.
   'administracion/compras',
   'administracion/gastos-fijos',
   'administracion/cajas',

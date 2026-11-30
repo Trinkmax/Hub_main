@@ -246,9 +246,12 @@ describeIfRls('Administración simple', () => {
       expect(report.error).toBeNull()
       const data = report.data as {
         accrual: unknown
+        accruals: unknown[]
         employees: { id: string; salary_cents: number; movements: unknown[] }[]
       }
       expect(data.accrual).toBeNull()
+      // Uno por sucursal (30/11/2026): la lista de devengamientos del mes, vacía.
+      expect(data.accruals).toEqual([])
       const row = data.employees.find((e) => e.id === employeeId)
       expect(row?.salary_cents).toBe(80_000_000)
       expect(row?.movements).toEqual([])

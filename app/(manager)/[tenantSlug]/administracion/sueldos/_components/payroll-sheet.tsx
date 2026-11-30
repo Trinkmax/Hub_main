@@ -47,7 +47,12 @@ import { Input } from '@/components/ui/input'
 import { ACC_UNREACHABLE } from '@/lib/accounting/action-state'
 import { saveEmployee, saveEmployeeSalary } from '@/lib/accounting/actions/payroll'
 import {
+  type AccrualBranch,
   accrualOffer,
+  type BranchAccrual,
+  branchAccruals,
+  canAccrueByBranch,
+  employeeAccrued,
   employeeBalanceCents,
   employeeParts,
   monthWord,
@@ -56,6 +61,7 @@ import {
   PAYROLL_KIND_LABELS,
   PAYROLL_KIND_OF_PURPOSE,
   type PayFrequency,
+  type PayrollAccrual,
   type PayrollEmployee,
   type PayrollKind,
   type PayrollPendingCash,
@@ -158,7 +164,7 @@ export function PayrollSheet({
   today,
   canWrite,
   pendingCash = [],
-  accrual = { here: true, allHref: null },
+  accrualBranches = null,
 }: {
   report: PayrollReport
   today: string
@@ -166,10 +172,13 @@ export function PayrollSheet({
   /** Los retiros de la caja del salón para el personal que esperan su comprobante (de cualquier mes). */
   pendingCash?: readonly PosCashPending[]
   /**
-   * «Devengar» es uno por mes para todo el bar: con varias sucursales se hace mirando «Todas» (`here`). Si no,
-   * se dice y se lleva ahí (`allHref`).
+   * Con varias sucursales, «Devengar» es uno por mes y por sucursal: la que se mira (`current`) o, mirando «Todas»,
+   * todas con su estado (`all`). Vacío: una sola sucursal, la planilla entera como siempre.
    */
-  accrual?: { here: boolean; allHref: string | null }
+  accrualBranches?: {
+    current: AccrualBranch | null
+    all: AccrualBranch[] | null
+  } | null
 }) {
   const { tenantSlug, readOnly } = useAccounting()
   // Dos guardas: el permiso que manda la página y el de la sección.
@@ -178,15 +187,25 @@ export function PayrollSheet({
   const mes = monthWord(month)
   const totals = payrollTotals(employees)
   const extras = payrollExtras(employees)
-  const offer = accrualOffer(report, today)
-  // Devengado el mes, sus sueldos quedan fijos: para cambiarlos hay que anular el asiento.
-  const locked = report.accrual !== null
+  const current = accrualBranches?.current ?? null
+  // La oferta del pie: la de la sucursal que se mira, o la planilla entera con una sola sucursal.
+  const offer = accrualOffer(report, today, current?.id ?? null)
+  // «Todas» con varias: cada sucursal devenga lo suyo.
+  const perBranch = accrualBranches?.all ? branchAccruals(report, today, accrualBranches.all) : null
+  // Con varias sucursales, devengar por sucursal necesita la base que dice de cuál es cada asiento.
+  const byBranchReady = !accrualBranches || canAccrueByBranch(report)
+  const anyDone = perBranch
+    ? perBranch.some((item) => item.offer.kind === 'done')
+    : offer.kind === 'done'
   const cols = writable ? 7 : 6
 
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [movement, setMovement] = useState<MovementTarget | null>(null)
-  const [accruing, setAccruing] = useState(false)
+  const [accruing, setAccruing] = useState<{
+    branch: AccrualBranch | null
+    totalCents: number
+  } | null>(null)
   const [splitting, setSplitting] = useState<PayrollEmployee | null>(null)
   const [passing, setPassing] = useState<Passing | null>(null)
 
@@ -299,7 +318,8 @@ export function PayrollSheet({
                 employee={employee}
                 month={month}
                 writable={writable}
-                locked={locked}
+                // Devengada su sucursal (o todo el bar), su sueldo del mes queda fijo: se anula el asiento.
+                locked={employeeAccrued(report, employee)}
                 cols={cols}
                 open={openId === employee.id}
                 onToggle={() => setOpenId((id) => (id === employee.id ? null : employee.id))}
@@ -332,48 +352,55 @@ export function PayrollSheet({
           ) : null}
         </PTable>
 
-        {offer.kind === 'done' || (writable && (employees.length > 0 || adding)) ? (
+        {anyDone || (writable && (employees.length > 0 || adding)) ? (
           <PlanillaFoot>
-            <div className="flex min-h-8 flex-wrap items-center gap-2.5">
-              {offer.kind === 'done' ? (
-                <>
-                  <Stamp tone="ok">Devengado</Stamp>
-                  <Link
-                    href={documentHref(tenantSlug, offer.accrual.documentId)}
-                    className={TEXT_LINK}
-                  >
-                    Ver el asiento
-                  </Link>
-                </>
-              ) : writable && offer.kind === 'ready' && !accrual.here ? (
-                // Mirando una sucursal sumaría solo los sueldos de esa: el asiento es de todo el bar.
-                <span className="text-sm text-muted-foreground text-pretty">
-                  Devengar {mes} es un solo asiento para todo el bar:{' '}
-                  {accrual.allHref ? (
-                    <Link href={accrual.allHref} className={TEXT_LINK}>
-                      se hace mirando «Todas»
+            {perBranch ? (
+              // Mirando «Todas»: cada sucursal devenga lo suyo, con su sello o su botón.
+              <BranchAccrualList
+                items={perBranch}
+                looseUncovered={employees.some(
+                  (employee) =>
+                    !employee.branchId &&
+                    employee.active &&
+                    employee.salaryCents > 0 &&
+                    !employeeAccrued(report, employee),
+                )}
+                month={month}
+                writable={writable}
+                ready={byBranchReady}
+                onAccrue={(branch, totalCents) => setAccruing({ branch, totalCents })}
+              />
+            ) : (
+              <div className="flex min-h-8 flex-wrap items-center gap-2.5">
+                {offer.kind === 'done' ? (
+                  <>
+                    <Stamp tone="ok">Devengado</Stamp>
+                    <Link
+                      href={documentHref(tenantSlug, offer.accrual.documentId)}
+                      className={TEXT_LINK}
+                    >
+                      Ver el asiento
                     </Link>
-                  ) : (
-                    'se hace mirando «Todas»'
-                  )}
-                  .
-                </span>
-              ) : writable && offer.kind === 'ready' ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="pointer-coarse:h-11"
-                  onClick={() => setAccruing(true)}
-                >
-                  Devengar {mes}
-                </Button>
-              ) : writable && offer.kind === 'no_total' && employees.length > 0 ? (
-                <span className="text-sm text-muted-foreground">
-                  Para devengar {mes}, cargá los sueldos.
-                </span>
-              ) : null}
-            </div>
+                  </>
+                ) : writable && offer.kind === 'ready' && !byBranchReady ? (
+                  <span className="text-sm text-muted-foreground">{BY_BRANCH_UNAVAILABLE}</span>
+                ) : writable && offer.kind === 'ready' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="pointer-coarse:h-11"
+                    onClick={() => setAccruing({ branch: current, totalCents: offer.totalCents })}
+                  >
+                    Devengar {mes}
+                  </Button>
+                ) : writable && offer.kind === 'no_total' && employees.length > 0 ? (
+                  <span className="text-sm text-muted-foreground">
+                    Para devengar {mes}, cargá los sueldos.
+                  </span>
+                ) : null}
+              </div>
+            )}
             {writable && !adding && employees.length > 0 ? (
               <Button
                 type="button"
@@ -428,14 +455,134 @@ export function PayrollSheet({
           onClose={() => setSplitting(null)}
         />
       ) : null}
-      {accruing && offer.kind === 'ready' && accrual.here ? (
+      {accruing ? (
         <AccrualDialog
+          key={accruing.branch?.id ?? 'todo'}
           month={month}
-          totalCents={offer.totalCents}
-          onClose={() => setAccruing(false)}
+          totalCents={accruing.totalCents}
+          branch={accruing.branch}
+          onClose={() => setAccruing(null)}
         />
       ) : null}
     </>
+  )
+}
+
+/** Con varias sucursales y la base de antes: el de una sucursal se leería como de todas. */
+const BY_BRANCH_UNAVAILABLE =
+  'Devengar por sucursal todavía no está disponible. Actualizá la página en unos minutos.'
+
+/** El devengamiento de todo el bar que cubre a todas (los de antes del 30/11/2026): un solo sello, como antes. */
+function sharedWideAccrual(items: readonly BranchAccrual[]): PayrollAccrual | null {
+  const first = items[0]
+  if (!first || first.offer.kind !== 'done' || first.offer.accrual.branchId) return null
+  const id = first.offer.accrual.documentId
+  return items.every((item) => item.offer.kind === 'done' && item.offer.accrual.documentId === id)
+    ? first.offer.accrual
+    : null
+}
+
+/**
+ * Mirando «Todas» con varias sucursales: cada sucursal devenga lo suyo (Nacho, 30/11/2026: «uno por sucursal»).
+ * Una línea por sucursal: devengada, su sello y el asiento; lista, su botón con lo que suma; sin sueldos, cómo
+ * seguir. El mes que viene, nada. Si un asiento de todo el bar (los de antes) cubre a todas, un solo sello.
+ */
+function BranchAccrualList({
+  items,
+  looseUncovered,
+  month,
+  writable,
+  ready,
+  onAccrue,
+}: {
+  /** Las sucursales con gente en la planilla (o con su asiento), de `branchAccruals`. */
+  items: readonly BranchAccrual[]
+  /** Hay gente con sueldo sin sucursal y sin un devengamiento de todo el bar. */
+  looseUncovered: boolean
+  month: string
+  writable: boolean
+  /** La base ya dice de qué sucursal es cada devengamiento. */
+  ready: boolean
+  onAccrue: (branch: AccrualBranch, totalCents: number) => void
+}) {
+  const { tenantSlug } = useAccounting()
+  const mes = monthWord(month)
+  const shown = items.filter(
+    (item) =>
+      item.offer.kind === 'done' ||
+      (writable && ready && item.offer.kind === 'ready') ||
+      (writable && item.offer.kind === 'no_total'),
+  )
+  const waiting = writable && !ready && items.some((item) => item.offer.kind === 'ready')
+  const loose = writable && looseUncovered
+  const wide = loose || waiting ? null : sharedWideAccrual(shown)
+  if (wide) {
+    return (
+      <div className="flex min-h-8 flex-wrap items-center gap-2.5">
+        <Stamp tone="ok">Devengado</Stamp>
+        <Link href={documentHref(tenantSlug, wide.documentId)} className={TEXT_LINK}>
+          Ver el asiento
+        </Link>
+      </div>
+    )
+  }
+  if (shown.length === 0 && !waiting && !loose) return <div className="min-h-8" />
+  return (
+    // Una columna para la sucursal y otra para su sello o su botón: alineados en la compu, uno abajo del otro en
+    // el celular.
+    <ul
+      className="grid min-h-8 gap-2.5 sm:grid-cols-[auto_1fr] sm:gap-x-3 sm:gap-y-1.5"
+      data-testid="devengar-por-sucursal"
+    >
+      {shown.map((item) => (
+        <li
+          key={item.branchId}
+          className="flex flex-col items-start gap-1 sm:col-span-2 sm:grid sm:min-h-8 sm:grid-cols-subgrid sm:items-center"
+        >
+          <BranchTag branchId={item.branchId} when="always" className="justify-self-start" />
+          <span className="flex flex-wrap items-center gap-2.5">
+            {item.offer.kind === 'done' ? (
+              <>
+                <Stamp tone="ok">Devengado</Stamp>
+                <Link
+                  href={documentHref(tenantSlug, item.offer.accrual.documentId)}
+                  className={TEXT_LINK}
+                >
+                  Ver el asiento
+                </Link>
+              </>
+            ) : item.offer.kind === 'ready' ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="pointer-coarse:h-11"
+                onClick={() =>
+                  item.offer.kind === 'ready'
+                    ? onAccrue({ id: item.branchId, name: item.name }, item.offer.totalCents)
+                    : undefined
+                }
+              >
+                Devengar {mes} · {formatCentsShort(item.offer.totalCents)}
+              </Button>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                Para devengar {mes}, cargá los sueldos.
+              </span>
+            )}
+          </span>
+        </li>
+      ))}
+      {loose ? (
+        <li className="text-sm text-muted-foreground text-pretty sm:col-span-2">
+          Hay sueldos sin sucursal: para devengarlos, elegí en qué sucursal trabaja cada uno (Editar
+          › Trabaja en).
+        </li>
+      ) : null}
+      {waiting ? (
+        <li className="text-sm text-muted-foreground sm:col-span-2">{BY_BRANCH_UNAVAILABLE}</li>
+      ) : null}
+    </ul>
   )
 }
 
