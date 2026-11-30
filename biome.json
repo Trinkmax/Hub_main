@@ -16,6 +16,9 @@
       "!coverage",
       "!types/database.ts",
       "!public/impresoras",
+      "!desktop/*/node_modules",
+      "!desktop/*/out",
+      "!desktop/*/dist",
       "!app/globals.css"
     ]
   },
