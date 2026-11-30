@@ -108,6 +108,8 @@ export type ReservationCandidateFormValues<Z extends SalonZone | null = SalonZon
   scheduled_event_id?: string | null
   /** `null` en una sucursal sin plantas (el Cerro). */
   zone: Z
+  /** El sector del plano (sucursales sin plantas). Sin decir, sin sector. */
+  area_id?: string | null
   estimated_guests: number
   kind: ReservationKind
   cake_count: number
@@ -169,6 +171,7 @@ export function buildReservationCandidate<Z extends SalonZone | null>(input: {
     reservation_time_local: values.reservation_time_local,
     scheduled_event_id: scheduledEventId,
     zone: values.zone,
+    area_id: values.area_id ?? null,
     guests,
     kind: values.kind,
     cake_count: values.cake_count,

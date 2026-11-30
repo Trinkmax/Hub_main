@@ -2653,3 +2653,67 @@ esquemas), `lib/salon/actions.ts`, `lib/salon/update-payload.ts`, `by_method` en
    pagada con transferencia».
 
 Recorrido el 23/11/2026 en el bar de ejemplo (pasos 1 a 5 y 7), en compu y celular.
+
+## Addendum 2026-11-30 — El sector del plano (el Cerro)
+
+Pedido de Nacho (30/11/2026): «que en la sección de reservas que cargan las reservistas aparezca para seleccionar
+los sectores del Cerro; en Alta Córdoba podés seleccionar abajo o arriba, acá en el Cerro no se puede. Esto debe estar
+todo conectado: los sectores del Cerro son los que están cargados». Antes, en el Cerro la reserva iba «al salón» sin
+lugar, y las reservistas escribían «TERRAZA» en el comentario.
+
+**Qué cambió**
+
+- **Alta y edición** (en una sucursal sin plantas): «Dónde se sienta» pregunta dos cosas por separado. «¿Es para un
+  evento?» (solo si ese día hay alguno: «Reserva común» o el evento) y «¿En qué sector?»: los sectores del plano de la
+  sucursal, en el orden de sus pestañas, y «A definir». Cada sector dice cuánta gente ya tiene en ESE servicio contra
+  sus lugares («12 de 20») con una barra; en el elegido se suma esta reserva, más clara. Ámbar al 90 %, rojo pasado
+  («4 de más»): avisa y guarda igual, como el cupo del servicio. Arranca en «A definir» (nunca en un sector por
+  default). Cambiar de sucursal lo vacía (los sectores son del plano de cada una).
+- **Dónde se ve**: la lista («Terraza», «Noche de jazz · Terraza», «Sin ubicar»), con la barra de cada servicio
+  partida por sector y un filtro «Sector» (`?sector=<id>` o `?sector=sin`, también en «Exportar»); el popup de la
+  reserva, que deja cambiar el sector con un toque (cada opción con sus números); el operativo («En la cena: Patio
+  34 · Terraza 20 · Sin ubicar 6») y sus tarjetas; el panel de mozos; la planilla (columna Zona); Tex (`lugar`).
+- **El mapa del salón**: al tocar una mesa libre, «¿Son ellos?» ofrece primero las reservas sin mesa de ESE sector
+  («reservó este sector»); las de otro sector siguen ofreciéndose más abajo, con su sector.
+- **El plano**: en los ajustes de cada sector, «Se puede reservar» (solo en sucursales sin plantas). Apagado, el
+  sector no se ofrece al cargar una reserva; las que ya lo tienen lo conservan.
+
+**Decisiones (mías, cambiables)**
+
+- Los sectores SON los del plano (`floor_plan_areas`), no una lista aparte: renombrar un sector en el plano lo
+  renombra en las reservas; borrarlo deja sus reservas «Sin ubicar».
+- Alta Córdoba no cambia: sigue con Planta Alta / Planta Baja (`zone`). La regla de quién tiene plantas es la de
+  siempre (`branchHasFloors`: la principal).
+- El sector es opcional (como la planta dentro de un evento): sin elegir queda «Sin ubicar», que se ve en la lista,
+  el operativo y el popup, y se asigna después. Tex y las pantallas viejas no lo mandan: no lo tocan.
+- Los lugares de un sector son las sillas de las mesas prendidas dibujadas en él: orientan, no frenan.
+- «Sin ubicar» reemplaza a «Salón» para una reserva sin lugar en una sucursal sin plantas: en el Cerro «Salón» es un
+  sector.
+
+**Base de datos**: `reservas_sector` — `salon_reservations.area_id uuid` con UNA relación compuesta
+`salon_reservations_area_fkey (area_id, branch_id) → floor_plan_areas (id, branch_id) on delete set null (area_id)`
+(la base exige que el sector sea de la sucursal de la reserva; borrar un sector vacía solo esa columna), índice
+parcial `salon_reservations_area_idx`, `floor_plan_areas_id_branch_key unique (id, branch_id)` y
+`floor_plan_areas.reservable boolean not null default true`. `pos_floor_snapshot` suma `area_id` a cada reserva del
+día (parche de un renglón). Sin políticas ni GRANTs nuevos (columnas de tablas que ya los tienen). Ensayada contra
+la base con vuelta atrás: una sola relación nueva entre las dos tablas (sin ambigüedad para los embebidos), la
+lectura del mapa con los mismos permisos, y la FK rechaza un sector de otra sucursal.
+
+**Piezas**: `lib/salon/sectors.ts` (puro: qué se ofrece, gente contra lugares, el desglose, el filtro),
+`lib/salon/sector-queries.ts` (los sectores con sus lugares), `fetchBranchSectors` (`segment-actions.ts`, para el
+popup), `byArea` en `lib/salon/segments.ts`, `bySector` en `lib/salon/services.ts`, `sectorForBranchWrite` en
+`lib/salon/actions.ts`, `area_id` en los dos esquemas (tri-estado, como la torta), `SectorPicker`
+(`reservas/_components/sector-picker.tsx`), `lib/pos/floor/arrivals.ts` (el orden de «¿Son ellos?»),
+`setAreaReservableAction` (`lib/floor-plan/actions.ts`).
+
+**Smoke manual**
+
+1. Cerro › Reservas › Nueva: «¿En qué sector?» con los sectores del plano y sus lugares; elegir Terraza → la barra
+   suma la reserva («18 de 20»); guardar → la lista dice «Terraza» y la barra de la cena tiene su tramo.
+2. Ese día con un evento: «¿Es para un evento?» → el evento; el sector sigue elegido; guardar → «Evento · Terraza».
+3. Abrir el popup de la reserva → chip del sector → elegir Patio → se guarda solo; la lista dice «Patio».
+4. Filtro «Sector» → Terraza / Sin ubicar; «Exportar» baja solo eso y la columna Zona dice el sector.
+5. Operativo del Cerro: «En la cena: Patio 6 · …».
+6. Plano del Cerro › Ajustes de Lateral → apagar «Se puede reservar» → en la reserva nueva ya no aparece.
+7. Mapa del salón: tocar una mesa libre de la Terraza → «¿Son ellos?» muestra primero la de la Terraza.
+8. Alta Córdoba: todo igual que antes (Planta Alta / Planta Baja).

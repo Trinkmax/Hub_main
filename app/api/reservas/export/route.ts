@@ -7,6 +7,7 @@ import { exportFilename, reservationsToCsv } from '@/lib/salon/export'
 import { partySizeBucketSchema } from '@/lib/salon/party-size'
 import { listSalonReservationsForExport } from '@/lib/salon/queries'
 import { mealTypeEnum, salonStatusEnum, salonZoneEnum } from '@/lib/salon/schemas'
+import { parseSectorParam } from '@/lib/salon/sectors'
 import { isoDaySchema } from '@/lib/salon/segment-schemas'
 import {
   RESERVATION_STAFF_ROLES,
@@ -59,6 +60,8 @@ export async function GET(request: Request) {
 
     const status = salonStatusEnum.safeParse(p.get('status'))
     const zone = salonZoneEnum.safeParse(p.get('zone'))
+    // El sector del plano (`?sector=<id>` o `sin`), como en la lista.
+    const area = parseSectorParam(p.get('sector'))
     const mealType = mealTypeEnum.safeParse(p.get('servicio'))
     // El tamaño de mesa ('1'…'6' o '7mas'): la planilla es lo que se está
     // viendo, así que el filtro de los chips también viaja.
@@ -80,6 +83,7 @@ export async function GET(request: Request) {
       dateTo: dateTo ?? undefined,
       status: status.success ? status.data : undefined,
       zone: zone.success ? zone.data : undefined,
+      area,
       mealType: mealType.success ? mealType.data : undefined,
       partySize: partySize.success ? partySize.data : undefined,
       managerId,
@@ -102,6 +106,7 @@ export async function GET(request: Request) {
         to: dateTo ?? null,
         status: status.success ? status.data : null,
         zone: zone.success ? zone.data : null,
+        area: area ?? null,
         meal_type: mealType.success ? mealType.data : null,
         party_size: partySize.success ? partySize.data : null,
         manager_id: managerId ?? null,

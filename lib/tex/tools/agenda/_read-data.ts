@@ -305,7 +305,12 @@ export function segmentData(s: SegmentLoad, isoDow: IsoDow) {
     estado: segmentStatusLine(s),
     semaforo: LIGHT[segmentTone(s)],
     reservas: s.activeReservations,
-    por_planta: s.people > 0 ? zoneBreakdown(s.byZone) : null,
+    // Las plantas solo existen en la sucursal que las tiene (Alta Córdoba): en el Cerro la gente va por sector (cada
+    // reserva dice el suyo en `lugar`) y «Planta Alta 0 · Planta Baja 0» sería mentira.
+    por_planta:
+      s.people > 0 && s.byZone.planta_alta + s.byZone.planta_baja + s.byZone.event_floating > 0
+        ? zoneBreakdown(s.byZone)
+        : null,
     eventos: s.events.length > 0 ? s.events.map(eventLoadRow) : null,
     normales:
       s.events.length > 0

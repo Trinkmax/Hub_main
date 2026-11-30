@@ -11,6 +11,7 @@
 
 import type { ServiceAlert } from './alerts'
 import type { DepositMethod } from './deposit-method'
+import type { ReservationArea } from './sectors'
 
 export type ReservationKind = 'normal' | 'birthday' | 'special'
 
@@ -158,6 +159,12 @@ export type SalonReservationRow = {
    * cuando Tex aprenda las sucursales.
    */
   zone: SalonZone
+  /**
+   * El sector del plano donde se sienta (Terraza, Patio, Cava…), en una sucursal sin plantas (el Cerro): uno de los
+   * `floor_plan_areas` de SU sucursal (lo garantiza la base). `null` = sin ubicar. Opcional en el tipo porque una
+   * fila leída antes de que la base tuviera la columna no lo trae. Ver `lib/salon/sectors.ts`.
+   */
+  area_id?: string | null
   /** La sucursal de la reserva. Con evento, la del evento (lo asegura el disparador `salon_reservations_branch`). */
   branch_id: string
   scheduled_event_id: string | null
@@ -302,6 +309,8 @@ export type ReservationWithJoins = SalonReservationRow & {
   } | null
   /** La torta elegida, resuelta. `null` si no eligieron (o si no lleva torta). */
   cake_option: CakeOptionSummary | null
+  /** El sector del plano, resuelto con su nombre (`null` sin sector). Opcional: no todas las lecturas lo piden. */
+  area?: ReservationArea | null
 }
 
 export type ZoneCapacityLabels = Record<Exclude<SalonZone, 'event_floating'>, string>

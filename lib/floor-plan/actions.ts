@@ -29,6 +29,7 @@ import {
   areaCreateSchema,
   areaRenameSchema,
   areaReorderSchema,
+  areaReservableSchema,
   bulkCreateTablesSchema,
   createTableInPlanSchema,
   elementIdSchema,
@@ -251,6 +252,54 @@ export async function updateAreaCanvasAction(
   }
 
   revalidatePath(`/${slug}/local/mesas`)
+  return { ok: true }
+}
+
+/**
+ * «Se puede reservar»: si el sector se ofrece en «Dónde se sienta» al cargar una reserva (docs/reservas.md › «El sector
+ * del plano»). Apagarlo no les saca el sector a las reservas que ya lo tienen. Lo cambia quien edita el plano.
+ */
+export async function setAreaReservableAction(
+  slug: string,
+  input: { id: string; reservable: boolean },
+): Promise<FloorPlanActionState> {
+  const access = await authorize(slug)
+  if (!access) return NO_ACCESS
+
+  const parsed = areaReservableSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? 'Datos inválidos' }
+  }
+
+  // `reservable` (migración reservas_sector) todavía no está en el cliente tipado de esta tabla: sin tipar, como
+  // `createAreaAction`.
+  const supabase = (await createClient()) as unknown as SupabaseClient
+  const { data: updated, error } = await supabase
+    .from('floor_plan_areas')
+    .update({ reservable: parsed.data.reservable })
+    .eq('id', parsed.data.id)
+    .eq('tenant_id', access.tenant.id)
+    .select('id, name')
+
+  if (error) {
+    console.error('[floor-plan.setAreaReservable]', error.message)
+    return { ok: false, message: mapPgError(error) }
+  }
+  if (!updated || updated.length === 0) {
+    return { ok: false, message: 'No se encontró el sector (puede que ya no exista).' }
+  }
+
+  await logAudit({
+    tenantId: access.tenant.id,
+    userId: access.userId,
+    action: 'reservable',
+    entity: 'floor_plan_area',
+    entityId: parsed.data.id,
+    payload: { reservable: parsed.data.reservable },
+  })
+
+  revalidatePath(`/${slug}/local/mesas`)
+  revalidatePath(`/${slug}/reservas`)
   return { ok: true }
 }
 

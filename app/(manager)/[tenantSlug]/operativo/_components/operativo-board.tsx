@@ -334,7 +334,9 @@ export function OperativoBoard({
                   current.cake_option_id !== next.cake_option_id ||
                   current.primary_manager_id !== next.primary_manager_id ||
                   current.assistant_manager_id !== next.assistant_manager_id ||
-                  current.scheduled_event_id !== next.scheduled_event_id
+                  current.scheduled_event_id !== next.scheduled_event_id ||
+                  // El sector del plano: el nombre viene del join.
+                  (current.area_id ?? null) !== (next.area_id ?? null)
                 ) {
                   fkChanged = true
                 }

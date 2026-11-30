@@ -9,6 +9,7 @@ import type { DayHighlight } from '@/lib/salon/day-highlights'
 import { placeBreakdown } from '@/lib/salon/event-floor'
 import type { NightPulse } from '@/lib/salon/operativo'
 import type { ScheduledEventWithTemplate } from '@/lib/salon/queries'
+import { sectorsOfReservations } from '@/lib/salon/sectors'
 import { type DaySegments, SEGMENT_KEYS, type SegmentKey } from '@/lib/salon/segments'
 import {
   SEGMENT_WITH_ARTICLE,
@@ -63,7 +64,8 @@ export function PulseExtended({
   // de un evento con planta elegida cuenta en su planta; el tercer grupo es
   // solo la de evento sin planta (antes decía "En eventos" y se leía como el
   // total de los eventos, que ya no es).
-  // Sucursales: sin plantas dice «Salón», y en «Todas» se reparte por sucursal (`placeBreakdown`).
+  // Sucursales: sin plantas, por sector del plano («Terraza 20 · Patio 34 · Sin ubicar 6»; los nombres salen del
+  // join de las reservas), y en «Todas» se reparte por sucursal (`placeBreakdown`).
   const branchContext = useBranchScope()
   const lookingAtAll = Boolean(branchContext?.scope.multi && branchContext.scope.isAll)
   const zoneLine =
@@ -71,6 +73,7 @@ export function PulseExtended({
       ? placeBreakdown(focusLoad, {
           hasFloors: branchContext?.current ? branchHasFloors(branchContext.current) : true,
           branches: lookingAtAll ? branchContext?.scope.branches : undefined,
+          sectors: sectorsOfReservations(reservations),
         })
       : null
   const cakes = highlights.filter((h) => h.kind !== 'event' && h.cakeCount > 0)

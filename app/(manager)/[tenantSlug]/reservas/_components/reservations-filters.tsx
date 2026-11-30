@@ -21,12 +21,15 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { UNPLACED_LABEL } from '@/lib/salon/event-floor'
+import { NO_SECTOR_LABEL } from '@/lib/salon/sectors'
 import { STATUS_LABELS, ZONE_LABELS } from '@/lib/salon/types'
 
 type Defaults = {
   q?: string
   status?: string
   zone?: string
+  /** El sector del plano elegido (`?sector=<id>` o `sin`). */
+  sector?: string
   /** El servicio elegido en los chips. Solo para que "Limpiar" sepa que existe. */
   mealType?: string
   /** El tamaño de mesa elegido en los chips (`?mesa=`), por lo mismo. */
@@ -41,12 +44,15 @@ export function ReservationsFilters({
   managers,
   defaults,
   showZone = true,
+  sectors = [],
 }: {
   tenantSlug: string
   managers: Array<{ id: string; display_name: string }>
   defaults: Defaults
   /** Mirando una sucursal sin plantas (el Cerro) no hay zona que filtrar (salvo que venga puesta en el link). */
   showZone?: boolean
+  /** Los sectores del plano de la sucursal sin plantas que se mira: con alguno, se filtra por sector. */
+  sectors?: ReadonlyArray<{ id: string; name: string }>
 }) {
   const router = useRouter()
   const sp = useSearchParams()
@@ -78,6 +84,7 @@ export function ReservationsFilters({
     defaults.q ||
       defaults.status ||
       defaults.zone ||
+      defaults.sector ||
       defaults.mealType ||
       defaults.partySize ||
       defaults.managerId ||
@@ -123,6 +130,27 @@ export function ReservationsFilters({
             {/* Reservas de evento sin planta elegida: el mismo "Sin ubicar" del
                 filtro de planta del calendario. */}
             <SelectItem value="event_floating">{UNPLACED_LABEL}</SelectItem>
+          </SelectContent>
+        </Select>
+      ) : null}
+
+      {sectors.length > 0 ? (
+        <Select
+          value={defaults.sector ?? 'all'}
+          onValueChange={(v) => pushQuery({ sector: v === 'all' ? null : v })}
+        >
+          <SelectTrigger className="h-9 w-[180px]" aria-label="Sector">
+            <SelectValue placeholder="Sector" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los sectores</SelectItem>
+            {sectors.map((sector) => (
+              <SelectItem key={sector.id} value={sector.id}>
+                {sector.name}
+              </SelectItem>
+            ))}
+            {/* Las que todavía no tienen sector: el mismo «Sin ubicar» que se ve en la lista. */}
+            <SelectItem value="sin">{NO_SECTOR_LABEL}</SelectItem>
           </SelectContent>
         </Select>
       ) : null}

@@ -22,6 +22,7 @@ import {
   listScheduledEventsForDate,
   listScheduledTemplates,
 } from '@/lib/salon/queries'
+import { sectorsOrEmpty } from '@/lib/salon/sector-queries'
 import { getDaySegmentsSnapshot } from '@/lib/salon/segment-queries'
 import { firstParams, reservationDetailParamsSchema } from '@/lib/salon/segment-schemas'
 import type { DaySegmentsSnapshot } from '@/lib/salon/segments'
@@ -115,6 +116,7 @@ export default async function ReservaDetailPage({
     bonus,
     linkedManager,
     cakeOptions,
+    sectorsByBranch,
   ] = await Promise.all([
     reservationPromise,
     listManagers({ tenantId: access.tenant.id, onlyActive: true }),
@@ -142,6 +144,8 @@ export default async function ReservaDetailPage({
     // torta que después se dio de baja, tiene que seguir viéndose elegida en
     // vez de aparecer en blanco como si nadie hubiera decidido nada.
     listCakeOptions({ tenantId: access.tenant.id }),
+    // Los sectores del plano de las sucursales sin plantas (el Cerro): la ficha deja cambiar el sector.
+    sectorsOrEmpty(access.tenant.id, branchScope.branches),
   ])
   if (!reservation) notFound()
 
@@ -219,6 +223,7 @@ export default async function ReservaDetailPage({
             managers={managers}
             templates={templates}
             initialEventsForDate={eventsForDate}
+            sectorsByBranch={sectorsByBranch}
             cakeOptions={cakeOptions.filter(
               (c) => c.active || c.id === reservation?.cake_option_id,
             )}
@@ -241,6 +246,7 @@ export default async function ReservaDetailPage({
               reservation_time_local: reservation.reservation_time_local,
               reservation_end_time_local: reservation.reservation_end_time_local?.slice(0, 5) ?? '',
               zone: reservation.zone,
+              area_id: reservation.area_id ?? null,
               scheduled_event_id: reservation.scheduled_event_id ?? undefined,
               estimated_guests: reservation.estimated_guests,
               cake_count: reservation.cake_count,

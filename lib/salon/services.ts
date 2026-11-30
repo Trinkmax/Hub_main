@@ -12,6 +12,7 @@
  * que en un componente cliente (el diálogo del día del calendario).
  */
 
+import { type ReservationArea, sortSectors } from './sectors'
 import { MEAL_TYPE_LABELS, type MealType, type ReservationWithJoins, type SalonZone } from './types'
 
 /**
@@ -64,6 +65,8 @@ export type ServiceRow = Pick<
 > & {
   /** La sucursal de la reserva: en «Todas», el servicio se reparte por sucursal (`byBranch`). */
   branch_id?: string | null
+  /** El sector del plano (sucursales sin plantas), con su nombre: el servicio se reparte por sector (`bySector`). */
+  area?: ReservationArea | null
 }
 
 const EMPTY_ZONES = (): ZoneCovers => ({
@@ -94,6 +97,11 @@ export type ServiceBucket<T extends ServiceRow = ReservationWithJoins> = {
   noZone: { covers: number; tables: number }
   /** Los mismos cubiertos por sucursal (`branch_id` → cubiertos y mesas), para mirar «Todas». */
   byBranch: Record<string, { covers: number; tables: number }>
+  /**
+   * Los cubiertos SIN planta abiertos por sector del plano (el Cerro), en el orden del plano. Lo que no está en
+   * ningún sector es `noZone` menos la suma de estos («Sin ubicar»).
+   */
+  bySector: Array<ReservationArea & { covers: number; tables: number }>
   /** Reservas que ocupan mesa. */
   activeCount: number
   /** Canceladas + no-show: se listan, pero aparte del total. */
@@ -129,6 +137,7 @@ export function groupByService<T extends ServiceRow>(rows: T[]): Array<ServiceBu
         tablesByZone: EMPTY_ZONES(),
         noZone: { covers: 0, tables: 0 },
         byBranch: {},
+        bySector: [],
         activeCount: 0,
         inactiveCount: 0,
         cancelledCount: 0,
@@ -158,6 +167,16 @@ export function groupByService<T extends ServiceRow>(rows: T[]): Array<ServiceBu
     } else {
       b.noZone.covers += guests
       b.noZone.tables += 1
+      if (r.area) {
+        const area = r.area
+        let part = b.bySector.find((x) => x.id === area.id)
+        if (!part) {
+          part = { ...area, covers: 0, tables: 0 }
+          b.bySector.push(part)
+        }
+        part.covers += guests
+        part.tables += 1
+      }
     }
     if (r.branch_id) {
       const part = b.byBranch[r.branch_id] ?? { covers: 0, tables: 0 }
@@ -175,6 +194,7 @@ export function groupByService<T extends ServiceRow>(rows: T[]): Array<ServiceBu
     if (!b.to || hhmm > b.to) b.to = hhmm
   }
 
+  for (const b of buckets.values()) b.bySector = sortSectors(b.bySector)
   return [...buckets.values()].sort(
     (a, z) => MEAL_TYPE_ORDER.indexOf(a.mealType) - MEAL_TYPE_ORDER.indexOf(z.mealType),
   )
