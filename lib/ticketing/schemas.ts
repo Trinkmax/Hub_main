@@ -318,6 +318,17 @@ export type CheckoutInput = z.input<typeof checkoutSchema>
 
 export const orderIdSchema = z.string().uuid()
 
+/**
+ * «Ya pagó» / «No pagó» en Ventas online (30/11/2026), o `null` para deshacer la marca: lo que
+ * manda el botón de una compra sin pagar.
+ */
+export const orderMarkSchema = z.object({
+  order_id: orderIdSchema,
+  reason: z.enum(['paid_elsewhere', 'not_paid']).nullable(),
+})
+
+export type OrderMarkInput = z.infer<typeof orderMarkSchema>
+
 // ──────────────────────────────────────────────
 // Lectura de los jsonb (defensiva: una fila rota no tumba la página)
 // ──────────────────────────────────────────────

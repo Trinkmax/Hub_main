@@ -2,9 +2,11 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarPlus,
+  CheckCheck,
   ChevronDown,
   MessageCircle,
   Receipt,
+  SearchX,
   TriangleAlert,
 } from 'lucide-react'
 import Link from 'next/link'
@@ -25,6 +27,7 @@ import {
   canRefund,
   formatOrderTime,
   holdExpired,
+  type OrderStatusView,
   type OrderTone,
   orderAmountCents,
   orderEntryLabel,
@@ -43,9 +46,20 @@ import {
   salesDaySummary,
   salesDayTitle,
 } from '@/lib/ticketing/sales-days'
+import {
+  canMarkOrder,
+  canUndoMark,
+  markDetail,
+  type OrderResolution,
+  resolutionView,
+  type SalesView,
+  salesHref,
+  toConfirmNote,
+} from '@/lib/ticketing/sales-triage'
 import { canConfirmTransfer, isManualTransfer } from '@/lib/ticketing/transfer'
 import { cn } from '@/lib/utils'
 import { ConfirmTransferButton } from './confirm-transfer-button'
+import { OrderMarkButtons, UndoMarkButton } from './order-mark-buttons'
 import { RefundOrderButton } from './refund-order-button'
 import { RetryButton } from './retry-button'
 
@@ -53,11 +67,36 @@ export type SalesResult =
   | { ok: true; days: SalesDay<SalesOrder>[]; previousTo: string | null }
   | { ok: false }
 
+/**
+ * Qué se está mirando: la semana de siempre, las que hay que confirmar (de todos los días) o una
+ * búsqueda (pedido de Nacho Badra, video del 27/11/2026).
+ */
+export type SalesListMode =
+  | { kind: 'week' }
+  | {
+      kind: 'to_confirm'
+      /** Las sin pagar de funciones por venir que NO están: resueltas por otro lado o marcadas. */
+      hidden: { resolved: number; marked: number }
+    }
+  | { kind: 'search'; q: string; view: SalesView; more: boolean }
+
+/** Lo que se sabe de cada compra sin pagar más allá de ella misma (lib/ticketing/sales-triage.ts). */
+export type SalesTriage = {
+  /** Resuelta por otro lado: pagó en otra compra, ya tiene reserva, compró otra fecha. */
+  resolutions: ReadonlyMap<string, OrderResolution>
+  /** Quién marcó «Ya pagó» / «No pagó»: user_id → nombre. */
+  markers: ReadonlyMap<string, string>
+}
+
+const NO_TRIAGE: SalesTriage = { resolutions: new Map(), markers: new Map() }
+
 const TONE_CLASS: Record<OrderTone, string> = {
   paid: 'border-success/30 bg-success/10 text-success',
   paying: 'border-info/30 bg-info/10 text-foreground',
   retrying: 'border-warning/40 bg-warning/15 text-warning-text',
   unpaid: 'border-border bg-muted/60 text-muted-foreground',
+  // Sin pagar acá pero resuelta por otro lado: en calma, sin pedir nada.
+  resolved: 'border-success/25 bg-transparent text-success',
   refunded: 'border-border bg-muted/60 text-muted-foreground',
 }
 
@@ -70,6 +109,7 @@ type RowContext = {
   transferEnabled: boolean
   /** Devolver y anular: solo el dueño (es mover plata). La anfitriona confirma y nada más. */
   canManageMoney: boolean
+  triage: SalesTriage
 }
 
 /**
@@ -82,6 +122,9 @@ type RowContext = {
  *
  * Son las compras de la sucursal que se mira; en «Todas», cada una lleva la suya al final de su
  * primera línea (la de su función: la película es del bar).
+ *
+ * `mode`: la semana (lo de siempre), «Por confirmar» (de todos los días) o una búsqueda. `triage`:
+ * las compras sin pagar que ya se resolvieron por otro lado y quién marcó «Ya pagó» / «No pagó».
  */
 export function SalesList({
   tenantSlug,
@@ -91,6 +134,8 @@ export function SalesList({
   now,
   transferEnabled = false,
   canManageMoney = false,
+  mode = { kind: 'week' },
+  triage = NO_TRIAGE,
 }: {
   tenantSlug: string
   appUrl: string
@@ -99,6 +144,8 @@ export function SalesList({
   now: Date
   transferEnabled?: boolean
   canManageMoney?: boolean
+  mode?: SalesListMode
+  triage?: SalesTriage
 }) {
   if (!result.ok) {
     return (
@@ -112,9 +159,69 @@ export function SalesList({
     )
   }
 
-  const row: RowContext = { tenantSlug, appUrl, now, transferEnabled, canManageMoney }
-  const nothingEver = result.days.length === 0 && page.latest && !result.previousTo
+  const row: RowContext = { tenantSlug, appUrl, now, transferEnabled, canManageMoney, triage }
+  const cards = result.days.map((group) => (
+    <SalesDayCard key={group.day} group={group} today={page.today} row={row} mode={mode} />
+  ))
 
+  if (mode.kind === 'to_confirm') {
+    const { resolved, marked } = mode.hidden
+    return (
+      <div className="space-y-4">
+        {cards.length === 0 ? (
+          <EmptyState
+            icon={CheckCheck}
+            title="No hay transferencias por confirmar"
+            description="Cuando alguien no termine de pagar con Mercado Pago y tenga que transferir, aparece acá hasta que la confirmes o la marques."
+            className="py-10"
+          />
+        ) : (
+          cards
+        )}
+        <p className="mx-auto max-w-xl pt-1 pb-10 text-center text-xs text-muted-foreground text-pretty">
+          {toConfirmNote(resolved, marked)}
+        </p>
+      </div>
+    )
+  }
+
+  if (mode.kind === 'search') {
+    const count = result.days.reduce((sum, d) => sum + d.orders.length, 0)
+    return (
+      <div className="space-y-4">
+        {count === 0 ? (
+          <EmptyState
+            icon={SearchX}
+            title={`No encontramos compras de «${mode.q}»${mode.view === 'to_confirm' ? ' por confirmar' : ''}`}
+            description="Probá con el apellido o con los últimos números del WhatsApp."
+            action={
+              <Button asChild variant="outline" className="h-11 sm:h-9">
+                <Link href={salesHref(tenantSlug, { view: mode.view })}>Ver todas</Link>
+              </Button>
+            }
+            className="py-10"
+          />
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {count === 1 ? '1 compra' : `${count} compras`} de «{mode.q}»
+              {mode.view === 'to_confirm' ? ' por confirmar' : ''}, de todos los días.
+            </p>
+            {cards}
+          </>
+        )}
+        {mode.more ? (
+          <p className="pb-10 text-center text-sm text-muted-foreground">
+            Hay más: escribí el apellido o el WhatsApp para afinar.
+          </p>
+        ) : (
+          <div className="pb-10" />
+        )}
+      </div>
+    )
+  }
+
+  const nothingEver = result.days.length === 0 && page.latest && !result.previousTo
   if (nothingEver) {
     return (
       <EmptyState
@@ -140,9 +247,7 @@ export function SalesList({
           className="py-10"
         />
       ) : (
-        result.days.map((group) => (
-          <SalesDayCard key={group.day} group={group} today={page.today} row={row} />
-        ))
+        cards
       )}
       <Pager tenantSlug={tenantSlug} page={page} previousTo={result.previousTo} />
     </div>
@@ -153,10 +258,12 @@ function SalesDayCard({
   group,
   today,
   row,
+  mode,
 }: {
   group: SalesDay<SalesOrder>
   today: string
   row: RowContext
+  mode: SalesListMode
 }) {
   const { title, date } = salesDayTitle(group.day, today)
   const summary = salesDaySummary(group)
@@ -175,12 +282,34 @@ function SalesDayCard({
             </span>
           ) : null}
         </h2>
-        <p className="text-sm text-muted-foreground tabular-nums">
-          <span className={cn(group.paid > 0 && 'font-medium text-foreground')}>
-            {summary.paid}
-          </span>
-          {summary.unpaid ? ` · ${summary.unpaid}` : null}
-        </p>
+        {mode.kind === 'to_confirm' ? (
+          <p className="text-sm text-muted-foreground tabular-nums">
+            <span className="font-medium text-warning-text">
+              {group.orders.length === 1
+                ? '1 por confirmar'
+                : `${group.orders.length} por confirmar`}
+            </span>
+            {` · ${formatPesos(group.orders.reduce((sum, o) => sum + Number(o.total_cents), 0))}`}
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground tabular-nums">
+            <span className={cn(group.paid > 0 && 'font-medium text-foreground')}>
+              {summary.paid}
+            </span>
+            {summary.toConfirm ? (
+              <>
+                {' · '}
+                {/* El número lleva a la lista: es lo que hay que hacer (CLAUDE.md, UI). */}
+                <Link
+                  href={salesHref(row.tenantSlug, { view: 'to_confirm' })}
+                  className="font-medium text-warning-text underline-offset-2 hover:underline"
+                >
+                  {summary.toConfirm}
+                </Link>
+              </>
+            ) : null}
+          </p>
+        )}
       </header>
       <div className="p-3 sm:p-4">
         <ul className="grid grid-cols-1 gap-2.5 md:hidden">
@@ -236,20 +365,47 @@ function Pager({
   )
 }
 
-function StatusChip({ order, now }: { order: AdminOrder; now: Date }) {
-  const status = orderStatusView(order, now)
+/**
+ * Cómo está la compra. Una sin pagar que ya se resolvió por otro lado (pagó en otra compra, ya
+ * tiene reserva, compró otra fecha) lo dice en lugar del «Sin pagar», y una marcada («Ya pagó»,
+ * «No pagó») dice quién y cuándo, en una línea corta debajo (pedido del 27/11/2026).
+ */
+function statusOf(order: SalesOrder, row: RowContext): OrderStatusView & { detail: string | null } {
+  const base = orderStatusView(order, row.now)
+  if (order.dismissed_reason && canUndoMark(order) && base.label !== 'Pagando…') {
+    const by = order.dismissed_by ? (row.triage.markers.get(order.dismissed_by) ?? null) : null
+    return { ...base, detail: markDetail(order, by, row.now) }
+  }
+  const resolution = row.triage.resolutions.get(order.id)
+  // Solo en lugar del «Sin pagar»: si todavía está pagando, eso es lo que pasa ahora.
+  if (resolution && base.tone === 'unpaid' && !order.dismissed_reason) {
+    return resolutionView(resolution, row.now)
+  }
+  return { ...base, detail: null }
+}
+
+function StatusChip({ order, row }: { order: SalesOrder; row: RowContext }) {
+  const status = statusOf(order, row)
   return (
-    <span
-      title={status.hint}
-      className={cn(
-        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium',
-        TONE_CLASS[status.tone],
-      )}
-    >
-      {status.tone === 'paying' ? (
-        <span aria-hidden className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />
+    <span className="inline-flex flex-col items-end gap-0.5 md:items-start">
+      <span
+        title={status.hint}
+        className={cn(
+          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium',
+          TONE_CLASS[status.tone],
+        )}
+      >
+        {status.tone === 'paying' ? (
+          <span aria-hidden className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />
+        ) : null}
+        {status.tone === 'resolved' ? <CheckCheck aria-hidden className="size-3" /> : null}
+        {status.label}
+      </span>
+      {status.detail ? (
+        <span className="max-w-[14rem] text-[11px] leading-snug text-muted-foreground tabular-nums">
+          {status.detail}
+        </span>
       ) : null}
-      {status.label}
     </span>
   )
 }
@@ -319,12 +475,22 @@ function Attention({ order }: { order: AdminOrder }) {
   )
 }
 
-/** El link a la reserva (si se creó) o, si la fecha ya no existe, a cargarla a mano. */
-function ReservationLink({ order, row }: { order: AdminOrder; row: RowContext }) {
-  if (order.status === 'approved' && order.reservation_id) {
+/**
+ * El link a la reserva (si se creó, o si se la cargaron a mano a quien no terminó de pagar) o, si
+ * la fecha ya no existe, a cargarla a mano.
+ */
+function ReservationLink({ order, row }: { order: SalesOrder; row: RowContext }) {
+  const resolution = row.triage.resolutions.get(order.id)
+  const reservationId =
+    order.status === 'approved'
+      ? order.reservation_id
+      : resolution?.kind === 'reservation' && !order.dismissed_reason
+        ? resolution.reservationId
+        : null
+  if (reservationId) {
     return (
       <Link
-        href={`/${row.tenantSlug}/reservas/${order.reservation_id}`}
+        href={`/${row.tenantSlug}/reservas/${reservationId}`}
         className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-foreground underline-offset-2 hover:underline md:min-h-0"
       >
         Ver reserva
@@ -363,8 +529,11 @@ function Refund({ order, row }: { order: AdminOrder; row: RowContext }) {
   )
 }
 
-function ConfirmTransfer({ order, row }: { order: AdminOrder; row: RowContext }) {
+function ConfirmTransfer({ order, row }: { order: SalesOrder; row: RowContext }) {
   if (!row.transferEnabled || !canConfirmTransfer(order, row.now)) return null
+  // Resuelta por otro lado o marcada: no hay transferencia que confirmar («no quiero que me salga
+  // más esto», 27/11/2026). Una marcada se confirma después de «Deshacer».
+  if (order.dismissed_reason || row.triage.resolutions.has(order.id)) return null
   return (
     <ConfirmTransferButton
       tenantSlug={row.tenantSlug}
@@ -376,6 +545,27 @@ function ConfirmTransfer({ order, row }: { order: AdminOrder; row: RowContext })
       placeReleased={holdExpired(order.hold_expires_at, row.now)}
     />
   )
+}
+
+/** «Ya pagó» · «No pagó» en las que hay que confirmar, y «Deshacer» en las marcadas. */
+function MarkActions({ order, row }: { order: SalesOrder; row: RowContext }) {
+  if (!row.transferEnabled) return null
+  const resolution = row.triage.resolutions.get(order.id) ?? null
+  if (canMarkOrder(order, resolution, row.now)) {
+    return (
+      <OrderMarkButtons
+        tenantSlug={row.tenantSlug}
+        orderId={order.id}
+        guestName={order.guest_name}
+      />
+    )
+  }
+  if (canUndoMark(order) && canConfirmTransfer(order, row.now)) {
+    return (
+      <UndoMarkButton tenantSlug={row.tenantSlug} orderId={order.id} guestName={order.guest_name} />
+    )
+  }
+  return null
 }
 
 function Amount({ order }: { order: AdminOrder }) {
@@ -403,7 +593,7 @@ function OrderCard({ order, row }: { order: SalesOrder; row: RowContext }) {
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <StatusChip order={order} now={row.now} />
+          <StatusChip order={order} row={row} />
           <EntryChip order={order} />
           <UndoChip order={order} />
         </div>
@@ -431,6 +621,7 @@ function OrderCard({ order, row }: { order: SalesOrder; row: RowContext }) {
         </span>
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <ConfirmTransfer order={order} row={row} />
+          <MarkActions order={order} row={row} />
           <Refund order={order} row={row} />
           <SendTicket order={order} row={row} />
           <ReservationLink order={order} row={row} />
@@ -485,7 +676,7 @@ function OrdersTable({ orders, row }: { orders: SalesOrder[]; row: RowContext })
               </div>
             </TableCell>
             <TableCell className="space-y-1.5 align-top whitespace-normal">
-              <StatusChip order={order} now={row.now} />
+              <StatusChip order={order} row={row} />
               <EntryChip order={order} />
               <UndoChip order={order} />
               <Attention order={order} />
@@ -493,6 +684,7 @@ function OrdersTable({ orders, row }: { orders: SalesOrder[]; row: RowContext })
             <TableCell className="align-top text-right">
               <div className="flex flex-col items-end gap-1">
                 <ConfirmTransfer order={order} row={row} />
+                <MarkActions order={order} row={row} />
                 <SendTicket order={order} row={row} />
                 <ReservationLink order={order} row={row} />
                 {/* El botón fantasma tiene relleno: así el texto queda alineado con «Ver reserva». */}

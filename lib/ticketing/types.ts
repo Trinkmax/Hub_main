@@ -109,9 +109,19 @@ export type TicketOrderRow = {
   reservation_id: string | null
   customer_id: string | null
   attention: OrderAttention | null
+  /**
+   * Alguien del bar la sacó de «Por confirmar» en Ventas online: `paid_elsewhere` = «Ya pagó»,
+   * `not_paid` = «No pagó» (30/11/2026). Solo vale mientras no esté paga.
+   */
+  dismissed_reason: OrderDismissReason | null
+  dismissed_at: string | null
+  dismissed_by: string | null
   created_at: string
   updated_at: string
 }
+
+/** «Ya pagó» (de otra forma) o «No pagó»: lo que marca alguien del bar en Ventas online. */
+export type OrderDismissReason = 'paid_elsewhere' | 'not_paid'
 
 /** Lo que el panel puede leer de la configuración (sin token ni clave). */
 export type TicketingSettingsView = {

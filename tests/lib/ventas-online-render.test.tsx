@@ -4,6 +4,7 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { SalesOrder } from '@/lib/ticketing/queries'
 import { groupSalesByDay, salesPage } from '@/lib/ticketing/sales-days'
+import type { OrderResolution } from '@/lib/ticketing/sales-triage'
 
 /**
  * Ventas online en el primer paint (SSR): las compras por día, con lo que cada uno puede hacer.
@@ -20,6 +21,7 @@ vi.mock('@/lib/ticketing/actions', () => ({
   confirmTicketTransfer: vi.fn(),
   voidTicketTransfer: vi.fn(),
   refundTicketOrder: vi.fn(),
+  markTicketOrder: vi.fn(),
 }))
 
 const { SalesList } = await import(
@@ -42,6 +44,11 @@ const text = (html: string) =>
 function order(over: Partial<SalesOrder>): SalesOrder {
   return {
     branch_id: 'b-alta',
+    scheduled_event_id: 'ev-1',
+    experience_id: 'exp-1',
+    dismissed_reason: null,
+    dismissed_at: null,
+    dismissed_by: null,
     reservation: null,
     undo: null,
     mp_payment_type: null,
@@ -73,17 +80,30 @@ function render(
     canManageMoney?: boolean
     previousTo?: string | null
     page?: ReturnType<typeof salesPage>
+    mode?: Parameters<typeof SalesList>[0]['mode']
+    resolutions?: Record<string, OrderResolution>
+    markers?: Record<string, string>
+    isToConfirm?: (order: SalesOrder) => boolean
   } = {},
 ) {
   return renderToString(
     createElement(SalesList, {
       tenantSlug: 'hub',
       appUrl: 'https://hub.test',
-      result: { ok: true, days: groupSalesByDay(orders), previousTo: opts.previousTo ?? null },
+      result: {
+        ok: true,
+        days: groupSalesByDay(orders, { isToConfirm: opts.isToConfirm }),
+        previousTo: opts.previousTo ?? null,
+      },
       page: opts.page ?? PAGE,
       now: NOW,
       transferEnabled: opts.transferEnabled ?? false,
       canManageMoney: opts.canManageMoney ?? true,
+      mode: opts.mode,
+      triage: {
+        resolutions: new Map(Object.entries(opts.resolutions ?? {})),
+        markers: new Map(Object.entries(opts.markers ?? {})),
+      },
     }),
   )
 }
@@ -162,27 +182,32 @@ describe('Ventas online — cada compra', () => {
 })
 
 describe('Ventas online — por día', () => {
-  it('una tarjeta por día, la más nueva arriba, con lo cobrado y lo que quedó sin pagar', () => {
-    const html = render([
-      order({ id: 'hoy-1', status: 'approved', paid_cents: 1_000_000 }),
-      order({ id: 'hoy-2', status: 'rejected', guest_name: 'Rechazada' }),
-      order({
-        id: 'ayer-1',
-        status: 'approved',
-        paid_cents: 2_000_000,
-        guest_name: 'Beto Ayer',
-        created_at: '2026-10-25T23:00:00.000Z',
-      }),
-      order({
-        id: 'antes-1',
-        status: 'approved',
-        paid_cents: 2_000_000,
-        guest_name: 'Caro Antes',
-        created_at: '2026-10-23T15:00:00.000Z',
-      }),
-    ])
+  it('una tarjeta por día, la más nueva arriba, con lo cobrado y lo que queda por confirmar', () => {
+    const html = render(
+      [
+        order({ id: 'hoy-1', status: 'approved', paid_cents: 1_000_000 }),
+        order({ id: 'hoy-2', status: 'rejected', guest_name: 'Rechazada' }),
+        order({
+          id: 'ayer-1',
+          status: 'approved',
+          paid_cents: 2_000_000,
+          guest_name: 'Beto Ayer',
+          created_at: '2026-10-25T23:00:00.000Z',
+        }),
+        order({
+          id: 'antes-1',
+          status: 'approved',
+          paid_cents: 2_000_000,
+          guest_name: 'Caro Antes',
+          created_at: '2026-10-23T15:00:00.000Z',
+        }),
+      ],
+      { isToConfirm: (o) => o.id === 'hoy-2' },
+    )
     const t = text(html)
-    expect(t).toContain('Hoy lunes 26 de octubre 1 pagada · $ 10.000 · 1 sin pagar')
+    expect(t).toContain('Hoy lunes 26 de octubre 1 pagada · $ 10.000 · 1 por confirmar')
+    // El número lleva a la lista de las que hay que confirmar.
+    expect(html).toContain('href="/hub/ventas-online?ver=por-confirmar"')
     expect(t).toContain('Ayer domingo 25 de octubre 1 pagada · $ 20.000')
     expect(t).toContain('Viernes 23 de octubre 1 pagada · $ 20.000')
     expect(t.indexOf('Hoy')).toBeLessThan(t.indexOf('Ayer'))
@@ -282,5 +307,147 @@ describe('Ventas online — quién puede qué', () => {
       ]),
     )
     expect(t).toContain('Deshizo Luz · 21:05')
+  })
+})
+
+/**
+ * «Por confirmar», «Ya pagó» y el buscador (pedido de Nacho Badra, video del 27/11/2026): «en vez de
+ * poner confirmar transferencia no quiero que me salga más esto».
+ */
+describe('Ventas online — lo que ya se resolvió y lo que hay que confirmar', () => {
+  // A las 18:00 del 26/10: el lugar de las 17:42 ya venció.
+  const EXPIRED = '2026-10-26T20:57:00.000Z'
+
+  it('la sin pagar que se pagó en otra compra lo dice, sin «Confirmar transferencia»', () => {
+    const html = render(
+      [
+        order({ id: 'agos-paga', status: 'approved', paid_cents: 1_000_000, guest_name: 'Agos' }),
+        order({
+          id: 'agos-intento',
+          status: 'pending',
+          guest_name: 'Agos',
+          hold_expires_at: EXPIRED,
+        }),
+      ],
+      {
+        transferEnabled: true,
+        resolutions: {
+          'agos-intento': {
+            kind: 'paid_same',
+            orderId: 'agos-paga',
+            paidAt: '2026-10-26T16:04:00Z',
+          },
+        },
+      },
+    )
+    const t = text(html)
+    expect(t).toContain('Pagó en otra compra')
+    expect(t).toContain('Pagó hoy 13:04')
+    expect(t).not.toContain('Sin pagar')
+    expect(t).not.toContain('Confirmar transferencia')
+    expect(t).not.toContain('Ya pagó')
+  })
+
+  it('la que nadie resolvió: «Confirmar transferencia», «Ya pagó» y «No pagó»', () => {
+    const t = text(
+      render(
+        [
+          order({
+            id: 'sandra',
+            status: 'pending',
+            guest_name: 'Sandra',
+            hold_expires_at: EXPIRED,
+          }),
+        ],
+        {
+          transferEnabled: true,
+        },
+      ),
+    )
+    expect(t).toContain('Sin pagar')
+    expect(t).toContain('Confirmar transferencia')
+    expect(t).toContain('Ya pagó')
+    expect(t).toContain('No pagó')
+  })
+
+  it('mientras paga se puede confirmar, pero todavía no se marca', () => {
+    const t = text(render([order({ id: 'p', status: 'pending' })], { transferEnabled: true }))
+    expect(t).toContain('Pagando…')
+    expect(t).toContain('Confirmar transferencia')
+    expect(t).not.toContain('No pagó')
+  })
+
+  it('la marcada dice quién y cuándo, y se puede deshacer', () => {
+    const t = text(
+      render(
+        [
+          order({
+            id: 'm',
+            status: 'rejected',
+            hold_expires_at: EXPIRED,
+            dismissed_reason: 'paid_elsewhere',
+            dismissed_at: '2026-10-26T20:58:00.000Z',
+            dismissed_by: 'u-luz',
+          }),
+        ],
+        { transferEnabled: true, markers: { 'u-luz': 'Luz' } },
+      ),
+    )
+    expect(t).toContain('Ya pagó')
+    expect(t).toContain('Marcó Luz · hoy 17:58')
+    expect(t).toContain('Deshacer')
+    expect(t).not.toContain('Confirmar transferencia')
+    expect(t).not.toContain('No pagó')
+  })
+
+  it('la que tiene una reserva cargada a mano lleva a esa reserva', () => {
+    const html = render([order({ id: 'r', status: 'pending', hold_expires_at: EXPIRED })], {
+      transferEnabled: true,
+      resolutions: { r: { kind: 'reservation', reservationId: 'res-9' } },
+    })
+    expect(text(html)).toContain('Ya tiene reserva')
+    expect(html).toContain('href="/hub/reservas/res-9"')
+  })
+
+  it('«Por confirmar» vacío lo dice, y abajo cuenta lo que no está y dónde verlo', () => {
+    const t = text(
+      render([], { mode: { kind: 'to_confirm', hidden: { resolved: 50, marked: 3 } } }),
+    )
+    expect(t).toContain('No hay transferencias por confirmar')
+    expect(t).toContain(
+      'No están las 50 que ya se resolvieron solas (pagaron en otra compra o tienen reserva) ni las 3 marcadas «Ya pagó» o «No pagó»: las ves en «Todas».',
+    )
+    // Es de todos los días: no hay semanas para recorrer.
+    expect(t).not.toContain('Ver días anteriores')
+  })
+
+  it('«Por confirmar»: cada día dice cuántas y cuánta plata', () => {
+    const t = text(
+      render(
+        [
+          order({ id: 'a', status: 'pending', hold_expires_at: EXPIRED }),
+          order({ id: 'b', status: 'rejected', hold_expires_at: EXPIRED, total_cents: 2_000_000 }),
+        ],
+        { transferEnabled: true, mode: { kind: 'to_confirm', hidden: { resolved: 0, marked: 0 } } },
+      ),
+    )
+    expect(t).toContain('2 por confirmar · $ 30.000')
+  })
+
+  it('la búsqueda dice cuántas encontró y, si no hay, cómo afinar', () => {
+    const found = text(
+      render([order({ id: 'a', status: 'approved' }), order({ id: 'b', status: 'pending' })], {
+        mode: { kind: 'search', q: 'agos', view: 'all', more: false },
+      }),
+    )
+    expect(found).toContain('2 compras de «agos», de todos los días.')
+    expect(found).not.toContain('Ver días anteriores')
+    const none = render([], { mode: { kind: 'search', q: 'zzz', view: 'all', more: false } })
+    expect(text(none)).toContain('No encontramos compras de «zzz»')
+    expect(none).toContain('href="/hub/ventas-online"')
+    const more = text(
+      render([order({ id: 'a' })], { mode: { kind: 'search', q: 'ana', view: 'all', more: true } }),
+    )
+    expect(more).toContain('Hay más: escribí el apellido o el WhatsApp para afinar.')
   })
 })

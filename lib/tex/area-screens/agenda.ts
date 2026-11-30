@@ -117,11 +117,12 @@ export const agendaScreens: readonly TexScreenDef[] = [
   {
     id: 'ventas.lista',
     label: 'Ventas online',
-    what: 'Las compras de la cartelera, día por día: quién, para qué función, cuánto pagó, si ya entró y «Confirmar transferencia». Abre la última semana; con hasta, la semana que termina ese día. Devolver y anular, solo el dueño.',
+    what: 'Las compras de la cartelera, día por día: quién, para qué función, cuánto pagó, si ya entró y «Confirmar transferencia». Abre la última semana; con hasta, la semana que termina ese día. Con tab por-confirmar, solo las transferencias por confirmar de todos los días; con q, las compras de una persona por nombre o WhatsApp, de todos los días. Una compra sin pagar dice si ya se resolvió sola (pagó en otra compra, ya tiene reserva) y se puede marcar «Ya pagó» o «No pagó» para sacarla de «Por confirmar». Devolver y anular, solo el dueño.',
     path: '/ventas-online',
     root: true,
-    params: ['hasta'],
-    urlNames: { hasta: 'hasta' },
+    params: ['hasta', 'q', 'tab'],
+    urlNames: { hasta: 'hasta', tab: 'ver' },
+    tabs: ['por-confirmar'],
     roles: ['owner', 'host'],
   },
   {

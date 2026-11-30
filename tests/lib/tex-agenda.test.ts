@@ -205,6 +205,7 @@ import {
 } from '@/lib/tex/tools/types'
 import type { AdminOrder } from '@/lib/ticketing/queries'
 import { getTicketingSettings, listRecentOrders } from '@/lib/ticketing/queries'
+import { salesView } from '@/lib/ticketing/sales-triage'
 
 const TENANT = '00000000-0000-4000-8000-0000000000aa'
 const USER = '00000000-0000-4000-8000-0000000000cc'
@@ -532,7 +533,11 @@ const READS: Readonly<Record<string, Readonly<Record<string, readonly [string, R
     desde: ['mis-numeros/page.tsx', /typeof sp\.from === 'string'/],
     hasta: ['mis-numeros/page.tsx', /typeof sp\.to === 'string'/],
   },
-  'ventas.lista': { hasta: ['ventas-online/page.tsx', /salesPage\(hasta, now\)/] },
+  'ventas.lista': {
+    hasta: ['ventas-online/page.tsx', /salesPage\(hasta, now\)/],
+    q: ['ventas-online/page.tsx', /salesSearch\(sp\.q\)/],
+    tab: ['ventas-online/page.tsx', /salesView\(sp\.ver\)/],
+  },
   'comisiones.liquidacion': {
     mes: ['estadisticas/comisiones/page.tsx', /typeof sp\.month === 'string'/],
     desde: ['estadisticas/comisiones/page.tsx', /typeof sp\.from === 'string'/],
@@ -622,6 +627,14 @@ describe('las pantallas', () => {
     for (const tab of calendar?.tabs ?? []) {
       expect(calendarParamsSchema.safeParse({ tab }).data?.tab).toBe(tab)
     }
+    // Ventas online: «Por confirmar» va como `?ver=por-confirmar` (pedido del 27/11/2026).
+    const sales = agendaScreens.find((s) => s.id === 'ventas.lista')
+    for (const tab of sales?.tabs ?? []) expect(salesView(tab)).toBe('to_confirm')
+    expect(texScreenHref('bar', 'ventas.lista', { tab: 'por-confirmar', q: 'Agos' })).toMatchObject(
+      {
+        href: '/bar/ventas-online?q=Agos&ver=por-confirmar',
+      },
+    )
     const config = agendaScreens.find((s) => s.id === 'comisiones.config')
     const page = readFileSync(join(MANAGER_ROOT, 'configuracion/comisiones/page.tsx'), 'utf8')
     expect(page).toContain(`const TABS = ['tarifas', 'bonus', 'gestores'] as const`)
@@ -1006,6 +1019,7 @@ describe('los datos de contacto no viajan', () => {
       attention: null,
       mp_status_detail: 'accredited',
       mp_payment_type: 'credit_card',
+      dismissed_reason: null,
       created_at: '2026-11-04T12:00:00Z',
       paid_at: '2026-11-04T12:00:00Z',
       reservation: null,
@@ -3034,6 +3048,7 @@ describe('entradas', () => {
         attention: 'overbooked',
         mp_status_detail: 'accredited',
         mp_payment_type: 'credit_card',
+        dismissed_reason: null,
         created_at: '2026-11-04T12:00:00Z',
         paid_at: '2026-11-04T12:00:00Z',
         reservation: null,

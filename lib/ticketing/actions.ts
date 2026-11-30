@@ -35,6 +35,7 @@ import {
   salesToggleMessage,
 } from './capacity'
 import { getMercadoPagoCredentials } from './credentials'
+import { holdExpired } from './order-view'
 import { centsToMercadoPagoAmount, formatPesos, pesosToCents } from './pricing'
 import { getCapacityFunction } from './queries'
 import {
@@ -42,7 +43,9 @@ import {
   type ExperienceFormInput,
   experienceFormSchema,
   mercadoPagoCredentialsSchema,
+  type OrderMarkInput,
   orderIdSchema,
+  orderMarkSchema,
   RESERVED_EXPERIENCE_SLUGS,
   type TicketingSettingsInput,
   ticketingSettingsSchema,
@@ -890,6 +893,9 @@ type TransferOrderRow = {
   mp_payment_id: string | null
   mp_payment_type: string | null
   reservation_id: string | null
+  hold_expires_at: string
+  /** «Ya pagó» / «No pagó» (Ventas online, 30/11/2026). */
+  dismissed_reason: string | null
 }
 
 async function readTransferOrder(
@@ -900,7 +906,7 @@ async function readTransferOrder(
   const { data, error } = await service
     .from('ticket_orders')
     .select(
-      'branch_id, status, event_date, total_cents, mp_payment_id, mp_payment_type, reservation_id',
+      'branch_id, status, event_date, total_cents, mp_payment_id, mp_payment_type, reservation_id, hold_expires_at, dismissed_reason',
     )
     .eq('tenant_id', tenantId)
     .eq('id', orderId)
@@ -990,6 +996,14 @@ export async function confirmTicketTransfer(
   if (order.status === 'approved') return { ok: true, message: 'Esa compra ya está paga.' }
   if (!canConfirmTransfer(order)) {
     return { ok: false, message: 'Esa compra ya no se puede confirmar.' }
+  }
+  // Marcada «Ya pagó» / «No pagó» desde otra pestaña: confirmar cargaría otra reserva. Primero se
+  // deshace la marca (el botón está al lado).
+  if (order.dismissed_reason) {
+    return {
+      ok: false,
+      message: `Esa compra está marcada «${order.dismissed_reason === 'paid_elsewhere' ? 'Ya pagó' : 'No pagó'}». Tocá «Deshacer» y confirmala.`,
+    }
   }
 
   const totalCents = Number(order.total_cents)
@@ -1124,6 +1138,101 @@ export async function voidTicketTransfer(
             ? 'Transferencia anulada. No pudimos cancelar la reserva: cancelala desde Reservas.'
             : 'Transferencia anulada.',
   }
+}
+
+const MARK_AUDIT: Record<'paid_elsewhere' | 'not_paid' | 'undo', string> = {
+  paid_elsewhere: 'ticket_order.marked_paid_elsewhere',
+  not_paid: 'ticket_order.marked_not_paid',
+  undo: 'ticket_order.mark_undone',
+}
+
+const MARK_MESSAGE: Record<'paid_elsewhere' | 'not_paid' | 'undo', string> = {
+  paid_elsewhere: 'Listo: «Ya pagó». Salió de «Por confirmar».',
+  not_paid: 'Listo: «No pagó». Salió de «Por confirmar».',
+  undo: 'Listo: volvió a «Por confirmar».',
+}
+
+/**
+ * «Ya pagó» / «No pagó» en Ventas online, o `reason: null` para deshacerlo. Pedido de Nacho Badra
+ * (video del 27/11/2026): una compra que Mercado Pago no cobró y que se pagó de otra forma (otra
+ * compra, efectivo, otro número) no tiene que seguir con «Confirmar transferencia». «No pagó» es
+ * para las que nunca llegaron. Ninguna de las dos toca la compra, los lugares ni la reserva: solo la
+ * sacan de «Por confirmar» (ticket_orders.dismissed_*, migración 20261130140000).
+ *
+ * La hacen el dueño y la anfitriona, como «Confirmar transferencia», con la sesión validada y
+ * service_role (la tabla es de solo lectura para la API). Queda en audit_log con quién fue.
+ */
+export async function markTicketOrder(
+  slug: string,
+  input: OrderMarkInput,
+): Promise<TicketingActionState> {
+  const access = await authorizeRoles(slug, TICKET_SALES_ROLES)
+  if (!access) {
+    return { ok: false, message: 'Tu usuario no puede marcar compras. Pedíselo a un dueño.' }
+  }
+  const parsed = orderMarkSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: 'Compra inválida.' }
+  const { order_id: orderId, reason } = parsed.data
+  const tenantId = access.tenant.id
+
+  const read = await readTransferOrder(tenantId, orderId)
+  if (!read.ok) return { ok: false, message: 'No pudimos leer la compra. Probá de nuevo.' }
+  const order = read.order
+  if (!order) return { ok: false, message: 'No encontramos esa compra.' }
+  if (!(await seesBranch(slug, order.branch_id))) return OTHER_BRANCH_ORDER
+  if (order.status === 'approved') {
+    return { ok: true, message: 'Esa compra ya está paga: no hace falta marcarla.' }
+  }
+  if (order.status !== 'pending' && order.status !== 'rejected') {
+    return { ok: false, message: 'Esa compra ya no se puede marcar.' }
+  }
+
+  const current = order.dismissed_reason
+  if (reason === null) {
+    if (!current) return { ok: true, message: 'Ya estaba en «Por confirmar».' }
+  } else {
+    if (current === reason) return { ok: true, message: MARK_MESSAGE[reason] }
+    // Mientras paga, Mercado Pago todavía la puede aprobar: se marca cuando se le vence el lugar.
+    if (!holdExpired(order.hold_expires_at, new Date())) {
+      return { ok: false, message: 'Todavía está pagando: esperá a que se le venza el lugar.' }
+    }
+  }
+
+  const service = createServiceClient() as SBAny
+  const { data, error } = await service
+    .from('ticket_orders')
+    .update(
+      reason
+        ? {
+            dismissed_reason: reason,
+            dismissed_at: new Date().toISOString(),
+            dismissed_by: access.user.id,
+          }
+        : { dismissed_reason: null, dismissed_at: null, dismissed_by: null },
+    )
+    .eq('tenant_id', tenantId)
+    .eq('id', orderId)
+    // Si Mercado Pago la aprobó en el medio, no se toca.
+    .in('status', ['pending', 'rejected'])
+    .select('id')
+    .maybeSingle()
+  if (error || !data) {
+    if (error) console.error('[ticketing.markTicketOrder]', { tenantId, orderId, code: error.code })
+    return { ok: false, message: 'No pudimos guardar el cambio. Probá de nuevo.' }
+  }
+
+  const key = reason ?? 'undo'
+  await logAudit({
+    tenantId,
+    userId: access.user.id,
+    action: MARK_AUDIT[key],
+    entity: 'ticket_order',
+    entityId: orderId,
+    // Sin nombre ni teléfono (CLAUDE.md §9).
+    payload: { from: current, to: reason, status: order.status, source: 'ventas_online' },
+  })
+  revalidatePath(`/${slug}/ventas-online`)
+  return { ok: true, message: MARK_MESSAGE[key] }
 }
 
 // ──────────────────────────────────────────────

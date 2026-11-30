@@ -42,6 +42,42 @@ los días, no solo los últimos. Antes la lista eran las últimas 60 compras: en
   `20261106190000`); el «¿hay alias?» se lee con service_role porque la configuración es del dueño
   y el alias igual es público. Los «Deshacer» de la puerta los ve solo el dueño (`audit_log`).
 
+### «Por confirmar», el buscador y «Ya pagó» (30/11/2026)
+
+Pedido de Nacho Badra (video del 27/11): en Ventas online se le juntaban compras «Sin pagar» con
+«Confirmar transferencia» de gente que después pagó en otra compra («Agos Benavidez intentó
+transferir y después se ve que pagó directamente […] no quiero que me salga más esto»). Pidió un
+filtro con todas las que están por confirmar, un botón «Ya pagó» y un buscador por nombre. El 30/11,
+en HUB, 50 de las 75 compras sin pagar de funciones por venir ya estaban resueltas por otro lado.
+
+- **Se resuelven solas** (`lib/ticketing/sales-triage.ts`, `resolveOrder`, sin tocar la base): una
+  compra sin pagar deja de pedir confirmación si el mismo WhatsApp
+  1. pagó la MISMA función en otra compra, para al menos esas personas → «Pagó en otra compra»;
+  2. ya tiene una reserva en pie para esa función (cargada a mano) → «Ya tiene reserva», con link;
+  3. pagó OTRA fecha de la misma película dentro de las 48 h → «Compró otra fecha». Más tarde ya
+     es otra salida y esa transferencia sí hay que mirarla.
+  Si pagó para menos personas, no se resuelve (el resto puede transferir). Los datos los trae
+  `loadTriageFacts` (compras pagas de esos WhatsApp y reservas de esas funciones); si no se pueden
+  leer, nada se resuelve: mejor una de más en la lista que esconder una transferencia.
+- **«Ya pagó» / «No pagó»** debajo de «Confirmar transferencia», para lo que el sistema no ve
+  (pagó en efectivo, con otro número) y para las que nunca llegaron. Sin diálogo: no mueven plata ni
+  tocan la reserva, solo la sacan de «Por confirmar», y el aviso trae «Deshacer» (la fila también).
+  Se marca recién con el lugar vencido (mientras paga, Mercado Pago la puede aprobar). Columnas
+  `ticket_orders.dismissed_reason` (`paid_elsewhere` | `not_paid`), `dismissed_at`, `dismissed_by`
+  (migración `20261130140000_ticketing_orders_ya_pago`); la acción `markTicketOrder` (dueño y
+  anfitriona, service_role después de validar el rol, `audit_log` `ticket_order.marked_*` y
+  `ticket_order.mark_undone`). «Confirmar transferencia» no confirma una marcada: primero «Deshacer».
+  Si Mercado Pago la aprueba igual, manda el pago y la marca no se mira.
+- **«Todas | Por confirmar N»** (`?ver=por-confirmar`): las que faltan, de todos los días, agrupadas
+  por día de compra con cuántas y cuánta plata. Abajo dice cuántas no están (resueltas o marcadas) y
+  dónde verlas. El título de cada día dice «N por confirmar» (ya no «N sin pagar») y es un link al
+  filtro.
+- **Buscador** (`?q=`, por nombre o WhatsApp, en todos los días): el mismo criterio que Clientes
+  (`parseCustomerQuery` + `namePattern`: «benavidez» encuentra «Benavídez»), hasta 100 compras. En
+  la compu va en la misma fila de las pestañas; en el celular, debajo.
+- **Tex** conoce el filtro y la búsqueda (`ventas.lista` con `tab: por-confirmar` y `q`), y su
+  `ver_ventas_entradas` dice «Ya pagó» / «No pagó» en las marcadas.
+
 ### Frenar la venta de una fecha (26/11/2026)
 
 Pedido de Nacho Badra (audio y video): la gente reservaba para fechas lejanas y la próxima quedaba
