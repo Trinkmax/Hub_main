@@ -107,21 +107,30 @@ export type SalesDay<T extends DayOrder> = {
   paid: number
   /** Lo cobrado por esas compras, en centavos. */
   paidCents: number
-  /** Las que no se pagaron (todavía o nunca): entre esas está la transferencia por confirmar. */
+  /** Las que no se pagaron (todavía o nunca), resueltas por otro lado o no. */
   unpaid: number
+  /**
+   * De esas, las que tienen una transferencia por confirmar: sin resolver por otro lado (pagó en
+   * otra compra, ya tiene reserva) ni marcadas «Ya pagó» / «No pagó». Es lo que dice el título.
+   */
+  toConfirm: number
 }
 
-/** Las compras en tandas por día, del día más nuevo al más viejo. */
+/**
+ * Las compras en tandas por día, del día más nuevo al más viejo. `isToConfirm` dice cuáles están
+ * por confirmar (lib/ticketing/sales-triage.ts, que necesita las otras compras de cada persona).
+ */
 export function groupSalesByDay<T extends DayOrder>(
   orders: readonly T[],
-  tz: string = DEFAULT_TZ,
+  opts: { tz?: string; isToConfirm?: (order: T) => boolean } = {},
 ): SalesDay<T>[] {
+  const tz = opts.tz ?? DEFAULT_TZ
   const days = new Map<string, SalesDay<T>>()
   for (const order of orders) {
     const day = purchaseDay(order.created_at, tz)
     let group = days.get(day)
     if (!group) {
-      group = { day, orders: [], paid: 0, paidCents: 0, unpaid: 0 }
+      group = { day, orders: [], paid: 0, paidCents: 0, unpaid: 0, toConfirm: 0 }
       days.set(day, group)
     }
     group.orders.push(order)
@@ -130,6 +139,7 @@ export function groupSalesByDay<T extends DayOrder>(
       group.paidCents += orderAmountCents(order)
     } else if (order.status === 'pending' || order.status === 'rejected') {
       group.unpaid += 1
+      if (opts.isToConfirm?.(order)) group.toConfirm += 1
     }
   }
   return [...days.values()].sort((a, b) => b.day.localeCompare(a.day))
@@ -151,16 +161,21 @@ export function salesDayTitle(day: string, today: string): { title: string; date
   return { title: capitalize(long), date: null }
 }
 
-/** «3 pagadas · $ 120.000» (o «Ninguna pagada») y, aparte, «2 sin pagar». */
-export function salesDaySummary(group: Pick<SalesDay<DayOrder>, 'paid' | 'paidCents' | 'unpaid'>): {
+/**
+ * «3 pagadas · $ 120.000» (o «Ninguna pagada») y, aparte, «2 por confirmar». Las sin pagar que ya
+ * se resolvieron por otro lado no se cuentan: no hay nada que hacer con ellas (30/11/2026).
+ */
+export function salesDaySummary(
+  group: Pick<SalesDay<DayOrder>, 'paid' | 'paidCents' | 'toConfirm'>,
+): {
   paid: string
-  unpaid: string | null
+  toConfirm: string | null
 } {
   const paid =
     group.paid === 0
       ? 'Ninguna pagada'
       : `${group.paid === 1 ? '1 pagada' : `${group.paid} pagadas`} · ${formatPesos(group.paidCents)}`
-  return { paid, unpaid: group.unpaid > 0 ? `${group.unpaid} sin pagar` : null }
+  return { paid, toConfirm: group.toConfirm > 0 ? `${group.toConfirm} por confirmar` : null }
 }
 
 /** «Del 29/10 al 04/11»: para la página que no es la de esta semana. */

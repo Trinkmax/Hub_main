@@ -116,8 +116,21 @@ describe('groupSalesByDay — una tanda por día de compra', () => {
       sale('d', '2026-11-06T13:00:00.000Z', 'pending'),
       sale('e', '2026-11-05T13:00:00.000Z', 'refunded', 4_000_000),
     ])
-    expect(today).toMatchObject({ paid: 2, paidCents: 8_000_000, unpaid: 2 })
-    expect(before).toMatchObject({ paid: 0, paidCents: 0, unpaid: 0 })
+    expect(today).toMatchObject({ paid: 2, paidCents: 8_000_000, unpaid: 2, toConfirm: 0 })
+    expect(before).toMatchObject({ paid: 0, paidCents: 0, unpaid: 0, toConfirm: 0 })
+  })
+
+  it('«por confirmar» cuenta solo las sin pagar que le dice quien sabe (30/11/2026)', () => {
+    // Las demás sin pagar ya se resolvieron por otro lado (pagaron en otra compra, tienen reserva).
+    const [today] = groupSalesByDay(
+      [
+        sale('a', '2026-11-06T16:00:00.000Z', 'approved', 4_000_000),
+        sale('b', '2026-11-06T15:00:00.000Z', 'rejected'),
+        sale('c', '2026-11-06T14:00:00.000Z', 'pending'),
+      ],
+      { isToConfirm: (o) => o.id === 'c' },
+    )
+    expect(today).toMatchObject({ paid: 1, unpaid: 2, toConfirm: 1 })
   })
 
   it('aunque lleguen desordenadas, los días salen del más nuevo al más viejo', () => {
@@ -152,16 +165,16 @@ describe('el título y el resumen de cada día', () => {
     expect(salesDayTitle('2025-12-30', '2026-01-01').title).toBe('Martes 30 de diciembre de 2025')
   })
 
-  it('lo cobrado y lo que quedó sin pagar', () => {
-    expect(salesDaySummary({ paid: 0, paidCents: 0, unpaid: 0 })).toEqual({
+  it('lo cobrado y lo que queda por confirmar (las ya resueltas no se cuentan)', () => {
+    expect(salesDaySummary({ paid: 0, paidCents: 0, toConfirm: 0 })).toEqual({
       paid: 'Ninguna pagada',
-      unpaid: null,
+      toConfirm: null,
     })
-    const one = salesDaySummary({ paid: 1, paidCents: 2_000_000, unpaid: 1 })
+    const one = salesDaySummary({ paid: 1, paidCents: 2_000_000, toConfirm: 1 })
     expect(one.paid.replace(/\s/g, ' ')).toBe('1 pagada · $ 20.000')
-    expect(one.unpaid).toBe('1 sin pagar')
-    const many = salesDaySummary({ paid: 3, paidCents: 12_000_000, unpaid: 2 })
+    expect(one.toConfirm).toBe('1 por confirmar')
+    const many = salesDaySummary({ paid: 3, paidCents: 12_000_000, toConfirm: 2 })
     expect(many.paid.replace(/\s/g, ' ')).toBe('3 pagadas · $ 120.000')
-    expect(many.unpaid).toBe('2 sin pagar')
+    expect(many.toConfirm).toBe('2 por confirmar')
   })
 })

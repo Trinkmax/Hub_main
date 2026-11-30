@@ -51,8 +51,8 @@ Solo las ven los dueños. Cada formato puede tener una página de venta (la «pe
 - Precio y seña son por persona, con un mínimo y un máximo. Según la película, se paga la seña o todo.
 - Quedan = cupo − reservas en pie − lugares guardados por compras en curso. Con menos lugares que el mínimo, figura agotada. Las reservas a mano solo avisan; la venta online corta.
 - Al aprobarse el pago, la reserva se crea sola: sin planta, a nombre del gestor de venta online y con una nota de cuánto resta cobrar. La entrada lleva un QR para la puerta.
-- Si Mercado Pago rechaza, se puede transferir: alguien del bar lo confirma a mano.
-- Una fecha puede tener la venta online frenada: en la cartelera dice «Agotado» (aunque tenga lugar) y no se compra; las reservas a mano entran igual.
+- Si Mercado Pago rechaza, se puede transferir: alguien del bar lo confirma a mano o lo marca «Ya pagó» / «No pagó».
+- Una fecha puede tener la venta online frenada: en la cartelera dice «Agotado» y no se compra; las reservas a mano entran igual.
 - Cancelar la reserva de una compra deja sin valor la entrada, pero no devuelve la plata.
 
 ## Lo que no hago y llevo a la pantalla

@@ -2,6 +2,7 @@ import 'server-only'
 import { formatInTimeZone } from 'date-fns-tz'
 import { getAppUrl } from '@/lib/app-url'
 import { applyBranchFilter, type BranchFilter, WHOLE_BAR } from '@/lib/branches/filter'
+import { namePattern, parseCustomerQuery } from '@/lib/customers/search-query'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { functionState, isOnSale, publicFunctionView, seatsLeft } from './availability'
@@ -16,6 +17,13 @@ import { checkoutUrl, guestShortName } from './copy'
 import { DEFAULT_TZ, formatTime, nowLocalIn, serviceDayIn, todayIn } from './dates'
 import { orderEntryFrom } from './door'
 import { entryCodeFromOrderId, shortCodeFromOrderId } from './entry-code'
+import {
+  isUnpaid,
+  NO_FACTS,
+  type PaidSibling,
+  type ReservationSibling,
+  type TriageFacts,
+} from './sales-triage'
 import { parseGallery, parseSteps } from './schemas'
 import { buildTicketQr } from './ticket-qr'
 import { isManualTransfer } from './transfer'
@@ -1285,6 +1293,7 @@ export type AdminOrder = Pick<
   | 'attention'
   | 'mp_status_detail'
   | 'mp_payment_type'
+  | 'dismissed_reason'
   | 'created_at'
   | 'paid_at'
 > & {
@@ -1357,7 +1366,7 @@ async function loadOrderUndos(
 }
 
 const ADMIN_ORDER_COLUMNS =
-  'id, title, event_date, event_time, party_size, payment_option, total_cents, paid_cents, guest_name, guest_phone, status, hold_expires_at, reservation_id, attention, mp_status_detail, mp_payment_type, created_at, paid_at, reservation:salon_reservations(status, estimated_guests, actual_guests, arrived_at)'
+  'id, title, event_date, event_time, party_size, payment_option, total_cents, paid_cents, guest_name, guest_phone, status, hold_expires_at, reservation_id, attention, mp_status_detail, mp_payment_type, dismissed_reason, created_at, paid_at, reservation:salon_reservations(status, estimated_guests, actual_guests, arrived_at)'
 
 /**
  * Le suma a cada compra pagada su «Deshacer» de la puerta. Lo lee solo el dueño (audit_log es
@@ -1393,13 +1402,17 @@ export async function listRecentOrders(tenantId: string, limit = 60): Promise<Ad
 }
 
 /** Una compra de Ventas online: la de siempre, con la sucursal de su función. */
-export type SalesOrder = AdminOrder & {
-  /** La copia la base de la función al comprar. Mirando «Todas», cada renglón la dice. */
-  branch_id: string | null
-}
+export type SalesOrder = AdminOrder &
+  Pick<TicketOrderRow, 'scheduled_event_id' | 'experience_id' | 'dismissed_at' | 'dismissed_by'> & {
+    /** La copia la base de la función al comprar. Mirando «Todas», cada renglón la dice. */
+    branch_id: string | null
+  }
 
-/** Las mismas columnas y el mismo embebido de siempre (una sola relación con la reserva), más la sucursal. */
-const SALES_ORDER_COLUMNS = `branch_id, ${ADMIN_ORDER_COLUMNS}`
+/**
+ * Las mismas columnas y el mismo embebido de siempre (una sola relación con la reserva), más la
+ * sucursal y lo que hace falta para «Por confirmar» (la función, la película y la marca).
+ */
+const SALES_ORDER_COLUMNS = `branch_id, scheduled_event_id, experience_id, dismissed_at, dismissed_by, ${ADMIN_ORDER_COLUMNS}`
 
 /**
  * Ventas online, una página (lib/ticketing/sales-days.ts): las compras que entraron entre
@@ -1459,6 +1472,147 @@ export async function listOrdersBetween(
         : await withUndos(supabase, tenantId, rows),
     olderCreatedAt: olderRows[0]?.created_at ?? null,
   }
+}
+
+/** Hasta cuántas compras trae una búsqueda: más que eso, mejor afinar lo que se busca. */
+export const SALES_SEARCH_LIMIT = 100
+
+/** Techo de las sin pagar de funciones por venir (en HUB, el 30/11/2026, eran 75). */
+const UNPAID_UPCOMING_LIMIT = 500
+
+/**
+ * Ventas online de cualquier día, fuera de «una semana por página» (pedido de Nacho Badra, video
+ * del 27/11/2026):
+ *   · `q`: las compras de una persona, por nombre (sin acentos: «benavidez» encuentra «Benavídez»)
+ *     o por WhatsApp, como busca Clientes (lib/customers/search-query.ts);
+ *   · `unpaidFrom`: las sin pagar de funciones desde ese día, las candidatas a «Por confirmar».
+ * Las dos juntas: las sin pagar de esa persona. De la más nueva a la más vieja, con la sesión de
+ * quien mira (el dueño y la anfitriona) y de la sucursal que se mira.
+ */
+export async function listSalesMatching(
+  tenantId: string,
+  opts: {
+    q?: string | null
+    unpaidFrom?: string | null
+    undos?: boolean
+    branch?: BranchFilter
+  },
+): Promise<{ orders: SalesOrder[]; more: boolean }> {
+  const supabase = (await createClient()) as SBAny
+  let query = supabase.from('ticket_orders').select(SALES_ORDER_COLUMNS).eq('tenant_id', tenantId)
+  if (opts.q) {
+    const { names, phone } = parseCustomerQuery(opts.q)
+    if (names.length === 0 && !phone) return { orders: [], more: false }
+    for (const name of names) query = query.filter('guest_name', 'imatch', namePattern(name))
+    if (phone) query = query.ilike('guest_phone', `%${phone}%`)
+  }
+  if (opts.unpaidFrom) {
+    query = query.in('status', ['pending', 'rejected']).gte('event_date', opts.unpaidFrom)
+  }
+  const limit = opts.q ? SALES_SEARCH_LIMIT : UNPAID_UPCOMING_LIMIT
+  const { data, error } = await applyBranchFilter(query, opts.branch ?? WHOLE_BAR)
+    .order('created_at', { ascending: false })
+    .limit(limit + 1)
+  if (error) {
+    console.error('[ticketing.listSalesMatching]', { tenantId, code: error.code })
+    throw new Error('No pudimos cargar las ventas.')
+  }
+  const rows = ((data as Omit<SalesOrder, 'undo'>[] | null) ?? []).slice(0, limit)
+  return {
+    orders:
+      opts.undos === false
+        ? rows.map((o) => ({ ...o, undo: null }))
+        : await withUndos(supabase, tenantId, rows),
+    more: ((data as unknown[] | null) ?? []).length > limit,
+  }
+}
+
+/**
+ * Lo que dice si una compra sin pagar ya se resolvió por otro lado (lib/ticketing/sales-triage.ts):
+ * las compras pagas de esos mismos WhatsApp y las reservas en pie de esas funciones con esos
+ * WhatsApp. Si algo no se puede leer, sin datos: la compra sigue «Por confirmar» (mejor de más que
+ * esconder una transferencia).
+ */
+export async function loadTriageFacts(
+  tenantId: string,
+  orders: ReadonlyArray<Pick<SalesOrder, 'status' | 'guest_phone' | 'scheduled_event_id'>>,
+): Promise<TriageFacts> {
+  const unpaid = orders.filter(isUnpaid)
+  const phones = [...new Set(unpaid.map((o) => o.guest_phone))]
+  if (phones.length === 0) return NO_FACTS
+  const eventIds = [
+    ...new Set(unpaid.map((o) => o.scheduled_event_id).filter((id): id is string => Boolean(id))),
+  ]
+  const supabase = (await createClient()) as SBAny
+  const [paid, reservations] = await Promise.all([
+    supabase
+      .from('ticket_orders')
+      .select(
+        'id, guest_phone, scheduled_event_id, experience_id, party_size, title, event_date, event_time, created_at, paid_at',
+      )
+      .eq('tenant_id', tenantId)
+      .eq('status', 'approved')
+      .in('guest_phone', phones),
+    eventIds.length > 0
+      ? supabase
+          .from('salon_reservations')
+          .select('id, guest_phone, scheduled_event_id, estimated_guests, actual_guests')
+          .eq('tenant_id', tenantId)
+          .in('scheduled_event_id', eventIds)
+          .in('guest_phone', phones)
+          .not('status', 'in', '(cancelled,no_show)')
+      : Promise.resolve({ data: [], error: null }),
+  ])
+  if (paid.error || reservations.error) {
+    console.error('[ticketing.loadTriageFacts]', {
+      tenantId,
+      code: paid.error?.code ?? reservations.error?.code,
+    })
+    return NO_FACTS
+  }
+  return {
+    paid: (paid.data as PaidSibling[] | null) ?? [],
+    reservations: (
+      (reservations.data as Array<{
+        id: string
+        guest_phone: string | null
+        scheduled_event_id: string | null
+        estimated_guests: number | null
+        actual_guests: number | null
+      }> | null) ?? []
+    ).map(
+      (r): ReservationSibling => ({
+        id: r.id,
+        guest_phone: r.guest_phone,
+        scheduled_event_id: r.scheduled_event_id,
+        guests: Number(r.actual_guests ?? r.estimated_guests ?? 0),
+      }),
+    ),
+  }
+}
+
+/** El nombre de quienes marcaron «Ya pagó» / «No pagó», para decir quién fue. */
+export async function loadMarkerNames(
+  tenantId: string,
+  userIds: ReadonlyArray<string>,
+): Promise<Map<string, string>> {
+  const names = new Map<string, string>()
+  const ids = [...new Set(userIds)]
+  if (ids.length === 0) return names
+  const supabase = (await createClient()) as SBAny
+  const { data, error } = await supabase
+    .from('reservation_managers')
+    .select('user_id, display_name')
+    .eq('tenant_id', tenantId)
+    .in('user_id', ids)
+  if (error) {
+    console.error('[ticketing.loadMarkerNames]', { tenantId, code: error.code })
+    return names
+  }
+  for (const row of (data as Array<{ user_id: string; display_name: string }> | null) ?? []) {
+    names.set(row.user_id, row.display_name)
+  }
+  return names
 }
 
 /**

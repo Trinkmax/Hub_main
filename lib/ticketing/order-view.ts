@@ -1,7 +1,12 @@
 import { formatInTimeZone } from 'date-fns-tz'
 import { DEFAULT_TZ, formatShortDate, formatTime } from '@/lib/ticketing/dates'
 import { isManualTransfer } from '@/lib/ticketing/transfer'
-import type { OrderAttention, OrderStatus, PaymentOption } from '@/lib/ticketing/types'
+import type {
+  OrderAttention,
+  OrderDismissReason,
+  OrderStatus,
+  PaymentOption,
+} from '@/lib/ticketing/types'
 
 /**
  * Las ventas online del panel: cómo se dice el estado de cada compra.
@@ -14,7 +19,8 @@ import type { OrderAttention, OrderStatus, PaymentOption } from '@/lib/ticketing
  * Puro: sin DB ni React (lo usan Ventas online, Tex y los tests).
  */
 
-export type OrderTone = 'paid' | 'paying' | 'retrying' | 'unpaid' | 'refunded'
+/** `resolved`: sin pagar acá, pero resuelta por otro lado (pagó en otra compra, «Ya pagó»…). */
+export type OrderTone = 'paid' | 'paying' | 'retrying' | 'unpaid' | 'resolved' | 'refunded'
 
 export type OrderStatusView = {
   label: string
@@ -40,10 +46,31 @@ const UNPAID: OrderStatusView = {
   hint: 'No terminó de pagar a tiempo: el lugar se liberó y no hay reserva.',
 }
 
+/** Las marcas de Ventas online (30/11/2026): las pone alguien del bar a una compra sin pagar. */
+const MARKED: Record<OrderDismissReason, OrderStatusView> = {
+  paid_elsewhere: {
+    label: 'Ya pagó',
+    tone: 'resolved',
+    hint: 'Alguien del bar marcó que pagó de otra forma: no hay transferencia que confirmar.',
+  },
+  not_paid: {
+    label: 'No pagó',
+    tone: 'unpaid',
+    hint: 'Alguien del bar marcó que no pagó: ya no está en «Por confirmar».',
+  },
+}
+
 export function orderStatusView(
-  order: { status: OrderStatus; hold_expires_at: string; mp_payment_type?: string | null },
+  order: {
+    status: OrderStatus
+    hold_expires_at: string
+    mp_payment_type?: string | null
+    /** «Ya pagó» / «No pagó». Solo cuenta sin pagar y con el lugar vencido. */
+    dismissed_reason?: OrderDismissReason | null
+  },
   now: Date = new Date(),
 ): OrderStatusView {
+  const marked = order.dismissed_reason ? MARKED[order.dismissed_reason] : undefined
   const transfer = isManualTransfer(order.mp_payment_type)
   switch (order.status) {
     case 'approved':
@@ -74,7 +101,7 @@ export function orderStatusView(
       }
     case 'pending':
       return holdExpired(order.hold_expires_at, now)
-        ? UNPAID
+        ? (marked ?? UNPAID)
         : {
             label: 'Pagando…',
             tone: 'paying',
@@ -82,7 +109,7 @@ export function orderStatusView(
           }
     case 'rejected':
       return holdExpired(order.hold_expires_at, now)
-        ? UNPAID
+        ? (marked ?? UNPAID)
         : {
             label: 'Reintentando',
             tone: 'retrying',

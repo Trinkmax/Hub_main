@@ -57,6 +57,14 @@ export function parseCustomerQuery(raw: string): CustomerQuery {
  * así que no trae nada que sea sintaxis de PostgREST ni de la expresión.
  */
 export function nameFilter(token: string): string {
-  const pattern = [...token].map((char) => NAME_VARIANTS[char] ?? char).join('')
+  const pattern = namePattern(token)
   return `first_name.imatch."${pattern}",last_name.imatch."${pattern}"`
+}
+
+/**
+ * La expresión de una palabra del nombre, con cada vocal en sus variantes, para `imatch`. La usan
+ * también las Ventas online (buscar por el nombre de quien compró).
+ */
+export function namePattern(token: string): string {
+  return [...token].map((char) => NAME_VARIANTS[char] ?? char).join('')
 }
