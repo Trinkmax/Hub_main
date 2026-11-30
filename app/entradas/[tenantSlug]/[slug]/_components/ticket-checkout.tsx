@@ -7,7 +7,7 @@ import PhoneInput from 'react-phone-number-input'
 import countryNames from 'react-phone-number-input/locale/es.json'
 import 'react-phone-number-input/style.css'
 import { buildWaMeUrl, canonicalPhone, formatPhoneInternational, phoneProblem } from '@/lib/phone'
-import { maxSelectable, saleStatus } from '@/lib/ticketing/availability'
+import { maxSelectable, saleStatus, visibleLeft } from '@/lib/ticketing/availability'
 import { startCheckout } from '@/lib/ticketing/checkout-actions'
 import { checkoutHelpMessage } from '@/lib/ticketing/copy'
 import { formatLongDate, formatShortDate } from '@/lib/ticketing/dates'
@@ -646,7 +646,9 @@ export function TicketCheckout({
                   {selected?.state === 'last' ? (
                     <span className="ent-last inline-flex items-center gap-1.5 text-xs font-semibold lg:mt-1">
                       <span className="ent-pulse" aria-hidden />
-                      {selected.left === 1 ? 'Queda 1 lugar' : `Quedan ${selected.left}`}
+                      {visibleLeft(selected) === 1
+                        ? 'Queda 1 lugar'
+                        : `Quedan ${visibleLeft(selected)}`}
                     </span>
                   ) : null}
                 </div>

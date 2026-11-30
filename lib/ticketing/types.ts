@@ -160,10 +160,16 @@ export type PublicFunction = {
   left: number
   state: FunctionState
   /**
-   * El bar prendió «Avisar» en Funciones y cupos: la cartelera dice cuántos quedan (el número real)
-   * aunque no sean los últimos 10 (30/11/2026). Falta = apagado.
+   * El bar prendió «Avisar» en Funciones y cupos: la cartelera dice cuántos quedan (el número real
+   * o el X configurado) aunque no sean los últimos 10 (30/11/2026). Falta = apagado.
    */
   showLeft?: boolean
+  /**
+   * Cuántos lugares muestra «Avisar» cuando el bar configuró un número X inicial (se va restando
+   * con cada venta y, mientras quede cupo real en el salón, se mantiene en un mínimo de 2).
+   * Sin este campo, se muestra `left`.
+   */
+  shownLeft?: number
   /**
    * En qué sucursal es: el `slug` de su `PublicBranch` (la película es del bar; cada función, de una
    * sucursal). `null` = no se sabe (un bar sin sucursales cargadas).

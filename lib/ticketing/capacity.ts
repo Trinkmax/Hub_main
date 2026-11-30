@@ -37,14 +37,36 @@ export type FunctionSalesInput = z.infer<typeof functionSalesSchema>
 /**
  * «Avisar cuántos quedan» de una fecha (pedido de Nacho Badra, 30/11/2026: «capaz que me quedan 11
  * personas para Chihiro […] para que la gente se apure»). Prendido, la cartelera dice el número
- * real desde antes de los últimos 10.
+ * real o el número X con el que el bar quiso arrancar (que se va restando solo a medida que se
+ * vende).
  */
 export const functionShowLeftSchema = z.object({
   event_id: z.string().uuid('Esa función no existe.'),
   show: z.boolean({ error: 'Decí si la cartelera avisa cuántos quedan.' }),
+  count: z
+    .number({ error: 'Poné cuántos lugares querés mostrar.' })
+    .int('Tiene que ser un número entero.')
+    .min(1, 'Tiene que figurar al menos 1 lugar.')
+    .max(FUNCTION_CAPACITY_MAX, `Como mucho pueden figurar ${FUNCTION_CAPACITY_MAX}.`)
+    .optional(),
 })
 
 export type FunctionShowLeftInput = z.infer<typeof functionShowLeftSchema>
+
+/** Lo que se escribió en «Avisar»: un número entero de lugares para arrancar la cuenta regresiva. */
+export function parseShowLeftDraft(
+  raw: string,
+): { ok: true; count: number } | { ok: false; message: string } {
+  const text = raw.trim()
+  if (!text) return { ok: false, message: 'Poné cuántos lugares querés mostrar.' }
+  if (!/^\d+$/.test(text)) return { ok: false, message: 'Tiene que ser un número entero.' }
+  const count = Number(text)
+  if (count < 1) return { ok: false, message: 'Tiene que figurar al menos 1 lugar.' }
+  if (count > FUNCTION_CAPACITY_MAX) {
+    return { ok: false, message: `Como mucho pueden figurar ${FUNCTION_CAPACITY_MAX}.` }
+  }
+  return { ok: true, count }
+}
 
 /** Lo que se escribió en el cupo: un número entero que sirva, o por qué no. */
 export function parseCapacityDraft(
@@ -91,16 +113,20 @@ export function salesToggleMessage(paused: boolean, left: number): string {
 }
 
 /**
- * Lo que queda dicho al prender o apagar «Avisar». Dice lo que va a ver la gente: el número de
- * verdad, o por qué todavía no lo ve (frenada o sin lugares).
+ * Lo que queda dicho al prender o apagar «Avisar». Dice lo que va a ver la gente: el número
+ * configurado (o el real), o por qué todavía no lo ve (frenada o sin lugares).
  */
 export function showLeftToggleMessage(
   show: boolean,
-  fn: { left: number; capacity: number; paused: boolean },
+  fn: { left: number; capacity: number; paused: boolean; shownLeft?: number },
 ): string {
   if (fn.left <= 0) return 'Listo. No le quedan lugares: sigue «Agotado».'
   if (show) {
-    const label = availabilityLabel({ left: fn.left, state: 'last' })
+    const label = availabilityLabel({
+      left: fn.left,
+      state: 'last',
+      ...(fn.shownLeft !== undefined ? { shownLeft: fn.shownLeft } : {}),
+    })
     return fn.paused
       ? `Listo. Está frenada: cuando la prendas, la cartelera va a decir «${label}».`
       : `Listo: la cartelera dice «${label}» y baja sola con cada venta.`

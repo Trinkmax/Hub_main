@@ -10396,6 +10396,8 @@ export type Database = {
           name_override: string | null
           notes: string | null
           online_sales_paused: boolean
+          online_show_left: boolean
+          online_show_left_cap: number | null
           private_group: boolean
           starts_at_local: string
           template_id: string
@@ -10415,6 +10417,8 @@ export type Database = {
           name_override?: string | null
           notes?: string | null
           online_sales_paused?: boolean
+          online_show_left?: boolean
+          online_show_left_cap?: number | null
           private_group?: boolean
           starts_at_local: string
           template_id: string
@@ -10434,6 +10438,8 @@ export type Database = {
           name_override?: string | null
           notes?: string | null
           online_sales_paused?: boolean
+          online_show_left?: boolean
+          online_show_left_cap?: number | null
           private_group?: boolean
           starts_at_local?: string
           template_id?: string

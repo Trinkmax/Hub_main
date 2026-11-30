@@ -9,7 +9,7 @@ import {
   useMemo,
   useState,
 } from 'react'
-import { functionState, isOpen } from '@/lib/ticketing/availability'
+import { functionState, isOpen, SHOW_LEFT_FLOOR } from '@/lib/ticketing/availability'
 import { functionAddress, pickFunction, publicBranchLabel } from '@/lib/ticketing/branches'
 import type { PublicBranch, PublicFunction } from '@/lib/ticketing/types'
 
@@ -118,15 +118,30 @@ export function ExperienceProvider({
   const reportSeats = useCallback(
     (eventId: string, left: number) => {
       setFunctions((prev) =>
-        prev.map((f) =>
-          f.eventId === eventId
-            ? {
-                ...f,
-                left: Math.max(0, left),
-                state: functionState(left, f.capacity, minPartySize, false, f.showLeft === true),
-              }
-            : f,
-        ),
+        prev.map((f) => {
+          if (f.eventId !== eventId) return f
+          const nextLeft = Math.max(0, left)
+          const nextState = functionState(
+            nextLeft,
+            f.capacity,
+            minPartySize,
+            false,
+            f.showLeft === true,
+          )
+          const delta = Math.max(0, f.left - nextLeft)
+          const floor = Math.min(nextLeft, Math.max(SHOW_LEFT_FLOOR, minPartySize))
+          const nextShownLeft =
+            f.shownLeft !== undefined && nextState !== 'sold_out'
+              ? Math.max(floor, f.shownLeft - delta)
+              : undefined
+          const { shownLeft: _prevShown, ...rest } = f
+          return {
+            ...rest,
+            left: nextLeft,
+            ...(nextShownLeft !== undefined ? { shownLeft: nextShownLeft } : {}),
+            state: nextState,
+          }
+        }),
       )
     },
     [minPartySize],

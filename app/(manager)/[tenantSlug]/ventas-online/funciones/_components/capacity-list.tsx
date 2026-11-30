@@ -30,6 +30,7 @@ import {
   filmsOf,
   groupByMonth,
   parseCapacityDraft,
+  parseShowLeftDraft,
 } from '@/lib/ticketing/capacity'
 import { formatShortDate } from '@/lib/ticketing/dates'
 import type { CapacityFunction } from '@/lib/ticketing/queries'
@@ -202,30 +203,17 @@ function whenLabel(fn: Pick<CapacityFunction, 'date' | 'time'>): string {
 function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunction }) {
   const [pending, startTransition] = useTransition()
   const [paused, setPaused] = useOptimistic(fn.paused)
-  const [showLeft, setShowLeftOptimistic] = useOptimistic(fn.showLeft)
   const view = capacityView(fn)
   const ink = eventInk(fn.accent)
   // Frenada y con lugar: lo que cambia para la gente. Una agotada sigue diciendo «Agotado».
   const frozen = paused && fn.left > 0
-  // «Avisar» prendido y a la venta: la cartelera dice el número real («Quedan 11»).
-  const announced = showLeft && !paused && fn.left > 0
+  // «Avisar» prendido y a la venta: la cartelera dice el número configurado (o el real).
+  const announced = fn.showLeft && !paused && fn.left > 0
 
   function setSales(onSale: boolean) {
     startTransition(async () => {
       setPaused(!onSale)
       const result = await setFunctionSales(tenantSlug, { event_id: fn.eventId, paused: !onSale })
-      if (result.ok) {
-        toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
-      } else {
-        toast.error(result.message)
-      }
-    })
-  }
-
-  function setAnnounce(show: boolean) {
-    startTransition(async () => {
-      setShowLeftOptimistic(show)
-      const result = await setFunctionShowLeft(tenantSlug, { event_id: fn.eventId, show })
       if (result.ok) {
         toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
       } else {
@@ -285,7 +273,13 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
           ) : announced ? (
             <span className="font-normal text-muted-foreground">
               {' '}
-              · en la cartelera dice «{availabilityLabel({ left: fn.left, state: 'last' })}»
+              · en la cartelera dice «
+              {availabilityLabel({
+                left: fn.left,
+                state: 'last',
+                ...(fn.shownLeft !== undefined ? { shownLeft: fn.shownLeft } : {}),
+              })}
+              »
             </span>
           ) : null}
         </p>
@@ -294,45 +288,189 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
       <div className="ml-auto flex shrink-0 items-start gap-2">
         <SalesSwitch fn={fn} onSale={!paused} pending={pending} onChange={setSales} />
         <CapacityEditor tenantSlug={tenantSlug} fn={fn} />
-        <AnnounceSwitch fn={fn} on={showLeft} pending={pending} onChange={setAnnounce} />
+        <AnnounceEditor tenantSlug={tenantSlug} fn={fn} />
       </div>
     </div>
   )
 }
 
 /**
- * «Avisar»: la cartelera dice cuántos lugares quedan aunque no sean los últimos 10 (pedido de
- * Nacho Badra, 30/11/2026: «capaz que me quedan 11 personas para Chihiro […] para que la gente se
- * apure»). Siempre el número real, que baja solo con cada venta. Apagado, lo avisa sola con 10 o
- * menos.
+ * «Avisar»: permite activar el cartel «¡Quedan X lugares! Reservá antes que se agoten!!» y elegir
+ * el número X con el que arranca. A medida que entran ventas, ese número se va restando solo
+ * (quedando en un mínimo fijo de 2 lugares mientras siga habiendo cupo real en el salón).
  */
-function AnnounceSwitch({
-  fn,
-  on,
-  pending,
-  onChange,
-}: {
-  fn: CapacityFunction
-  on: boolean
-  pending: boolean
-  onChange: (on: boolean) => void
-}) {
+function AnnounceEditor({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunction }) {
+  const ids = useId()
+  const [open, setOpen] = useState(false)
+  const currentShown = fn.shownLeft ?? (fn.left > 0 ? Math.min(fn.left, 10) : 10)
+  const [draft, setDraft] = useState(String(currentShown))
+  const [error, setError] = useState<string | null>(null)
+  const [pending, startTransition] = useTransition()
+
+  const inputId = `${ids}-avisar-x`
+  const hintId = `${ids}-avisar-ayuda`
+  const errorId = `${ids}-avisar-error`
+  const parsed = parseShowLeftDraft(draft)
+  const displayCount = fn.shownLeft ?? fn.left
+
+  function onOpenChange(next: boolean) {
+    if (pending) return
+    if (next) {
+      setDraft(String(fn.shownLeft ?? (fn.left > 0 ? Math.min(fn.left, 10) : 10)))
+      setError(null)
+    }
+    setOpen(next)
+  }
+
+  function step(delta: number) {
+    const current = parsed.ok ? parsed.count : currentShown
+    const next = Math.min(FUNCTION_CAPACITY_MAX, Math.max(1, current + delta))
+    setDraft(String(next))
+    setError(null)
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!parsed.ok) {
+      setError(parsed.message)
+      return
+    }
+    setError(null)
+    startTransition(async () => {
+      const result = await setFunctionShowLeft(tenantSlug, {
+        event_id: fn.eventId,
+        show: true,
+        count: parsed.count,
+      })
+      if (result.ok) {
+        setOpen(false)
+        toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
+      } else {
+        setError(result.message)
+      }
+    })
+  }
+
+  function turnOff() {
+    setError(null)
+    startTransition(async () => {
+      const result = await setFunctionShowLeft(tenantSlug, {
+        event_id: fn.eventId,
+        show: false,
+      })
+      if (result.ok) {
+        setOpen(false)
+        toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
+      } else {
+        setError(result.message)
+      }
+    })
+  }
+
   return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: el control es el Switch de adentro (un botón de Radix)
-    <label
-      title="La cartelera dice cuántos lugares quedan (el número real) aunque no sean los últimos 10."
-      className="flex h-14 min-w-[4.75rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-border bg-background px-3 transition-colors hover:bg-secondary sm:h-12"
-    >
-      <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-        Avisar
-      </span>
-      <Switch
-        checked={on}
-        onCheckedChange={onChange}
-        disabled={pending}
-        aria-label={`Avisar en la cartelera cuántos lugares quedan de ${fn.title}, ${whenLabel(fn)}: ${on ? 'prendido' : 'apagado'}`}
-      />
-    </label>
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            'group flex h-14 min-w-[4.75rem] shrink-0 flex-col items-center justify-center rounded-lg border px-3 transition-[transform,background-color] duration-150 ease-out hover:bg-secondary active:scale-[0.97] sm:h-12',
+            fn.showLeft ? 'border-primary/40 bg-primary/5' : 'border-border bg-background',
+          )}
+          aria-label={`Avisar cuántos lugares quedan de ${fn.title}, ${whenLabel(fn)}: ${fn.showLeft ? `${displayCount} lugares` : 'apagado'}. Configurar`}
+        >
+          <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            Avisar
+          </span>
+          <span className="flex items-center gap-1.5 font-mono text-lg font-semibold leading-tight tabular-nums">
+            {fn.showLeft ? displayCount : 'No'}
+            <Pencil
+              className="size-3 text-muted-foreground transition-colors group-hover:text-foreground"
+              aria-hidden
+            />
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(21rem,calc(100vw-2rem))] p-4">
+        <form onSubmit={save} className="space-y-3">
+          <div>
+            <p className="font-serif text-base font-semibold leading-tight">{fn.title}</p>
+            <p className="text-xs text-muted-foreground tabular-nums">{whenLabel(fn)}</p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor={inputId}>¿Cuántos lugares querés que diga que quedan?</Label>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0 sm:size-9"
+                onClick={() => step(-1)}
+                disabled={pending || (parsed.ok && parsed.count <= 1)}
+                aria-label="Uno menos"
+              >
+                <Minus className="size-4" aria-hidden />
+              </Button>
+              <Input
+                id={inputId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={FUNCTION_CAPACITY_MAX}
+                step={1}
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value)
+                  setError(null)
+                }}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+                disabled={pending}
+                className="h-11 min-w-0 flex-1 text-center font-mono text-lg font-semibold tabular-nums sm:h-9"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0 sm:size-9"
+                onClick={() => step(1)}
+                disabled={pending || (parsed.ok && parsed.count >= FUNCTION_CAPACITY_MAX)}
+                aria-label="Uno más"
+              >
+                <Plus className="size-4" aria-hidden />
+              </Button>
+            </div>
+            <p id={hintId} className="text-xs text-muted-foreground tabular-nums">
+              Muestra «¡Quedan {parsed.ok ? parsed.count : 'X'} lugares! Reservá antes que se
+              agoten!!» y se van restando solos a medida que se venden.
+            </p>
+            {error ? (
+              <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
+                {error}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Button type="submit" className="h-11 w-full sm:h-9" disabled={pending}>
+              {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+              {pending ? 'Guardando…' : fn.showLeft ? 'Guardar número' : 'Activar aviso'}
+            </Button>
+            {fn.showLeft ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11 w-full text-muted-foreground sm:h-9"
+                onClick={turnOff}
+                disabled={pending}
+              >
+                Dejar de avisar
+              </Button>
+            ) : null}
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
   )
 }
 

@@ -12,6 +12,9 @@ import {
   publicFunctionView,
   saleStatus,
   seatsLeft,
+  shownSeatsLeft,
+  urgencyBannerText,
+  visibleLeft,
 } from '@/lib/ticketing/availability'
 import type { PublicFunction } from '@/lib/ticketing/types'
 
@@ -172,5 +175,32 @@ describe('partySizeError', () => {
     expect(partySizeError(11, 2, 10)).toBe('Para más de 10 personas, escribinos.')
     expect(partySizeError(2, 2, 10)).toBeNull()
     expect(partySizeError(10, 2, 10)).toBeNull()
+  })
+})
+
+describe('shownSeatsLeft y urgencyBannerText (contador X configurable)', () => {
+  it('resta a medida que se van vendiendo y queda en un mínimo fijo de 2 mientras quede cupo real', () => {
+    // Al configurar X = 8 con 21 ocupados, showLeftCap = 29.
+    expect(shownSeatsLeft(33, 21, 29, 2)).toBe(8)
+    // Se venden 2 lugares (ocupados pasa a 23): quedan 6 visibles.
+    expect(shownSeatsLeft(31, 23, 29, 2)).toBe(6)
+    // Se venden los 8 configurados (ocupados = 29, pero en el salón quedan 25 reales): queda en 2.
+    expect(shownSeatsLeft(25, 29, 29, 2)).toBe(2)
+    expect(shownSeatsLeft(10, 44, 29, 2)).toBe(2)
+    // Sin cupo real: 0.
+    expect(shownSeatsLeft(0, 54, 29, 2)).toBe(0)
+  })
+
+  it('arma el texto del botón de urgencia con el número X visible', () => {
+    expect(urgencyBannerText({ left: 33, shownLeft: 8, state: 'last' })).toBe(
+      '¡Quedan 8 lugares! Reservá antes que se agoten!!',
+    )
+    expect(urgencyBannerText({ left: 1, state: 'last' })).toBe(
+      '¡Queda 1 lugar! Reservá antes que se agoten!!',
+    )
+    expect(urgencyBannerText({ left: 33, state: 'available' })).toBeNull()
+    expect(urgencyBannerText({ left: 0, state: 'sold_out' })).toBeNull()
+    expect(visibleLeft({ left: 33, shownLeft: 8 })).toBe(8)
+    expect(visibleLeft({ left: 33 })).toBe(33)
   })
 })

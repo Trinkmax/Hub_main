@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
     paying: number
     paused: boolean
     showLeft?: boolean
+    shownLeft?: number
     branchId: string | null
   } | null,
   /** Las sucursales que ve quien guarda (`getBranchScope`). */
@@ -459,5 +460,45 @@ describe('setFunctionShowLeft', () => {
       message: 'Esa función ya empezó o no está en la cartelera.',
     })
     expect(state.updates).toEqual([])
+  })
+
+  it('guarda el número X configurable como techo virtual (ocupados + X) para ir restando con cada venta', async () => {
+    state.fn = {
+      capacity: 54,
+      reserved: 21,
+      paying: 0,
+      paused: false,
+      showLeft: false,
+      branchId: ALTA,
+    }
+    const result = await setFunctionShowLeft('bar', { event_id: EVENT_ID, show: true, count: 8 })
+    expect(result).toEqual({
+      ok: true,
+      message: 'Listo: la cartelera dice «Últimos 8» y baja sola con cada venta.',
+    })
+    expect(state.updates).toEqual([
+      {
+        table: 'scheduled_events',
+        values: { online_show_left: true, online_show_left_cap: 29 },
+        filters: [
+          ['tenant_id', TENANT],
+          ['id', EVENT_ID],
+        ],
+      },
+    ])
+    expect(logAudit).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      userId: USER,
+      action: 'scheduled_event.show_left_on',
+      entity: 'scheduled_event',
+      entityId: EVENT_ID,
+      payload: {
+        capacity: 54,
+        reserved: 21,
+        left: 33,
+        shown_left: 8,
+        source: 'ventas_online',
+      },
+    })
   })
 })

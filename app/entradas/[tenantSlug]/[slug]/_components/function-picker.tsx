@@ -1,6 +1,8 @@
 'use client'
 
+import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
+import { urgencyBannerText } from '@/lib/ticketing/availability'
 import { formatLongDate } from '@/lib/ticketing/dates'
 import { cn } from '@/lib/utils'
 import { FunctionStub } from '../../../_components/function-stub'
@@ -27,6 +29,7 @@ export function FunctionPicker({
 }) {
   const { functions, selected, select, branchLabelOf } = useExperience()
   const where = selected ? branchLabelOf(selected) : null
+  const urgencyText = !compact && selected ? urgencyBannerText(selected) : null
   const allHref = allDatesHref
     ? selected
       ? `${allDatesHref}?fecha=${selected.date}${where && selected.branch ? `&sucursal=${encodeURIComponent(selected.branch)}` : ''}`
@@ -75,6 +78,18 @@ export function FunctionPicker({
             'Elegí una fecha.'
           )}
         </p>
+      ) : null}
+      {urgencyText ? (
+        <div className="mt-3">
+          <a href="#entrada" className="ent-urgency-btn ent-press group">
+            <span className="ent-pulse shrink-0 text-(--ent-gold)" aria-hidden />
+            <span className="min-w-0 flex-1">{urgencyText}</span>
+            <ArrowRight
+              className="size-4 shrink-0 text-(--ent-gold) transition-transform duration-200 group-hover:translate-x-0.5"
+              aria-hidden
+            />
+          </a>
+        </div>
       ) : null}
       {!compact && hiddenSoldOut > 0 ? (
         <p className="mt-1 text-xs text-(--ent-muted)">

@@ -483,6 +483,43 @@
     color: #ffe2b0;
   }
 
+  /* Botón de urgencia: «¡Quedan X lugares! Reservá antes que se agoten!!» */
+  .ent-urgency-btn {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.95rem;
+    border-radius: 14px;
+    border: 1px solid color-mix(in oklab, var(--ent-gold) 55%, var(--accent));
+    background: linear-gradient(
+      135deg,
+      color-mix(in oklab, var(--ent-gold) 18%, rgb(25 37 30 / 0.92)),
+      color-mix(in oklab, var(--accent) 24%, rgb(14 21 17 / 0.96))
+    );
+    color: var(--ent-cream);
+    font-size: 0.84rem;
+    font-weight: 600;
+    line-height: 1.3;
+    text-decoration: none;
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.1) inset,
+      0 12px 28px -12px color-mix(in oklab, var(--ent-gold) 35%, transparent);
+    transition:
+      transform 160ms var(--ent-ease-out),
+      border-color 200ms ease,
+      box-shadow 200ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ent-urgency-btn:hover {
+      border-color: var(--ent-gold);
+      box-shadow:
+        0 1px 0 rgb(255 255 255 / 0.16) inset,
+        0 14px 32px -10px color-mix(in oklab, var(--ent-gold) 48%, transparent);
+    }
+  }
+
   /* Puntito que late en «Últimos N». */
   .ent-pulse {
     position: relative;

@@ -1,7 +1,7 @@
 import { ArrowRight, Clock, MessageCircle, UtensilsCrossed } from 'lucide-react'
 import Link from 'next/link'
 import { buildWaMeUrl } from '@/lib/phone'
-import { type SaleStatus, saleStatus } from '@/lib/ticketing/availability'
+import { type SaleStatus, saleStatus, urgencyBannerText } from '@/lib/ticketing/availability'
 import { filmHref, previewImage, stepsSummary } from '@/lib/ticketing/catalog'
 import { formatPesos } from '@/lib/ticketing/pricing'
 import type { PublicExperience } from '@/lib/ticketing/types'
@@ -50,6 +50,15 @@ export function FilmCard({
   const soldOut = sale === 'sold_out'
   const steps = stepsSummary(experience.steps)
   const firstTime = experience.functions[0]?.time ?? null
+  const urgentFn = experience.functions.find((fn) => fn.state === 'last') ?? null
+  const urgencyText = urgentFn ? urgencyBannerText(urgentFn) : null
+  const urgentHref = urgentFn
+    ? `${filmHref(tenantSlug, experience.slug, {
+        date: urgentFn.date,
+        onlyAvailable,
+        branch: branchLabel?.(urgentFn.branch) ? urgentFn.branch : branch,
+      })}#entrada`
+    : href
   const waitlist =
     soldOut && whatsapp
       ? buildWaMeUrl(
@@ -160,6 +169,19 @@ export function FilmCard({
           Muy pronto, nuevas fechas.
         </p>
       )}
+
+      {urgencyText ? (
+        <div className="mt-2">
+          <Link href={urgentHref} className="ent-urgency-btn ent-press group">
+            <span className="ent-pulse shrink-0 text-(--ent-gold)" aria-hidden />
+            <span className="min-w-0 flex-1">{urgencyText}</span>
+            <ArrowRight
+              className="size-4 shrink-0 text-(--ent-gold) transition-transform duration-200 group-hover:translate-x-0.5"
+              aria-hidden
+            />
+          </Link>
+        </div>
+      ) : null}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {soldOut ? (

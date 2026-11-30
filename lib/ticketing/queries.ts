@@ -5,7 +5,14 @@ import { applyBranchFilter, type BranchFilter, WHOLE_BAR } from '@/lib/branches/
 import { namePattern, parseCustomerQuery } from '@/lib/customers/search-query'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { functionState, isOnSale, publicFunctionView, seatsLeft } from './availability'
+import {
+  functionState,
+  isOnSale,
+  publicFunctionView,
+  SHOW_LEFT_FLOOR,
+  seatsLeft,
+  shownSeatsLeft,
+} from './availability'
 import {
   branchSlugLookup,
   functionAddress,
@@ -89,6 +96,8 @@ type EventRow = {
   online_sales_paused?: boolean | null
   /** «Avisar»: la cartelera dice cuántos quedan aunque no sean los últimos 10. */
   online_show_left?: boolean | null
+  /** Techo virtual (ocupados_al_configurar + X) para ir restando desde el número X configurado. */
+  online_show_left_cap?: number | null
 }
 
 const BRANCH_COLUMNS = 'id, slug, name, short_name, address, color, is_default, position, active'
@@ -179,8 +188,10 @@ type FunctionSeats = {
   held: number
   /** La venta online de esta fecha está frenada: se ve en la cartelera, no se compra. */
   paused: boolean
-  /** «Avisar»: la cartelera dice cuántos quedan (el número real) aunque no sean los últimos 10. */
+  /** «Avisar»: la cartelera dice cuántos quedan (el número real o el X configurado) aunque no sean los últimos 10. */
   showLeft: boolean
+  /** Techo virtual (ocupados + X) para restar ventas desde el X configurado, o null si usa el real. */
+  showLeftCap: number | null
 }
 
 /**
@@ -202,7 +213,7 @@ async function loadFunctionSeats(
     service
       .from('scheduled_events')
       .select(
-        'id, template_id, branch_id, event_date, starts_at_local, capacity, online_sales_paused, online_show_left',
+        'id, template_id, branch_id, event_date, starts_at_local, capacity, online_sales_paused, online_show_left, online_show_left_cap',
       )
       .eq('tenant_id', tenantId)
       .in('template_id', templateIds)
@@ -244,6 +255,10 @@ async function loadFunctionSeats(
       held: s?.held ?? 0,
       paused: event.online_sales_paused === true,
       showLeft: event.online_show_left === true,
+      showLeftCap:
+        typeof event.online_show_left_cap === 'number' && event.online_show_left_cap >= 1
+          ? event.online_show_left_cap
+          : null,
     }
   })
 }
@@ -267,8 +282,10 @@ async function loadFunctions(
 ): Promise<Map<string, AdminFunction[]>> {
   const byTemplate = new Map<string, AdminFunction[]>()
   const rows = await loadFunctionSeats(service, tenantId, templateIds, tz, branch)
-  for (const { event: e, capacity, taken, held, paused, showLeft } of rows) {
+  for (const { event: e, capacity, taken, held, paused, showLeft, showLeftCap } of rows) {
     const left = seatsLeft(capacity, taken, held)
+    const shownLeft =
+      showLeft && showLeftCap !== null ? shownSeatsLeft(left, taken + held, showLeftCap) : undefined
     const fn: AdminFunction = {
       eventId: e.id,
       date: e.event_date,
@@ -277,6 +294,7 @@ async function loadFunctions(
       left,
       state: functionState(left, capacity, 1, paused, showLeft),
       showLeft,
+      ...(shownLeft !== undefined ? { shownLeft } : {}),
       branchId: e.branch_id ?? null,
     }
     const list = byTemplate.get(e.template_id) ?? []
@@ -296,7 +314,7 @@ function toPublicFunctions(
   slugOf: (id: string | null) => string | null,
 ): PublicFunction[] {
   return functions.map((fn) => {
-    const { left, state } = publicFunctionView(fn)
+    const { left, state, shownLeft } = publicFunctionView(fn)
     return {
       eventId: fn.eventId,
       date: fn.date,
@@ -305,7 +323,12 @@ function toPublicFunctions(
       left,
       state,
       // «Avisar» viaja solo si está prendido: la entrada lo necesita para recalcular sin recargar.
-      ...(fn.showLeft && state !== 'sold_out' ? { showLeft: true } : {}),
+      ...(fn.showLeft && state !== 'sold_out'
+        ? {
+            showLeft: true,
+            ...(shownLeft !== undefined ? { shownLeft } : {}),
+          }
+        : {}),
       branch: slugOf(fn.branchId),
     }
   })
@@ -342,16 +365,23 @@ function toPublicExperience<F extends Omit<PublicFunction, 'branch'>>(
     terms: row.terms,
     // Con menos lugares que el mínimo, para la venta online es «Agotado». La que tiene la venta
     // frenada lo sigue estando (en el panel; lo público ya llega como agotada).
-    functions: functions.map((fn) => ({
-      ...fn,
-      state: functionState(
+    functions: functions.map((fn) => {
+      const nextState = functionState(
         fn.left,
         fn.capacity,
         minPartySize,
         fn.state === 'paused',
         fn.showLeft === true,
-      ),
-    })),
+      )
+      const floor = Math.min(fn.left, Math.max(SHOW_LEFT_FLOOR, minPartySize))
+      return {
+        ...fn,
+        ...(fn.shownLeft !== undefined && nextState !== 'sold_out'
+          ? { shownLeft: Math.max(floor, fn.shownLeft) }
+          : {}),
+        state: nextState,
+      }
+    }),
     draft: !row.published,
   }
 }
@@ -1169,10 +1199,15 @@ export type CapacityFunction = {
    */
   paused: boolean
   /**
-   * «Avisar»: la cartelera dice cuántos quedan (el número real, «Quedan 11») aunque no sean los
+   * «Avisar»: la cartelera dice cuántos quedan (el número real o el X configurado) aunque no sean los
    * últimos 10 (pedido de Nacho Badra, 30/11/2026).
    */
   showLeft: boolean
+  /**
+   * Cuántos lugares muestra «Avisar» en la cartelera cuando se configuró un número X inicial.
+   * Sin este campo, muestra `left`.
+   */
+  shownLeft?: number
   /** La sucursal de la función: el cupo es de esa sala y nunca se suma con el de otra. */
   branchId: string | null
 }
@@ -1232,9 +1267,12 @@ export async function listCapacityFunctions(
   const service = createServiceClient() as SBAny
   const films = await loadFilmsByTemplate(service, tenantId)
   const rows = await loadFunctionSeats(service, tenantId, [...films.keys()], DEFAULT_TZ, branch)
-  return rows.flatMap(({ event: e, capacity, taken, held, paused, showLeft }) => {
+  return rows.flatMap(({ event: e, capacity, taken, held, paused, showLeft, showLeftCap }) => {
     const film = films.get(e.template_id)
     if (!film) return []
+    const left = seatsLeft(capacity, taken, held)
+    const shownLeft =
+      showLeft && showLeftCap !== null ? shownSeatsLeft(left, taken + held, showLeftCap) : undefined
     return [
       {
         eventId: e.id,
@@ -1243,13 +1281,14 @@ export async function listCapacityFunctions(
         capacity,
         reserved: taken,
         paying: held,
-        left: seatsLeft(capacity, taken, held),
+        left,
         slug: film.slug,
         title: film.title,
         accent: film.accent,
         published: film.published,
         paused,
         showLeft,
+        ...(shownLeft !== undefined ? { shownLeft } : {}),
         branchId: e.branch_id ?? null,
       },
     ]
@@ -1266,7 +1305,7 @@ export async function getCapacityFunction(
   eventId: string,
 ): Promise<Pick<
   CapacityFunction,
-  'capacity' | 'reserved' | 'paying' | 'paused' | 'showLeft' | 'branchId'
+  'capacity' | 'reserved' | 'paying' | 'paused' | 'showLeft' | 'shownLeft' | 'branchId'
 > | null> {
   const service = createServiceClient() as SBAny
   const { data, error } = await service
@@ -1286,12 +1325,18 @@ export async function getCapacityFunction(
   const rows = await loadFunctionSeats(service, tenantId, [templateId], DEFAULT_TZ)
   const row = rows.find((r) => r.event.id === eventId)
   if (!row) return null
+  const left = seatsLeft(row.capacity, row.taken, row.held)
+  const shownLeft =
+    row.showLeft && row.showLeftCap !== null
+      ? shownSeatsLeft(left, row.taken + row.held, row.showLeftCap)
+      : undefined
   return {
     capacity: row.capacity,
     reserved: row.taken,
     paying: row.held,
     paused: row.paused,
     showLeft: row.showLeft,
+    ...(shownLeft !== undefined ? { shownLeft } : {}),
     branchId: row.event.branch_id ?? null,
   }
 }

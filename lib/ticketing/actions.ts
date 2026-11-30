@@ -1395,9 +1395,9 @@ export async function setFunctionSales(
 
 /**
  * «Avisar cuántos quedan» de una fecha (Ventas online › Funciones y cupos). Pedido de Nacho Badra
- * (audio del 30/11/2026): que la cartelera diga cuántos lugares quedan desde antes de los últimos
- * 10, «para que la gente se apure». Siempre el número real, que baja solo con cada venta: un número
- * escrito a mano no se hizo (publicidad engañosa).
+ * (30/11/2026): que la cartelera muestre el botón de urgencia con cuántos lugares quedan, pudiendo
+ * configurar el número X inicial con el que arranca y que se vaya restando solo a medida que se
+ * vende (quedando en un mínimo de 2 lugares si sigue habiendo cupo real en el salón).
  *
  * Lo hacen el dueño y la anfitriona, como la venta y el cupo, con su sesión (la RLS del calendario),
  * y queda en audit_log con quién fue.
@@ -1415,7 +1415,7 @@ export async function setFunctionShowLeft(
     return { ok: false, message: parsed.error.issues[0]?.message ?? 'Revisá la función.' }
   }
   const tenantId = access.tenant.id
-  const { event_id: eventId, show } = parsed.data
+  const { event_id: eventId, show, count } = parsed.data
 
   let fn: Awaited<ReturnType<typeof getCapacityFunction>>
   try {
@@ -1428,18 +1428,26 @@ export async function setFunctionShowLeft(
     return { ok: false, message: 'Esa función es de una sucursal que no tenés asignada.' }
   }
   const left = seatsLeft(fn.capacity, fn.reserved, fn.paying)
-  if (fn.showLeft === show) {
+  const used = fn.reserved + fn.paying
+  if (fn.showLeft === show && (count === undefined || fn.shownLeft === count)) {
     return {
       ok: true,
       message: show ? 'Ya avisaba cuántos quedan.' : 'Ya no avisaba cuántos quedan.',
     }
   }
 
+  const updateValues: Record<string, unknown> = { online_show_left: show }
+  if (show && count !== undefined) {
+    updateValues.online_show_left_cap = used + count
+  } else if (!show && fn.shownLeft !== undefined) {
+    updateValues.online_show_left_cap = null
+  }
+
   // Con la sesión de quien guarda: la RLS del calendario decide quién puede.
   const supabase = (await createClient()) as SBAny
   const { data, error } = await supabase
     .from('scheduled_events')
-    .update({ online_show_left: show })
+    .update(updateValues)
     .eq('tenant_id', tenantId)
     .eq('id', eventId)
     .select('id')
@@ -1454,12 +1462,23 @@ export async function setFunctionShowLeft(
     action: show ? 'scheduled_event.show_left_on' : 'scheduled_event.show_left_off',
     entity: 'scheduled_event',
     entityId: eventId,
-    payload: { capacity: fn.capacity, reserved: fn.reserved, left, source: 'ventas_online' },
+    payload: {
+      capacity: fn.capacity,
+      reserved: fn.reserved,
+      left,
+      ...(show && count !== undefined ? { shown_left: count } : {}),
+      source: 'ventas_online',
+    },
   })
   revalidateTicketing(slug)
   revalidatePath(`/${slug}/ventas-online/funciones`)
   return {
     ok: true,
-    message: showLeftToggleMessage(show, { left, capacity: fn.capacity, paused: fn.paused }),
+    message: showLeftToggleMessage(show, {
+      left,
+      capacity: fn.capacity,
+      paused: fn.paused,
+      ...(show && count !== undefined ? { shownLeft: count } : {}),
+    }),
   }
 }

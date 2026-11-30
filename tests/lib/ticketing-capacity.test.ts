@@ -10,6 +10,7 @@ import {
   functionShowLeftSchema,
   groupByMonth,
   parseCapacityDraft,
+  parseShowLeftDraft,
   salesToggleMessage,
   showLeftToggleMessage,
 } from '@/lib/ticketing/capacity'
@@ -191,16 +192,28 @@ describe('salesToggleMessage', () => {
 })
 
 describe('«Avisar cuántos quedan» (30/11/2026)', () => {
-  it('valida lo que llega', () => {
+  it('valida lo que llega, incluyendo el número X opcional', () => {
     expect(functionShowLeftSchema.safeParse({ event_id: EVENT_ID, show: true }).success).toBe(true)
+    expect(
+      functionShowLeftSchema.safeParse({ event_id: EVENT_ID, show: true, count: 8 }).success,
+    ).toBe(true)
+    expect(
+      functionShowLeftSchema.safeParse({ event_id: EVENT_ID, show: true, count: 0 }).success,
+    ).toBe(false)
     expect(functionShowLeftSchema.safeParse({ event_id: 'x', show: true }).success).toBe(false)
     expect(functionShowLeftSchema.safeParse({ event_id: EVENT_ID, show: 'si' }).success).toBe(false)
+    expect(parseShowLeftDraft('8')).toEqual({ ok: true, count: 8 })
+    expect(parseShowLeftDraft('').ok).toBe(false)
+    expect(parseShowLeftDraft('0').ok).toBe(false)
   })
 
-  it('al prender dice lo que ve la gente, con el número real', () => {
+  it('al prender dice lo que ve la gente, con el número real o el X configurado', () => {
     expect(showLeftToggleMessage(true, { left: 11, capacity: 54, paused: false })).toBe(
       'Listo: la cartelera dice «Quedan 11» y baja sola con cada venta.',
     )
+    expect(
+      showLeftToggleMessage(true, { left: 33, capacity: 54, paused: false, shownLeft: 8 }),
+    ).toBe('Listo: la cartelera dice «Últimos 8» y baja sola con cada venta.')
     expect(showLeftToggleMessage(true, { left: 3, capacity: 54, paused: false })).toBe(
       'Listo: la cartelera dice «Últimos 3» y baja sola con cada venta.',
     )

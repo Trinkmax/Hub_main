@@ -114,26 +114,26 @@ a medio llenar. «Tengo tres de Coraline, tengo que llenar la próxima, entonces
   usan el panel y Tex: `isOpen` dice si se puede comprar y `saleStatus` cómo viene la venta de una
   película entera (`open`, `sold_out` o `none`; el `soon` de «Muy pronto, a la venta» se fue).
 
-### «Avisar cuántos quedan» (30/11/2026)
+### «Avisar cuántos quedan» con número X configurable y botón de urgencia (30/11/2026)
 
-Pedido de Nacho Badra (audio del 30/11): «capaz que me quedan 11 personas para Chihiro, y yo poder
-poner en chamullo "quedan solo dos lugares", para que la gente se apure», escribiendo el mensaje al
-lado de Cupo y Venta. **El número inventado no se hizo**: decir 2 cuando quedan 11 es publicidad
-engañosa sobre la cantidad, y una captura lo deja en evidencia. Nacho eligió lo que logra el apuro
-con el número real:
+Pedido de Nacho Badra (30/11): agregar en la tarjeta de la cartelera y en la página de la película un
+botón de urgencia «¡Quedan X lugares! Reservá antes que se agoten!!» donde el número `X` sea
+configurable por función desde **Ventas online › Funciones y cupos**, vaya restando a medida que se
+venden entradas y, si se venden esos `X` lugares mientras todavía queda cupo real en el salón, siga
+vendiendo hasta llenar el cupo real quedando en un mínimo fijo de 2 lugares:
 
-- **«Avisar»**, un interruptor por función en Ventas online › Funciones y cupos, al lado de Venta y
-  Cupo (en el celular los tres bajan a su fila). Prendido, la cartelera dice cuántos quedan aunque
-  no sean los últimos 10: «Quedan 11», con el punto que late, en el talón, «Por fecha» y la entrada.
-  Con 10 o menos dice «Últimos N» como siempre (`LAST_WORDING_MAX`). El número es siempre el real y
-  baja solo con cada venta.
-- Frenada o sin lugar manda sobre «Avisar» (`functionState`: agotada > frenada > «Avisar» > los
-  últimos). A lo público el dato viaja solo si está prendido y a la venta (`showLeft`), para que la
-  entrada recalcule sin recargar.
-- `scheduled_events.online_show_left` (migración `20261130150017_ticketing_show_left`), la acción
-  `setFunctionShowLeft` (dueño y anfitriona, con su sesión: la RLS `sev_staff_write`), auditada como
-  `scheduled_event.show_left_on` / `show_left_off`. La fila del panel dice qué ve la gente («· en la
-  cartelera dice «Quedan 11»»).
+- **«Avisar»** en Ventas online › Funciones y cupos abre un popover (igual que `Cupo`) donde el dueño
+  o la anfitriona eligen cuántos lugares `X` quieren que muestre (o apagan el aviso con «Dejar de
+  avisar»).
+- Al guardar `X`, la base guarda `online_show_left = true` y `online_show_left_cap = ocupados + X`
+  (migración `20261130221242_ticketing_show_left_cap`). Con cada nueva venta (`ocupados = taken + held`
+  sube), `online_show_left_cap - ocupados` baja solo sin frenar la venta antes del cupo real del
+  salón, manteniéndose en un piso mínimo de 2 lugares (`SHOW_LEFT_FLOOR`) hasta que el cupo real se
+  llena.
+- Cuando una función está en estado `'last'` (porque tiene «Avisar» prendido o porque entró en los
+  últimos lugares reales), aparece el botón `¡Quedan X lugares! Reservá antes que se agoten!!` tanto
+  en la tarjeta de la película en la cartelera (`FilmCard`) como debajo de las fechas en la página de
+  la película (`FunctionPicker`), llevando directo a `#entrada`.
 
 ### Cuándo se cargó cada reserva (26/11/2026)
 

@@ -291,4 +291,42 @@ describe('getPublicCatalog — frenada y «Avisar»', () => {
       showLeft: true,
     })
   })
+
+  it('con un número X configurado (online_show_left_cap), resta ventas y queda en un mínimo de 2 mientras haya cupo real', async () => {
+    // 21 reservados + 8 configurados => online_show_left_cap = 29
+    db.seats = db.seats.map((s) =>
+      s.scheduled_event_id === id(1) ? { ...s, taken: 21, held: 0 } : s,
+    )
+    db.events = db.events.map((e) =>
+      e.id === id(1) ? { ...e, online_show_left: true, online_show_left_cap: 29 } : e,
+    )
+    expect((await coraline()).find((f) => f.eventId === id(1))).toMatchObject({
+      state: 'last',
+      left: 33,
+      showLeft: true,
+      shownLeft: 8,
+    })
+
+    // Se venden 2 entradas (taken = 23): shownLeft baja a 6
+    db.seats = db.seats.map((s) =>
+      s.scheduled_event_id === id(1) ? { ...s, taken: 23, held: 0 } : s,
+    )
+    expect((await coraline()).find((f) => f.eventId === id(1))).toMatchObject({
+      state: 'last',
+      left: 31,
+      showLeft: true,
+      shownLeft: 6,
+    })
+
+    // Se venden 10 entradas más (taken = 33, realLeft = 21): queda en el piso mínimo de 2 y sigue vendiendo
+    db.seats = db.seats.map((s) =>
+      s.scheduled_event_id === id(1) ? { ...s, taken: 33, held: 0 } : s,
+    )
+    expect((await coraline()).find((f) => f.eventId === id(1))).toMatchObject({
+      state: 'last',
+      left: 21,
+      showLeft: true,
+      shownLeft: 2,
+    })
+  })
 })

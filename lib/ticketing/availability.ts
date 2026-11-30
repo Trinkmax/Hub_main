@@ -50,6 +50,31 @@ export function functionState(
 /** Hasta cuántos lugares se dice «Últimos N»; con más (el bar prendió «Avisar»), «Quedan N». */
 export const LAST_WORDING_MAX = 10
 
+/** El mínimo fijo en el que queda «Avisar» si se venden los X lugares pero sigue habiendo cupo real. */
+export const SHOW_LEFT_FLOOR = 2
+
+/**
+ * Cuántos lugares muestra «Avisar» cuando se configuró un número X inicial (`showLeftCap = ocupados + X`).
+ * A medida que entran ventas (`used` sube), `showLeftCap - used` baja solo. Si se venden esos X lugares
+ * mientras todavía queda cupo real en el salón, se mantiene en un mínimo fijo (2 lugares) y sigue
+ * vendiendo hasta llenar el cupo real.
+ */
+export function shownSeatsLeft(
+  realLeft: number,
+  used: number,
+  showLeftCap: number | null | undefined,
+  minParty = 1,
+): number {
+  if (realLeft <= 0 || showLeftCap == null) return realLeft
+  const floor = Math.min(realLeft, Math.max(SHOW_LEFT_FLOOR, minParty))
+  return Math.max(floor, showLeftCap - used)
+}
+
+/** Los lugares que se muestran al público: el X configurable de «Avisar» (si hay) o los reales. */
+export function visibleLeft(fn: Pick<PublicFunction, 'left' | 'shownLeft'>): number {
+  return fn.shownLeft ?? fn.left
+}
+
 /** ¿Se puede comprar ahora? Tiene lugar y el bar no le frenó la venta. */
 export function isOpen(fn: Pick<PublicFunction, 'state'>): boolean {
   return fn.state === 'available' || fn.state === 'last'
@@ -62,21 +87,43 @@ export function isOpen(fn: Pick<PublicFunction, 'state'>): boolean {
  * vacía y en breve se vendía; la idea es que parezca que hay pocos lugares. Para el bar sigue
  * siendo «Frenada» (Funciones y cupos, Entradas, Tex).
  */
-export function publicFunctionView<F extends Pick<PublicFunction, 'left' | 'state'>>(fn: F): F {
-  return fn.state === 'paused' ? { ...fn, state: 'sold_out' as const, left: 0 } : fn
+export function publicFunctionView<F extends Pick<PublicFunction, 'left' | 'state' | 'shownLeft'>>(
+  fn: F,
+): F {
+  if (fn.state !== 'paused') return fn
+  const { shownLeft: _omit, ...rest } = fn
+  return { ...(rest as F), state: 'sold_out' as const, left: 0 }
 }
 
 /**
  * «Agotado» · «Último lugar» · «Últimos 4» · «Quedan 11» (con «Avisar» prendido) · null (hay de
  * sobra: no se dice). Una frenada también es «Agotado»: es lo que ve la gente.
  */
-export function availabilityLabel(fn: Pick<PublicFunction, 'left' | 'state'>): string | null {
+export function availabilityLabel(
+  fn: Pick<PublicFunction, 'left' | 'state' | 'shownLeft'>,
+): string | null {
   if (fn.state === 'sold_out' || fn.state === 'paused') return 'Agotado'
   if (fn.state === 'last') {
-    if (fn.left === 1) return 'Último lugar'
-    return fn.left <= LAST_WORDING_MAX ? `Últimos ${fn.left}` : `Quedan ${fn.left}`
+    const left = visibleLeft(fn)
+    if (left === 1) return 'Último lugar'
+    return left <= LAST_WORDING_MAX ? `Últimos ${left}` : `Quedan ${left}`
   }
   return null
+}
+
+/**
+ * El aviso de urgencia para el botón de la cartelera y de la página de la película cuando una
+ * función tiene «Avisar» prendido o está en sus últimos lugares:
+ * «¡Quedan 8 lugares! Reservá antes que se agoten!!».
+ */
+export function urgencyBannerText(
+  fn: Pick<PublicFunction, 'left' | 'state' | 'shownLeft'>,
+): string | null {
+  if (fn.state !== 'last') return null
+  const left = visibleLeft(fn)
+  if (left <= 0) return null
+  const places = left === 1 ? '¡Queda 1 lugar!' : `¡Quedan ${left} lugares!`
+  return `${places} Reservá antes que se agoten!!`
 }
 
 /**
