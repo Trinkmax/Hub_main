@@ -2011,14 +2011,30 @@ Detalle en `docs/features/impresoras-wifi.md`.
 - **[BAJA] El archivo del programa se arma a mano** (`node scripts/hub-impresoras/build.mjs`) y queda en
   `public/`: si cambia el tique y no se vuelve a armar, el programa imprime el diseño viejo. Se podría
   armar en el `build` de Vercel.
-- **[BAJA] Configurar desde el panel** (qué imprime cada impresora) en vez de la terminal, y ver desde el
-  panel si el programa está andando.
+- ~~**[BAJA] Configurar desde el panel** (qué imprime cada impresora) en vez de la terminal~~ (30/11: se
+  configura desde la ventana de la app de Windows). Falta **ver desde el panel** si la app está andando.
 - **[BAJA] El logo tiene que ser PNG.** Si el bar sube un JPG o un SVG, los tiques salen sin logo.
 - **[MEDIA] La cuenta por la comandera no confirma que salió** (27/11): la pantalla dice «mandada a la
   comandera» aunque el programa esté apagado. Con una política de envío en `realtime.messages` (migración) el
   programa podría contestar «impresa», y la app usaría la impresora de la compu si nadie contesta.
-- **[MEDIA] El programa de las comanderas no se actualiza solo**: cada cambio obliga a bajarlo de nuevo en la
-  compu del bar. Sumarle que se actualice solo (bajar, probar que arranca, reemplazarse).
+- ~~**[MEDIA] El programa de las comanderas no se actualiza solo**~~ (30/11: la app de Windows se actualiza
+  sola desde la descarga de GitHub; hay que publicar cada versión, ver `desktop/hub-impresoras/README.md`).
+
+### App de Windows «HUB Impresoras» (30/11/2026)
+
+- **[ALTA] Probarla en una compu con Windows de verdad.** Se armó desde la Mac y se probó ahí (impresoras
+  de mentira, pedidos de práctica, el paso desde el programa de antes). En Windows quedan sin probar: el
+  instalador, el ícono al lado del reloj, arrancar con la compu, cerrar la ventana negra (PowerShell) y la
+  actualización sola.
+- **[MEDIA] Firmarla** (certificado de firma de código): sin firma, Windows avisa «Windows protegió tu PC»
+  al instalar y algún antivirus puede desconfiar.
+- **[MEDIA] Armar y publicar cada versión desde GitHub Actions** (hoy a mano desde la Mac con
+  `npm run dist:win` y `gh release upload`): si cambia el tique y nadie publica, el bar sigue con el viejo.
+- **[BAJA] Mostrar la configuración del programa de antes antes de cerrarlo** (hoy, si no está en
+  Documentos, Descargas o el Escritorio, la encuentra recién al cerrarlo, por la carpeta desde donde corría).
+- **[BAJA] «Sin papel» en la comandera** (`DLE EOT 4`): la app sabe que mandó el tique, no que salió.
+- **[BAJA] Retirar el programa de la ventana negra** (`scripts/hub-impresoras/main.ts`) cuando ninguna compu
+  lo use: hoy son dos motores parecidos (el de la app está en `desktop/hub-impresoras/src/engine`).
 
 ## Pase: «Preparar pizza» y «Preparar café» (28/11/2026)
 

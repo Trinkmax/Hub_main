@@ -38,6 +38,13 @@ type Props = {
   variant?: 'topbar' | 'kitchen'
 }
 
+/**
+ * El instalador de la app de Windows de las comanderas por WiFi. Vive en la descarga de GitHub con una
+ * etiqueta fija (la misma de donde la app instalada se actualiza sola): ver desktop/hub-impresoras/README.md.
+ */
+const HUB_IMPRESORAS_DOWNLOAD =
+  'https://github.com/Trinkmax/Hub_main/releases/download/hub-impresoras/HUB-Impresoras-Setup.exe'
+
 export function PrinterButton({ slug, branchId, branchName, timeZone, variant = 'topbar' }: Props) {
   const { ready, settings, update } = usePrinter(branchId)
   const [open, setOpen] = useState(false)
@@ -271,46 +278,40 @@ export function PrinterButton({ slug, branchId, branchName, timeZone, variant = 
             </details>
 
             {/* Las comanderas que están en la red del bar (WiFi o cable): el navegador no les puede
-                hablar, así que las maneja un programa chico en una compu del bar
-                (`scripts/hub-impresoras`, ver docs/features/impresoras-wifi.md). */}
+                hablar, así que las maneja la app de Windows «HUB Impresoras» en una compu del bar
+                (`desktop/hub-impresoras`, ver docs/features/impresoras-wifi.md). */}
             <details className="prn-how" data-testid="printer-wifi">
               <summary>
                 Comanderas por WiFi (cocina, barra, pizza) <ChevronDown aria-hidden />
               </summary>
               <p>
-                Las imprime un programa que corre en una compu del bar conectada al mismo WiFi que
-                las impresoras (la de la caja sirve). Imprime cada pedido apenas sale, en la
-                impresora de su estación, aunque no haya ninguna pantalla abierta.
+                Las imprime <b>HUB Impresoras</b>, una app de Windows que va en una compu del bar
+                conectada al mismo WiFi que las impresoras (la de la cocina o la de la caja).
+                Imprime cada pedido apenas sale, en la impresora de su estación, aunque no haya
+                ninguna pantalla abierta.
               </p>
               <ol>
                 <li>
-                  En esa compu instalá <b>Node.js</b>: entrá a <b>nodejs.org</b>, bajá la versión
-                  «LTS» e instalala con «Siguiente».
-                </li>
-                <li>
-                  Bajá el programa y guardalo en una carpeta (por ejemplo, Documentos › HUB):{' '}
-                  <a href="/impresoras/hub-impresoras.js" download="hub-impresoras.js">
-                    Descargar HUB Impresoras
+                  En esa compu, bajá la app e instalala con doble clic:{' '}
+                  <a href={HUB_IMPRESORAS_DOWNLOAD} rel="noopener">
+                    Descargar HUB Impresoras para Windows
                   </a>
-                  .
+                  . Si Windows avisa «Windows protegió tu PC», tocá «Más información» › «Ejecutar de
+                  todas formas».
                 </li>
                 <li>
-                  Abrí esa carpeta, escribí <code>cmd</code> en la barra de dirección y apretá
-                  Enter. En la ventana negra escribí <code>node hub-impresoras.js</code>.
+                  Entrá con la cuenta de la <b>cocina</b> y elegí la sucursal. Si estaba el programa
+                  de antes (la ventana negra), la app lo cierra y trae su configuración.
                 </li>
                 <li>
-                  Entrá con la cuenta de la <b>cocina</b>. El programa busca las impresoras e
-                  imprime un número en cada una; decile qué imprime cada una (la de la cocina:
-                  Cocina y Plancha). Sale un tique de prueba en cada una.
-                </li>
-                <li>
-                  Para que arranque solo al prender la compu:{' '}
-                  <code>node hub-impresoras.js instalar</code>.
+                  La app busca las impresoras en la red: tocá «Imprimir su número» para saber cuál
+                  es cuál y elegí qué imprime cada una (la de la cocina: Cocina y Plancha). Sale una
+                  prueba en cada una.
                 </li>
               </ol>
               <p>
-                Conviene que cada impresora tenga <b>IP fija</b>: si después de un corte de luz
-                cambia de dirección, corré <code>node hub-impresoras.js configurar</code>.
+                Queda al lado del reloj, arranca sola al prender la compu y se actualiza sola.
+                Conviene que cada impresora tenga <b>IP fija</b>; si cambia, se corrige en la app.
               </p>
             </details>
 

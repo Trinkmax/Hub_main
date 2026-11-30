@@ -1,0 +1,51 @@
+# HUB Impresoras para Windows: `npm run dist:win` (desde la Mac también: no hace falta Wine).
+# Sale en dist/: HUB-Impresoras-Setup.exe (el instalador) y latest.yml (lo que lee la app para
+# actualizarse sola). Se publican en la descarga de GitHub con la etiqueta fija «hub-impresoras»
+# (ver README.md).
+appId: ar.com.hubbar.impresoras
+productName: HUB Impresoras
+copyright: HUB
+directories:
+  output: dist
+  buildResources: build-resources
+files:
+  - out/**/*
+  - "!out/**/*.map"
+  - package.json
+# Los íconos fuera del paquete: Windows los necesita como archivos sueltos para los avisos.
+asarUnpack:
+  - out/assets/**
+electronLanguages:
+  - es
+  - es-419
+  - en-US
+compression: maximum
+toolsets:
+  # makensis 3.12 que anda en la Mac con procesador Apple (el de siempre necesita Rosetta).
+  nsis: "1.2.1"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: assets/icon.ico
+  artifactName: HUB-Impresoras-Setup.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: HUB Impresoras
+  uninstallDisplayName: HUB Impresoras
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+  installerLanguages:
+    - es_ES
+  language: "3082"
+  include: build-resources/installer.nsh
+publish:
+  provider: generic
+  url: https://github.com/Trinkmax/Hub_main/releases/download/hub-impresoras
