@@ -411,15 +411,34 @@ describe('las lecturas usan la sucursal que se mira, como cada pantalla', () => 
     ])
   })
 
-  it('ver_sueldos sigue siendo de todo el bar', async () => {
+  it('ver_sueldos: la planilla de la sucursal que se mira; en «Todas», la de todas con la de cada uno', async () => {
     twoBranches()
     vi.mocked(getPayrollReport).mockResolvedValue({
       month: '2026-10',
-      employees: [],
+      employees: [
+        {
+          id: 'e1',
+          name: 'Ana Ríos',
+          branchId: CERRO.id,
+          payFrequency: 'monthly',
+          active: true,
+          notes: null,
+          salaryCents: 100_00,
+          advancesCents: 0,
+          paidCents: 0,
+          movements: [],
+        },
+      ],
       accrual: null,
     })
     await runTool(gastosReadTools, 'ver_sueldos', {}, as(viewing(CERRO)))
-    expect(getPayrollReport).toHaveBeenCalledWith(TENANT, '2026-10')
+    expect(getPayrollReport).toHaveBeenCalledWith(TENANT, '2026-10', CERRO.id)
+
+    const all = await runTool(gastosReadTools, 'ver_sueldos', {}, as(viewingAll()))
+    expect(getPayrollReport).toHaveBeenLastCalledWith(TENANT, '2026-10', null)
+    const data = (all as { data: { sucursal: string; filas: Array<{ sucursal?: string }> } }).data
+    expect(data.sucursal).toBe('Todas')
+    expect(data.filas[0]?.sucursal).toBe('Cerro')
   })
 
   it('Compras y pagos y Ventas por sucursal; los asientos, de todo el bar', async () => {

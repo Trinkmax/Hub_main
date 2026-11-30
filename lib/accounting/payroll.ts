@@ -282,6 +282,47 @@ export function payrollTotals(employees: readonly PayrollEmployee[]): PayrollTot
   return totals
 }
 
+/** Los números del totalizador, de cada sucursal (mirando «Todas»: la barrita debajo de cada uno). */
+export type PayrollTotalsByBranch = {
+  salaryCents: Record<string, number>
+  advancesCents: Record<string, number>
+  paidCents: Record<string, number>
+  owedCents: Record<string, number>
+}
+
+/**
+ * La parte de cada sucursal en los totales de la planilla, en el orden de `branchIds`. Un empleado sin sucursal
+ * (la base todavía no lo dice) no suma en ninguna: la suma de las partes nunca inventa a dónde va.
+ */
+export function payrollTotalsByBranch(
+  employees: readonly PayrollEmployee[],
+  branchIds: readonly string[],
+): PayrollTotalsByBranch {
+  const out: PayrollTotalsByBranch = {
+    salaryCents: {},
+    advancesCents: {},
+    paidCents: {},
+    owedCents: {},
+  }
+  for (const id of branchIds) {
+    const totals = payrollTotals(employees.filter((employee) => employee.branchId === id))
+    out.salaryCents[id] = totals.salaryCents
+    out.advancesCents[id] = totals.advancesCents
+    out.paidCents[id] = totals.paidCents
+    out.owedCents[id] = totals.owedCents
+  }
+  return out
+}
+
+/**
+ * ¿Se puede devengar desde acá? El asiento de «Devengar» es uno por mes para todo el bar (un solo libro) y suma
+ * los sueldos de la planilla que se ve: mirando una sucursal sumaría solo los de esa y dejaría el mes cerrado para
+ * las demás. Con varias sucursales se devenga mirando «Todas».
+ */
+export function canAccrueFrom(view: { multi: boolean; isAll: boolean }): boolean {
+  return !view.multi || view.isAll
+}
+
 // ─── Lo que salió de la caja del salón ───────────────────────────────────────
 
 /** Cuánto salió de la caja para cada cosa. */
@@ -720,10 +761,33 @@ export const employeeSchema = z.object(
       .max(280, 'La nota puede tener hasta 280 letras.')
       .nullable()
       .default(null),
+    /**
+     * Dónde trabaja. En un alta, la sucursal que se mira (mirando «Todas», la que se eligió); en una edición,
+     * solo si se la pasa a otra. Vacía = no se toca (un alta sin sucursal va a la principal, como siempre).
+     */
+    branchId: z.uuid({ message: 'Elegí en qué sucursal trabaja.' }).nullable().default(null),
   },
   { message: BAD_DATA },
 )
 export type EmployeeValues = z.input<typeof employeeSchema>
+
+/**
+ * Lo que recibe `acc_save_employee`. La sucursal va solo si se eligió una: la base, con la clave presente, la
+ * valida (`branch_for_write`) y la cambia; sin la clave deja la que tenía. Mandarla vacía en una edición lo
+ * pasaría a la principal, por eso nunca se manda `null`.
+ */
+export function employeeRpcPayload(
+  values: z.output<typeof employeeSchema>,
+): Record<string, string | boolean | null> {
+  return {
+    id: values.id,
+    name: values.name,
+    pay_frequency: values.payFrequency,
+    active: values.active,
+    notes: values.notes,
+    ...(values.branchId ? { branch_id: values.branchId } : {}),
+  }
+}
 
 const salaryAmount = (empty: string) =>
   z

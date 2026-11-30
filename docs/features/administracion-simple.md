@@ -193,6 +193,29 @@ Lo que faltaba antes de que abra el Cerro: el cierre del día, Ventas y el Resum
   Cerro debe cierres recién desde su primer cierre. Ojo: el Resumen muestra hasta 8 avisos; en el bar de ejemplo, en
   «Todas», los llenan los pagos vencidos y el de cierres no entra (igual que antes de la migración).
 
+## Sueldos por sucursal (30/11/2026)
+
+Pedido de Nacho: «que se separen las partes de los sueldos también». Sin migración: la base ya lo tenía
+(`acc_employees.branch_id` desde el 23/11, `acc_report_payroll` con `p_branch_id` y `acc_save_employee` que acepta
+`branch_id`); faltaba que la pantalla y Tex lo usaran.
+
+- **Mirando una sucursal**: la planilla es la de su gente (y sus movimientos, salgan de la caja que salgan); la
+  bandeja «De la caja del salón», la de su salón. Alguien nuevo trabaja ahí.
+- **En «Todas»**: toda la gente, con la etiqueta de su sucursal; debajo de cada número del totalizador, la parte de
+  cada sucursal. Agregar a alguien pide dónde trabaja.
+- **Pasar a alguien de sucursal**: Editar › «Trabaja en». Lo que ya se le pagó queda donde está (los comprobantes no
+  se mueven); desde ahí, la planilla lo muestra en la nueva. En una edición la sucursal viaja solo si cambió: mandarla
+  vacía lo pasaría a la principal (`employeeRpcPayload`).
+- **«Devengar» sigue siendo uno por mes para todo el bar** (un solo libro) y suma los sueldos de la planilla que se
+  ve: mirando una sucursal no se ofrece («se hace mirando «Todas»», con el link); el sello «Devengado» y el
+  bloqueo de los sueldos se ven en todas (`canAccrueFrom`).
+- **Tex**: `ver_sueldos` lee la de la sucursal que se mira (en «Todas», con la sucursal de cada uno);
+  `preparar_empleado` da de alta en la que se mira (en «Todas», pregunta) y con `sucursal` en una edición lo pasa.
+  Busca a la persona en todo el bar, para no repetirla aunque trabaje en otra.
+- Lo de la caja (adelantos, pagos, horas extra) ya iba a la sucursal de la caja o, si es de todo el bar, a la de la
+  persona (`payrollBranchId`).
+- Pruebas: `tests/lib/administracion-sueldos-sucursal.test.ts` y las de la planilla y de Tex.
+
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 
 Pedido de los socios (Piojo y Tomás): «en sueldos, opción en blanco y en negro», «una opción de hora extra […] se

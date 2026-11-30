@@ -33,6 +33,7 @@ import {
   type EmployeeSalaryPartsValues,
   type EmployeeSalaryValues,
   type EmployeeValues,
+  employeeRpcPayload,
   employeeSalaryPartsSchema,
   employeeSalarySchema,
   employeeSchema,
@@ -57,16 +58,7 @@ export async function saveEmployee(
     schema: employeeSchema,
     call: (tenantId, v) => ({
       fn: 'acc_save_employee',
-      args: {
-        p_tenant_id: tenantId,
-        p_employee: {
-          id: v.id,
-          name: v.name,
-          pay_frequency: v.payFrequency,
-          active: v.active,
-          notes: v.notes,
-        },
-      },
+      args: { p_tenant_id: tenantId, p_employee: employeeRpcPayload(v) },
     }),
     done: (data, v) => ({
       data: { id: idOf(data, v.id) },
