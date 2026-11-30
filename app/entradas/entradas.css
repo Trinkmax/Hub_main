@@ -486,37 +486,35 @@
   /* Botón de urgencia: «¡Quedan X lugares! Reservá antes que se agoten!!» */
   .ent-urgency-btn {
     display: inline-flex;
-    min-height: 2.75rem;
+    min-height: 2.85rem;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.55rem 0.95rem;
+    gap: 0.65rem;
+    padding: 0.6rem 1.05rem;
     border-radius: 14px;
-    border: 1px solid color-mix(in oklab, var(--ent-gold) 55%, var(--accent));
-    background: linear-gradient(
-      135deg,
-      color-mix(in oklab, var(--ent-gold) 18%, rgb(25 37 30 / 0.92)),
-      color-mix(in oklab, var(--accent) 24%, rgb(14 21 17 / 0.96))
-    );
-    color: var(--ent-cream);
-    font-size: 0.84rem;
-    font-weight: 600;
+    border: 1.5px solid #ff6b57;
+    background: linear-gradient(135deg, #d92626 0%, #991b1b 100%);
+    color: #fffaf5;
+    font-size: 0.86rem;
+    font-weight: 700;
     line-height: 1.3;
     text-decoration: none;
     box-shadow:
-      0 1px 0 rgb(255 255 255 / 0.1) inset,
-      0 12px 28px -12px color-mix(in oklab, var(--ent-gold) 35%, transparent);
+      0 1px 0 rgb(255 255 255 / 0.26) inset,
+      0 12px 30px -8px rgb(220 38 38 / 0.68);
     transition:
       transform 160ms var(--ent-ease-out),
       border-color 200ms ease,
+      background 200ms ease,
       box-shadow 200ms ease;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .ent-urgency-btn:hover {
-      border-color: var(--ent-gold);
+      border-color: #ff9485;
+      background: linear-gradient(135deg, #e52e2e 0%, #b91c1c 100%);
       box-shadow:
-        0 1px 0 rgb(255 255 255 / 0.16) inset,
-        0 14px 32px -10px color-mix(in oklab, var(--ent-gold) 48%, transparent);
+        0 1px 0 rgb(255 255 255 / 0.34) inset,
+        0 14px 34px -6px rgb(220 38 38 / 0.85);
     }
   }
 

@@ -173,10 +173,10 @@ export function FilmCard({
       {urgencyText ? (
         <div className="mt-2">
           <Link href={urgentHref} className="ent-urgency-btn ent-press group">
-            <span className="ent-pulse shrink-0 text-(--ent-gold)" aria-hidden />
+            <span className="ent-pulse shrink-0 text-white" aria-hidden />
             <span className="min-w-0 flex-1">{urgencyText}</span>
             <ArrowRight
-              className="size-4 shrink-0 text-(--ent-gold) transition-transform duration-200 group-hover:translate-x-0.5"
+              className="size-4 shrink-0 text-white transition-transform duration-200 group-hover:translate-x-0.5"
               aria-hidden
             />
           </Link>
