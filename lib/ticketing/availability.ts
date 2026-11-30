@@ -26,6 +26,9 @@ export function lastSeatsThreshold(capacity: number): number {
  * eso (Cine y degustación se vende de a 2 y queda 1), para la venta online la
  * función ya está agotada.
  *
+ * `showLeft`: el bar prendió «Avisar» en esa función (Funciones y cupos, 30/11/2026): dice cuántos
+ * quedan desde antes de los últimos 10. Siempre el número real.
+ *
  * `paused`: el bar frenó la venta de esa fecha. Es un estado del PANEL (la etiqueta «Frenada»
  * de Funciones y cupos y de Entradas): en la cartelera una frenada es «Agotado», igual que una
  * llena (pedido de Nacho, 30/11/2026: «no quiero que diga "pronto" […] debería decir "Agotado"
@@ -36,12 +39,16 @@ export function functionState(
   capacity: number,
   minParty = 1,
   paused = false,
+  showLeft = false,
 ): FunctionState {
   if (left <= 0 || left < minParty) return 'sold_out'
   if (paused) return 'paused'
-  if (left <= lastSeatsThreshold(capacity)) return 'last'
+  if (showLeft || left <= lastSeatsThreshold(capacity)) return 'last'
   return 'available'
 }
+
+/** Hasta cuántos lugares se dice «Últimos N»; con más (el bar prendió «Avisar»), «Quedan N». */
+export const LAST_WORDING_MAX = 10
 
 /** ¿Se puede comprar ahora? Tiene lugar y el bar no le frenó la venta. */
 export function isOpen(fn: Pick<PublicFunction, 'state'>): boolean {
@@ -60,12 +67,15 @@ export function publicFunctionView<F extends Pick<PublicFunction, 'left' | 'stat
 }
 
 /**
- * «Agotado» · «Último lugar» · «Últimos 4» · null (hay de sobra: no se dice). Una frenada también
- * es «Agotado»: es lo que ve la gente.
+ * «Agotado» · «Último lugar» · «Últimos 4» · «Quedan 11» (con «Avisar» prendido) · null (hay de
+ * sobra: no se dice). Una frenada también es «Agotado»: es lo que ve la gente.
  */
 export function availabilityLabel(fn: Pick<PublicFunction, 'left' | 'state'>): string | null {
   if (fn.state === 'sold_out' || fn.state === 'paused') return 'Agotado'
-  if (fn.state === 'last') return fn.left === 1 ? 'Último lugar' : `Últimos ${fn.left}`
+  if (fn.state === 'last') {
+    if (fn.left === 1) return 'Último lugar'
+    return fn.left <= LAST_WORDING_MAX ? `Últimos ${fn.left}` : `Quedan ${fn.left}`
+  }
   return null
 }
 

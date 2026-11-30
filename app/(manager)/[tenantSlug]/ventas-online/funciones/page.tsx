@@ -26,7 +26,8 @@ export const dynamic = 'force-dynamic'
  *
  * Desde el 26/11/2026 cada fecha tiene además su interruptor de venta (pedido de Nacho Badra):
  * frenada, sigue en la cartelera como «Agotado» y no se puede comprar, para llenar primero la
- * función más cercana.
+ * función más cercana. Desde el 30/11, «Avisar»: la cartelera dice cuántos lugares quedan (el
+ * número real) aunque no sean los últimos 10.
  */
 export default async function FuncionesPage({
   params,
@@ -60,7 +61,7 @@ export default async function FuncionesPage({
       <PageHeader
         eyebrow="Entradas"
         title="Ventas online"
-        description="Cuántas personas entran en cada función y cuáles están a la venta. Si cambiás un cupo o frenás una fecha, la cartelera se actualiza sola, y lo que queda se recalcula con cada venta y con cada reserva que se carga a mano."
+        description="Cuántas personas entran en cada función y cuáles están a la venta. Si cambiás un cupo, frenás una fecha o prendés «Avisar» (la cartelera dice cuántos lugares quedan), se actualiza sola, y lo que queda se recalcula con cada venta y con cada reserva que se carga a mano."
       />
       <SalesTabs tenantSlug={tenantSlug} active="funciones" />
       <CapacityList

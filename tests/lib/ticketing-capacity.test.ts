@@ -7,9 +7,11 @@ import {
   filmsOf,
   functionCapacitySchema,
   functionSalesSchema,
+  functionShowLeftSchema,
   groupByMonth,
   parseCapacityDraft,
   salesToggleMessage,
+  showLeftToggleMessage,
 } from '@/lib/ticketing/capacity'
 
 /**
@@ -184,6 +186,38 @@ describe('salesToggleMessage', () => {
     expect(salesToggleMessage(false, 1)).toBe('Venta prendida: queda 1 lugar a la venta.')
     expect(salesToggleMessage(false, 0)).toBe(
       'Venta prendida, pero no le quedan lugares: sigue «Agotado».',
+    )
+  })
+})
+
+describe('«Avisar cuántos quedan» (30/11/2026)', () => {
+  it('valida lo que llega', () => {
+    expect(functionShowLeftSchema.safeParse({ event_id: EVENT_ID, show: true }).success).toBe(true)
+    expect(functionShowLeftSchema.safeParse({ event_id: 'x', show: true }).success).toBe(false)
+    expect(functionShowLeftSchema.safeParse({ event_id: EVENT_ID, show: 'si' }).success).toBe(false)
+  })
+
+  it('al prender dice lo que ve la gente, con el número real', () => {
+    expect(showLeftToggleMessage(true, { left: 11, capacity: 54, paused: false })).toBe(
+      'Listo: la cartelera dice «Quedan 11» y baja sola con cada venta.',
+    )
+    expect(showLeftToggleMessage(true, { left: 3, capacity: 54, paused: false })).toBe(
+      'Listo: la cartelera dice «Últimos 3» y baja sola con cada venta.',
+    )
+    expect(showLeftToggleMessage(true, { left: 11, capacity: 54, paused: true })).toBe(
+      'Listo. Está frenada: cuando la prendas, la cartelera va a decir «Quedan 11».',
+    )
+    expect(showLeftToggleMessage(true, { left: 0, capacity: 54, paused: false })).toBe(
+      'Listo. No le quedan lugares: sigue «Agotado».',
+    )
+  })
+
+  it('al apagar, si quedan pocos lo sigue avisando sola', () => {
+    expect(showLeftToggleMessage(false, { left: 30, capacity: 54, paused: false })).toBe(
+      'Listo: la cartelera ya no dice cuántos quedan.',
+    )
+    expect(showLeftToggleMessage(false, { left: 6, capacity: 54, paused: false })).toBe(
+      'Listo. Igual dice «Últimos 6»: con tan pocos lugares lo avisa sola.',
     )
   })
 })

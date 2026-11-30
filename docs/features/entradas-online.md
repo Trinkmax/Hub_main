@@ -114,6 +114,27 @@ a medio llenar. «Tengo tres de Coraline, tengo que llenar la próxima, entonces
   usan el panel y Tex: `isOpen` dice si se puede comprar y `saleStatus` cómo viene la venta de una
   película entera (`open`, `sold_out` o `none`; el `soon` de «Muy pronto, a la venta» se fue).
 
+### «Avisar cuántos quedan» (30/11/2026)
+
+Pedido de Nacho Badra (audio del 30/11): «capaz que me quedan 11 personas para Chihiro, y yo poder
+poner en chamullo "quedan solo dos lugares", para que la gente se apure», escribiendo el mensaje al
+lado de Cupo y Venta. **El número inventado no se hizo**: decir 2 cuando quedan 11 es publicidad
+engañosa sobre la cantidad, y una captura lo deja en evidencia. Nacho eligió lo que logra el apuro
+con el número real:
+
+- **«Avisar»**, un interruptor por función en Ventas online › Funciones y cupos, al lado de Venta y
+  Cupo (en el celular los tres bajan a su fila). Prendido, la cartelera dice cuántos quedan aunque
+  no sean los últimos 10: «Quedan 11», con el punto que late, en el talón, «Por fecha» y la entrada.
+  Con 10 o menos dice «Últimos N» como siempre (`LAST_WORDING_MAX`). El número es siempre el real y
+  baja solo con cada venta.
+- Frenada o sin lugar manda sobre «Avisar» (`functionState`: agotada > frenada > «Avisar» > los
+  últimos). A lo público el dato viaja solo si está prendido y a la venta (`showLeft`), para que la
+  entrada recalcule sin recargar.
+- `scheduled_events.online_show_left` (migración `20261130150017_ticketing_show_left`), la acción
+  `setFunctionShowLeft` (dueño y anfitriona, con su sesión: la RLS `sev_staff_write`), auditada como
+  `scheduled_event.show_left_on` / `show_left_off`. La fila del panel dice qué ve la gente («· en la
+  cartelera dice «Quedan 11»»).
+
 ### Cuándo se cargó cada reserva (26/11/2026)
 
 Pedido de Nacho Badra: saber cuántas reservas se sumaron desde que arrancó la pauta de Coraline. Tex
@@ -284,7 +305,8 @@ guardados = Σ party_size de los pedidos pending/rejected con el lugar todavía 
 quedan    = cupo − ocupados − guardados
 ```
 
-«Últimos N» aparece desde el 20 % del cupo (techo 10). Una fecha con la venta frenada no
+«Últimos N» aparece desde el 20 % del cupo (techo 10); con «Avisar» prendido, desde antes, como
+«Quedan N» (ver «Avisar cuántos quedan»). Una fecha con la venta frenada no
 se vende aunque tenga lugar (ver «Frenar la venta de una fecha»). La compra
 (`ticketing_create_order`) bloquea la fila del evento (`FOR NO KEY UPDATE`): dos
 personas pidiendo los últimos lugares a la vez no pueden pasar las dos. Las reservas

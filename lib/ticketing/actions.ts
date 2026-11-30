@@ -30,9 +30,12 @@ import {
   capacityBelowReserved,
   type FunctionCapacityInput,
   type FunctionSalesInput,
+  type FunctionShowLeftInput,
   functionCapacitySchema,
   functionSalesSchema,
+  functionShowLeftSchema,
   salesToggleMessage,
+  showLeftToggleMessage,
 } from './capacity'
 import { getMercadoPagoCredentials } from './credentials'
 import { holdExpired } from './order-view'
@@ -1388,4 +1391,75 @@ export async function setFunctionSales(
   revalidateTicketing(slug)
   revalidatePath(`/${slug}/ventas-online/funciones`)
   return { ok: true, message: salesToggleMessage(paused, left) }
+}
+
+/**
+ * «Avisar cuántos quedan» de una fecha (Ventas online › Funciones y cupos). Pedido de Nacho Badra
+ * (audio del 30/11/2026): que la cartelera diga cuántos lugares quedan desde antes de los últimos
+ * 10, «para que la gente se apure». Siempre el número real, que baja solo con cada venta: un número
+ * escrito a mano no se hizo (publicidad engañosa).
+ *
+ * Lo hacen el dueño y la anfitriona, como la venta y el cupo, con su sesión (la RLS del calendario),
+ * y queda en audit_log con quién fue.
+ */
+export async function setFunctionShowLeft(
+  slug: string,
+  input: FunctionShowLeftInput,
+): Promise<TicketingActionState> {
+  const access = await authorizeRoles(slug, TICKET_SALES_ROLES)
+  if (!access) {
+    return { ok: false, message: 'Tu usuario no puede cambiar la cartelera. Pedíselo a un dueño.' }
+  }
+  const parsed = functionShowLeftSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? 'Revisá la función.' }
+  }
+  const tenantId = access.tenant.id
+  const { event_id: eventId, show } = parsed.data
+
+  let fn: Awaited<ReturnType<typeof getCapacityFunction>>
+  try {
+    fn = await getCapacityFunction(tenantId, eventId)
+  } catch {
+    return { ok: false, message: 'No pudimos leer la función. Probá de nuevo.' }
+  }
+  if (!fn) return { ok: false, message: 'Esa función ya empezó o no está en la cartelera.' }
+  if (!(await seesBranch(slug, fn.branchId))) {
+    return { ok: false, message: 'Esa función es de una sucursal que no tenés asignada.' }
+  }
+  const left = seatsLeft(fn.capacity, fn.reserved, fn.paying)
+  if (fn.showLeft === show) {
+    return {
+      ok: true,
+      message: show ? 'Ya avisaba cuántos quedan.' : 'Ya no avisaba cuántos quedan.',
+    }
+  }
+
+  // Con la sesión de quien guarda: la RLS del calendario decide quién puede.
+  const supabase = (await createClient()) as SBAny
+  const { data, error } = await supabase
+    .from('scheduled_events')
+    .update({ online_show_left: show })
+    .eq('tenant_id', tenantId)
+    .eq('id', eventId)
+    .select('id')
+    .maybeSingle()
+  if (error || !data) {
+    if (error) console.error('[ticketing.setFunctionShowLeft]', { tenantId, code: error.code })
+    return { ok: false, message: 'No pudimos guardar el cambio. Probá de nuevo.' }
+  }
+  await logAudit({
+    tenantId,
+    userId: access.user.id,
+    action: show ? 'scheduled_event.show_left_on' : 'scheduled_event.show_left_off',
+    entity: 'scheduled_event',
+    entityId: eventId,
+    payload: { capacity: fn.capacity, reserved: fn.reserved, left, source: 'ventas_online' },
+  })
+  revalidateTicketing(slug)
+  revalidatePath(`/${slug}/ventas-online/funciones`)
+  return {
+    ok: true,
+    message: showLeftToggleMessage(show, { left, capacity: fn.capacity, paused: fn.paused }),
+  }
 }
