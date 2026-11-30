@@ -107,7 +107,7 @@ export function TicketCheckout({
   venue: VenueInfo
   preview: boolean
 }) {
-  const { functions, selected, reportSeats, reportPaused, branchLabelOf, branchOf, showBranches } =
+  const { functions, selected, reportSeats, branchLabelOf, branchOf, showBranches } =
     useExperience()
   // Con funciones en más de una sucursal, la entrada dice dónde es la elegida.
   const where = selected ? branchLabelOf(selected) : null
@@ -199,11 +199,10 @@ export function TicketCheckout({
     })
   }
 
-  // Sin nada para comprar: no hay fechas, se agotaron todas, o a las que les queda lugar el bar
-  // les frenó la venta («Próximamente»).
+  // Sin nada para comprar: no hay fechas, o se agotaron todas (una con la venta frenada llega
+  // como agotada: la gente ve «Agotado», pedido del 30/11/2026).
   const sale = saleStatus(functions)
   const soldOutAll = sale === 'sold_out'
-  const comingSoon = sale === 'soon'
   const busy = pending || redirecting
 
   function waLink(text: string): string | null {
@@ -259,7 +258,6 @@ export function TicketCheckout({
         return
       }
       if (result.seatsLeft !== undefined) reportSeats(selected.eventId, result.seatsLeft)
-      if (result.paused) reportPaused(selected.eventId)
       const failure: CheckoutError = {
         message: result.message,
         field: result.field,
@@ -280,9 +278,7 @@ export function TicketCheckout({
     const wa = waLink(
       soldOutAll
         ? `¡Hola ${venue.tenantName}! Quería ir a ${experience.title} pero está agotado. ¿Me avisan si se libera un lugar o si suman fechas?`
-        : comingSoon
-          ? `¡Hola ${venue.tenantName}! Quiero ir a ${experience.title}. ¿Me avisan cuando salgan a la venta las próximas fechas?`
-          : `¡Hola ${venue.tenantName}! ¿Cuándo hay nuevas fechas de ${experience.title}?`,
+        : `¡Hola ${venue.tenantName}! ¿Cuándo hay nuevas fechas de ${experience.title}?`,
     )
     return (
       <TicketShell title={experience.title} badge={soldOutAll ? 'Agotado' : 'Próximamente'}>
@@ -291,11 +287,7 @@ export function TicketCheckout({
             <span className="ent-stamp ent-stamp-inline px-3 py-1 text-sm">Agotado</span>
           ) : null}
           <p className="ent-display mt-5 text-3xl text-balance">
-            {soldOutAll
-              ? 'Se agotaron todas las fechas.'
-              : comingSoon
-                ? 'Muy pronto, a la venta.'
-                : 'Muy pronto, nuevas fechas.'}
+            {soldOutAll ? 'Se agotaron todas las fechas.' : 'Muy pronto, nuevas fechas.'}
           </p>
           <p className="mx-auto mt-3 max-w-xs text-sm text-(--ent-ink-2)">
             {soldOutAll

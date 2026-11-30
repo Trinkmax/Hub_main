@@ -233,7 +233,7 @@ describe('setFunctionSales', () => {
     const result = await setFunctionSales('bar', { event_id: EVENT_ID, paused: true })
     expect(result).toEqual({
       ok: true,
-      message: 'Venta frenada: en la cartelera dice «Próximamente» y no se puede comprar.',
+      message: 'Venta frenada: en la cartelera dice «Agotado» y no se puede comprar.',
     })
     expect(state.updates).toEqual([
       {
@@ -270,8 +270,7 @@ describe('setFunctionSales', () => {
     state.fn = { capacity: 54, reserved: 54, paying: 0, paused: false, branchId: ALTA }
     expect(await setFunctionSales('bar', { event_id: EVENT_ID, paused: true })).toEqual({
       ok: true,
-      message:
-        'Venta frenada. Ya estaba agotada, así que en la cartelera sigue diciendo «Agotado».',
+      message: 'Venta frenada: en la cartelera dice «Agotado» y no se puede comprar.',
     })
     state.fn = { capacity: 54, reserved: 54, paying: 0, paused: true, branchId: ALTA }
     expect(await setFunctionSales('bar', { event_id: EVENT_ID, paused: false })).toEqual({

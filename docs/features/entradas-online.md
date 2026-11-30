@@ -52,21 +52,31 @@ a medio llenar. «Tengo tres de Coraline, tengo que llenar la próxima, entonces
   del cupo. Lo usan el dueño y la anfitriona (`setFunctionSales`, con su sesión: la policy
   `sev_staff_write` del calendario, la misma del cupo). Queda en `audit_log` como
   `scheduled_event.sales_paused` / `sales_resumed`.
-- **Qué ve la gente.** La fecha sigue en la cartelera, apagada y con el sello dorado «PRONTO» (en
-  «Por fecha», «Próximamente»), y no se puede elegir. No dice «Agotado»: todavía tiene lugar. Si
-  todas las fechas de una película están agotadas o frenadas y queda alguna frenada, la película
-  dice «Muy pronto, a la venta» y ofrece «Avisame cuando abra la venta» por WhatsApp. «Disponibles»
-  no muestra las frenadas.
+- **Qué ve la gente: «Agotado»** (desde el 30/11/2026). Al principio la frenada decía «PRONTO»
+  (sello dorado) y «Próximamente», pero Nacho lo probó y pidió «Agotado» directamente: «Pronto» daba
+  la sensación de que la fecha estaba vacía y en breve se vendía, y la idea es que parezca que hay
+  pocos lugares. Ahora una frenada es una agotada más en todos lados: el sello rojo, «Por fecha»,
+  el filtro «Agotadas», «Se agotaron todas las fechas» y «Avisame si se libera un lugar». La
+  traducción se hace en un solo lugar, al armar lo público (`publicFunctionView` en
+  `lib/ticketing/availability.ts`, desde `toPublicFunctions`): a la página le llega `sold_out` con
+  `left: 0`, así que ni lo que viaja al navegador dice que está frenada ni cuánto le queda. Por las
+  dudas, los helpers públicos (`availabilityLabel`, `saleStatus`, `allSoldOut`, el filtro de la
+  cartelera y el talón) también leen una frenada como agotada.
+- **Para el bar sigue siendo «Frenada»**: Funciones y cupos (con «en la cartelera dice «Agotado»»),
+  Entradas y Tex. Un «Avisame» de una fecha frenada llega al WhatsApp del bar como el de una llena:
+  sirve de lista de interesados para cuando la prendan.
 - **La base también la frena** (`scheduled_events.online_sales_paused`, migración
   `20261127004826_ticketing_sales_pause`): `ticketing_create_order` la rechaza con
-  `ticketing_event_paused`, por si alguien tenía la página abierta; la entrada le dice «Esta fecha
-  todavía no está a la venta. Elegí otra.» y pasa a la próxima. Una compra que ya se estaba pagando
+  `ticketing_event_paused`, por si alguien tenía la página abierta; la entrada le dice lo mismo que
+  a una agotada («Se acaban de agotar los lugares de esta fecha. Probá con otra.»), la marca agotada
+  y pasa a la próxima. Una compra que ya se estaba pagando
   termina igual, y un pago rechazado con el lugar vencido no ofrece transferir para una fecha frenada
   (`orderHasRoom`).
 - **Lo que no cambia.** Las reservas que se cargan a mano, el cupo y la cuenta de lugares. Una fecha
   sin lugar sigue diciendo «Agotado» esté frenada o no.
-- **El estado** es `'paused'` en `FunctionState` (`lib/ticketing/availability.ts`): `isOpen` dice si
-  se puede comprar y `saleStatus` cómo viene la venta de una película entera.
+- **El estado** es `'paused'` en `FunctionState` (`lib/ticketing/availability.ts`), pero solo lo
+  usan el panel y Tex: `isOpen` dice si se puede comprar y `saleStatus` cómo viene la venta de una
+  película entera (`open`, `sold_out` o `none`; el `soon` de «Muy pronto, a la venta» se fue).
 
 ### Cuándo se cargó cada reserva (26/11/2026)
 

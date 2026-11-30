@@ -171,16 +171,12 @@ describe('functionSalesSchema', () => {
 })
 
 describe('salesToggleMessage', () => {
-  it('al frenar dice qué ve la gente en la cartelera', () => {
-    expect(salesToggleMessage(true, 46)).toBe(
-      'Venta frenada: en la cartelera dice «Próximamente» y no se puede comprar.',
-    )
-  })
-
-  it('frenar una agotada no cambia lo que dice la cartelera, y lo avisa', () => {
-    expect(salesToggleMessage(true, 0)).toBe(
-      'Venta frenada. Ya estaba agotada, así que en la cartelera sigue diciendo «Agotado».',
-    )
+  it('al frenar dice qué ve la gente en la cartelera: «Agotado», tenga lugar o no (30/11/2026)', () => {
+    for (const left of [46, 1, 0]) {
+      expect(salesToggleMessage(true, left)).toBe(
+        'Venta frenada: en la cartelera dice «Agotado» y no se puede comprar.',
+      )
+    }
   })
 
   it('al prender dice cuánto queda a la venta', () => {

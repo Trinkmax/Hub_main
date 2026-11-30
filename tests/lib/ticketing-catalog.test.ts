@@ -213,7 +213,8 @@ describe('filtros de la cartelera', () => {
     expect(visible[1]?.functions.map((f) => f.eventId)).toEqual(['s1', 's3'])
   })
 
-  it('la fecha con la venta frenada no es «Disponible» ni «Agotada»: solo se ve en «Todas»', () => {
+  it('la fecha con la venta frenada es una agotada más: está en «Agotadas», no en «Disponibles»', () => {
+    // Llega como agotada (publicFunctionView); si llegara frenada, igual se ve agotada (30/11/2026).
     const paused: PublicFunction = { ...fn('2026-11-10', 40, 'p1'), state: 'paused' }
     const withPaused = [
       exp({ slug: 'grinch', title: 'El Grinch', functions: [paused, fn('2026-11-17', 30, 'g2')] }),
@@ -222,7 +223,8 @@ describe('filtros de la cartelera', () => {
     const available = filterCatalog(withPaused, { ...NO_FILTERS, availability: 'available' })
     expect(available.map((e) => e.slug)).toEqual(['grinch'])
     expect(available[0]?.functions.map((f) => f.eventId)).toEqual(['g2'])
-    expect(filterCatalog(withPaused, { ...NO_FILTERS, availability: 'sold_out' })).toEqual([])
+    const soldOut = filterCatalog(withPaused, { ...NO_FILTERS, availability: 'sold_out' })
+    expect(soldOut.flatMap((e) => e.functions.map((f) => f.eventId))).toEqual(['p1', 'p2'])
     expect(
       filterCatalog(withPaused, NO_FILTERS).flatMap((e) => e.functions.map((f) => f.eventId)),
     ).toEqual(['p1', 'g2', 'p2'])

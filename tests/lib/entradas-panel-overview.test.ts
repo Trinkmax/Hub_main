@@ -113,7 +113,7 @@ describe('seatsText', () => {
     expect(seatsText({ left: 0, capacity: 40, state: 'sold_out' })).toBe('Agotado')
   })
 
-  it('la frenada dice cuánto le queda (la etiqueta «Frenada» va aparte), no «Próximamente»', () => {
+  it('la frenada dice cuánto le queda (la etiqueta «Frenada» va aparte; la gente ve «Agotado»)', () => {
     expect(seatsText({ left: 32, capacity: 40, state: 'paused' })).toBe('Quedan 32 de 40')
   })
 })

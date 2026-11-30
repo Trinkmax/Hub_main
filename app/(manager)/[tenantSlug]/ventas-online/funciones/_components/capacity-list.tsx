@@ -263,7 +263,7 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
           {frozen ? (
             <span className="font-normal text-muted-foreground">
               {' '}
-              · en la cartelera dice «Próximamente»
+              · en la cartelera dice «Agotado»
             </span>
           ) : null}
         </p>
@@ -279,8 +279,8 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
 
 /**
  * La venta online de esa fecha, a un toque (pedido de Nacho Badra, 26/11/2026: frenar las fechas
- * lejanas para llenar primero la próxima). Apagado, la fecha sigue en la cartelera con
- * «Próximamente» y no se puede comprar; lo que se carga a mano entra igual.
+ * lejanas para llenar primero la próxima). Apagado, la fecha sigue en la cartelera como
+ * «Agotado» y no se puede comprar; lo que se carga a mano entra igual.
  */
 function SalesSwitch({
   fn,

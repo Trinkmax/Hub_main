@@ -1211,8 +1211,8 @@ export async function setFunctionCapacity(
 /**
  * Frenar o volver a prender la venta online de una fecha (Ventas online › Funciones y cupos).
  * Pedido de Nacho Badra del 26/11/2026: la gente reserva para fechas lejanas y él necesita llenar
- * la próxima, así que frena las otras y las va prendiendo. La frenada sigue en la cartelera, con
- * «Próximamente», y no se puede comprar (lo controla también `ticketing_create_order`). Las
+ * la próxima, así que frena las otras y las va prendiendo. La frenada sigue en la cartelera, como
+ * «Agotado» (30/11/2026), y no se puede comprar (lo controla también `ticketing_create_order`). Las
  * reservas que se cargan a mano y las compras que ya estaban pagando no cambian.
  *
  * Lo hacen el dueño y la anfitriona, como el cupo, y queda en audit_log con quién fue.

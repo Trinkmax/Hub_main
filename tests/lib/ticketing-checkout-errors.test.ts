@@ -32,12 +32,13 @@ describe('createOrderErrorMessage', () => {
     }
   })
 
-  it('la fecha que el bar frenó mientras la persona la tenía abierta: se le dice y se marca', () => {
+  it('la fecha que el bar frenó mientras la persona la tenía abierta: para ella se agotó', () => {
+    // Igual que en la cartelera (30/11/2026): la entrada la marca agotada y pasa a otra.
     expect(createOrderErrorMessage('ticketing_event_paused', null)).toEqual({
       ok: false,
-      message: 'Esta fecha todavía no está a la venta. Elegí otra.',
+      message: 'Se acaban de agotar los lugares de esta fecha. Probá con otra.',
       field: 'event_id',
-      paused: true,
+      seatsLeft: 0,
     })
   })
 

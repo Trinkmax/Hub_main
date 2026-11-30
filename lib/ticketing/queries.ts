@@ -4,7 +4,7 @@ import { getAppUrl } from '@/lib/app-url'
 import { applyBranchFilter, type BranchFilter, WHOLE_BAR } from '@/lib/branches/filter'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { functionState, isOnSale, seatsLeft } from './availability'
+import { functionState, isOnSale, publicFunctionView, seatsLeft } from './availability'
 import {
   branchSlugLookup,
   functionAddress,
@@ -272,20 +272,27 @@ async function loadFunctions(
   return byTemplate
 }
 
-/** Lo que viaja a las páginas públicas: la sucursal por su `slug`, nunca por su id. */
+/**
+ * Lo que viaja a las páginas públicas: la sucursal por su `slug`, nunca por su id. Una fecha con
+ * la venta frenada sale como agotada, con 0 lugares (`publicFunctionView`, pedido del 30/11/2026):
+ * ni la página ni lo que le llega al navegador dicen que está frenada ni cuánto le queda.
+ */
 function toPublicFunctions(
   functions: ReadonlyArray<AdminFunction>,
   slugOf: (id: string | null) => string | null,
 ): PublicFunction[] {
-  return functions.map((fn) => ({
-    eventId: fn.eventId,
-    date: fn.date,
-    time: fn.time,
-    capacity: fn.capacity,
-    left: fn.left,
-    state: fn.state,
-    branch: slugOf(fn.branchId),
-  }))
+  return functions.map((fn) => {
+    const { left, state } = publicFunctionView(fn)
+    return {
+      eventId: fn.eventId,
+      date: fn.date,
+      time: fn.time,
+      capacity: fn.capacity,
+      left,
+      state,
+      branch: slugOf(fn.branchId),
+    }
+  })
 }
 
 function toPublicExperience<F extends Omit<PublicFunction, 'branch'>>(
@@ -318,7 +325,7 @@ function toPublicExperience<F extends Omit<PublicFunction, 'branch'>>(
     priceNote: row.price_note,
     terms: row.terms,
     // Con menos lugares que el mínimo, para la venta online es «Agotado». La que tiene la venta
-    // frenada lo sigue estando.
+    // frenada lo sigue estando (en el panel; lo público ya llega como agotada).
     functions: functions.map((fn) => ({
       ...fn,
       state: functionState(fn.left, fn.capacity, minPartySize, fn.state === 'paused'),
@@ -1135,7 +1142,7 @@ export type CapacityFunction = {
   /** La película está apagada: no se vende, pero el cupo se puede dejar listo. */
   published: boolean
   /**
-   * La venta online de esta fecha está frenada: en la cartelera dice «Próximamente» y no se
+   * La venta online de esta fecha está frenada: en la cartelera dice «Agotado» y no se
    * puede comprar. Las reservas que se cargan a mano entran igual.
    */
   paused: boolean

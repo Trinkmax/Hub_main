@@ -2994,7 +2994,7 @@ describe('entradas', () => {
     })
     expect(result.filas[0]?.funciones[0]).toMatchObject({
       quedan: 30,
-      estado: 'Venta frenada (en la cartelera dice «Próximamente»)',
+      estado: 'Venta frenada (en la cartelera dice «Agotado»)',
     })
     expect(result.filas[0]?.funciones[1]).toMatchObject({ estado: 'Agotado' })
   })

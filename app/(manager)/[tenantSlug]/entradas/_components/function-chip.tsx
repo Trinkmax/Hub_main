@@ -11,7 +11,7 @@ import { occupancyPercent, seatsText } from '../_lib/overview'
  * tinta del formato y lo libre queda gris. La barrita es decorativa: el texto
  * de abajo («Quedan 32 de 40», «Agotado») dice lo mismo para el lector. Con
  * la venta frenada (Ventas online › Funciones y cupos) lleva la etiqueta
- * «Frenada»: en la cartelera esa fecha dice «Próximamente».
+ * «Frenada»: en la cartelera esa fecha dice «Agotado».
  *
  * Mirando «Todas», abajo dice de qué sucursal es (cada función es de una; la película, del bar).
  */

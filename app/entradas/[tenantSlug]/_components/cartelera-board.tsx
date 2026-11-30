@@ -231,9 +231,8 @@ export function CarteleraBoard({
                   <Reveal key={experience.id} index={i % 2} className="min-w-0">
                     <FilmCard
                       experience={experience}
-                      // El número y el «Se agotaron todas» (o el «Muy pronto, a
-                      // la venta») son de la película entera, no de lo que dejó
-                      // ver el filtro.
+                      // El número y el «Se agotaron todas» son de la película
+                      // entera, no de lo que dejó ver el filtro.
                       index={original?.i ?? i}
                       sale={original ? saleStatus(original.e.functions) : undefined}
                       onlyAvailable={onlyAvailable}

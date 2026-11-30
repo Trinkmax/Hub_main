@@ -25,7 +25,7 @@ export const dynamic = 'force-dynamic'
  * poder cambiar Luz. Entran el dueño y la anfitriona, igual que a las ventas.
  *
  * Desde el 26/11/2026 cada fecha tiene además su interruptor de venta (pedido de Nacho Badra):
- * frenada, sigue en la cartelera con «Próximamente» y no se puede comprar, para llenar primero la
+ * frenada, sigue en la cartelera como «Agotado» y no se puede comprar, para llenar primero la
  * función más cercana.
  */
 export default async function FuncionesPage({
