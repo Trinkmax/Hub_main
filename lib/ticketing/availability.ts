@@ -21,17 +21,15 @@ export function lastSeatsThreshold(capacity: number): number {
   return Math.max(1, Math.min(10, Math.ceil(capacity * 0.2)))
 }
 
-/** Lo que dice la cartelera de una fecha con la venta frenada. */
-export const PAUSED_LABEL = 'Próximamente'
-
 /**
  * `minParty` es el mínimo de personas de la película: con menos lugares que
  * eso (Cine y degustación se vende de a 2 y queda 1), para la venta online la
  * función ya está agotada.
  *
- * `paused`: el bar frenó la venta de esa fecha. Una fecha sin lugar es
- * «Agotado» esté frenada o no: frenar solo cambia lo que todavía se podía
- * comprar.
+ * `paused`: el bar frenó la venta de esa fecha. Es un estado del PANEL (la etiqueta «Frenada»
+ * de Funciones y cupos y de Entradas): en la cartelera una frenada es «Agotado», igual que una
+ * llena (pedido de Nacho, 30/11/2026: «no quiero que diga "pronto" […] debería decir "Agotado"
+ * directamente»). La traducción la hace `publicFunctionView` al armar lo público.
  */
 export function functionState(
   left: number,
@@ -51,12 +49,22 @@ export function isOpen(fn: Pick<PublicFunction, 'state'>): boolean {
 }
 
 /**
- * «Agotado» · «Próximamente» · «Último lugar» · «Últimos 4» · null (hay de
- * sobra: no se dice).
+ * Cómo sale una función en la cartelera. Una con la venta frenada es una agotada más, también en
+ * los números: sin lugares a la vista (ni en lo que viaja a la página), así nadie la distingue de
+ * una llena. Pedido de Nacho del 30/11/2026: «Pronto» daba la sensación de que la fecha estaba
+ * vacía y en breve se vendía; la idea es que parezca que hay pocos lugares. Para el bar sigue
+ * siendo «Frenada» (Funciones y cupos, Entradas, Tex).
+ */
+export function publicFunctionView<F extends Pick<PublicFunction, 'left' | 'state'>>(fn: F): F {
+  return fn.state === 'paused' ? { ...fn, state: 'sold_out' as const, left: 0 } : fn
+}
+
+/**
+ * «Agotado» · «Último lugar» · «Últimos 4» · null (hay de sobra: no se dice). Una frenada también
+ * es «Agotado»: es lo que ve la gente.
  */
 export function availabilityLabel(fn: Pick<PublicFunction, 'left' | 'state'>): string | null {
-  if (fn.state === 'sold_out') return 'Agotado'
-  if (fn.state === 'paused') return PAUSED_LABEL
+  if (fn.state === 'sold_out' || fn.state === 'paused') return 'Agotado'
   if (fn.state === 'last') return fn.left === 1 ? 'Último lugar' : `Últimos ${fn.left}`
   return null
 }
@@ -74,26 +82,23 @@ export function firstAvailable(functions: PublicFunction[]): PublicFunction | nu
   return functions.find(isOpen) ?? null
 }
 
-/** Todas agotadas (o ninguna a la venta). */
+/** Todas agotadas (o ninguna a la venta): las frenadas cuentan como agotadas. */
 export function allSoldOut(functions: PublicFunction[]): boolean {
-  return functions.every((f) => f.state === 'sold_out')
+  return functions.every((f) => !isOpen(f))
 }
 
 /**
  * Cómo viene la venta de una película, mirando todas sus fechas:
  *
  *   open       hay al menos una fecha para comprar;
- *   soon       no hay ninguna para comprar ahora, pero a alguna le queda lugar
- *              y tiene la venta frenada: sale «Próximamente»;
- *   sold_out   se agotaron todas;
+ *   sold_out   no hay ninguna para comprar: se agotaron todas (las frenadas cuentan como agotadas);
  *   none       no tiene fechas.
  */
-export type SaleStatus = 'open' | 'soon' | 'sold_out' | 'none'
+export type SaleStatus = 'open' | 'sold_out' | 'none'
 
 export function saleStatus(functions: ReadonlyArray<Pick<PublicFunction, 'state'>>): SaleStatus {
   if (functions.length === 0) return 'none'
-  if (functions.some(isOpen)) return 'open'
-  return functions.some((f) => f.state === 'paused') ? 'soon' : 'sold_out'
+  return functions.some(isOpen) ? 'open' : 'sold_out'
 }
 
 /** Máximo de personas que se pueden elegir para una función. */

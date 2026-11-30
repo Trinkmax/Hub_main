@@ -22,9 +22,9 @@ import type { PublicBranch, PublicFunction } from '@/lib/ticketing/types'
  * página comparte la función. Con funciones en más de una sucursal, también
  * ?sucursal= (la misma película puede ir la misma noche en las dos).
  *
- * Si la compra descubre que quedaban menos lugares (otro compró en el medio),
- * `reportSeats` corrige esa función acá mismo sin recargar; y si el bar le
- * frenó la venta mientras tanto, `reportPaused`.
+ * Si la compra descubre que quedaban menos lugares (otro compró en el medio, o
+ * el bar le frenó la venta, que la gente ve como agotada), `reportSeats` corrige
+ * esa función acá mismo sin recargar.
  */
 
 type Ctx = {
@@ -32,8 +32,6 @@ type Ctx = {
   selected: PublicFunction | null
   select: (eventId: string) => void
   reportSeats: (eventId: string, left: number) => void
-  /** El bar frenó la venta de esa fecha: pasa a «Próximamente» y se elige otra. */
-  reportPaused: (eventId: string) => void
   /** Hay que decir en qué sucursal es cada función (más de una vende en la cartelera). */
   showBranches: boolean
   /** La sucursal de una función, o null si no se sabe. */
@@ -125,7 +123,7 @@ export function ExperienceProvider({
             ? {
                 ...f,
                 left: Math.max(0, left),
-                state: functionState(left, f.capacity, minPartySize, f.state === 'paused'),
+                state: functionState(left, f.capacity, minPartySize),
               }
             : f,
         ),
@@ -134,21 +132,7 @@ export function ExperienceProvider({
     [minPartySize],
   )
 
-  const reportPaused = useCallback(
-    (eventId: string) => {
-      setFunctions((prev) =>
-        prev.map((f) =>
-          f.eventId === eventId
-            ? { ...f, state: functionState(f.left, f.capacity, minPartySize, true) }
-            : f,
-        ),
-      )
-    },
-    [minPartySize],
-  )
-
-  // Si la elegida se agotó o le frenaron la venta, pasar a la próxima que se puede comprar (de
-  // la misma sucursal, si hay).
+  // Si la elegida se agotó, pasar a la próxima que se puede comprar (de la misma sucursal, si hay).
   useEffect(() => {
     if (!selected || isOpen(selected)) return
     setSelectedId(pickFunction(functions, { date: null, branch: selected.branch })?.eventId ?? null)
@@ -160,23 +144,12 @@ export function ExperienceProvider({
       selected,
       select,
       reportSeats,
-      reportPaused,
       showBranches,
       branchOf,
       branchLabelOf,
       addressOf,
     }),
-    [
-      functions,
-      selected,
-      select,
-      reportSeats,
-      reportPaused,
-      showBranches,
-      branchOf,
-      branchLabelOf,
-      addressOf,
-    ],
+    [functions, selected, select, reportSeats, showBranches, branchOf, branchLabelOf, addressOf],
   )
   return <ExperienceContext.Provider value={value}>{children}</ExperienceContext.Provider>
 }

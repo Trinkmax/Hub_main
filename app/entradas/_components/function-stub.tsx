@@ -8,9 +8,9 @@ import { cn } from '@/lib/utils'
  * El talón de una función: «MAR · 01 · DIC», con su disponibilidad.
  *
  * Tres formas: link (la cartelera lleva a la película con la fecha elegida),
- * botón (la película cambia la fecha de la entrada) o quieto (agotada, o con
- * la venta frenada por el bar: ni se puede tocar, lleva su sello: «Agotado» o
- * «Pronto»).
+ * botón (la película cambia la fecha de la entrada) o quieto (agotada: ni se
+ * puede tocar y lleva el sello «Agotado»). Una fecha con la venta frenada por
+ * el bar es una agotada más: la gente no tiene que distinguirla (30/11/2026).
  *
  * `branchLabel`: con funciones en más de una sucursal, arriba dice dónde es.
  */
@@ -35,8 +35,8 @@ export function FunctionStub({
   branchLabel?: string | null
   className?: string
 }) {
-  const soldOut = fn.state === 'sold_out'
-  const paused = fn.state === 'paused'
+  // Ya llega como agotada (publicFunctionView); por las dudas, una frenada se ve igual.
+  const soldOut = fn.state === 'sold_out' || fn.state === 'paused'
   const label = availabilityLabel(fn)
   const a11y = `${formatLongDate(fn.date)}, ${fn.time}${branchLabel ? `, en ${branchLabel}` : ''}${label ? `, ${label}` : ''}`
 
@@ -75,28 +75,23 @@ export function FunctionStub({
           Agotado
         </span>
       ) : null}
-      {paused ? (
-        <span className="ent-stamp ent-stamp-soon" aria-hidden>
-          Pronto
-        </span>
-      ) : null}
     </>
   )
 
   const classes = cn(
     'ent-stub ent-notched',
-    !soldOut && !paused && !selected && 'ent-paper',
+    !soldOut && !selected && 'ent-paper',
     compact && 'min-w-[3.6rem] px-1.5 py-1.5',
     className,
   )
 
-  if (soldOut || paused) {
+  if (soldOut) {
     return (
       <span
         className={classes}
-        data-state={fn.state}
+        data-state="sold_out"
         aria-disabled="true"
-        aria-label={`${a11y}. ${soldOut ? 'Sin lugares.' : 'Todavía no está a la venta.'}`}
+        aria-label={`${a11y}. Sin lugares.`}
         role="img"
       >
         {body}

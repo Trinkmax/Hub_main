@@ -133,8 +133,9 @@ export type TicketingSettingsView = {
 
 /**
  * Cómo está una función para quien la quiere comprar. `paused`: el bar frenó la venta online de
- * esa fecha (Ventas online › Funciones y cupos): todavía tiene lugar, se ve en la cartelera con
- * «Próximamente» y no se puede comprar hasta que la vuelvan a prender.
+ * esa fecha (Ventas online › Funciones y cupos): todavía tiene lugar, pero no se puede comprar
+ * hasta que la vuelvan a prender. Solo lo ve el bar: a la cartelera llega como `sold_out`, con
+ * el sello «Agotado» (`publicFunctionView`, 30/11/2026).
  */
 export type FunctionState = 'available' | 'last' | 'sold_out' | 'paused'
 

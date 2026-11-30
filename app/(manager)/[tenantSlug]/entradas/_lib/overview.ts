@@ -20,7 +20,7 @@ export type CarteleraSummary = {
   onSale: number
   /** Funciones de las publicadas sin lugar. */
   soldOut: number
-  /** Funciones de las publicadas con lugar y la venta frenada: en la cartelera, «Próximamente». */
+  /** Funciones de las publicadas con lugar y la venta frenada: en la cartelera, «Agotado». */
   paused: number
 }
 
@@ -117,7 +117,7 @@ export function occupancyPercent(fn: Pick<PublicFunction, 'left' | 'capacity'>):
 /**
  * Lo que se lee debajo de la barrita: «Agotado», «Último lugar»,
  * «Últimos 4» o, con lugar de sobra, «Quedan 32 de 40». Con la venta frenada
- * dice cuánto queda sin vender (en la cartelera esa fecha dice «Próximamente»).
+ * dice cuánto queda sin vender (en la cartelera esa fecha dice «Agotado»).
  */
 export function seatsText(fn: Pick<PublicFunction, 'left' | 'capacity' | 'state'>): string {
   if (fn.state === 'paused') return `Quedan ${fn.left} de ${fn.capacity}`

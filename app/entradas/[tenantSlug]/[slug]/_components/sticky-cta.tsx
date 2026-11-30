@@ -17,12 +17,11 @@ import { useExperience } from './experience-context'
  * En la compu solo aparece en pantallas bajas, donde la entrada no va fija
  * al costado (.ent-sticky-cta en entradas.css), y va abajo a la derecha.
  *
- * Sin nada para comprar (todo agotado, o la venta de lo que queda frenada)
- * ofrece «Avisame» en vez de «Reservar».
+ * Sin nada para comprar (todo agotado) ofrece «Avisame» en vez de «Reservar».
  */
 export function StickyCta({ fromCents, sale }: { fromCents: number; sale: SaleStatus }) {
   const { selected, branchLabelOf } = useExperience()
-  const closed = sale === 'sold_out' || sale === 'soon'
+  const closed = sale === 'sold_out'
   const where = selected ? branchLabelOf(selected) : null
   const [heroGone, setHeroGone] = useState(false)
   const [ticketVisible, setTicketVisible] = useState(false)
@@ -64,11 +63,9 @@ export function StickyCta({ fromCents, sale }: { fromCents: number; sale: SaleSt
           <p className="truncate text-sm font-semibold text-(--ent-cream)">
             {sale === 'sold_out'
               ? 'Fechas agotadas'
-              : sale === 'soon'
-                ? 'Próximamente a la venta'
-                : selected
-                  ? `${formatShortDate(selected.date)} · ${selected.time} hs${where ? ` · ${where}` : ''}`
-                  : 'Elegí una fecha'}
+              : selected
+                ? `${formatShortDate(selected.date)} · ${selected.time} hs${where ? ` · ${where}` : ''}`
+                : 'Elegí una fecha'}
           </p>
           {!closed ? (
             <p className="text-xs text-(--ent-muted)">Reservás con {formatPesos(fromCents)} c/u</p>

@@ -27,9 +27,9 @@ export function ExperienceView({
   sucursal?: string | null
   /**
    * Llegó desde la cartelera filtrada por «Disponibles» (?ver=disponibles):
-   * las fechas agotadas (y las que tienen la venta frenada) no se muestran,
+   * las fechas agotadas (las frenadas llegan como agotadas) no se muestran,
    * ni arriba ni en la entrada. Si no queda ninguna para comprar, se muestran
-   * todas (y la entrada dice «Agotado» o «Próximamente»).
+   * todas (y la entrada dice «Agotado»).
    */
   onlyAvailable?: boolean
 }) {

@@ -65,7 +65,8 @@ export function summarizeCatalog(experiences: PublicExperience[]): CatalogSummar
   return {
     films: experiences.length,
     functions: functions.length,
-    soldOut: functions.filter((f) => f.state === 'sold_out').length,
+    // Las frenadas cuentan como agotadas: es lo que ve la gente.
+    soldOut: functions.filter((f) => !isOpen(f)).length,
     minDepositCents: deposits.length > 0 ? Math.min(...deposits) : null,
     minPriceCents: prices.length > 0 ? Math.min(...prices) : null,
     cashOnly: experiences.some((e) => balanceCashOnly(e.cashPriceCents)),
@@ -301,7 +302,7 @@ function functionMatches(fn: PublicFunction, filters: CatalogFilters): boolean {
   if (filters.branch && fn.branch !== filters.branch) return false
   if (filters.month && monthKey(fn.date) !== filters.month) return false
   if (filters.availability === 'available' && !isOpen(fn)) return false
-  if (filters.availability === 'sold_out' && fn.state !== 'sold_out') return false
+  if (filters.availability === 'sold_out' && isOpen(fn)) return false
   return true
 }
 

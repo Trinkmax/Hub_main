@@ -1045,10 +1045,10 @@ export function entradasData(input: {
           guardados: fn.held > 0 ? fn.held : null,
           quedan: fn.left,
           vendidas_online: fn.sold,
-          // Frenada: tiene lugar pero el bar le cortó la venta online; la gente ve «Próximamente».
+          // Frenada: tiene lugar pero el bar le cortó la venta online; la gente ve «Agotado».
           estado:
             fn.state === 'paused'
-              ? 'Venta frenada (en la cartelera dice «Próximamente»)'
+              ? 'Venta frenada (en la cartelera dice «Agotado»)'
               : availabilityLabel(fn),
         }),
       ),

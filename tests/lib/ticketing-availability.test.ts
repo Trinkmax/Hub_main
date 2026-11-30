@@ -9,6 +9,7 @@ import {
   lastSeatsThreshold,
   maxSelectable,
   partySizeError,
+  publicFunctionView,
   saleStatus,
   seatsLeft,
 } from '@/lib/ticketing/availability'
@@ -77,8 +78,28 @@ describe('availabilityLabel', () => {
     expect(availabilityLabel({ left: 30, state: 'available' })).toBeNull()
   })
 
-  it('la frenada dice «Próximamente», nunca «Agotado»: todavía tiene lugar', () => {
-    expect(availabilityLabel({ left: 30, state: 'paused' })).toBe('Próximamente')
+  it('la frenada dice «Agotado», aunque tenga lugar (pedido del 30/11/2026)', () => {
+    expect(availabilityLabel({ left: 30, state: 'paused' })).toBe('Agotado')
+  })
+})
+
+describe('publicFunctionView', () => {
+  it('la frenada llega a la cartelera como agotada y sin lugares a la vista (30/11/2026)', () => {
+    // «No quiero que diga "pronto" […] debería decir "Agotado" directamente».
+    const paused = fn({ eventId: 'p', state: 'paused', left: 38 })
+    expect(publicFunctionView(paused)).toEqual({ ...paused, state: 'sold_out', left: 0 })
+    // El resto de la función no cambia (fecha, hora, cupo, sucursal).
+    expect(publicFunctionView(paused)).toMatchObject({
+      eventId: 'p',
+      capacity: 50,
+      date: '2026-12-01',
+    })
+  })
+
+  it('las demás pasan tal cual, también la agotada de verdad y «Últimos»', () => {
+    for (const f of [fn({}), fn({ state: 'last', left: 4 }), fn({ state: 'sold_out', left: 0 })]) {
+      expect(publicFunctionView(f)).toBe(f)
+    }
   })
 })
 
@@ -106,8 +127,8 @@ describe('selección', () => {
     expect(isOpen(fn({}))).toBe(true)
     expect(firstAvailable([paused, fn({ eventId: 'b' })])?.eventId).toBe('b')
     expect(firstAvailable([paused])).toBeNull()
-    // No está agotada: «Se agotaron todas las fechas» sería mentira.
-    expect(allSoldOut([paused])).toBe(false)
+    // Para la gente es una agotada más: «Se agotaron todas las fechas».
+    expect(allSoldOut([paused])).toBe(true)
   })
 
   it('cómo viene la venta de una película, mirando todas sus fechas', () => {
@@ -116,9 +137,9 @@ describe('selección', () => {
     const gone = fn({ eventId: 'g', state: 'sold_out', left: 0 })
     expect(saleStatus([])).toBe('none')
     expect(saleStatus([gone, open, paused])).toBe('open')
-    // Nada para comprar ahora, pero a alguna le queda lugar: «Próximamente».
-    expect(saleStatus([gone, paused])).toBe('soon')
-    expect(saleStatus([paused])).toBe('soon')
+    // Nada para comprar: agotada, aunque a alguna le quede lugar con la venta frenada.
+    expect(saleStatus([gone, paused])).toBe('sold_out')
+    expect(saleStatus([paused])).toBe('sold_out')
     expect(saleStatus([gone])).toBe('sold_out')
   })
 

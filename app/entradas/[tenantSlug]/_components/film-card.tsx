@@ -32,7 +32,7 @@ export function FilmCard({
   venueName: string
   priority?: boolean
   /**
-   * Cómo viene la venta de la película entera (agotada, «Próximamente»…). Con un filtro,
+   * Cómo viene la venta de la película entera (a la venta o agotada). Con un filtro,
    * `experience` trae solo parte de las fechas.
    */
   sale?: SaleStatus
@@ -46,18 +46,15 @@ export function FilmCard({
   const href = filmHref(tenantSlug, experience.slug, { onlyAvailable, branch })
   const fromCents = experience.depositCents > 0 ? experience.depositCents : experience.priceCents
   const sale = saleProp ?? saleStatus(experience.functions)
+  // Sin fechas para comprar (llenas o con la venta frenada, que la gente ve igual): «Agotado».
   const soldOut = sale === 'sold_out'
-  // A lo que le queda lugar, el bar le frenó la venta: sale «Próximamente».
-  const comingSoon = sale === 'soon'
   const steps = stepsSummary(experience.steps)
   const firstTime = experience.functions[0]?.time ?? null
   const waitlist =
-    (soldOut || comingSoon) && whatsapp
+    soldOut && whatsapp
       ? buildWaMeUrl(
           whatsapp,
-          soldOut
-            ? `¡Hola ${venueName}! Quería ir a ${experience.title} pero está todo agotado. ¿Me avisan si se libera un lugar o si suman fechas?`
-            : `¡Hola ${venueName}! Quiero ir a ${experience.title}. ¿Me avisan cuando salgan a la venta las próximas fechas?`,
+          `¡Hola ${venueName}! Quería ir a ${experience.title} pero está todo agotado. ¿Me avisan si se libera un lugar o si suman fechas?`,
         )
       : null
 
@@ -165,9 +162,9 @@ export function FilmCard({
       )}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {soldOut || comingSoon ? (
+        {soldOut ? (
           <p className="text-sm text-(--ent-cream-2)">
-            {soldOut ? 'Se agotaron todas las fechas.' : 'Muy pronto, a la venta.'}
+            Se agotaron todas las fechas.
             {waitlist ? (
               <>
                 {' '}
@@ -178,7 +175,7 @@ export function FilmCard({
                   className="inline-flex items-center gap-1 font-semibold text-(--ent-gold) underline-offset-4 hover:underline"
                 >
                   <MessageCircle className="size-3.5" aria-hidden />
-                  {soldOut ? 'Avisame si se libera un lugar' : 'Avisame cuando abra la venta'}
+                  Avisame si se libera un lugar
                 </a>
               </>
             ) : null}

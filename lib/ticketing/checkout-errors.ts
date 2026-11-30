@@ -10,8 +10,6 @@ export type CheckoutResult =
       message: string
       field?: string
       seatsLeft?: number
-      /** El bar frenó la venta de esa fecha mientras la persona la tenía abierta. */
-      paused?: true
       /**
        * Falló algo nuestro (la base, Mercado Pago), no un dato de la persona:
        * la entrada ofrece escribir por WhatsApp para no perder la reserva.
@@ -41,13 +39,10 @@ export function createOrderErrorMessage(message: string, details: string | null)
     const seatsLeft = Number.isFinite(left) ? Math.max(0, left) : 0
     return { ok: false, message: seatsMessage(seatsLeft), field: 'party_size', seatsLeft }
   }
+  // El bar le frenó la venta mientras la persona la tenía abierta: para ella se agotó, igual que
+  // en la cartelera (pedido del 30/11/2026). La entrada la marca agotada y pasa a otra fecha.
   if (message.includes('ticketing_event_paused')) {
-    return {
-      ok: false,
-      message: 'Esta fecha todavía no está a la venta. Elegí otra.',
-      field: 'event_id',
-      paused: true,
-    }
+    return { ok: false, message: seatsMessage(0), field: 'event_id', seatsLeft: 0 }
   }
   if (message.includes('ticketing_event_started')) {
     return { ok: false, message: 'Esta función ya empezó. Elegí otra fecha.', field: 'event_id' }
