@@ -909,6 +909,28 @@ describe('el checklist del cierre', () => {
       tone: 'ok',
       title: 'Sueldos de septiembre devengados.',
     })
+    // Uno por sucursal (30/11/2026): una devengó y la otra no; ninguna, como siempre.
+    expect(
+      payrollLine(
+        { employees: 3, accrued: false, pending: { missing: 1, total: 2 } },
+        '2026-09',
+        BASE,
+      ),
+    ).toMatchObject({ tone: 'late', title: 'Falta devengar sueldos de septiembre en 1 sucursal' })
+    expect(
+      payrollLine(
+        { employees: 3, accrued: false, pending: { missing: 2, total: 3 } },
+        '2026-09',
+        BASE,
+      )?.title,
+    ).toBe('Falta devengar sueldos de septiembre en 2 sucursales')
+    expect(
+      payrollLine(
+        { employees: 3, accrued: false, pending: { missing: 2, total: 2 } },
+        '2026-09',
+        BASE,
+      )?.title,
+    ).toBe('Falta devengar sueldos de septiembre')
 
     const rows = finishedReview()
     const reminder = closeLines({ ...input, review: rows }).filter((l) => l.key === 'payroll')

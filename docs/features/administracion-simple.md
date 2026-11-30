@@ -206,15 +206,47 @@ Pedido de Nacho: «que se separen las partes de los sueldos también». Sin migr
 - **Pasar a alguien de sucursal**: Editar › «Trabaja en». Lo que ya se le pagó queda donde está (los comprobantes no
   se mueven); desde ahí, la planilla lo muestra en la nueva. En una edición la sucursal viaja solo si cambió: mandarla
   vacía lo pasaría a la principal (`employeeRpcPayload`).
-- **«Devengar» sigue siendo uno por mes para todo el bar** (un solo libro) y suma los sueldos de la planilla que se
-  ve: mirando una sucursal no se ofrece («se hace mirando «Todas»», con el link); el sello «Devengado» y el
-  bloqueo de los sueldos se ven en todas (`canAccrueFrom`).
+- **«Devengar», uno por mes y por sucursal** (Nacho: «uno por sucursal»; quién está en cada una lo pasan los socios
+  desde Editar › «Trabaja en»). Ver abajo.
 - **Tex**: `ver_sueldos` lee la de la sucursal que se mira (en «Todas», con la sucursal de cada uno);
   `preparar_empleado` da de alta en la que se mira (en «Todas», pregunta) y con `sucursal` en una edición lo pasa.
   Busca a la persona en todo el bar, para no repetirla aunque trabaje en otra.
 - Lo de la caja (adelantos, pagos, horas extra) ya iba a la sucursal de la caja o, si es de todo el bar, a la de la
   persona (`payrollBranchId`).
 - Pruebas: `tests/lib/administracion-sueldos-sucursal.test.ts` y las de la planilla y de Tex.
+
+### Devengar por sucursal (30/11/2026)
+
+«Devengar» es el asiento manual D Sueldos y jornales / H Sueldos a pagar [Personal] a fin de mes, anotado en
+`acc_payroll_accruals` (`acc_payroll_prepare_accrual`) y posteado por el camino de siempre. Ahora:
+
+- **Mirando una sucursal** se devenga esa: suma solo los sueldos de su gente y el comprobante lleva su `branch_id`
+  (`payrollAccrualValues` con `branch`; la base respeta la sucursal pedida en un asiento manual,
+  `private.acc_document_branch`). El concepto dice cuál: «Sueldos de noviembre de 2026 · Cerro».
+- **En «Todas»**: una línea por sucursal con gente (o con su asiento): su sello «Devengado» con el asiento, o su botón
+  «Devengar noviembre · $ …» con lo que suma su gente (`branchAccruals`). No hay «Devengar las que faltan»: con dos
+  sucursales son dos botones, cada uno con su confirmación.
+- **Quedan fijos los sueldos de la sucursal devengada**, no los de la otra (`employeeAccrued`). Para cambiarlos, se
+  anula su asiento, como siempre.
+- **Lo de antes** (un asiento sin sucursal: el de noviembre del bar de ejemplo; HUB no tenía ninguno) vale para
+  todas: en «Todas» se ve un solo sello, como antes. Un bar de una sola sucursal devenga la planilla entera, sin
+  sucursal, como siempre.
+- **Cierre de mes**: el mes está devengado cuando lo está cada sucursal con sueldos; si falta una, «Falta devengar
+  sueldos de noviembre en 1 sucursal» (`payrollMonthStatus`, `payrollLine`). Tex lo dice igual.
+- **Tex**: `preparar_devengar_sueldos` devenga la sucursal que se mira (en «Todas», pregunta; acepta `sucursal`) y el
+  tique lleva el renglón «Sucursal». `ver_sueldos` dice `devengado` de la que se mira y, en «Todas»,
+  `devengado_por_sucursal`.
+- **Base** (migración `acc_sueldos_devengar_por_sucursal`): `acc_report_payroll` devuelve además `accruals`, los
+  devengamientos vigentes del mes con su `branch_id` (mirando una sucursal, los suyos y los de todo el bar);
+  `accrual` sigue siendo el último, para lo de antes. Es un parche sobre el cuerpo con candado md5 del `prosrc`
+  (el mismo en producción y en el CI). No borra nada ni toca permisos. Con la base de antes (sin `accruals`) la
+  pantalla y Tex no devengan por sucursal («todavía no está disponible»): el de una se leería como de todas.
+- **Sin candado en la base** contra dos asientos de la misma sucursal y mes (tampoco lo había antes): lo evita la
+  pantalla (el sello reemplaza al botón) y Tex («ya están devengados»).
+- Si alguien cambia de sucursal después de devengar, su sueldo de ese mes ya quedó en el asiento de la otra.
+- Pruebas: `tests/lib/administracion-sueldos-sucursal.test.ts` (lo puro), `administracion-sueldos-planilla.test.tsx`
+  (la pantalla con dos sucursales), `tex-sucursales.test.ts` (Tex), `administracion-fin-de-mes.test.ts` (el cierre) y
+  `tests/rls/acc-simple.test.ts` (`accruals` en el informe).
 
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 

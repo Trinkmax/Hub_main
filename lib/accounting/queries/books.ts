@@ -1,6 +1,7 @@
 import 'server-only'
 import { cache } from 'react'
 import { branchRpcParam } from '@/lib/accounting/branch'
+import { payrollMonthStatus } from '@/lib/accounting/payroll'
 import {
   ACCOUNT_TYPES,
   type AccountType,
@@ -14,6 +15,7 @@ import { endOfMonth, minIsoDay } from '@/lib/dates/civil'
 import { todayInCordoba } from '@/lib/dates/zone'
 import { SUBLEDGER_COLUMNS, type SubledgerColumn } from './columns'
 import { EXPORT_BOOK_INFO, type ExportBook, MONTH_PACKAGE_BOOKS } from './labels'
+import { getPayrollReport } from './payroll'
 import {
   AccQueryError,
   asRecord,
@@ -1197,26 +1199,23 @@ export async function getEntryDocumentId(
 export type PayrollMonthStatus = {
   /** Empleados activos con sueldo cargado en ese mes. */
   employees: number
-  /** El mes ya tiene su asiento de «Devengar». */
+  /** Cada sucursal con sueldos ya tiene su asiento de «Devengar» (o hay uno de todo el bar). */
   accrued: boolean
+  /** Las sucursales con sueldos que todavía no devengaron, de cuántas (desde el 30/11/2026, uno por sucursal). */
+  pending?: { missing: number; total: number }
 }
 
 /**
  * ¿Falta devengar los sueldos del mes? Sale de `acc_report_payroll`; un bar que no usa la planilla de
- * Sueldos da cero empleados y el cierre no dice nada.
+ * Sueldos da cero empleados y el cierre no dice nada. Con varias sucursales, cada una devenga lo suyo: el mes está
+ * devengado cuando lo está cada sucursal que tiene sueldos.
  */
 export async function getPayrollMonthStatus(
   tenantId: string,
   month: string,
 ): Promise<PayrollMonthStatus> {
-  const first = requireMonth(month)
-  const data = asRecord(
-    await callRpc('acc_report_payroll', { p_tenant_id: tenantId, p_month: first }),
-  )
-  const employees = asRecords(data.employees).filter(
-    (e) => e.active !== false && cents(e.salary_cents) > 0,
-  ).length
-  return { employees, accrued: isRecord(data.accrual) }
+  const report = await getPayrollReport(tenantId, requireMonth(month).slice(0, 7))
+  return payrollMonthStatus(report)
 }
 
 /** Libro IVA compras o ventas del mes (F.4/F.5), 500 filas por página. */

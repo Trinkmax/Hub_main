@@ -69,10 +69,18 @@ const ui = vi.hoisted(() => ({
   readOnly: false,
   // La sucursal que se mira (por defecto, un bar de una sola: como antes de las sucursales).
   branch: {
-    scope: { branches: [] as { id: string }[], current: null, isAll: false, ids: [], multi: false },
+    scope: {
+      branches: [] as { id: string; name?: string }[],
+      current: null as { id: string; name?: string } | null,
+      isAll: false,
+      ids: [] as string[],
+      multi: false,
+    },
     filter: { ids: null as string[] | null },
     id: null as string | null,
   },
+  // Lo mismo del lado del navegador (las etiquetas de sucursal); sin sucursales, nada.
+  context: null as unknown,
 }))
 const db = vi.hoisted(() => ({
   report: null as unknown,
@@ -112,6 +120,9 @@ vi.mock('@/app/(manager)/[tenantSlug]/administracion/compras/_lib/page-access', 
     canWrite: !ui.readOnly,
     branch: ui.branch,
   }),
+}))
+vi.mock('@/components/branches/branch-scope-provider', () => ({
+  useBranchScope: () => ui.context,
 }))
 vi.mock('@/lib/accounting/queries/payroll', () => ({
   getPayrollReport: async (_tenant: string, month: string, branchId: string | null = null) => {
@@ -927,32 +938,127 @@ describe('la pantalla', () => {
     expect(await page({ mes: NOV })).toMatch(BUTTON_DEVENGAR)
   })
 
-  it('mirando una sucursal: su gente, y «Devengar» (uno para todo el bar) se hace mirando «Todas»', async () => {
-    const before = ui.branch
-    const cerro = uuid(702)
-    ui.branch = {
-      scope: {
-        branches: [{ id: uuid(701) }, { id: cerro }],
-        current: null,
-        isAll: false,
-        ids: [],
-        multi: true,
+  describe('con dos sucursales: cada una devenga lo suyo (Nacho, 30/11/2026)', () => {
+    const AC = uuid(701)
+    const CERRO = uuid(702)
+    const REFS = [
+      {
+        id: AC,
+        name: 'Alta Córdoba',
+        shortName: 'A. Córdoba',
+        slug: 'alta-cordoba',
+        color: '#c0392b',
       },
-      filter: { ids: [cerro] },
-      id: cerro,
+      { id: CERRO, name: 'Cerro', shortName: null, slug: 'cerro', color: '#2e86c1' },
+    ].map((b, position) => ({
+      ...b,
+      address: null,
+      position,
+      isDefault: position === 0,
+      openedOn: null,
+    }))
+    /** Martina trabaja en Alta Córdoba y Joaquín en el Cerro. */
+    const SPLIT: PayrollReport = {
+      ...REPORT,
+      accruals: [],
+      employees: REPORT.employees.map((e, i) => ({ ...e, branchId: i === 0 ? AC : CERRO })),
     }
-    try {
-      db.report = REPORT
+    const before = { branch: ui.branch, context: ui.context }
+    /** Mirando una sucursal (su id) o «Todas» (`null`), del lado del servidor y del navegador. */
+    function viewing(id: string | null) {
+      const current = REFS.find((b) => b.id === id) ?? null
+      ui.branch = {
+        scope: {
+          branches: REFS,
+          current,
+          isAll: id === null,
+          ids: id ? [id] : [AC, CERRO],
+          multi: true,
+        },
+        filter: { ids: id ? [id] : null },
+        id,
+      }
+      ui.context = {
+        scope: { branches: REFS, isAll: id === null, multi: true, canAll: true },
+        current,
+        byId: new Map(REFS.map((b) => [b.id, b])),
+      }
+    }
+    const accrual = (documentId: string, branchId: string | null, amountCents: number) => ({
+      documentId,
+      date: '2026-11-30',
+      amountCents,
+      branchId,
+    })
+    afterEach(() => {
+      ui.branch = before.branch
+      ui.context = before.context
+    })
+
+    it('mirando el Cerro: su gente, y «Devengar» es el del Cerro', async () => {
+      viewing(CERRO)
+      db.report = { ...SPLIT, employees: SPLIT.employees.filter((e) => e.branchId === CERRO) }
+      const html = await page({ mes: NOV })
+      expect(db.readBranch).toBe(CERRO)
+      expect(html).toMatch(BUTTON_DEVENGAR)
+      expect(textOf(html)).not.toContain('Martina Ríos')
+    })
+
+    it('mirando el Cerro ya devengado: su sello, aunque Alta Córdoba no haya devengado', async () => {
+      viewing(CERRO)
+      db.report = {
+        ...SPLIT,
+        employees: SPLIT.employees.filter((e) => e.branchId === CERRO),
+        accrual: accrual(uuid(310), CERRO, 92_000_000),
+        accruals: [accrual(uuid(310), CERRO, 92_000_000)],
+      }
+      const html = await page({ mes: NOV })
+      expect(textOf(html)).toContain('Devengado')
+      expect(html).toContain(`href="/${SLUG}/administracion/comprobantes/${uuid(310)}"`)
+      expect(html).not.toMatch(BUTTON_DEVENGAR)
+    })
+
+    it('«Todas»: una línea por sucursal, con su sello o su botón y lo que suma su gente', async () => {
+      viewing(null)
+      db.report = {
+        ...SPLIT,
+        accrual: accrual(uuid(310), CERRO, 92_000_000),
+        accruals: [accrual(uuid(310), CERRO, 92_000_000)],
+      }
       const html = await page({ mes: NOV })
       const text = textOf(html)
-      expect(db.readBranch).toBe(cerro)
-      // No está el botón: el asiento sumaría solo los sueldos de esta sucursal.
+      expect(db.readBranch).toBeNull()
+      expect(html).toContain('data-testid="devengar-por-sucursal"')
+      // Alta Córdoba: lista, con lo de Martina. El Cerro: devengado, con su asiento.
+      expect(text).toMatch(/A\. Córdoba Devengar noviembre · \$ ?780\.000/)
+      expect(text).toMatch(/Cerro Devengado Ver el asiento/)
+      expect(html).toContain(`href="/${SLUG}/administracion/comprobantes/${uuid(310)}"`)
+      // El sueldo de Joaquín (Cerro) quedó fijo; el de Martina se sigue cargando.
+      expect(html).toContain('aria-label="Sueldo de Martina Ríos"')
+      expect(html).not.toContain('aria-label="Sueldo de Joaquín Paz"')
+    })
+
+    it('«Todas» con el de antes (uno de todo el bar): un solo sello, como siempre', async () => {
+      viewing(null)
+      db.report = {
+        ...SPLIT,
+        accrual: accrual(uuid(300), null, 170_000_000),
+        accruals: [accrual(uuid(300), null, 170_000_000)],
+      }
+      const html = await page({ mes: NOV })
+      expect(count(html, /Ver el asiento/g)).toBe(1)
+      expect(html).not.toContain('data-testid="devengar-por-sucursal"')
+      expect(html).not.toContain('data-cell="sueldo"')
+    })
+
+    it('con la base de antes no se devenga por sucursal: lo dice, sin botón', async () => {
+      viewing(CERRO)
+      const { accruals: _old, ...withoutList } = SPLIT
+      db.report = { ...withoutList, employees: SPLIT.employees.filter((e) => e.branchId === CERRO) }
+      const html = await page({ mes: NOV })
       expect(html).not.toMatch(BUTTON_DEVENGAR)
-      expect(text).toContain('Devengar noviembre es un solo asiento para todo el bar')
-      expect(html).toContain(`href="/${SLUG}/administracion/sueldos?mes=${NOV}&amp;sucursal=todas"`)
-    } finally {
-      ui.branch = before
-    }
+      expect(textOf(html)).toContain('Devengar por sucursal todavía no está disponible')
+    })
   })
 
   it('un sueldo sin cargar pide la celda, no dice «$ 0»', async () => {

@@ -44,6 +44,7 @@ import { Label } from '@/components/ui/label'
 import { postPayrollAccrual, postPayrollMovement } from '@/lib/accounting/actions/payroll'
 import { pickTreasury } from '@/lib/accounting/defaults'
 import {
+  type AccrualBranch,
   employeeBalanceCents,
   employeeParts,
   monthWord,
@@ -617,15 +618,19 @@ export function kindOfPosCash(posCash: PosCashPending): PayrollKind {
 export function AccrualDialog({
   month,
   totalCents,
+  branch = null,
   onClose,
 }: {
   month: string
   totalCents: number
+  /** Con varias sucursales, la que devenga lo suyo (un asiento por mes y por sucursal). */
+  branch?: AccrualBranch | null
   onClose: () => void
 }) {
   const { tenantSlug } = useAccounting()
   const load = useSheetLoad(() => loadCajasVentasCatalog(tenantSlug), tenantSlug)
   const mes = monthWord(month)
+  const where = branch ? ` en ${branch.name}` : ''
   return (
     <AlertDialog
       open
@@ -635,17 +640,21 @@ export function AccrualDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>¿Devengás {mes}?</AlertDialogTitle>
+          <AlertDialogTitle>
+            ¿Devengás {mes}
+            {where}?
+          </AlertDialogTitle>
           <AlertDialogDescription>
             Queda un asiento con fecha {formatIsoDay(endOfMonth(month))}: Sueldos y jornales contra
-            Sueldos a pagar, por {moneyLabel(totalCents)}. Los sueldos de {mes} quedan fijos. Si la
-            contadora ya los cargó en Libros, no lo hagas de nuevo.
+            Sueldos a pagar, por {moneyLabel(totalCents)}. Los sueldos de {mes}
+            {where} quedan fijos. Si la contadora ya los cargó en Libros, no lo hagas de nuevo.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {load.data ? (
           <AccrualConfirm
             month={month}
             totalCents={totalCents}
+            branch={branch}
             catalog={load.data}
             onClose={onClose}
           />
@@ -668,11 +677,13 @@ export function AccrualDialog({
 function AccrualConfirm({
   month,
   totalCents,
+  branch,
   catalog,
   onClose,
 }: {
   month: string
   totalCents: number
+  branch: AccrualBranch | null
   catalog: CajasVentasCatalog
   onClose: () => void
 }) {
@@ -683,9 +694,10 @@ function AccrualConfirm({
   const mes = monthWord(month)
   const partyId = personalPartyId(ctx)
 
+  // El comprobante lleva su sucursal: la vista previa y el guardado van con la misma.
   const values = useMemo(
-    () => payrollAccrualValues({ month, totalCents, personalPartyId: partyId ?? '' }, ctx),
-    [month, totalCents, partyId, ctx],
+    () => payrollAccrualValues({ month, totalCents, personalPartyId: partyId ?? '', branch }, ctx),
+    [month, totalCents, partyId, branch, ctx],
   )
   const preview = useDocumentPreview('manual_entry', values, ctx, catalog.firstOpenDate)
   const posting = usePosting<PayrollAccrualInput>({
@@ -693,7 +705,10 @@ function AccrualConfirm({
     action: postPayrollAccrual,
     onSaved: (saved) => {
       onClose()
-      undoToast(`Sueldos de ${mes} devengados · ${moneyLabel(totalCents)}`, saved)
+      undoToast(
+        `Sueldos de ${mes}${branch ? ` de ${branch.name}` : ''} devengados · ${moneyLabel(totalCents)}`,
+        saved,
+      )
       router.refresh()
     },
   })

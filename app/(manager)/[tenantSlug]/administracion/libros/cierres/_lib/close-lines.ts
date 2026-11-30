@@ -81,20 +81,32 @@ export function oddAccountsText(count: number): string {
 
 /** «Falta devengar sueldos de octubre», o `null` si no hay nada que decir. */
 export function payrollLine(
-  payroll: { employees: number; accrued: boolean } | null,
+  payroll: {
+    employees: number
+    accrued: boolean
+    /** Con varias sucursales: cuántas con sueldos faltan devengar, de cuántas. */
+    pending?: { missing: number; total: number }
+  } | null,
   month: string,
   base: string,
 ): CloseLine | null {
   if (!payroll || payroll.employees === 0) return null
   const noun = monthNoun(month)
   const href = bookHref(`${base}/sueldos`, { mes: month })
-  return payroll.accrued
-    ? line('payroll', 'ok', `Sueldos de ${noun} devengados.`, {
-        actions: [{ kind: 'href', href, ...SEE }],
-      })
-    : line('payroll', 'late', `Falta devengar sueldos de ${noun}`, {
-        actions: [{ kind: 'href', href, label: 'Ir a Sueldos' }],
-      })
+  if (payroll.accrued) {
+    return line('payroll', 'ok', `Sueldos de ${noun} devengados.`, {
+      actions: [{ kind: 'href', href, ...SEE }],
+    })
+  }
+  // Una sucursal ya devengó y otra no: se dice cuántas faltan (cada una devenga lo suyo).
+  const pending = payroll.pending
+  const partial = pending && pending.total > 1 && pending.missing < pending.total
+  const where = partial
+    ? ` en ${pending.missing} ${pending.missing === 1 ? 'sucursal' : 'sucursales'}`
+    : ''
+  return line('payroll', 'late', `Falta devengar sueldos de ${noun}${where}`, {
+    actions: [{ kind: 'href', href, label: 'Ir a Sueldos' }],
+  })
 }
 
 export function closeLines(input: CloseLinesInput): CloseLine[] {

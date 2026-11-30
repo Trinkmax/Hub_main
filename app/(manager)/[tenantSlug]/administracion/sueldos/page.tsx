@@ -4,7 +4,6 @@ import { PlanillaBar, SimplePage } from '@/components/administracion/planilla'
 import { Totalizer, type TotalizerItem } from '@/components/administracion/planilla/totalizer'
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
 import {
-  canAccrueFrom,
   parsePayrollMonth,
   payrollExtras,
   payrollHref,
@@ -18,7 +17,6 @@ import { settleQuery } from '@/lib/accounting/queries'
 import { getPayrollReport } from '@/lib/accounting/queries/payroll'
 import { listPosCashPending } from '@/lib/accounting/queries/pos-cash'
 import { inBranchFilter } from '@/lib/branches/filter'
-import { ALL_BRANCHES_PARAM } from '@/lib/branches/resolve'
 import { todayInCordoba } from '@/lib/dates'
 import { formatCentsShort } from '@/lib/money'
 import { firstParam } from '../compras/_lib/links'
@@ -48,8 +46,8 @@ function cashHint(cents: number): string | undefined {
  *
  * Por sucursal (pedido de Nacho, 30/11/2026): con el selector de arriba en una sucursal, la planilla es la de su
  * gente (`acc_report_payroll` con `p_branch_id`) y la bandeja de la caja, la de su salón; en «Todas», todo, con la
- * sucursal de cada uno y la parte de cada sucursal debajo de cada número. «Devengar» es un solo asiento por mes
- * para todo el bar: se ofrece mirando «Todas» (`canAccrueFrom`).
+ * sucursal de cada uno y la parte de cada sucursal debajo de cada número. «Devengar» es uno por mes y por sucursal
+ * («uno por sucursal», Nacho): mirando una se devenga esa; en «Todas», cada una con su estado y su botón.
  */
 export default async function SueldosPage({
   params,
@@ -110,11 +108,17 @@ export default async function SueldosPage({
           branch.scope.branches.map((b) => b.id),
         )
       : null
-  const accrual = {
-    here: canAccrueFrom(branch.scope),
-    // Para devengar con varias sucursales: el mismo mes, mirando «Todas».
-    allHref: `${payrollHref(tenantSlug, month)}&sucursal=${ALL_BRANCHES_PARAM}`,
-  }
+  // Devengar: con varias sucursales, cada una lo suyo. La que se mira es la misma de la planilla (`branch.id`); en
+  // «Todas», cada una con su estado. Nunca un asiento de todo el bar con varias sucursales.
+  const named = (b: { id: string; name: string }) => ({ id: b.id, name: b.name })
+  const viewed = branch.id
+    ? (branch.scope.branches.find((b) => b.id === branch.id) ?? branch.scope.current)
+    : null
+  const accrualBranches = branch.scope.multi
+    ? viewed && !branch.scope.isAll
+      ? { current: named(viewed), all: null }
+      : { current: null, all: branch.scope.branches.map(named) }
+    : null
   // Sin sueldos ni movimientos no hay nada que sumar: nunca «$ 0» por un dato que falta.
   const blank = totals.salaryCents === 0 && totals.advancesCents === 0 && totals.paidCents === 0
   const items: TotalizerItem[] = [
@@ -165,7 +169,7 @@ export default async function SueldosPage({
         today={today}
         canWrite={canWrite}
         pendingCash={pendingCash}
-        accrual={accrual}
+        accrualBranches={accrualBranches}
       />
     </SimplePage>
   )

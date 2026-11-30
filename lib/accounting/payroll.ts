@@ -112,14 +112,25 @@ export type PayrollEmployee = {
   pendingCash?: PayrollPendingCash[]
 }
 
-export type PayrollAccrual = { documentId: string; date: string; amountCents: number }
+export type PayrollAccrual = {
+  documentId: string
+  date: string
+  amountCents: number
+  /** De qué sucursal es (uno por sucursal desde el 30/11/2026). Vacía = de todo el bar: vale para todas. */
+  branchId?: string | null
+}
 
 export type PayrollReport = {
   /** `yyyy-MM`. */
   month: string
   employees: PayrollEmployee[]
-  /** El asiento de «Devengar» de ese mes; `null` si no se devengó (o se anuló). */
+  /** El asiento de «Devengar» de ese mes (el último de los que entran); `null` si no se devengó (o se anuló). */
   accrual: PayrollAccrual | null
+  /**
+   * Los devengamientos vigentes del mes, cada uno con su sucursal (`acc_report_payroll` › `accruals`). Mirando una
+   * sucursal, los de esa y los de todo el bar. Falta = la base de antes: el único `accrual`, de todo el bar.
+   */
+  accruals?: PayrollAccrual[]
 }
 
 const centsField = z.coerce.number().int()
@@ -169,18 +180,33 @@ const rawEmployeeSchema = z.object({
   pending_cash: z.array(rawPendingCashSchema).nullish(),
 })
 
+const rawAccrualSchema = z.object({
+  document_id: z.string(),
+  date: z.string(),
+  amount_cents: centsField,
+  branch_id: z.string().nullish(),
+})
+
 const rawReportSchema = z.object({
   employees: z.array(rawEmployeeSchema),
-  accrual: z
-    .object({ document_id: z.string(), date: z.string(), amount_cents: centsField })
-    .nullish(),
+  accrual: rawAccrualSchema.nullish(),
+  accruals: z.array(rawAccrualSchema).nullish(),
 })
+
+function toAccrual(raw: z.infer<typeof rawAccrualSchema>): PayrollAccrual {
+  return {
+    documentId: raw.document_id,
+    date: raw.date,
+    amountCents: raw.amount_cents,
+    branchId: raw.branch_id ?? null,
+  }
+}
 
 /** Lo que devuelve `acc_report_payroll` → la planilla. `null` si no se puede leer. */
 export function parsePayrollReport(raw: unknown, month: string): PayrollReport | null {
   const parsed = rawReportSchema.safeParse(raw)
   if (!parsed.success) return null
-  const { employees, accrual } = parsed.data
+  const { employees, accrual, accruals } = parsed.data
   return {
     month,
     employees: employees.map((e) => {
@@ -236,7 +262,64 @@ export function parsePayrollReport(raw: unknown, month: string): PayrollReport |
           amountCents: accrual.amount_cents,
         }
       : null,
+    // La base de antes (sin la migración del 30/11/2026) no los trae: queda sin `accruals`.
+    ...(accruals ? { accruals: accruals.map(toAccrual) } : {}),
   }
+}
+
+// ─── Devengar, por sucursal ──────────────────────────────────────────────────
+
+/** Los devengamientos del mes, el último primero; la base de antes trae uno solo, de todo el bar. */
+function reportAccruals(report: Pick<PayrollReport, 'accrual' | 'accruals'>): PayrollAccrual[] {
+  if (report.accruals) return report.accruals
+  return report.accrual ? [{ ...report.accrual, branchId: null }] : []
+}
+
+/**
+ * ¿Se puede devengar por sucursal? La base tiene que decir de qué sucursal es cada devengamiento (`accruals`, desde
+ * la migración del 30/11/2026): con la de antes, el de una sucursal se leería como de todo el bar.
+ */
+export function canAccrueByBranch(report: Pick<PayrollReport, 'accruals'>): boolean {
+  return report.accruals !== undefined
+}
+
+/**
+ * El devengamiento que cubre a una sucursal: el suyo o, si no, uno de todo el bar (los de antes del 30/11/2026, y
+ * los de un bar de una sola sucursal, que no llevan sucursal). Para alguien sin sucursal, solo uno de todo el bar.
+ */
+export function accrualFor(
+  report: Pick<PayrollReport, 'accrual' | 'accruals'>,
+  branchId: string | null | undefined,
+): PayrollAccrual | null {
+  const all = reportAccruals(report)
+  const wide = all.find((accrual) => !accrual.branchId) ?? null
+  if (!branchId) return wide
+  return all.find((accrual) => accrual.branchId === branchId) ?? wide
+}
+
+/**
+ * El estado del mes para el cierre: cuántos cobran, si cada sucursal con sueldos ya devengó y, si no, cuántas faltan
+ * de cuántas. Alguien sin sucursal cuenta solo con un devengamiento de todo el bar.
+ */
+export function payrollMonthStatus(
+  report: Pick<PayrollReport, 'employees' | 'accrual' | 'accruals'>,
+): { employees: number; accrued: boolean; pending: { missing: number; total: number } } {
+  const salaried = report.employees.filter((e) => e.active && e.salaryCents > 0)
+  const branches = [...new Set(salaried.map((e) => e.branchId ?? null))]
+  const missing = branches.filter((id) => accrualFor(report, id) === null).length
+  return {
+    employees: salaried.length,
+    accrued: salaried.length > 0 && missing === 0,
+    pending: { missing, total: branches.length },
+  }
+}
+
+/** ¿El sueldo de esta persona ya quedó fijo? Su sucursal (o todo el bar) ya devengó el mes. */
+export function employeeAccrued(
+  report: Pick<PayrollReport, 'accrual' | 'accruals'>,
+  employee: Pick<PayrollEmployee, 'branchId'>,
+): boolean {
+  return accrualFor(report, employee.branchId) !== null
 }
 
 // ─── Las cuentas ─────────────────────────────────────────────────────────────
@@ -312,15 +395,6 @@ export function payrollTotalsByBranch(
     out.owedCents[id] = totals.owedCents
   }
   return out
-}
-
-/**
- * ¿Se puede devengar desde acá? El asiento de «Devengar» es uno por mes para todo el bar (un solo libro) y suma
- * los sueldos de la planilla que se ve: mirando una sucursal sumaría solo los de esa y dejaría el mes cerrado para
- * las demás. Con varias sucursales se devenga mirando «Todas».
- */
-export function canAccrueFrom(view: { multi: boolean; isAll: boolean }): boolean {
-  return !view.multi || view.isAll
 }
 
 // ─── Lo que salió de la caja del salón ───────────────────────────────────────
@@ -597,14 +671,49 @@ export type AccrualOffer =
 
 /** ¿Se ofrece «Devengar» para ese mes? */
 export function accrualOffer(
-  report: Pick<PayrollReport, 'month' | 'employees' | 'accrual'>,
+  report: Pick<PayrollReport, 'month' | 'employees' | 'accrual' | 'accruals'>,
   today: string,
+  /** La sucursal que devenga (su gente): sin ella, la planilla entera, como siempre. */
+  branchId: string | null = null,
 ): AccrualOffer {
-  if (report.accrual) return { kind: 'done', accrual: report.accrual }
+  // Sin sucursal, la planilla entera (un bar de una sola): el devengamiento del mes, como siempre.
+  const done = branchId ? accrualFor(report, branchId) : report.accrual
+  if (done) return { kind: 'done', accrual: done }
   if (report.month > monthOf(today)) return { kind: 'future' }
-  const { salaryCents } = payrollTotals(report.employees)
+  const people = branchId
+    ? report.employees.filter((employee) => employee.branchId === branchId)
+    : report.employees
+  const { salaryCents } = payrollTotals(people)
   if (salaryCents <= 0) return { kind: 'no_total' }
   return { kind: 'ready', totalCents: salaryCents, date: endOfMonth(report.month) }
+}
+
+/** Una sucursal que devenga: su id y su nombre (para el concepto del asiento y el aviso). */
+export type AccrualBranch = { id: string; name: string }
+
+export type BranchAccrual = { branchId: string; name: string; offer: AccrualOffer }
+
+/**
+ * Mirando «Todas» (con varias sucursales): cómo está el devengamiento de cada una, con lo que suma su gente. Cada
+ * sucursal devenga lo suyo (pedido de Nacho, 30/11/2026: «uno por sucursal»). Solo las que tienen gente en la
+ * planilla, o su propio asiento ese mes (aunque su gente se haya ido).
+ */
+export function branchAccruals(
+  report: Pick<PayrollReport, 'month' | 'employees' | 'accrual' | 'accruals'>,
+  today: string,
+  branches: readonly AccrualBranch[],
+): BranchAccrual[] {
+  return branches
+    .map((branch) => ({
+      branchId: branch.id,
+      name: branch.name,
+      offer: accrualOffer(report, today, branch.id),
+    }))
+    .filter(
+      (item) =>
+        report.employees.some((employee) => employee.branchId === item.branchId) ||
+        (item.offer.kind === 'done' && item.offer.accrual.branchId === item.branchId),
+    )
 }
 
 // ─── Lo que se guarda ────────────────────────────────────────────────────────
@@ -702,16 +811,26 @@ export function payrollBranchId(
   return treasury?.branchId || employee.branchId || null
 }
 
-/** El asiento de «Devengar»: D Sueldos y jornales / H Sueldos a pagar [Personal], a fin de mes. */
+/**
+ * El asiento de «Devengar»: D Sueldos y jornales / H Sueldos a pagar [Personal], a fin de mes. Con varias
+ * sucursales, uno por sucursal: el comprobante lleva su sucursal (`branchId`) y su nombre en el concepto.
+ */
 export function payrollAccrualValues(
-  input: { month: string; totalCents: number; personalPartyId: string },
+  input: {
+    month: string
+    totalCents: number
+    personalPartyId: string
+    branch?: AccrualBranch | null
+  },
   ctx: Pick<PostingContext, 'sys'>,
 ): PayrollAccrualFormValues {
   const date = endOfMonth(input.month)
+  const branch = input.branch ?? null
   return {
+    ...(branch ? { branchId: branch.id } : {}),
     entryKind: 'payroll',
     date,
-    description: `Sueldos de ${formatMonthYear(date)}`,
+    description: `Sueldos de ${formatMonthYear(date)}${branch ? ` · ${branch.name}` : ''}`,
     lines: [
       {
         accountId: ctx.sys.salaries.id,

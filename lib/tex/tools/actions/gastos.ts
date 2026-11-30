@@ -28,7 +28,9 @@ import {
 import { treasuryFitsBranch } from '@/lib/accounting/branch'
 import { loadOpenItems, tryLoadPostingContext } from '@/lib/accounting/context'
 import {
+  accrualFor,
   accrualOffer,
+  canAccrueByBranch,
   employeeBalanceCents,
   employeeSalarySchema,
   employeeSchema,
@@ -865,13 +867,6 @@ export const gastosActionTools = [
           )
         }
       }
-      // Devengado el mes, sus sueldos quedan fijos: para cambiarlos hay que anular el asiento.
-      if (input.sueldo !== undefined && report.accrual) {
-        return fail(
-          `Los sueldos de ${monthWord(month)} ya están devengados: para cambiarlos hay que anular el asiento. Id del comprobante: ${report.accrual.documentId}.`,
-        )
-      }
-
       const change: EmployeeChange = {
         name: input.nombre,
         frequency: input.frecuencia ? EMPLOYEE_FREQUENCIES[input.frecuencia] : undefined,
@@ -890,6 +885,13 @@ export const gastosActionTools = [
       } else if (said.id && said.id !== (employee.branchId ?? null)) {
         change.branchId = said.id
         movedTo = said.id
+      }
+      // Devengada su sucursal (o todo el bar) ese mes, su sueldo queda fijo: para cambiarlo hay que anular el asiento.
+      const accrued = accrualFor(report, branchId)
+      if (input.sueldo !== undefined && accrued) {
+        return fail(
+          `Los sueldos de ${monthWord(month)} ya están devengados: para cambiarlos hay que anular el asiento. Id del comprobante: ${accrued.documentId}.`,
+        )
       }
       const values = employeeValues(employee, change)
       const salary =
@@ -1066,6 +1068,9 @@ export const gastosActionTools = [
       'Prepara devengar los sueldos de un mes: el asiento de Sueldos y jornales contra Sueldos a pagar, que deja fijos los sueldos de ese mes. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       mes: monthField('Qué mes, yyyy-MM. Si no lo dijo, el actual.').optional(),
+      sucursal: sucursalField.describe(
+        'De qué sucursal (cada una devenga lo suyo): solo si mira «Todas» o dijo otra.',
+      ),
     }),
     need: 'write',
     mood: 'working',
@@ -1073,14 +1078,30 @@ export const gastosActionTools = [
     done: () => 'Preparé el devengamiento',
     run: async (input, ctx) => {
       const month = input.mes ?? monthOf(ctx.today)
-      const mes = monthWord(month)
+      // Con varias sucursales, uno por sucursal: la que dijo, la que se mira o, mirando «Todas», la pregunta.
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return fail(said.message)
+      let branch: { id: string; name: string } | null = null
+      if (isMultiBranch(ctx.branch)) {
+        const pick = branchToWrite(ctx.branch, { said: said.id })
+        if (!pick.ok) return fail(pick.message)
+        if (pick.branchId)
+          branch = { id: pick.branchId, name: branchName(ctx.branch, pick.branchId) }
+      }
+      const mes = `${monthWord(month)}${branch ? ` en ${branch.name}` : ''}`
       const [report, loaded] = await Promise.all([
-        getPayrollReport(ctx.tenantId, month),
+        getPayrollReport(ctx.tenantId, month, branch?.id ?? null),
         tryLoadPostingContext(ctx.tenantId),
       ])
       if (!loaded.ok) return fail(failureText(loaded.state))
+      // Con la base de antes, el de una sucursal se leería como de todo el bar: no se arma.
+      if (branch && !canAccrueByBranch(report)) {
+        return fail(
+          'Devengar por sucursal todavía no está disponible: probá de nuevo en unos minutos.',
+        )
+      }
       const posting = loaded.ctx
-      const offer = accrualOffer(report, ctx.today)
+      const offer = accrualOffer(report, ctx.today, branch?.id ?? null)
       if (offer.kind === 'done') return fail(`Los sueldos de ${mes} ya están devengados.`)
       if (offer.kind === 'future') return fail(`${mes} todavía no empezó: no se puede devengar.`)
       if (offer.kind === 'no_total') {
@@ -1091,20 +1112,21 @@ export const gastosActionTools = [
         return fail('Falta el partícipe «Personal» de los sueldos: se revisa en Ajustes.')
       }
       const values = payrollAccrualValues(
-        { month, totalCents: offer.totalCents, personalPartyId: partyId },
+        { month, totalCents: offer.totalCents, personalPartyId: partyId, branch },
         posting,
       )
+      const rows = [
+        {
+          label: 'Empleados',
+          value: String(report.employees.filter((e) => e.salaryCents > 0).length),
+        },
+        { label: 'Fecha del asiento', value: dayText(endOfMonth(month)) ?? month },
+      ]
       const prepared = await prepareDocument(ctx, 'manual_entry', values, {
         kind: 'devengar_sueldos',
         title: `Devengar ${mes}`,
         subtitle: 'Sueldos y jornales contra Sueldos a pagar',
-        rows: [
-          {
-            label: 'Empleados',
-            value: String(report.employees.filter((e) => e.salaryCents > 0).length),
-          },
-          { label: 'Fecha del asiento', value: dayText(endOfMonth(month)) ?? month },
-        ],
+        rows: withBranchRow(rows, ctx.branch, branch?.id ?? null),
         total: { label: 'Total', value: money(offer.totalCents) },
         confirmLabel: `Devengar ${mes}`,
       })

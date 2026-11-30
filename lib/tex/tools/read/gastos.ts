@@ -15,7 +15,10 @@ import {
   sheetTotals,
 } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_lib/planilla-words'
 import {
+  type AccrualBranch,
+  type AccrualOffer,
   accrualOffer,
+  branchAccruals,
   employeeBalanceCents,
   PAY_FREQUENCY_LABELS,
   type PayrollEmployee,
@@ -175,13 +178,41 @@ export function employeeRow(
   })
 }
 
+/**
+ * De qué se dice si está devengado: la planilla entera (una sola sucursal), la sucursal que se mira, o «Todas» con
+ * varias (cada sucursal devenga lo suyo desde el 30/11/2026: el estado de cada una).
+ */
+export type PayrollAccrualView =
+  | { kind: 'whole' }
+  | { kind: 'branch'; branchId: string }
+  | { kind: 'all'; branches: readonly AccrualBranch[] }
+
+function accrualData(offer: AccrualOffer) {
+  return offer.kind === 'done'
+    ? { comprobante_id: offer.accrual.documentId, total: money(offer.accrual.amountCents) }
+    : false
+}
+
 export function payrollData(
   report: PayrollReport,
   today: string,
   tag: (branchId: string | null | undefined) => string | null = () => null,
+  view: PayrollAccrualView = { kind: 'whole' },
 ) {
   const totals = payrollTotals(report.employees)
-  const offer = accrualOffer(report, today)
+  const accrual =
+    view.kind === 'all'
+      ? {
+          devengado_por_sucursal: branchAccruals(report, today, view.branches).map((item) => ({
+            sucursal: item.name,
+            devengado: accrualData(item.offer),
+          })),
+        }
+      : {
+          devengado: accrualData(
+            accrualOffer(report, today, view.kind === 'branch' ? view.branchId : null),
+          ),
+        }
   const { filas, hay_mas } = capped(
     report.employees.map((employee) => employeeRow(employee, tag)),
     LIST_MAX,
@@ -192,10 +223,7 @@ export function payrollData(
     adelantos: money(totals.advancesCents),
     pagado: money(totals.paidCents),
     le_debes_a_fin_de_mes: money(totals.owedCents),
-    devengado:
-      offer.kind === 'done'
-        ? { comprobante_id: offer.accrual.documentId, total: money(offer.accrual.amountCents) }
-        : false,
+    ...accrual,
     cuantos: totals.count,
     filas,
     hay_mas,
@@ -271,7 +299,7 @@ export const gastosReadTools = [
   defineTool({
     name: 'ver_sueldos',
     description:
-      'La planilla de sueldos de un mes, la de la sucursal que se mira (en «Todas», la de todas): cada empleado con su id, sueldo, adelantos, pagado y saldo, y si el mes ya se devengó.',
+      'La planilla de sueldos de un mes, la de la sucursal que se mira (en «Todas», la de todas): cada empleado con su id, sueldo, adelantos, pagado y saldo, y si se devengó (en «Todas», cada sucursal).',
     input: z.object({
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),
@@ -284,10 +312,19 @@ export const gastosReadTools = [
       // La planilla de la sucursal que se mira; en «Todas», la de todas con la sucursal de cada uno.
       const branchId = branchReadId(ctx.branch)
       const report = await getPayrollReport(ctx.tenantId, month.month, branchId)
+      // Cada sucursal devenga lo suyo: la que se mira, o en «Todas» el estado de cada una.
+      const view: PayrollAccrualView = !isMultiBranch(ctx.branch)
+        ? { kind: 'whole' }
+        : branchId
+          ? { kind: 'branch', branchId }
+          : {
+              kind: 'all',
+              branches: ctx.branch.branches.map((branch) => ({ id: branch.id, name: branch.name })),
+            }
       return {
         kind: 'data',
         data: withViewedBranch(
-          payrollData(report, ctx.today, rowBranchTag(ctx.branch, branchId === null)),
+          payrollData(report, ctx.today, rowBranchTag(ctx.branch, branchId === null), view),
           ctx.branch,
         ),
       }
