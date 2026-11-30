@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
+import { BranchTag } from '@/components/branches/branch-tag'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -247,13 +248,14 @@ export function WeekEvents({
   today,
   deadlines,
   arriveDaysBefore,
-  openCountDate,
+  openCountDates,
 }: {
   slug: string
   today: string
   deadlines: EventDeadline[]
   arriveDaysBefore: number
-  openCountDate: string | null
+  /** El día del conteo abierto de cada sucursal (por id; `''` = sin sucursal). */
+  openCountDates: Readonly<Record<string, string>>
 }) {
   const [editing, setEditing] = useState<PlannedEvent | null>(null)
   if (!deadlines.length) {
@@ -328,6 +330,8 @@ export function WeekEvents({
                   <p className="mt-0.5 font-semibold leading-snug">
                     {p.event.name}
                     {p.recipe && p.variants.length > 1 ? ` · ${p.recipe.variant}` : ''}
+                    {/* Mirando «Todas»: de qué sucursal es la fecha (y para cuál se pide). */}
+                    <BranchTag branchId={p.event.branchId} className="ml-2" />
                   </p>
                   {p.status === 'sums' ? (
                     <p className="mt-0.5 text-sm text-muted-foreground">
@@ -361,7 +365,7 @@ export function WeekEvents({
               {e.suppliers.length ? (
                 <ul className="mt-3 divide-y divide-border/70 border-t border-border/70">
                   {e.suppliers.map((row) => {
-                    const t = rowText(row, today, openCountDate)
+                    const t = rowText(row, today, openCountDates[p.event.branchId ?? ''] ?? null)
                     return (
                       <li
                         key={row.supplier?.id ?? 'sin-proveedor'}

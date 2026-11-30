@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NO_BRANCHES } from './tex-branch-kit'
+import { ALTA, CERRO, NO_BRANCHES, viewing, viewingAll } from './tex-branch-kit'
 
 vi.mock('@/lib/supabase/server', async () => {
   const { fake, fakeClient } = await import('./tex-mensajeria-kit')
@@ -23,6 +23,22 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/audit', () => ({ logAudit: vi.fn(async () => undefined) }))
+// Lo que se mira (`createDraft` arma el pedido en esa sucursal). Por defecto, un bar sin sucursales a la vista.
+const branchScope = vi.hoisted(() => ({
+  value: {
+    branches: [] as Array<{ id: string; name: string }>,
+    current: null as { id: string; name: string } | null,
+    isAll: true,
+    ids: [] as string[],
+    unrestricted: true,
+    multi: false,
+    canAll: false,
+    needsChoice: false,
+    device: null,
+    source: 'none',
+  },
+}))
+vi.mock('@/lib/branches/scope', () => ({ getBranchScope: vi.fn(async () => branchScope.value) }))
 
 const access = vi.hoisted(() => ({ role: 'owner' as string }))
 
@@ -1106,5 +1122,112 @@ describe('el tique que abre WhatsApp', () => {
       decisions: [],
       tapToSend: true,
     })
+  })
+})
+
+// ─── Con dos sucursales (Compras por sucursal, 30/11/2026) ───────────────────
+
+describe('con dos sucursales', () => {
+  /** Lo que mira el panel: las dos sucursales, una elegida o «Todas». */
+  function withBranches(current: typeof ALTA | null) {
+    branchScope.value = {
+      ...branchScope.value,
+      branches: [ALTA, CERRO],
+      current,
+      isAll: current === null,
+      ids: current ? [current.id] : [ALTA.id, CERRO.id],
+      multi: true,
+      canAll: true,
+    }
+    for (const row of db().rows('pur_orders')) row.branch_id = ALTA.id
+    db().rows('branches').push(
+      {
+        id: ALTA.id,
+        tenant_id: TENANT,
+        name: 'Alta Córdoba',
+        address: 'Av. Japón 2000',
+        active: true,
+        position: 0,
+      },
+      {
+        id: CERRO.id,
+        tenant_id: TENANT,
+        name: 'Cerro',
+        address: null,
+        active: true,
+        position: 1,
+      },
+    )
+  }
+
+  afterEach(() => {
+    branchScope.value = {
+      ...branchScope.value,
+      branches: [],
+      current: null,
+      isAll: true,
+      ids: [],
+      multi: false,
+      canAll: false,
+    }
+  })
+
+  it('mirando «Todas», un pedido nuevo pregunta para qué sucursal', async () => {
+    withBranches(null)
+    const result = await run(
+      'preparar_pedido',
+      { proveedor: 'dulcar', productos: [{ producto: 'crema', cantidad: 1 }] },
+      { ...CTX, branch: viewingAll() },
+    )
+    expect(result).toMatchObject({ kind: 'error' })
+    expect(result.kind === 'error' ? result.message : '').toContain('Alta Córdoba o Cerro')
+  })
+
+  it('con la sucursal dicha, lo arma ahí y el tique la nombra', async () => {
+    withBranches(null)
+    const ctx = { ...CTX, branch: viewingAll() }
+    const ticket = await prepared(
+      'preparar_pedido',
+      { proveedor: 'dulcar', productos: [{ producto: 'crema', cantidad: 1 }], sucursal: 'cerro' },
+      ctx,
+    )
+    expect(ticket.executor).toBe('pedidos.nuevo')
+    expect(ticket.ticket.subtitle).toContain('Dulcar · Cerro ·')
+    expect(await execute(ticket, ctx)).toMatchObject({ ok: true })
+    const created = db()
+      .rows('pur_orders')
+      .find((row) => row.supplier_id === S.dulcar && row.status === 'draft')
+    expect(created?.branch_id).toBe(CERRO.id)
+  })
+
+  it('si el proveedor tiene un borrador en cada sucursal, pregunta cuál (y con la sucursal, toma ese)', async () => {
+    withBranches(null)
+    const ctx = { ...CTX, branch: viewingAll() }
+    db()
+      .rows('pur_orders')
+      .push(order(id(90), { supplier_id: S.waggon, branch_id: CERRO.id }))
+    const asked = await run('preparar_envio_pedido', { proveedor: 'waggon' }, ctx)
+    expect(asked.kind === 'error' ? asked.message : '').toContain('en Alta Córdoba y en Cerro')
+    // El de Alta Córdoba tiene la Sprite «a definir»: se completa en el mismo paso.
+    const own = await run(
+      'preparar_envio_pedido',
+      { proveedor: 'waggon', sucursal: 'Alta', productos: [{ producto: 'sprite', cantidad: 1 }] },
+      ctx,
+    )
+    expect(own.kind === 'error' ? own.message : own.kind).toBe('prepared')
+  })
+
+  it('el WhatsApp dice a qué sucursal va, y es el mismo que queda guardado', async () => {
+    withBranches(ALTA)
+    const ctx = { ...CTX, branch: viewing(ALTA) }
+    const ticket = await prepared(
+      'preparar_envio_pedido',
+      { proveedor: 'verdulería', productos: [{ producto: 'limón', cantidad: 3 }] },
+      ctx,
+    )
+    const message = (ticket.payload as { message: string }).message
+    expect(message).toContain('(entrega en Alta Córdoba, Av. Japón 2000)')
+    expect(await execute(ticket, ctx)).toMatchObject({ ok: true })
+    expect(orderIn(O.verdu)).toMatchObject({ status: 'sent', message })
   })
 })

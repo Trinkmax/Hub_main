@@ -23,11 +23,18 @@ import {
   saveDraft,
   skipOrder,
 } from '@/lib/purchasing/order-actions'
-import { type Catalog, getCatalog, getOrder, getOrders } from '@/lib/purchasing/queries'
+import {
+  type Catalog,
+  getCatalog,
+  getDeliveryPlaces,
+  getOrder,
+  getOrders,
+} from '@/lib/purchasing/queries'
 import { supplierSchema } from '@/lib/purchasing/schemas'
 import { expectedPacks, type PurOrder, type PurSupplier } from '@/lib/purchasing/types'
 import { packsText } from '@/lib/purchasing/units'
 import { claimMessage, whatsappLink } from '@/lib/purchasing/whatsapp'
+import { branchName, branchToWrite, isMultiBranch, saidBranch, sucursalField } from '../../branch'
 import type { TexTicketRow, TexTicketWarning } from '../../protocol'
 import { texScreenHref } from '../../screens'
 import { simpleExecutor } from '../../simple-action'
@@ -105,6 +112,13 @@ const orderRef = {
     .max(80)
     .optional()
     .describe('O el proveedor (nombre o id), si tiene uno solo así.'),
+  // Cada sucursal tiene sus pedidos: con el proveedor, el de la sucursal que se mira o el de esta.
+  sucursal: sucursalField,
+}
+
+/** « · Cerro»: de qué sucursal es un pedido, en el tique (con una sola sucursal, nada). */
+function branchBit(ctx: TexToolContext, branchId: string | null | undefined): string {
+  return isMultiBranch(ctx.branch) && branchId ? ` · ${branchName(ctx.branch, branchId)}` : ''
 }
 
 const productsField = z
@@ -137,10 +151,38 @@ const noteField = z
 type Located = { order: PurOrder; supplier: PurSupplier | null }
 
 /** El pedido en el estado que hace falta, por su id o por su proveedor. */
+/**
+ * Los pedidos de un proveedor en un estado, en la sucursal que dijo o en las que se miran. Si hay uno en cada
+ * sucursal (mirando «Todas»), se pregunta cuál: nunca se elige a ojo.
+ */
+async function supplierOrders(
+  ctx: TexToolContext,
+  supplier: PurSupplier,
+  status: PurOrder['status'],
+  what: string,
+  sucursal: string | undefined,
+): Promise<Found<PurOrder[]>> {
+  const said = saidBranch(ctx.branch, sucursal)
+  if (!said.ok) return said
+  const filter = said.id ? { ids: [said.id] } : ctx.branch.filter
+  const orders = (await getOrders(ctx.tenantId, [status], filter)).filter(
+    (o) => o.supplierId === supplier.id,
+  )
+  const places = [...new Set(orders.map((o) => o.branchId))]
+  if (places.length > 1) {
+    const names = places.map((id) => branchName(ctx.branch, id))
+    return {
+      ok: false,
+      message: `${supplier.name} tiene un pedido ${what} en ${names.join(' y en ')}: preguntale de qué sucursal y pasala en sucursal (o el id, de ver_pedidos).`,
+    }
+  }
+  return { ok: true, value: orders }
+}
+
 async function locate(
   ctx: TexToolContext,
   catalog: Catalog,
-  ref: { pedido?: string; proveedor?: string },
+  ref: { pedido?: string; proveedor?: string; sucursal?: string },
   status: PurOrder['status'],
   what: string,
 ): Promise<Found<Located>> {
@@ -164,9 +206,9 @@ async function locate(
   }
   const picked = pickSupplier(catalog.suppliers, ref.proveedor)
   if (!picked.ok) return picked
-  const orders = (await getOrders(ctx.tenantId, [status])).filter(
-    (o) => o.supplierId === picked.value.id,
-  )
+  const found = await supplierOrders(ctx, picked.value, status, what, ref.sucursal)
+  if (!found.ok) return found
+  const orders = found.value
   const [only] = orders
   if (!only) return { ok: false, message: `${picked.value.name} no tiene un pedido ${what}.` }
   if (orders.length > 1) {
@@ -185,7 +227,7 @@ async function locate(
 async function locateDraft(
   ctx: TexToolContext,
   catalog: Catalog,
-  ref: { pedido?: string; proveedor?: string },
+  ref: { pedido?: string; proveedor?: string; sucursal?: string },
 ): Promise<
   Found<{ order: PurOrder | null; supplier: PurSupplier | null; chosen: PurSupplier | null }>
 > {
@@ -211,9 +253,9 @@ async function locateDraft(
   }
   const picked = pickSupplier(active, ref.proveedor)
   if (!picked.ok) return picked
-  const drafts = (await getOrders(ctx.tenantId, ['draft'])).filter(
-    (o) => o.supplierId === picked.value.id,
-  )
+  const found = await supplierOrders(ctx, picked.value, 'draft', 'para revisar', ref.sucursal)
+  if (!found.ok) return found
+  const drafts = found.value
   if (drafts.length > 1) {
     // No debería pasar (el conteo suma al que hay), pero si pasa, se pregunta: nunca se elige a ojo.
     return {
@@ -243,6 +285,8 @@ const draftPayload = z.object({
 })
 
 const newDraftPayload = z.object({
+  /** La sucursal del pedido (`null`: la decide la base, en un bar sin sucursales a la vista). */
+  branchId: z.uuid().nullable(),
   supplierId: z.uuid(),
   supplierName: z.string(),
   lines: z.array(z.object({ itemId: z.uuid(), packs: z.number().positive() })),
@@ -311,13 +355,17 @@ export const pedidosActionTools = [
         ),
       productos: productsField.default([]),
       nota: noteField,
+      sucursal: sucursalField,
     }),
     need: PEDIDOS_NEED,
     mood: 'working',
     doing: () => 'Armando el pedido',
     done: () => 'Armé el pedido',
     run: async (input, ctx) => {
-      const catalog = await getCatalog(ctx.tenantId)
+      const [catalog, places] = await Promise.all([
+        getCatalog(ctx.tenantId),
+        getDeliveryPlaces(ctx.tenantId),
+      ])
       const where = await locateDraft(ctx, catalog, input)
       if (!where.ok) return fail(where.message)
       const { order, supplier, chosen } = where.value
@@ -339,8 +387,14 @@ export const pedidosActionTools = [
         // Sin pedido para revisar: uno nuevo, con lo que dijo.
         if (!supplier) return fail('Decime a qué proveedor se le pide.')
         if (!added.length) return fail('Para un pedido nuevo decime qué productos y cuánto.')
+        // Un pedido nuevo es de una sucursal: la que dijo o la que se mira; mirando «Todas», la pregunta.
+        const said = saidBranch(ctx.branch, input.sucursal)
+        if (!said.ok) return fail(said.message)
+        const pick = branchToWrite(ctx.branch, { said: said.id })
+        if (!pick.ok) return fail(pick.message)
         const expected = nextDeliveryDate(ctx.today, supplier.deliveryWeekdays, supplier.leadDays)
         const payload = newDraftPayload.parse({
+          branchId: pick.branchId,
           supplierId: supplier.id,
           supplierName: supplier.name,
           lines: added.map((a) => ({ itemId: a.item.id, packs: a.packs })),
@@ -354,7 +408,7 @@ export const pedidosActionTools = [
             ticket: {
               kind: 'pedido_nuevo',
               title: 'Pedido nuevo',
-              subtitle: `${supplier.name} · ${deliveryText(expected, ctx.today)}`,
+              subtitle: `${supplier.name}${branchBit(ctx, pick.branchId)} · ${deliveryText(expected, ctx.today)}`,
               rows: [
                 ...added.map((a) => ({
                   label: a.item.name,
@@ -390,6 +444,7 @@ export const pedidosActionTools = [
         supplier: target,
         edit: { packs, added, note },
         senderName: senderOf(catalog, ctx),
+        deliverTo: places[order.branchId] ?? null,
         today: ctx.today,
       })
       const payload = draftPayload.parse({
@@ -409,7 +464,7 @@ export const pedidosActionTools = [
           ticket: {
             kind: 'pedido',
             title: 'Pedido',
-            subtitle: `${target?.name ?? 'Sin proveedor'} · ${deliveryText(outcome.expectedDate, ctx.today)}`,
+            subtitle: `${target?.name ?? 'Sin proveedor'}${branchBit(ctx, order.branchId)} · ${deliveryText(outcome.expectedDate, ctx.today)}`,
             rows,
             total: { label: 'Productos', value: String(outcome.toOrder.length) },
             entry: [],
@@ -447,7 +502,10 @@ export const pedidosActionTools = [
     doing: () => 'Armando el WhatsApp',
     done: () => 'Armé el WhatsApp',
     run: async (input, ctx) => {
-      const catalog = await getCatalog(ctx.tenantId)
+      const [catalog, places] = await Promise.all([
+        getCatalog(ctx.tenantId),
+        getDeliveryPlaces(ctx.tenantId),
+      ])
       const where = await locateDraft(ctx, catalog, input)
       if (!where.ok) return fail(where.message)
       const { order, supplier, chosen } = where.value
@@ -475,6 +533,7 @@ export const pedidosActionTools = [
         supplier: to,
         edit: { packs, added, note },
         senderName: senderOf(catalog, ctx),
+        deliverTo: places[order.branchId] ?? null,
         today: ctx.today,
       })
       if (outcome.undefinedNames.length) {
@@ -525,7 +584,7 @@ export const pedidosActionTools = [
           ticket: {
             kind: 'pedido_envio',
             title: 'Pedido por WhatsApp',
-            subtitle: `${to.name} · ${outcome.expectedDate ? `para el ${longDayLabel(outcome.expectedDate)}` : 'sin día de entrega'}`,
+            subtitle: `${to.name}${branchBit(ctx, order.branchId)} · ${outcome.expectedDate ? `para el ${longDayLabel(outcome.expectedDate)}` : 'sin día de entrega'}`,
             rows: [...rows, ...(note ? [{ label: 'Nota', value: note }] : [])],
             total: { label: 'Productos', value: String(outcome.toOrder.length) },
             entry: [],
@@ -651,7 +710,7 @@ export const pedidosActionTools = [
           ticket: {
             kind: 'pedido_confirmado',
             title: asIs ? 'Pedido confirmado' : 'Confirmado con cambios',
-            subtitle: name,
+            subtitle: `${name}${branchBit(ctx, order.branchId)}`,
             rows,
             total: null,
             entry: [],
@@ -682,7 +741,10 @@ export const pedidosActionTools = [
     doing: () => 'Armando el reclamo',
     done: () => 'Armé el reclamo',
     run: async (input, ctx) => {
-      const catalog = await getCatalog(ctx.tenantId)
+      const [catalog, places] = await Promise.all([
+        getCatalog(ctx.tenantId),
+        getDeliveryPlaces(ctx.tenantId),
+      ])
       const where = await locate(ctx, catalog, input, 'with_differences', 'con diferencias')
       if (!where.ok) return fail(where.message)
       const { order, supplier } = where.value
@@ -695,6 +757,7 @@ export const pedidosActionTools = [
         senderName: senderOf(catalog, ctx),
         contactName: supplier?.contactName ?? null,
         receivedDate: receivedDay,
+        deliverTo: places[order.branchId] ?? null,
         lines: diffs.map((l) => ({
           name: l.name,
           packs: expectedPacks(l),
@@ -714,7 +777,7 @@ export const pedidosActionTools = [
           ticket: {
             kind: 'pedido_reclamo',
             title: 'Reclamo por WhatsApp',
-            subtitle: `${name}${receivedDay ? ` · llegó el ${formatDayMonth(receivedDay)}` : ''}`,
+            subtitle: `${name}${branchBit(ctx, order.branchId)}${receivedDay ? ` · llegó el ${formatDayMonth(receivedDay)}` : ''}`,
             rows: diffs.map((l) => {
               const got = l.receivedPacks ?? 0
               return {
@@ -845,7 +908,7 @@ export const pedidosActionTools = [
           payload,
           ticket: {
             kind: 'pedido_estado',
-            subtitle: name,
+            subtitle: `${name}${branchBit(ctx, order.branchId)}`,
             total: null,
             entry: [],
             ...ticket,
@@ -991,9 +1054,10 @@ async function sameMessage(
   payload: z.output<typeof sendPayload>,
   ctx: TexToolContext,
 ): Promise<string | null> {
-  const [catalog, order] = await Promise.all([
+  const [catalog, order, places] = await Promise.all([
     getCatalog(ctx.tenantId),
     getOrder(ctx.tenantId, payload.orderId),
+    getDeliveryPlaces(ctx.tenantId),
   ])
   if (!order || order.status !== 'draft') {
     return 'No lo marqué como enviado: ese pedido ya no está para revisar (lo movió otra persona). Revisalo en Compras.'
@@ -1016,6 +1080,7 @@ async function sameMessage(
       note: payload.supplierNote,
     },
     senderName: senderOf(catalog, ctx),
+    deliverTo: places[order.branchId] ?? null,
     // La misma cuenta que va a hacer `approveOrder`, con el día de ahora.
     today: todayInCordoba(),
   })

@@ -81,6 +81,8 @@ export const eventOrderSchema = z.object({ slug, scheduledEventId: id, supplierI
 
 export const newDraftSchema = z.object({
   slug,
+  /** Para qué sucursal. Sin ella, la que se mira; en «Todas», hay que decirla. */
+  branchId: id.nullish(),
   supplierId: id,
   lines: z
     .array(z.object({ itemId: id, packs: qty.positive('Poné una cantidad') }))

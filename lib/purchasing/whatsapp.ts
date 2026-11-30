@@ -21,12 +21,35 @@ function greeting(contactName: string | null | undefined, senderName: string): s
   return `¡Hola${who}! Te escribo de ${senderName}.`
 }
 
+/** « (entrega en Cerro)»: dónde va el pedido, si el bar tiene más de una sucursal. */
+function placeText(deliverTo: string | null | undefined): string {
+  return deliverTo?.trim() ? ` (entrega en ${deliverTo.trim()})` : ''
+}
+
+/**
+ * Cómo se nombra el lugar de entrega de una sucursal en los mensajes: su nombre y, si la tiene, la dirección.
+ * Solo con dos o más sucursales (con una sola, el proveedor ya sabe a dónde va).
+ */
+export function deliveryPlaces(
+  branches: ReadonlyArray<{ id: string; name: string; address: string | null }>,
+): Record<string, string> {
+  if (branches.length < 2) return {}
+  const out: Record<string, string> = {}
+  for (const branch of branches) {
+    const address = branch.address?.trim()
+    out[branch.id] = address ? `${branch.name.trim()}, ${address}` : branch.name.trim()
+  }
+  return out
+}
+
 export function orderMessage(input: {
   senderName: string
   contactName: string | null
   expectedDate: string | null
   lines: readonly MessageLine[]
   note: string | null
+  /** A qué sucursal va (de `deliveryPlaces`); vacío con una sola sucursal. */
+  deliverTo?: string | null
 }): string {
   const items = input.lines.filter((l) => l.packs > 0).map((l) => `• ${l.name}: ${packsText(l)}`)
   const when = input.expectedDate ? ` para el ${longDayLabel(input.expectedDate)}` : ''
@@ -34,7 +57,7 @@ export function orderMessage(input: {
   const ask = input.expectedDate
     ? '¿Me confirmás que llega ese día? ¡Gracias!'
     : '¿Me confirmás disponibilidad y día de entrega? ¡Gracias!'
-  return `${greeting(input.contactName, input.senderName)} Te paso el pedido${when}:\n\n${items.join('\n')}${note}\n\n${ask}`
+  return `${greeting(input.contactName, input.senderName)} Te paso el pedido${when}${placeText(input.deliverTo)}:\n\n${items.join('\n')}${note}\n\n${ask}`
 }
 
 export type ClaimLine = MessageLine & { receivedPacks: number }
@@ -44,6 +67,8 @@ export function claimMessage(input: {
   contactName: string | null
   receivedDate: string | null
   lines: readonly ClaimLine[]
+  /** A qué sucursal había ido (de `deliveryPlaces`); vacío con una sola sucursal. */
+  deliverTo?: string | null
 }): string {
   const items = input.lines.map((l) => {
     const asked = packsText(l)
@@ -52,7 +77,7 @@ export function claimMessage(input: {
     return `• ${l.name}: pedimos ${asked} y ${got}`
   })
   const when = input.receivedDate ? ` que llegó el ${longDayLabel(input.receivedDate)}` : ''
-  return `${greeting(input.contactName, input.senderName)} En el pedido${when} hubo diferencias:\n\n${items.join('\n')}\n\n¿Cómo lo resolvemos? ¡Gracias!`
+  return `${greeting(input.contactName, input.senderName)} En el pedido${when}${placeText(input.deliverTo)} hubo diferencias:\n\n${items.join('\n')}\n\n¿Cómo lo resolvemos? ¡Gracias!`
 }
 
 /** El link que abre el chat con el mensaje escrito. Sin número, `null` (se copia el mensaje). */

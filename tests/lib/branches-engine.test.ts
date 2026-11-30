@@ -428,7 +428,7 @@ describe('qué pantallas se miran por sucursal', () => {
       '/hub/administracion/configurar',
       '/hub/administracion/importar/mercado-pago',
       '/hub/administracion/cajasx',
-      '/hub/compras',
+      '/hub/compras/insumos',
     ]) {
       expect(branchScopeForPath(path, 'hub'), path).toBe('bar')
     }

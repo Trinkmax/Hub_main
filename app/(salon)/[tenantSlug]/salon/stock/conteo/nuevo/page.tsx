@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { NewCountForm } from '@/components/purchasing/kitchen/new-count-form'
 import { todayInCordoba } from '@/lib/dates'
-import { requirePurchasingPage, viewerFirstName } from '@/lib/purchasing/access'
+import { kitchenBranch, requirePurchasingPage, viewerFirstName } from '@/lib/purchasing/access'
 import { getCatalog, getOpenCount } from '@/lib/purchasing/queries'
 import { PURCHASING_KITCHEN_ROLES } from '@/lib/tenant/roles'
 
@@ -15,12 +15,13 @@ export default async function NewCountPage({
 }) {
   const { tenantSlug } = await params
   const { tenant } = await requirePurchasingPage(tenantSlug, PURCHASING_KITCHEN_ROLES)
+  const { branch } = await kitchenBranch(tenantSlug)
   const [open, catalog, firstName] = await Promise.all([
-    getOpenCount(tenant.id),
+    getOpenCount(tenant.id, branch.id),
     getCatalog(tenant.id),
     viewerFirstName(),
   ])
-  // Hay uno solo abierto por bar: si alguien ya empezó, se sigue ese.
+  // Hay uno solo abierto por sucursal: si alguien ya empezó, se sigue ese.
   if (open) redirect(`/${tenantSlug}/salon/stock/conteo/${open.id}`)
   const today = todayInCordoba()
   return (

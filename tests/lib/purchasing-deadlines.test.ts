@@ -90,6 +90,7 @@ const line = (itemId: string | null, over: Partial<PurRecipe['lines'][number]> =
 
 const event = (date: string, over: Partial<CalendarEvent> = {}): CalendarEvent => ({
   id: `e-${date}`,
+  branchId: 'b-principal',
   date,
   startsAt: '21:00',
   name: 'Ramen',
@@ -124,6 +125,7 @@ const orderLine = (over: Partial<PurOrderLine> = {}): PurOrderLine => ({
 
 const order = (over: Partial<PurOrder> = {}): PurOrder => ({
   id: 'o1',
+  branchId: 'b-principal',
   countId: 'c1',
   supplierId: 's-barracuda',
   status: 'sent',

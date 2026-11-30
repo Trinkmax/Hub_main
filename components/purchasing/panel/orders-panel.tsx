@@ -1,5 +1,6 @@
 import { ExternalLink } from 'lucide-react'
 import Link from 'next/link'
+import { BranchTag } from '@/components/branches/branch-tag'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import {
@@ -133,7 +134,9 @@ export function OrdersPanel({
     (n, o) => n + o.lines.filter((l) => (l.orderedPacks ?? 1) > 0).length,
     0,
   )
-  const count = data.openCount
+  // Uno por sucursal como mucho: en «Todas» puede haber dos cocinas contando a la vez.
+  const counts = data.openCounts
+  const openCountDates = Object.fromEntries(counts.map((c) => [c.branchId, c.countDate]))
   const arrive = catalog.settings.arriveDaysBefore
   // Lo de cada pedido para revisar que lleva algo para un evento: si llega tarde o hay que mandarlo hoy.
   const eventRowsOf = (o: PurOrder) =>
@@ -189,13 +192,17 @@ export function OrdersPanel({
         />
       </div>
 
-      {count ? (
-        <p className="rounded-2xl bg-pur-event-soft px-5 py-3 text-[0.95rem] text-pur-event">
+      {counts.map((count) => (
+        <p
+          key={count.id}
+          className="rounded-2xl bg-pur-event-soft px-5 py-3 text-[0.95rem] text-pur-event"
+        >
           La cocina está contando: {COUNT_KIND_LABELS[count.kind]} ·{' '}
-          {relativeDayLabel(count.countDate, today)} · {count.countedByName}. Cuando lo mande, el
-          pedido aparece acá.
+          {relativeDayLabel(count.countDate, today)} · {count.countedByName}
+          <BranchTag branchId={count.branchId} className="mx-1.5" />. Cuando lo mande, el pedido
+          aparece acá.
         </p>
-      ) : null}
+      ))}
 
       <section id="pur-upcoming" className="scroll-mt-24 space-y-3">
         <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between">
@@ -211,7 +218,7 @@ export function OrdersPanel({
           today={today}
           deadlines={data.deadlines}
           arriveDaysBefore={arrive}
-          openCountDate={count?.countDate ?? null}
+          openCountDates={openCountDates}
         />
       </section>
 
@@ -236,6 +243,7 @@ export function OrdersPanel({
               items={activeItems}
               zones={catalog.zones}
               senderName={senderName}
+              deliverTo={data.places[o.branchId] ?? null}
               defaultOpen={i === 0}
               eventRows={eventRowsOf(o)}
             />
@@ -300,6 +308,7 @@ export function OrdersPanel({
                     </span>
                     <span className="text-right md:text-left">
                       {supplierOf(o)?.name ?? 'Sin proveedor'}
+                      <BranchTag branchId={o.branchId} className="ml-2" />
                     </span>
                     <span className="text-sm text-muted-foreground md:text-right md:text-base md:text-foreground">
                       {products}{' '}
@@ -334,6 +343,7 @@ export function OrdersPanel({
               order={o}
               supplier={supplierOf(o)}
               senderName={senderName}
+              deliverTo={data.places[o.branchId] ?? null}
             />
           ))
         ) : (
@@ -355,7 +365,10 @@ export function OrdersPanel({
                   key={o.id}
                   className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-5 py-3 text-[0.95rem]"
                 >
-                  <span className="font-medium">{supplierOf(o)?.name ?? 'Sin proveedor'}</span>
+                  <span className="font-medium">
+                    {supplierOf(o)?.name ?? 'Sin proveedor'}
+                    <BranchTag branchId={o.branchId} className="ml-2" />
+                  </span>
                   <span className="text-sm text-muted-foreground">
                     {o.status === 'completed'
                       ? `Completado${o.receivedByName ? ` · recibió ${o.receivedByName}` : ''}`

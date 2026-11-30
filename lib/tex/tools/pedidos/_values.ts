@@ -246,17 +246,20 @@ export function ordersData(input: {
   orders: readonly PurOrder[]
   suppliers: readonly PurSupplier[]
   today: string
+  /** Mirando «Todas»: de qué sucursal es cada pedido (`null` = no hace falta decirlo). */
+  branchOf?: (branchId: string) => string | null
 }) {
   const byId = new Map(input.suppliers.map((s) => [s.id, s]))
-  const rows = input.orders.map((order) => ({
-    section: SECTION[order.status],
-    row: orderData({
+  const rows = input.orders.map((order) => {
+    const row = orderData({
       order,
       supplier: order.supplierId ? (byId.get(order.supplierId) ?? null) : null,
       today: input.today,
       detail: false,
-    }),
-  }))
+    })
+    const sucursal = input.branchOf?.(order.branchId) ?? null
+    return { section: SECTION[order.status], row: sucursal ? { ...row, sucursal } : row }
+  })
   const { filas, hay_mas } = cappedBySize(rows, ORDERS_MAX, 10_000)
   const grouped: Record<string, unknown[]> = {}
   for (const { section, row } of filas) {
@@ -267,12 +270,17 @@ export function ordersData(input: {
   return { ...grouped, ...(hay_mas ? { hay_mas: 'pedí un estado o un proveedor' } : {}) }
 }
 
-export function openCountData(count: PurCount | null) {
+export function openCountData(
+  count: PurCount | null,
+  /** De qué sucursal es, si hace falta decirlo. */
+  sucursal: string | null = null,
+) {
   if (!count) return null
   return {
     quien: count.countedByName,
     desde: dayOf(count.createdAt),
     tipo: COUNT_KIND_LABELS[count.kind],
+    ...(sucursal ? { sucursal } : {}),
   }
 }
 

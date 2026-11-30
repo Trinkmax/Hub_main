@@ -163,6 +163,8 @@ export type PurEventPlan = {
 /** Una fecha del calendario, como la devuelve `pur_events_between`. */
 export type CalendarEvent = {
   id: string
+  /** La sucursal de la fecha: sus recetas se piden para esa sucursal. */
+  branchId: string | null
   date: string
   startsAt: string | null
   name: string
@@ -173,6 +175,8 @@ export type CalendarEvent = {
 
 export type PurCount = {
   id: string
+  /** Dónde se contó: sus pedidos son de la misma sucursal. */
+  branchId: string
   kind: CountKind
   countDate: string
   eventsUntil: string
@@ -212,6 +216,8 @@ export type PurOrderLine = {
 
 export type PurOrder = {
   id: string
+  /** A qué sucursal va: un borrador por proveedor y sucursal. */
+  branchId: string
   countId: string | null
   supplierId: string | null
   status: OrderStatus

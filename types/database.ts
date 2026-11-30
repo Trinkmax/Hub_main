@@ -8705,6 +8705,7 @@ export type Database = {
       }
       pur_counts: {
         Row: {
+          branch_id: string
           count_date: string
           counted_by_name: string
           created_at: string
@@ -8719,6 +8720,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          branch_id?: string
           count_date: string
           counted_by_name: string
           created_at?: string
@@ -8733,6 +8735,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          branch_id?: string
           count_date?: string
           counted_by_name?: string
           created_at?: string
@@ -8747,6 +8750,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "pur_counts_branch_fk"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
           {
             foreignKeyName: "pur_counts_tenant_id_fkey"
             columns: ["tenant_id"]
@@ -9001,6 +9011,7 @@ export type Database = {
       }
       pur_orders: {
         Row: {
+          branch_id: string
           closed_at: string | null
           closed_by: string | null
           confirmed_at: string | null
@@ -9028,6 +9039,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          branch_id?: string
           closed_at?: string | null
           closed_by?: string | null
           confirmed_at?: string | null
@@ -9055,6 +9067,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          branch_id?: string
           closed_at?: string | null
           closed_by?: string | null
           confirmed_at?: string | null
@@ -9082,6 +9095,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "pur_orders_branch_fk"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
           {
             foreignKeyName: "pur_orders_count_fk"
             columns: ["count_id", "tenant_id"]
@@ -13768,8 +13788,14 @@ export type Database = {
         Returns: boolean
       }
       pur_events_between: {
-        Args: { p_from: string; p_tenant_id: string; p_to: string }
+        Args: {
+          p_branch_id?: string
+          p_from: string
+          p_tenant_id: string
+          p_to: string
+        }
         Returns: {
+          branch_id: string
           capacity: number
           event_date: string
           name: string
