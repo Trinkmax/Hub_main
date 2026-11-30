@@ -410,6 +410,9 @@ describe('qué pantallas se miran por sucursal', () => {
       '/hub/administracion/cajas/6380c468-cf88-495c-a0f3-85e42279a355',
       '/hub/administracion/cajas/gasto-bancario',
       '/hub/administracion/comprobantes/6380c468-cf88-495c-a0f3-85e42279a355',
+      // Sueldos, desde el 30/11: la planilla de la gente de cada local.
+      '/hub/administracion/sueldos',
+      '/hub/administracion/sueldos?mes=2026-11',
     ]) {
       expect(branchScopeForPath(path, 'hub'), path).toBe('branch')
     }
@@ -418,7 +421,6 @@ describe('qué pantallas se miran por sucursal', () => {
   it('Administración: el resto sigue siendo de todo el bar (la píldora dice «Todo el bar»)', async () => {
     const { branchScopeForPath, barSectionName } = await import('@/lib/branches/sections')
     for (const path of [
-      '/hub/administracion/sueldos',
       '/hub/administracion/libros/sumas-y-saldos',
       '/hub/administracion/libros/asiento-manual',
       '/hub/administracion/asientos/6380c468-cf88-495c-a0f3-85e42279a355',
@@ -432,7 +434,6 @@ describe('qué pantallas se miran por sucursal', () => {
     ]) {
       expect(branchScopeForPath(path, 'hub'), path).toBe('bar')
     }
-    expect(barSectionName('/hub/administracion/sueldos', 'hub')).toBe('Sueldos')
     expect(barSectionName('/hub/administracion/libros/mayor', 'hub')).toBe('La contabilidad')
     expect(barSectionName('/hub/administracion/ajustes', 'hub')).toBe(
       'Los ajustes de Administración',

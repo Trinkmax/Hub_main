@@ -76,6 +76,7 @@ import {
   stubBar,
   TEX_CTX,
 } from './tex-actions-kit'
+import { ALTA, CERRO, viewing, viewingAll } from './tex-branch-kit'
 
 const META = { clientRef: CLIENT_REF, previewHash: '0'.repeat(64) }
 const ROW_ID = '00000000-0000-4000-8000-0000000000a1'
@@ -635,6 +636,58 @@ describe('preparar_saltar_gasto_fijo', () => {
 })
 
 describe('preparar_empleado', () => {
+  it('con sucursales: el alta trabaja en la que se mira, en «Todas» se pregunta, y se lo puede pasar', async () => {
+    setup()
+    vi.mocked(getPayrollReport).mockResolvedValue(
+      report({ employees: [employee({ branchId: ALTA.id })] }),
+    )
+
+    // Mirando «Todas»: ¿en qué sucursal trabaja?
+    expect(
+      asError(
+        await runTool(
+          gastosActionTools,
+          'preparar_empleado',
+          { nombre: 'Luis Paz' },
+          { ...TEX_CTX, branch: viewingAll() },
+        ),
+      ),
+    ).toContain('¿En qué sucursal?')
+
+    // Mirando el Cerro: trabaja ahí, y el tique lo dice.
+    const alta = asPrepared(
+      await runTool(
+        gastosActionTools,
+        'preparar_empleado',
+        { nombre: 'Luis Paz' },
+        { ...TEX_CTX, branch: viewing(CERRO) },
+      ),
+    )
+    expect((alta.payload as { employee: { branchId: string } }).employee.branchId).toBe(CERRO.id)
+    expect(rowValue(alta.ticket, 'Sucursal')).toBe('Cerro')
+
+    // Una edición sin sucursal no la toca; con otra, la pasa.
+    const same = asPrepared(
+      await runTool(
+        gastosActionTools,
+        'preparar_empleado',
+        { empleado: 'Ana Ríos', nota: 'turno noche' },
+        { ...TEX_CTX, branch: viewing(CERRO) },
+      ),
+    )
+    expect((same.payload as { employee: { branchId: string | null } }).employee.branchId).toBeNull()
+    const moved = asPrepared(
+      await runTool(
+        gastosActionTools,
+        'preparar_empleado',
+        { empleado: 'Ana Ríos', sucursal: 'Cerro' },
+        { ...TEX_CTX, branch: viewingAll() },
+      ),
+    )
+    expect((moved.payload as { employee: { branchId: string } }).employee.branchId).toBe(CERRO.id)
+    expect(rowValue(moved.ticket, 'Pasa a')).toBe('Cerro')
+  })
+
   it('un alta con su sueldo: los dos pasos, en orden', async () => {
     setup()
     vi.mocked(getPayrollReport).mockResolvedValue(report())
@@ -660,6 +713,8 @@ describe('preparar_empleado', () => {
         payFrequency: 'biweekly',
         active: true,
         notes: null,
+        // Sin sucursales a la vista: la base lo deja en la principal, como siempre.
+        branchId: null,
       },
       employeeId: null,
       salary: { month: '2026-10', salaryCents: 90_000_000 },

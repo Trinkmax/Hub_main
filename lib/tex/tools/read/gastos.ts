@@ -152,11 +152,16 @@ export function sheetSplitData(split: SheetBranchTotals, branches: readonly TexB
 
 // ─── Lo puro: sueldos ────────────────────────────────────────────────────────
 
-export function employeeRow(employee: PayrollEmployee) {
+export function employeeRow(
+  employee: PayrollEmployee,
+  tag: (branchId: string | null | undefined) => string | null = () => null,
+) {
   const balance = employeeBalanceCents(employee)
   return compact({
     id: employee.id,
     empleado: employee.name,
+    // Mirando «Todas»: dónde trabaja.
+    sucursal: tag(employee.branchId),
     cobra: PAY_FREQUENCY_LABELS[employee.payFrequency],
     sueldo: money(employee.salaryCents),
     adelantos: moneyIf(employee.advancesCents),
@@ -170,10 +175,17 @@ export function employeeRow(employee: PayrollEmployee) {
   })
 }
 
-export function payrollData(report: PayrollReport, today: string) {
+export function payrollData(
+  report: PayrollReport,
+  today: string,
+  tag: (branchId: string | null | undefined) => string | null = () => null,
+) {
   const totals = payrollTotals(report.employees)
   const offer = accrualOffer(report, today)
-  const { filas, hay_mas } = capped(report.employees.map(employeeRow), LIST_MAX)
+  const { filas, hay_mas } = capped(
+    report.employees.map((employee) => employeeRow(employee, tag)),
+    LIST_MAX,
+  )
   return {
     mes: formatMonthLabel(report.month),
     sueldos: money(totals.salaryCents),
@@ -192,7 +204,7 @@ export function payrollData(report: PayrollReport, today: string) {
 
 // ─── Las herramientas ────────────────────────────────────────────────────────
 
-/** Gastos fijos (de cada sucursal, como su planilla) y sueldos (de todo el bar en esta entrega). */
+/** Gastos fijos y sueldos: de cada sucursal, como sus planillas (en «Todas», de todas). */
 export const gastosReadTools = [
   defineTool({
     name: 'ver_gastos_fijos',
@@ -259,7 +271,7 @@ export const gastosReadTools = [
   defineTool({
     name: 'ver_sueldos',
     description:
-      'La planilla de sueldos de un mes: cada empleado con su id, sueldo, adelantos, lo pagado y su saldo, y si el mes ya se devengó.',
+      'La planilla de sueldos de un mes, la de la sucursal que se mira (en «Todas», la de todas): cada empleado con su id, sueldo, adelantos, pagado y saldo, y si el mes ya se devengó.',
     input: z.object({
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),
@@ -269,8 +281,16 @@ export const gastosReadTools = [
     run: async (input, ctx) => {
       const month = texMonth(input.mes, ctx.today)
       if (!month.ok) return { kind: 'error', message: month.message }
-      const report = await getPayrollReport(ctx.tenantId, month.month)
-      return { kind: 'data', data: payrollData(report, ctx.today) }
+      // La planilla de la sucursal que se mira; en «Todas», la de todas con la sucursal de cada uno.
+      const branchId = branchReadId(ctx.branch)
+      const report = await getPayrollReport(ctx.tenantId, month.month, branchId)
+      return {
+        kind: 'data',
+        data: withViewedBranch(
+          payrollData(report, ctx.today, rowBranchTag(ctx.branch, branchId === null)),
+          ctx.branch,
+        ),
+      }
     },
   }),
 ]

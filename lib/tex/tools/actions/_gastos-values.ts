@@ -497,6 +497,8 @@ export type EmployeeChange = {
   frequency?: PayFrequency
   active?: boolean
   notes?: string
+  /** Dónde trabaja: en un alta, la sucursal elegida; en una edición, solo para pasarlo a otra. */
+  branchId?: string
 }
 
 /**
@@ -504,7 +506,10 @@ export type EmployeeChange = {
  * que cambia. `null`: es una edición y no cambia nada.
  */
 export function employeeValues(
-  employee: Pick<PayrollEmployee, 'id' | 'name' | 'payFrequency' | 'active' | 'notes'> | null,
+  employee: Pick<
+    PayrollEmployee,
+    'id' | 'name' | 'payFrequency' | 'active' | 'notes' | 'branchId'
+  > | null,
   change: EmployeeChange,
 ): EmployeeValues | null {
   if (employee) {
@@ -512,12 +517,24 @@ export function employeeValues(
     const payFrequency = change.frequency ?? employee.payFrequency
     const active = change.active ?? employee.active
     const notes = change.notes ?? employee.notes
+    // La sucursal viaja solo si cambia: sin ella, la base deja la que tenía.
+    const moved = change.branchId !== undefined && change.branchId !== (employee.branchId ?? null)
     const same =
       name === employee.name &&
       payFrequency === employee.payFrequency &&
       active === employee.active &&
-      notes === employee.notes
-    return same ? null : { id: employee.id, name, payFrequency, active, notes }
+      notes === employee.notes &&
+      !moved
+    return same
+      ? null
+      : {
+          id: employee.id,
+          name,
+          payFrequency,
+          active,
+          notes,
+          ...(moved ? { branchId: change.branchId } : {}),
+        }
   }
   return {
     id: null,
@@ -525,5 +542,6 @@ export function employeeValues(
     payFrequency: change.frequency ?? 'monthly',
     active: change.active ?? true,
     notes: change.notes ?? null,
+    ...(change.branchId ? { branchId: change.branchId } : {}),
   }
 }

@@ -836,13 +836,19 @@ export const gastosActionTools = [
         .optional()
         .describe('false: lo da de baja. true: lo vuelve a dar de alta.'),
       nota: z.string().max(280).optional(),
+      sucursal: sucursalField.describe(
+        'Dónde trabaja, por su nombre. En un alta: solo si mira «Todas» o dijo otra. En una edición: solo para pasarlo a otra sucursal.',
+      ),
     }),
     need: 'write',
     mood: 'working',
     doing: () => 'Preparando el empleado',
     done: () => 'Preparé el empleado',
     run: async (input, ctx) => {
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return fail(said.message)
       const month = input.mes ?? monthOf(ctx.today)
+      // Todos, se mire la sucursal que se mire: para encontrarlo (y no repetirlo) aunque trabaje en otra.
       const report = await getPayrollReport(ctx.tenantId, month)
 
       let employee: PayrollEmployee | null = null
@@ -871,6 +877,19 @@ export const gastosActionTools = [
         frequency: input.frecuencia ? EMPLOYEE_FREQUENCIES[input.frecuencia] : undefined,
         active: input.activo,
         notes: input.nota,
+      }
+      // Dónde trabaja: en un alta, la que dijo, la que se mira o, mirando «Todas», la pregunta; en una edición,
+      // solo si dijo otra (lo pasa; lo que ya se le pagó queda donde está).
+      let branchId: string | null = employee?.branchId ?? null
+      let movedTo: string | null = null
+      if (!employee) {
+        const pick = branchToWrite(ctx.branch, { said: said.id })
+        if (!pick.ok) return fail(pick.message)
+        branchId = pick.branchId
+        if (branchId) change.branchId = branchId
+      } else if (said.id && said.id !== (employee.branchId ?? null)) {
+        change.branchId = said.id
+        movedTo = said.id
       }
       const values = employeeValues(employee, change)
       const salary =
@@ -902,6 +921,7 @@ export const gastosActionTools = [
         ...(input.activo !== undefined && employee
           ? [{ label: 'Estado', value: input.activo ? 'De alta' : 'De baja' }]
           : []),
+        ...(movedTo ? [{ label: 'Pasa a', value: branchName(ctx.branch, movedTo) }] : []),
         ...(input.nota ? [{ label: 'Nota', value: input.nota }] : []),
       ]
       return {
@@ -913,7 +933,7 @@ export const gastosActionTools = [
             kind: 'empleado',
             title: employee ? 'Editar empleado' : 'Nuevo empleado',
             subtitle: employee?.name ?? input.nombre ?? null,
-            rows,
+            rows: employee ? rows : withBranchRow(rows, ctx.branch, branchId),
             total: null,
             entry: [],
             warnings: leaving

@@ -1,19 +1,24 @@
+import { MoneyBranchSplit } from '@/components/administracion/branch-bits'
 import { PanelError } from '@/components/administracion/kit'
 import { PlanillaBar, SimplePage } from '@/components/administracion/planilla'
 import { Totalizer, type TotalizerItem } from '@/components/administracion/planilla/totalizer'
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
 import {
+  canAccrueFrom,
   parsePayrollMonth,
   payrollExtras,
   payrollHref,
   payrollMonths,
   payrollTotals,
+  payrollTotalsByBranch,
   settleHint,
 } from '@/lib/accounting/payroll'
 import { posCashFor } from '@/lib/accounting/pos-cash'
 import { settleQuery } from '@/lib/accounting/queries'
 import { getPayrollReport } from '@/lib/accounting/queries/payroll'
 import { listPosCashPending } from '@/lib/accounting/queries/pos-cash'
+import { inBranchFilter } from '@/lib/branches/filter'
+import { ALL_BRANCHES_PARAM } from '@/lib/branches/resolve'
 import { todayInCordoba } from '@/lib/dates'
 import { formatCentsShort } from '@/lib/money'
 import { firstParam } from '../compras/_lib/links'
@@ -40,6 +45,11 @@ function cashHint(cents: number): string | undefined {
  *
  * La misma puerta que Gastos fijos: leen los dueños con acceso y la contadora, y solo a quien carga se
  * le dibujan los controles que escriben. El mes vive en la URL (`?mes=yyyy-MM`).
+ *
+ * Por sucursal (pedido de Nacho, 30/11/2026): con el selector de arriba en una sucursal, la planilla es la de su
+ * gente (`acc_report_payroll` con `p_branch_id`) y la bandeja de la caja, la de su salón; en «Todas», todo, con la
+ * sucursal de cada uno y la parte de cada sucursal debajo de cada número. «Devengar» es un solo asiento por mes
+ * para todo el bar: se ofrece mirando «Todas» (`canAccrueFrom`).
  */
 export default async function SueldosPage({
   params,
@@ -49,7 +59,10 @@ export default async function SueldosPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const [{ tenantSlug }, sp] = await Promise.all([params, searchParams])
-  const { access, canWrite } = await requireComprasAccess(tenantSlug, payrollHref(tenantSlug))
+  const { access, canWrite, branch } = await requireComprasAccess(
+    tenantSlug,
+    payrollHref(tenantSlug),
+  )
   const today = todayInCordoba()
   const month = parsePayrollMonth(firstParam(sp.mes), today)
   const bar = (
@@ -65,7 +78,7 @@ export default async function SueldosPage({
   )
 
   const [outcome, cashOutcome] = await Promise.all([
-    settleQuery(getPayrollReport(access.tenant.id, month)),
+    settleQuery(getPayrollReport(access.tenant.id, month, branch.id)),
     // La bandeja es de quien carga (la contadora no lee la caja del salón). Si no se puede leer, la
     // planilla sigue igual: es un atajo, no un dato de la pantalla.
     canWrite ? settleQuery(listPosCashPending(access.tenant.id)) : null,
@@ -81,9 +94,27 @@ export default async function SueldosPage({
   }
 
   const report = outcome.data
-  const pendingCash = cashOutcome?.ok ? posCashFor(cashOutcome.data, 'payroll') : []
+  // Los retiros de la caja del salón que se miran: los del salón de esta sucursal (en «Todas», todos).
+  const pendingCash = cashOutcome?.ok
+    ? posCashFor(cashOutcome.data, 'payroll').filter((item) =>
+        inBranchFilter(item.branchId, branch.filter),
+      )
+    : []
   const totals = payrollTotals(report.employees)
   const extras = payrollExtras(report.employees)
+  // «Todas»: la parte de cada sucursal en cada número.
+  const split =
+    branch.scope.isAll && branch.scope.multi
+      ? payrollTotalsByBranch(
+          report.employees,
+          branch.scope.branches.map((b) => b.id),
+        )
+      : null
+  const accrual = {
+    here: canAccrueFrom(branch.scope),
+    // Para devengar con varias sucursales: el mismo mes, mirando «Todas».
+    allHref: `${payrollHref(tenantSlug, month)}&sucursal=${ALL_BRANCHES_PARAM}`,
+  }
   // Sin sueldos ni movimientos no hay nada que sumar: nunca «$ 0» por un dato que falta.
   const blank = totals.salaryCents === 0 && totals.advancesCents === 0 && totals.paidCents === 0
   const items: TotalizerItem[] = [
@@ -95,24 +126,28 @@ export default async function SueldosPage({
         canWrite && extras.salaryOffBooksCents > 0
           ? `${formatCentsShort(extras.salaryOffBooksCents)} en negro`
           : undefined,
+      below: split && !blank ? <MoneyBranchSplit values={split.salaryCents} /> : undefined,
     },
     // Lo que salió de la caja del salón ya está contado, aunque falte su comprobante.
     {
       label: 'Adelantos',
       cents: blank ? null : totals.advancesCents,
       hint: cashHint(extras.pendingAdvancesCents),
+      below: split && !blank ? <MoneyBranchSplit values={split.advancesCents} /> : undefined,
     },
     {
       label: 'Pagado',
       cents: blank ? null : totals.paidCents,
       tone: 'ok',
       hint: cashHint(extras.pendingPaidCents),
+      below: split && !blank ? <MoneyBranchSplit values={split.paidCents} /> : undefined,
     },
     {
       label: 'Le debés a fin de mes',
       cents: blank ? null : totals.owedCents,
       tone: totals.owedCents > 0 ? 'warn' : 'default',
       hint: settleHint(month),
+      below: split && !blank ? <MoneyBranchSplit values={split.owedCents} /> : undefined,
     },
   ]
   // Las horas extra van aparte: no son parte de lo que se le debe.
@@ -125,7 +160,13 @@ export default async function SueldosPage({
       <h1 className="sr-only">Sueldos</h1>
       {bar}
       <Totalizer items={items} />
-      <PayrollSheet report={report} today={today} canWrite={canWrite} pendingCash={pendingCash} />
+      <PayrollSheet
+        report={report}
+        today={today}
+        canWrite={canWrite}
+        pendingCash={pendingCash}
+        accrual={accrual}
+      />
     </SimplePage>
   )
 }

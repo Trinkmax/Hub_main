@@ -65,7 +65,15 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0
 const CLIENT_REF = uuid(999)
 const HASH = 'a'.repeat(64)
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({
+  readOnly: false,
+  // La sucursal que se mira (por defecto, un bar de una sola: como antes de las sucursales).
+  branch: {
+    scope: { branches: [] as { id: string }[], current: null, isAll: false, ids: [], multi: false },
+    filter: { ids: null as string[] | null },
+    id: null as string | null,
+  },
+}))
 const db = vi.hoisted(() => ({
   report: null as unknown,
   fails: false,
@@ -73,6 +81,7 @@ const db = vi.hoisted(() => ({
   cashFails: false,
   rpc: vi.fn(),
   runPostDocument: vi.fn(),
+  readBranch: null as string | null,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -101,11 +110,13 @@ vi.mock('@/app/(manager)/[tenantSlug]/administracion/compras/_lib/page-access', 
   requireComprasAccess: async () => ({
     access: { tenant: { id: 'tenant-1' } },
     canWrite: !ui.readOnly,
+    branch: ui.branch,
   }),
 }))
 vi.mock('@/lib/accounting/queries/payroll', () => ({
-  getPayrollReport: async (_tenant: string, month: string) => {
+  getPayrollReport: async (_tenant: string, month: string, branchId: string | null = null) => {
     if (db.fails) throw new Error('sin lectura')
+    db.readBranch = branchId
     return db.report ?? { month, employees: [], accrual: null }
   },
 }))
@@ -514,6 +525,7 @@ describe('los bordes (zod)', () => {
       payFrequency: 'monthly',
       active: true,
       notes: null,
+      branchId: null,
     })
     const short = employeeSchema.safeParse({ name: 'A', payFrequency: 'monthly' })
     expect(short.error?.issues[0]?.message).toBe('Escribí el nombre.')
@@ -867,6 +879,7 @@ describe('la pantalla', () => {
       .replace(/\s+/g, ' ')
       .trim()
   const count = (html: string, pattern: RegExp) => (html.match(pattern) ?? []).length
+  const BUTTON_DEVENGAR = /<button[^>]*>Devengar (?:<!-- -->)?noviembre<\/button>/
   const page = async (search: Record<string, string> = {}) =>
     renderToStaticMarkup(
       await SueldosPage({
@@ -907,6 +920,39 @@ describe('la pantalla', () => {
     expect(text).toContain('Agregar empleado')
     // Se abre tocando la fila: el nombre es el botón.
     expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Martina Ríos</)
+  })
+
+  it('el botón «Devengar» está con una sola sucursal (la prueba de abajo mira que no esté)', async () => {
+    db.report = REPORT
+    expect(await page({ mes: NOV })).toMatch(BUTTON_DEVENGAR)
+  })
+
+  it('mirando una sucursal: su gente, y «Devengar» (uno para todo el bar) se hace mirando «Todas»', async () => {
+    const before = ui.branch
+    const cerro = uuid(702)
+    ui.branch = {
+      scope: {
+        branches: [{ id: uuid(701) }, { id: cerro }],
+        current: null,
+        isAll: false,
+        ids: [],
+        multi: true,
+      },
+      filter: { ids: [cerro] },
+      id: cerro,
+    }
+    try {
+      db.report = REPORT
+      const html = await page({ mes: NOV })
+      const text = textOf(html)
+      expect(db.readBranch).toBe(cerro)
+      // No está el botón: el asiento sumaría solo los sueldos de esta sucursal.
+      expect(html).not.toMatch(BUTTON_DEVENGAR)
+      expect(text).toContain('Devengar noviembre es un solo asiento para todo el bar')
+      expect(html).toContain(`href="/${SLUG}/administracion/sueldos?mes=${NOV}&amp;sucursal=todas"`)
+    } finally {
+      ui.branch = before
+    }
   })
 
   it('un sueldo sin cargar pide la celda, no dice «$ 0»', async () => {

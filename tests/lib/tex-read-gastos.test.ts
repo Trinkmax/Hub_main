@@ -242,6 +242,12 @@ describe('ver_sueldos', () => {
     })
   })
 
+  it('mirando «Todas», cada uno dice dónde trabaja', () => {
+    const tag = (id: string | null | undefined) => (id === 'b-cerro' ? 'Cerro' : null)
+    expect(employeeRow(employee({ branchId: 'b-cerro' }), tag).sucursal).toBe('Cerro')
+    expect(employeeRow(employee()).sucursal).toBeUndefined()
+  })
+
   it('si se le pagó de más, se dice con palabras', () => {
     expect(employeeRow(employee({ paidCents: 900_000_00 })).saldo).toBe(
       'le pagaste $ 200.000 de más',

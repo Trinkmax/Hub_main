@@ -29,6 +29,9 @@ import {
   ROW_ACTION,
 } from '@/components/administracion/planilla'
 import { Stamp } from '@/components/administracion/planilla/stamp'
+import { BranchField, useDefaultBranchId } from '@/components/branches/branch-field'
+import { useBranchScope } from '@/components/branches/branch-scope-provider'
+import { BranchTag } from '@/components/branches/branch-tag'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -155,12 +158,18 @@ export function PayrollSheet({
   today,
   canWrite,
   pendingCash = [],
+  accrual = { here: true, allHref: null },
 }: {
   report: PayrollReport
   today: string
   canWrite: boolean
   /** Los retiros de la caja del salón para el personal que esperan su comprobante (de cualquier mes). */
   pendingCash?: readonly PosCashPending[]
+  /**
+   * «Devengar» es uno por mes para todo el bar: con varias sucursales se hace mirando «Todas» (`here`). Si no,
+   * se dice y se lleva ahí (`allHref`).
+   */
+  accrual?: { here: boolean; allHref: string | null }
 }) {
   const { tenantSlug, readOnly } = useAccounting()
   // Dos guardas: el permiso que manda la página y el de la sección.
@@ -336,6 +345,19 @@ export function PayrollSheet({
                     Ver el asiento
                   </Link>
                 </>
+              ) : writable && offer.kind === 'ready' && !accrual.here ? (
+                // Mirando una sucursal sumaría solo los sueldos de esa: el asiento es de todo el bar.
+                <span className="text-sm text-muted-foreground text-pretty">
+                  Devengar {mes} es un solo asiento para todo el bar:{' '}
+                  {accrual.allHref ? (
+                    <Link href={accrual.allHref} className={TEXT_LINK}>
+                      se hace mirando «Todas»
+                    </Link>
+                  ) : (
+                    'se hace mirando «Todas»'
+                  )}
+                  .
+                </span>
               ) : writable && offer.kind === 'ready' ? (
                 <Button
                   type="button"
@@ -406,7 +428,7 @@ export function PayrollSheet({
           onClose={() => setSplitting(null)}
         />
       ) : null}
-      {accruing && offer.kind === 'ready' ? (
+      {accruing && offer.kind === 'ready' && accrual.here ? (
         <AccrualDialog
           month={month}
           totalCents={offer.totalCents}
@@ -462,8 +484,10 @@ function EmployeeRow({
           >
             {employee.name}
           </button>
-          <small className="block text-xs text-muted-foreground">
+          <small className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             {employee.active ? frequency : `${frequency} · De baja`}
+            {/* Mirando «Todas»: dónde trabaja. */}
+            <BranchTag branchId={employee.branchId} />
           </small>
         </PTd>
         <PTd align="right">
@@ -855,7 +879,18 @@ function EmployeeForm({
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(employee?.name ?? '')
   const [frequency, setFrequency] = useState<PayFrequency>(employee?.payFrequency ?? 'monthly')
+  // Dónde trabaja: en un alta, la sucursal que se mira (en «Todas», se elige); en una edición, la suya, y
+  // cambiarla lo pasa a la otra (sus pagos ya hechos quedan donde están).
+  const branchScope = useBranchScope()
+  const defaultBranchId = useDefaultBranchId()
+  const multiBranch = (branchScope?.scope.branches.length ?? 0) > 1
+  const [branchId, setBranchId] = useState<string | null>(
+    employee ? (employee.branchId ?? null) : defaultBranchId,
+  )
+  const askBranch = multiBranch && (employee !== undefined || defaultBranchId === null)
+  const branchName = (id: string | null) => (id ? (branchScope?.byId.get(id)?.name ?? null) : null)
   const [error, setError] = useState<string | null>(null)
+  const [branchError, setBranchError] = useState<string | null>(null)
   const [pending, start] = useTransition()
 
   useEffect(() => {
@@ -865,6 +900,13 @@ function EmployeeForm({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (pending) return
+    if (multiBranch && !branchId) {
+      setBranchError('Elegí en qué sucursal trabaja.')
+      return
+    }
+    // En una edición la sucursal viaja solo si cambió: sin ella, la base deja la que tenía.
+    const moved = employee !== undefined && branchId !== null && branchId !== employee.branchId
+    const sendBranch = employee ? (moved ? branchId : null) : branchId
     start(async () => {
       try {
         const result = await saveEmployee(tenantSlug, {
@@ -873,14 +915,21 @@ function EmployeeForm({
           payFrequency: frequency,
           active: employee?.active ?? true,
           notes: employee?.notes ?? null,
+          branchId: sendBranch,
         })
         if (!result.ok) {
+          if (result.fieldErrors?.branchId) {
+            setBranchError(result.fieldErrors.branchId)
+            return
+          }
           setError(result.fieldErrors?.name ?? result.message)
           nameRef.current?.focus()
           return
         }
-        toast.success(result.message)
+        const to = moved ? branchName(branchId) : null
+        toast.success(to ? `${name.trim()} pasó a ${to}.` : result.message)
         setError(null)
+        setBranchError(null)
         router.refresh()
         if (keepOpen) {
           setName('')
@@ -937,6 +986,19 @@ function EmployeeForm({
           { value: 'biweekly', label: PAY_FREQUENCY_LABELS.biweekly },
         ]}
       />
+      {askBranch ? (
+        <BranchField
+          label="Trabaja en"
+          value={branchId}
+          onChange={(next) => {
+            setBranchId(next)
+            setBranchError(null)
+          }}
+          error={branchError}
+          disabled={pending}
+          className="basis-full"
+        />
+      ) : null}
       <Button type="submit" size="sm" disabled={pending} className="pointer-coarse:h-11">
         {pending ? 'Guardando…' : employee ? 'Guardar' : 'Agregar'}
       </Button>
