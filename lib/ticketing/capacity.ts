@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { lastSeatsThreshold } from './availability'
+import { availabilityLabel, lastSeatsThreshold } from './availability'
 import { monthTitle } from './dates'
 
 /**
@@ -33,6 +33,18 @@ export const functionSalesSchema = z.object({
 })
 
 export type FunctionSalesInput = z.infer<typeof functionSalesSchema>
+
+/**
+ * «Avisar cuántos quedan» de una fecha (pedido de Nacho Badra, 30/11/2026: «capaz que me quedan 11
+ * personas para Chihiro […] para que la gente se apure»). Prendido, la cartelera dice el número
+ * real desde antes de los últimos 10.
+ */
+export const functionShowLeftSchema = z.object({
+  event_id: z.string().uuid('Esa función no existe.'),
+  show: z.boolean({ error: 'Decí si la cartelera avisa cuántos quedan.' }),
+})
+
+export type FunctionShowLeftInput = z.infer<typeof functionShowLeftSchema>
 
 /** Lo que se escribió en el cupo: un número entero que sirva, o por qué no. */
 export function parseCapacityDraft(
@@ -76,6 +88,27 @@ export function salesToggleMessage(paused: boolean, left: number): string {
   return left === 1
     ? 'Venta prendida: queda 1 lugar a la venta.'
     : `Venta prendida: quedan ${left} lugares a la venta.`
+}
+
+/**
+ * Lo que queda dicho al prender o apagar «Avisar». Dice lo que va a ver la gente: el número de
+ * verdad, o por qué todavía no lo ve (frenada o sin lugares).
+ */
+export function showLeftToggleMessage(
+  show: boolean,
+  fn: { left: number; capacity: number; paused: boolean },
+): string {
+  if (fn.left <= 0) return 'Listo. No le quedan lugares: sigue «Agotado».'
+  if (show) {
+    const label = availabilityLabel({ left: fn.left, state: 'last' })
+    return fn.paused
+      ? `Listo. Está frenada: cuando la prendas, la cartelera va a decir «${label}».`
+      : `Listo: la cartelera dice «${label}» y baja sola con cada venta.`
+  }
+  if (!fn.paused && fn.left <= lastSeatsThreshold(fn.capacity)) {
+    return `Listo. Igual dice «${availabilityLabel({ left: fn.left, state: 'last' })}»: con tan pocos lugares lo avisa sola.`
+  }
+  return 'Listo: la cartelera ya no dice cuántos quedan.'
 }
 
 /**

@@ -123,7 +123,7 @@ export function ExperienceProvider({
             ? {
                 ...f,
                 left: Math.max(0, left),
-                state: functionState(left, f.capacity, minPartySize),
+                state: functionState(left, f.capacity, minPartySize, false, f.showLeft === true),
               }
             : f,
         ),

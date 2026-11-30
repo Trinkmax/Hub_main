@@ -62,6 +62,16 @@ describe('functionState', () => {
     expect(functionState(30, 50, 2, false)).toBe('available')
   })
 
+  it('con «Avisar» prendido dice cuántos quedan desde antes de los últimos 10 (30/11/2026)', () => {
+    expect(functionState(11, 54, 2, false, true)).toBe('last')
+    expect(functionState(40, 54, 2, false, true)).toBe('last')
+    // Frenada o sin lugar manda sobre «Avisar».
+    expect(functionState(11, 54, 2, true, true)).toBe('paused')
+    expect(functionState(1, 54, 2, false, true)).toBe('sold_out')
+    // Apagado, como siempre: desde 10.
+    expect(functionState(11, 54, 2, false, false)).toBe('available')
+  })
+
   it('el umbral de «últimos» es el 20 % con techo 10 y piso 1', () => {
     expect(lastSeatsThreshold(50)).toBe(10)
     expect(lastSeatsThreshold(120)).toBe(10)
@@ -76,6 +86,12 @@ describe('availabilityLabel', () => {
     expect(availabilityLabel({ left: 1, state: 'last' })).toBe('Último lugar')
     expect(availabilityLabel({ left: 4, state: 'last' })).toBe('Últimos 4')
     expect(availabilityLabel({ left: 30, state: 'available' })).toBeNull()
+  })
+
+  it('con más de 10, el número real como «Quedan N» (el bar prendió «Avisar»)', () => {
+    expect(availabilityLabel({ left: 10, state: 'last' })).toBe('Últimos 10')
+    expect(availabilityLabel({ left: 11, state: 'last' })).toBe('Quedan 11')
+    expect(availabilityLabel({ left: 38, state: 'last' })).toBe('Quedan 38')
   })
 
   it('la frenada dice «Agotado», aunque tenga lugar (pedido del 30/11/2026)', () => {

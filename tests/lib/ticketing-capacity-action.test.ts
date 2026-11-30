@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
     reserved: number
     paying: number
     paused: boolean
+    showLeft?: boolean
     branchId: string | null
   } | null,
   /** Las sucursales que ve quien guarda (`getBranchScope`). */
@@ -90,7 +91,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
 }))
 
 import { logAudit } from '@/lib/audit'
-import { setFunctionCapacity, setFunctionSales } from '@/lib/ticketing/actions'
+import { setFunctionCapacity, setFunctionSales, setFunctionShowLeft } from '@/lib/ticketing/actions'
 import { getCapacityFunction } from '@/lib/ticketing/queries'
 
 beforeEach(() => {
@@ -354,5 +355,109 @@ describe('setFunctionSales', () => {
       ok: false,
       message: 'No pudimos leer la función. Probá de nuevo.',
     })
+  })
+})
+
+/**
+ * «Avisar cuántos quedan» (pedido de Nacho Badra, 30/11/2026): lo prenden el dueño y la anfitriona
+ * con su sesión, solo en funciones de la cartelera y de su sucursal, queda auditado, y el mensaje
+ * dice el número real que va a ver la gente.
+ */
+describe('setFunctionShowLeft', () => {
+  it('la anfitriona lo prende: se guarda con su sesión, se audita y dice el número real', async () => {
+    state.fn = {
+      capacity: 54,
+      reserved: 41,
+      paying: 2,
+      paused: false,
+      showLeft: false,
+      branchId: ALTA,
+    }
+    const result = await setFunctionShowLeft('bar', { event_id: EVENT_ID, show: true })
+    expect(result).toEqual({
+      ok: true,
+      message: 'Listo: la cartelera dice «Quedan 11» y baja sola con cada venta.',
+    })
+    expect(state.updates).toEqual([
+      {
+        table: 'scheduled_events',
+        values: { online_show_left: true },
+        filters: [
+          ['tenant_id', TENANT],
+          ['id', EVENT_ID],
+        ],
+      },
+    ])
+    expect(logAudit).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      userId: USER,
+      action: 'scheduled_event.show_left_on',
+      entity: 'scheduled_event',
+      entityId: EVENT_ID,
+      payload: { capacity: 54, reserved: 41, left: 11, source: 'ventas_online' },
+    })
+  })
+
+  it('el dueño lo apaga', async () => {
+    state.role = 'owner'
+    state.fn = {
+      capacity: 54,
+      reserved: 20,
+      paying: 0,
+      paused: false,
+      showLeft: true,
+      branchId: ALTA,
+    }
+    expect(await setFunctionShowLeft('bar', { event_id: EVENT_ID, show: false })).toEqual({
+      ok: true,
+      message: 'Listo: la cartelera ya no dice cuántos quedan.',
+    })
+    expect(vi.mocked(logAudit).mock.calls[0]?.[0]).toMatchObject({
+      action: 'scheduled_event.show_left_off',
+    })
+  })
+
+  it('lo que ya estaba: no escribe ni audita', async () => {
+    state.fn = {
+      capacity: 54,
+      reserved: 20,
+      paying: 0,
+      paused: false,
+      showLeft: true,
+      branchId: ALTA,
+    }
+    expect(await setFunctionShowLeft('bar', { event_id: EVENT_ID, show: true })).toEqual({
+      ok: true,
+      message: 'Ya avisaba cuántos quedan.',
+    })
+    expect(state.updates).toEqual([])
+    expect(logAudit).not.toHaveBeenCalled()
+  })
+
+  it.each(['cashier', 'waiter', 'kitchen'])('%s no puede', async (role) => {
+    state.role = role
+    expect(await setFunctionShowLeft('bar', { event_id: EVENT_ID, show: true })).toEqual({
+      ok: false,
+      message: 'Tu usuario no puede cambiar la cartelera. Pedíselo a un dueño.',
+    })
+    expect(state.updates).toEqual([])
+  })
+
+  it('de otra sucursal, o una que ya empezó, no', async () => {
+    state.fn = {
+      capacity: 54,
+      reserved: 20,
+      paying: 0,
+      paused: false,
+      showLeft: false,
+      branchId: CERRO,
+    }
+    expect((await setFunctionShowLeft('bar', { event_id: EVENT_ID, show: true })).ok).toBe(false)
+    state.fn = null
+    expect(await setFunctionShowLeft('bar', { event_id: EVENT_ID, show: true })).toEqual({
+      ok: false,
+      message: 'Esa función ya empezó o no está en la cartelera.',
+    })
+    expect(state.updates).toEqual([])
   })
 })

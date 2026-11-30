@@ -19,7 +19,8 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { eventInk } from '@/lib/salon/event-ink'
-import { setFunctionCapacity, setFunctionSales } from '@/lib/ticketing/actions'
+import { setFunctionCapacity, setFunctionSales, setFunctionShowLeft } from '@/lib/ticketing/actions'
+import { availabilityLabel } from '@/lib/ticketing/availability'
 import {
   type CapacityTone,
   capacityBelowReserved,
@@ -191,19 +192,23 @@ function whenLabel(fn: Pick<CapacityFunction, 'date' | 'time'>): string {
 
 /**
  * Una función: cuándo, qué película, la barrita de lo reservado con la tinta de la película, y a
- * la derecha el interruptor de su venta y el cupo, que se toca para cambiarlo. Mirando «Todas»,
- * la sucursal al final de la primera línea: el cupo es de esa sala.
+ * la derecha el interruptor de su venta, el cupo (se toca para cambiarlo) y «Avisar» cuántos
+ * quedan. Mirando «Todas», la sucursal al final de la primera línea: el cupo es de esa sala. En el
+ * celular los tres controles bajan a su propia fila, así la fecha no se aprieta.
  *
- * Con la venta frenada la fila lo dice («Frenada», y qué ve la gente en la cartelera): el
- * interruptor cambia al toque y, si no se pudo guardar, vuelve solo a como estaba.
+ * Con la venta frenada o «Avisar» prendido, la fila dice qué ve la gente en la cartelera. Los
+ * interruptores cambian al toque y, si no se pudo guardar, vuelven solos a como estaban.
  */
 function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunction }) {
   const [pending, startTransition] = useTransition()
   const [paused, setPaused] = useOptimistic(fn.paused)
+  const [showLeft, setShowLeftOptimistic] = useOptimistic(fn.showLeft)
   const view = capacityView(fn)
   const ink = eventInk(fn.accent)
   // Frenada y con lugar: lo que cambia para la gente. Una agotada sigue diciendo «Agotado».
   const frozen = paused && fn.left > 0
+  // «Avisar» prendido y a la venta: la cartelera dice el número real («Quedan 11»).
+  const announced = showLeft && !paused && fn.left > 0
 
   function setSales(onSale: boolean) {
     startTransition(async () => {
@@ -217,12 +222,24 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
     })
   }
 
+  function setAnnounce(show: boolean) {
+    startTransition(async () => {
+      setShowLeftOptimistic(show)
+      const result = await setFunctionShowLeft(tenantSlug, { event_id: fn.eventId, show })
+      if (result.ok) {
+        toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
+      } else {
+        toast.error(result.message)
+      }
+    })
+  }
+
   return (
     <div
       style={ink ? ({ '--ev-l': ink.light, '--ev-d': ink.dark } as CSSProperties) : undefined}
-      className="ev-ink flex items-start justify-between gap-3 px-4 py-3.5 sm:gap-4 sm:px-5"
+      className="ev-ink flex flex-wrap items-start justify-between gap-x-3 gap-y-2.5 px-4 py-3.5 sm:gap-x-4 sm:px-5"
     >
-      <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="min-w-[12rem] flex-1 space-y-1.5">
         <div>
           <p className="flex min-w-0 items-center gap-2 text-sm font-semibold tabular-nums">
             <span className="truncate">{whenLabel(fn)}</span>
@@ -265,15 +282,57 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
               {' '}
               · en la cartelera dice «Agotado»
             </span>
+          ) : announced ? (
+            <span className="font-normal text-muted-foreground">
+              {' '}
+              · en la cartelera dice «{availabilityLabel({ left: fn.left, state: 'last' })}»
+            </span>
           ) : null}
         </p>
       </div>
 
-      <div className="flex shrink-0 items-start gap-2">
+      <div className="ml-auto flex shrink-0 items-start gap-2">
         <SalesSwitch fn={fn} onSale={!paused} pending={pending} onChange={setSales} />
         <CapacityEditor tenantSlug={tenantSlug} fn={fn} />
+        <AnnounceSwitch fn={fn} on={showLeft} pending={pending} onChange={setAnnounce} />
       </div>
     </div>
+  )
+}
+
+/**
+ * «Avisar»: la cartelera dice cuántos lugares quedan aunque no sean los últimos 10 (pedido de
+ * Nacho Badra, 30/11/2026: «capaz que me quedan 11 personas para Chihiro […] para que la gente se
+ * apure»). Siempre el número real, que baja solo con cada venta. Apagado, lo avisa sola con 10 o
+ * menos.
+ */
+function AnnounceSwitch({
+  fn,
+  on,
+  pending,
+  onChange,
+}: {
+  fn: CapacityFunction
+  on: boolean
+  pending: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: el control es el Switch de adentro (un botón de Radix)
+    <label
+      title="La cartelera dice cuántos lugares quedan (el número real) aunque no sean los últimos 10."
+      className="flex h-14 min-w-[4.75rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-border bg-background px-3 transition-colors hover:bg-secondary sm:h-12"
+    >
+      <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+        Avisar
+      </span>
+      <Switch
+        checked={on}
+        onCheckedChange={onChange}
+        disabled={pending}
+        aria-label={`Avisar en la cartelera cuántos lugares quedan de ${fn.title}, ${whenLabel(fn)}: ${on ? 'prendido' : 'apagado'}`}
+      />
+    </label>
   )
 }
 

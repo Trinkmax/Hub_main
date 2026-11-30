@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 type Row = Record<string, unknown>
 
 const db = vi.hoisted(() => ({
+  tenants: [] as Row[],
   films: [] as Row[],
   events: [] as Row[],
   seats: [] as Row[],
@@ -23,7 +24,13 @@ vi.mock('@/lib/supabase/service', () => ({
       const filters: Array<[string, string, unknown]> = []
       const rows = (): Row[] => {
         let out =
-          table === 'event_experiences' ? db.films : table === 'scheduled_events' ? db.events : []
+          table === 'event_experiences'
+            ? db.films
+            : table === 'scheduled_events'
+              ? db.events
+              : table === 'tenants'
+                ? db.tenants
+                : []
         for (const [op, column, value] of filters) {
           if (op === 'eq') out = out.filter((r) => r[column] === value)
           if (op === 'in') out = out.filter((r) => (value as unknown[]).includes(r[column]))
@@ -66,7 +73,11 @@ vi.mock('@/lib/supabase/service', () => ({
   }),
 }))
 
-import { getCapacityFunction, listCapacityFunctions } from '@/lib/ticketing/queries'
+import {
+  getCapacityFunction,
+  getPublicCatalog,
+  listCapacityFunctions,
+} from '@/lib/ticketing/queries'
 
 const T = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const OTHER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -138,6 +149,9 @@ beforeEach(() => {
     { scheduled_event_id: id(4), capacity: 54, taken: 56, held: 0 },
   ]
   db.tenantFilters = []
+  db.tenants = [
+    { id: T, slug: 'bar', name: 'Bar', logo_url: null, timezone: 'America/Argentina/Cordoba' },
+  ]
 })
 
 afterEach(() => {
@@ -161,6 +175,7 @@ describe('listCapacityFunctions', () => {
       accent: '#2f4f7f',
       published: true,
       paused: false,
+      showLeft: false,
       branchId: ALTA,
     })
     // Con más reservas que cupo no quedan lugares negativos.
@@ -188,6 +203,17 @@ describe('listCapacityFunctions', () => {
     expect((await listCapacityFunctions(T)).some((fn) => fn.paused)).toBe(false)
   })
 
+  it('la que tiene «Avisar» prendido lo dice (30/11/2026); vacío es apagado', async () => {
+    db.events = db.events.map((e) => (e.id === id(1) ? { ...e, online_show_left: true } : e))
+    expect((await listCapacityFunctions(T)).map((fn) => [fn.eventId, fn.showLeft])).toEqual([
+      [id(4), false],
+      [id(1), true],
+      [id(2), false],
+    ])
+    db.events = db.events.map((e) => ({ ...e, online_show_left: null }))
+    expect((await listCapacityFunctions(T)).some((fn) => fn.showLeft)).toBe(false)
+  })
+
   it('mirando una sucursal, solo sus funciones (el cupo nunca se suma entre dos)', async () => {
     expect((await listCapacityFunctions(T, { ids: [CERRO] })).map((fn) => fn.eventId)).toEqual([
       id(2),
@@ -210,6 +236,7 @@ describe('getCapacityFunction', () => {
       reserved: 46,
       paying: 2,
       paused: false,
+      showLeft: false,
       branchId: ALTA,
     })
   })
@@ -225,5 +252,43 @@ describe('getCapacityFunction', () => {
     expect(await getCapacityFunction(T, id(6))).toBeNull()
     expect(await getCapacityFunction(T, id(7))).toBeNull()
     expect(await getCapacityFunction(T, id(8))).toBeNull()
+  })
+})
+
+/**
+ * Lo que viaja a la cartelera (30/11/2026): una fecha frenada llega como agotada y sin su número
+ * (ni la página ni el navegador saben que está frenada), y una con «Avisar» prendido llega con el
+ * número real para decir «Quedan N».
+ */
+describe('getPublicCatalog — frenada y «Avisar»', () => {
+  const coraline = async () => {
+    const catalog = await getPublicCatalog('bar')
+    return catalog?.experiences.find((e) => e.slug === 'coraline')?.functions ?? []
+  }
+
+  it('la frenada llega agotada, con 0 lugares y sin «Avisar»', async () => {
+    db.events = db.events.map((e) =>
+      e.id === id(1) ? { ...e, online_sales_paused: true, online_show_left: true } : e,
+    )
+    const fn = (await coraline()).find((f) => f.eventId === id(1))
+    expect(fn).toMatchObject({ state: 'sold_out', left: 0 })
+    expect(fn).not.toHaveProperty('showLeft')
+    expect(JSON.stringify(await getPublicCatalog('bar'))).not.toContain('paused')
+  })
+
+  it('con «Avisar», el número real aunque no sean los últimos 10', async () => {
+    db.seats = db.seats.map((s) =>
+      s.scheduled_event_id === id(1) ? { ...s, taken: 41, held: 2 } : s,
+    )
+    expect((await coraline()).find((f) => f.eventId === id(1))).toMatchObject({
+      state: 'available',
+      left: 11,
+    })
+    db.events = db.events.map((e) => (e.id === id(1) ? { ...e, online_show_left: true } : e))
+    expect((await coraline()).find((f) => f.eventId === id(1))).toMatchObject({
+      state: 'last',
+      left: 11,
+      showLeft: true,
+    })
   })
 })
