@@ -78,6 +78,7 @@ import { groupManagersForSelect, pickDefaultManagerId } from '@/lib/salon/manage
 import { buildReservationCandidate } from '@/lib/salon/new-reservation-defaults'
 import type { ScheduledEventWithTemplate } from '@/lib/salon/queries'
 import { type CreateSalonReservationInput, createSalonReservationSchema } from '@/lib/salon/schemas'
+import { offeredSectors, type SectorsByBranch, sectorById } from '@/lib/salon/sectors'
 import { fetchDaySegments } from '@/lib/salon/segment-actions'
 import {
   computeDaySegments,
@@ -104,6 +105,7 @@ import {
 } from '@/lib/salon/segments-copy'
 import { OverCapacityConfirm } from './over-capacity-confirm'
 import { QuickTemplateDialog } from './quick-template-dialog'
+import { SectorPicker } from './sector-picker'
 import { SegmentPicker } from './segment-picker'
 
 type ReservationFormInput = CreateSalonReservationInput
@@ -164,6 +166,12 @@ type Props = {
   managers: ReservationManagerRow[]
   templates: ScheduledEventTemplateRow[]
   initialEventsForDate: ScheduledEventWithTemplate[]
+  /**
+   * Los sectores del plano de cada sucursal sin plantas (el Cerro), con sus lugares. En esas sucursales «Dónde se
+   * sienta» ofrece sus sectores (docs/reservas.md › «El sector del plano»). Sin esto (o sin sectores en el plano), la
+   * reserva va sin sector, como antes.
+   */
+  sectorsByBranch?: SectorsByBranch
   /**
    * El menú de tortas del bar. Se elige acá porque la torta la hace el bar y la
    * cocina necesita saber CUÁL — no alcanza con "traen torta".
@@ -293,6 +301,7 @@ export function ReservationForm({
   managers,
   templates: templatesProp,
   initialEventsForDate,
+  sectorsByBranch,
   cakeOptions,
   canManageCakes = false,
   rateTiers,
@@ -366,6 +375,9 @@ export function ReservationForm({
       reservation_end_time_local: '',
       // En una sucursal sin plantas (el Cerro) la reserva no lleva planta.
       zone: floorsOf(startBranchId) ? 'planta_alta' : null,
+      // El sector del plano (sucursales sin plantas): arranca «A definir»; nunca uno por default, que terminaría con
+      // media agenda en el primer sector sin que nadie lo decidiera.
+      area_id: null,
       branch_id: startBranchId ?? undefined,
       scheduled_event_id: undefined,
       requested_template_id: undefined,
@@ -458,6 +470,16 @@ export function ReservationForm({
   const branchId = values.branch_id ?? null
   const hasFloors = floorsOf(branchId)
   const needsBranch = Boolean(branchContext?.scope.multi) && !branchId
+  // Los sectores del plano de la sucursal elegida (sin plantas): los que se reservan, más el que la reserva ya tenía
+  // aunque lo hayan apagado después (editarla no se lo saca).
+  const initialAreaId = initialValues?.area_id ?? null
+  const sectors = useMemo(
+    () =>
+      hasFloors || !branchId ? [] : offeredSectors(sectorsByBranch?.[branchId], initialAreaId),
+    [hasFloors, branchId, sectorsByBranch, initialAreaId],
+  )
+  const bySector = !hasFloors && sectors.length > 0
+  const chosenSector = sectorById(sectors, values.area_id)
 
   // Refetch eventos cuando cambia la fecha o la sucursal
   useEffect(() => {
@@ -600,6 +622,7 @@ export function ReservationForm({
           reservation_time_local: values.reservation_time_local,
           scheduled_event_id: values.scheduled_event_id,
           zone: values.zone,
+          area_id: values.area_id ?? null,
           estimated_guests: values.estimated_guests,
           kind: values.kind,
           cake_count: values.cake_count,
@@ -617,6 +640,7 @@ export function ReservationForm({
       values.reservation_time_local,
       values.scheduled_event_id,
       values.zone,
+      values.area_id,
       values.estimated_guests,
       values.kind,
       values.cake_count,
@@ -660,6 +684,54 @@ export function ReservationForm({
       ? { time: timeValue.slice(0, 5), timeSegment }
       : null
 
+  // Cuánta gente lleva cada sector del plano en el servicio, SIN esta reserva: el selector le suma la propia al
+  // sector elegido. Con proyección sale de cómo queda el servicio con la reserva (en la edición, ya sin su versión
+  // vieja); sin proyección (una cancelada no ocupa lugar), de cómo viene el día.
+  const sectorLoad = useMemo(() => {
+    if (!bySector) return null
+    if (projection) {
+      const others: Record<string, number> = { ...projection.after.byArea }
+      const mine = values.area_id ?? null
+      if (mine) others[mine] = Math.max(0, (others[mine] ?? 0) - candidate.guests)
+      return { others, guests: candidate.guests, segment: projection.segment }
+    }
+    const day = daySegments?.segments[selectedSegment]
+    return day ? { others: day.byArea, guests: 0, segment: selectedSegment } : null
+  }, [bySector, projection, values.area_id, candidate.guests, daySegments, selectedSegment])
+
+  // Tocar la tarjeta de un evento: entra al evento. La planta arranca «Sin definir», salvo que ya fuera este evento
+  // (volver a tocarlo no la borra). Sin plantas, la reserva de evento tampoco lleva planta; el sector del plano no se
+  // toca (es otra pregunta).
+  function pickEvent(e: ScheduledEventWithTemplate) {
+    const next = pickEventTile(values, e.id, hasFloors)
+    form.setValue('zone', next.zone, { shouldValidate: true })
+    form.setValue('scheduled_event_id', next.scheduled_event_id, {
+      shouldValidate: true,
+    })
+    form.clearErrors('scheduled_event_id')
+    // El evento define el servicio (por su hora, R2) y con eso la
+    // tarifa: 'hub_event' no tiene y dejaba la comisión en 0. Si la
+    // hora no la tocaron, la reserva arranca con el evento.
+    setAutoSwitchedTo(null)
+    form.setValue('meal_type', mealTypeForSegment(segmentOfEventStart(e.starts_at_local)), {
+      shouldValidate: true,
+      shouldDirty: false,
+    })
+    if (!timeTouched) {
+      form.setValue('reservation_time_local', e.starts_at_local.slice(0, 5), {
+        shouldValidate: true,
+        shouldDirty: false,
+      })
+    }
+  }
+
+  // Salir del evento en una sucursal sin plantas: reserva común, con el sector que tenga.
+  function leaveEvent() {
+    form.setValue('zone', null, { shouldValidate: true })
+    form.setValue('scheduled_event_id', undefined, { shouldValidate: true })
+    form.clearErrors('scheduled_event_id')
+  }
+
   function selectSegment(segment: SegmentKey) {
     setAutoSwitchedTo(null)
     form.setValue('meal_type', mealTypeForSegment(segment), { shouldValidate: true })
@@ -698,6 +770,8 @@ export function ReservationForm({
       zoneForBranch({ zone: values.zone, scheduled_event_id: null }, floorsOf(next)),
       { shouldValidate: true },
     )
+    // Los sectores son del plano de cada sucursal: el de la otra no existe acá.
+    form.setValue('area_id', null, { shouldValidate: true })
   }
 
   // Preview de comisión client-side
@@ -893,6 +967,7 @@ export function ReservationForm({
         reservation_time_local: 'Horario',
         reservation_end_time_local: 'Horario de fin',
         zone: 'Zona',
+        area_id: 'Sector',
         scheduled_event_id: 'Evento programado',
         requested_template_id: 'Formato pedido',
         estimated_guests: 'Comensales',
@@ -1137,97 +1212,123 @@ export function ReservationForm({
           día es una opción más, con su hora y su ocupación a la vista. Con un
           evento elegido aparece abajo, opcional, en qué planta se sientan. */}
       <FieldGroup title="Dónde se sienta" icon={Users}>
-        <div className="grid gap-2 sm:grid-cols-3">
-          {/* Una sucursal sin plantas (el Cerro) reserva en el salón, sin planta. */}
-          {!hasFloors ? (
-            <button
-              type="button"
-              aria-pressed={!hasEvent}
-              onClick={() => {
-                form.setValue('zone', null, { shouldValidate: true })
-                form.setValue('scheduled_event_id', undefined, { shouldValidate: true })
-                form.clearErrors('scheduled_event_id')
+        {bySector ? (
+          // Una sucursal sin plantas con sectores en el plano (el Cerro): dos preguntas separadas. El evento (solo si
+          // ese día hay alguno) y el sector, que vale igual para una reserva común y para una de evento.
+          <div className="space-y-4">
+            {eventsForDate.length > 0 ? (
+              <div>
+                <p className="mb-2 text-xs uppercase tracking-wide text-muted-foreground">
+                  ¿Es para un evento?
+                </p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    aria-pressed={!hasEvent}
+                    onClick={leaveEvent}
+                    className={cn(ZONE_TILE, !hasEvent ? ZONE_TILE_ACTIVE : ZONE_TILE_IDLE)}
+                  >
+                    <span>Reserva común</span>
+                    <span className="text-[11px] font-normal text-muted-foreground">
+                      Sin evento
+                    </span>
+                  </button>
+                  {eventsForDate.map((e) => (
+                    <EventZoneTile
+                      key={e.id}
+                      event={e}
+                      active={place.eventId === e.id}
+                      floor={null}
+                      placeName={place.eventId === e.id ? (chosenSector?.name ?? null) : null}
+                      load={eventLoads[e.id] ?? null}
+                      onSelect={() => pickEvent(e)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <SectorPicker
+              sectors={sectors}
+              value={values.area_id ?? null}
+              onChange={(id) => {
+                form.setValue('area_id', id, { shouldValidate: true, shouldDirty: true })
+                form.clearErrors('area_id')
               }}
-              className={cn(ZONE_TILE, !hasEvent ? ZONE_TILE_ACTIVE : ZONE_TILE_IDLE)}
-            >
-              <span>{NO_FLOOR_LABEL}</span>
-              {projection ? (
-                <span className="text-[11px] tabular-nums text-muted-foreground">
-                  {projection.before.people} en {SEGMENT_WITH_ARTICLE[projection.segment]}
-                </span>
-              ) : null}
-            </button>
-          ) : null}
-          {(hasFloors ? FLOOR_ZONES : []).map((z) => {
-            // Activa solo como reserva normal: una de Pizza libre en Planta
-            // Alta muestra activo el evento, y la planta en la pregunta de abajo.
-            const isActive = place.floorTile === z
-            return (
+              others={sectorLoad?.others ?? null}
+              guests={sectorLoad?.guests ?? 0}
+              segmentLabel={sectorLoad ? SEGMENT_WITH_ARTICLE[sectorLoad.segment] : null}
+              loading={!sectorLoad && !snapshotFailed && !needsBranch}
+              error={form.formState.errors.area_id?.message}
+            />
+          </div>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-3">
+            {/* Una sucursal sin plantas (el Cerro) reserva en el salón, sin planta. */}
+            {!hasFloors ? (
               <button
                 type="button"
-                key={z}
-                aria-pressed={isActive}
+                aria-pressed={!hasEvent}
                 onClick={() => {
-                  // Tocar una planta suelta es "sin evento": se limpia acá, en
-                  // el toque, y no en un efecto (ver `pickFloorTile`).
-                  const next = pickFloorTile(z)
-                  form.setValue('zone', next.zone, { shouldValidate: true })
-                  form.setValue('scheduled_event_id', next.scheduled_event_id, {
-                    shouldValidate: true,
-                  })
+                  form.setValue('zone', null, { shouldValidate: true })
+                  form.setValue('scheduled_event_id', undefined, { shouldValidate: true })
                   form.clearErrors('scheduled_event_id')
                 }}
-                className={cn(ZONE_TILE, isActive ? ZONE_TILE_ACTIVE : ZONE_TILE_IDLE)}
+                className={cn(ZONE_TILE, !hasEvent ? ZONE_TILE_ACTIVE : ZONE_TILE_IDLE)}
               >
-                <span>{floorLabel(z)}</span>
-                {/* Personas en la planta EN ESTE SERVICIO, sin denominador: el
-                    tope por planta del día entero mezclaba almuerzo y cena
-                    (el mismo defecto que el "171 de 130"). El tope es del
-                    servicio y lo muestra el medidor de abajo. */}
+                <span>{NO_FLOOR_LABEL}</span>
                 {projection ? (
                   <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {projection.before.byZone[z]} en {SEGMENT_WITH_ARTICLE[projection.segment]}
+                    {projection.before.people} en {SEGMENT_WITH_ARTICLE[projection.segment]}
                   </span>
                 ) : null}
               </button>
-            )
-          })}
-          {eventsForDate.map((e) => (
-            <EventZoneTile
-              key={e.id}
-              event={e}
-              active={place.eventId === e.id}
-              floor={place.eventId === e.id ? place.eventFloor : null}
-              load={eventLoads[e.id] ?? null}
-              onSelect={() => {
-                // Entra al evento. La planta arranca "Sin definir", salvo que
-                // ya fuera este evento (volver a tocarlo no la borra). Sin
-                // plantas, la reserva de evento tampoco lleva planta.
-                const next = pickEventTile(values, e.id, hasFloors)
-                form.setValue('zone', next.zone, { shouldValidate: true })
-                form.setValue('scheduled_event_id', next.scheduled_event_id, {
-                  shouldValidate: true,
-                })
-                form.clearErrors('scheduled_event_id')
-                // El evento define el servicio (por su hora, R2) y con eso la
-                // tarifa: 'hub_event' no tiene y dejaba la comisión en 0. Si la
-                // hora no la tocaron, la reserva arranca con el evento.
-                setAutoSwitchedTo(null)
-                form.setValue(
-                  'meal_type',
-                  mealTypeForSegment(segmentOfEventStart(e.starts_at_local)),
-                  { shouldValidate: true, shouldDirty: false },
-                )
-                if (!timeTouched) {
-                  form.setValue('reservation_time_local', e.starts_at_local.slice(0, 5), {
-                    shouldValidate: true,
-                    shouldDirty: false,
-                  })
-                }
-              }}
-            />
-          ))}
-        </div>
+            ) : null}
+            {(hasFloors ? FLOOR_ZONES : []).map((z) => {
+              // Activa solo como reserva normal: una de Pizza libre en Planta
+              // Alta muestra activo el evento, y la planta en la pregunta de abajo.
+              const isActive = place.floorTile === z
+              return (
+                <button
+                  type="button"
+                  key={z}
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    // Tocar una planta suelta es "sin evento": se limpia acá, en
+                    // el toque, y no en un efecto (ver `pickFloorTile`).
+                    const next = pickFloorTile(z)
+                    form.setValue('zone', next.zone, { shouldValidate: true })
+                    form.setValue('scheduled_event_id', next.scheduled_event_id, {
+                      shouldValidate: true,
+                    })
+                    form.clearErrors('scheduled_event_id')
+                  }}
+                  className={cn(ZONE_TILE, isActive ? ZONE_TILE_ACTIVE : ZONE_TILE_IDLE)}
+                >
+                  <span>{floorLabel(z)}</span>
+                  {/* Personas en la planta EN ESTE SERVICIO, sin denominador: el
+                    tope por planta del día entero mezclaba almuerzo y cena
+                    (el mismo defecto que el "171 de 130"). El tope es del
+                    servicio y lo muestra el medidor de abajo. */}
+                  {projection ? (
+                    <span className="text-[11px] tabular-nums text-muted-foreground">
+                      {projection.before.byZone[z]} en {SEGMENT_WITH_ARTICLE[projection.segment]}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+            {eventsForDate.map((e) => (
+              <EventZoneTile
+                key={e.id}
+                event={e}
+                active={place.eventId === e.id}
+                floor={place.eventId === e.id ? place.eventFloor : null}
+                load={eventLoads[e.id] ?? null}
+                onSelect={() => pickEvent(e)}
+              />
+            ))}
+          </div>
+        )}
         {/* La planta DENTRO del evento ("si lo requiere", pidió el dueño): la
             reserva sigue siendo del evento y cuenta en su cupo; esto solo dice
             dónde se sienta. Sin elegir queda "Sin ubicar", como siempre. */}
@@ -2402,6 +2503,7 @@ function EventZoneTile({
   event,
   active,
   floor,
+  placeName = null,
   load,
   onSelect,
 }: {
@@ -2409,6 +2511,8 @@ function EventZoneTile({
   active: boolean
   /** Planta elegida dentro de este evento (solo si es el elegido). */
   floor: SalonZone | null
+  /** El sector del plano elegido (sucursales sin plantas), solo si es el evento elegido. */
+  placeName?: string | null
   load: SegmentEventLoad | null
   onSelect: () => void
 }) {
@@ -2443,7 +2547,11 @@ function EventZoneTile({
         {full ? ' · lleno' : ''}
       </span>
       <span className="max-w-full truncate text-[10px] uppercase tracking-wide text-muted-foreground">
-        {floor && floor !== 'event_floating' ? `Evento · ${floorLabel(floor)}` : 'Evento'}
+        {placeName
+          ? `Evento · ${placeName}`
+          : floor && floor !== 'event_floating'
+            ? `Evento · ${floorLabel(floor)}`
+            : 'Evento'}
       </span>
     </button>
   )

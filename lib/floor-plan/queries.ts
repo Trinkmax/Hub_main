@@ -9,6 +9,11 @@ export type AreaRow = {
   width: number
   height: number
   number_start: number
+  /**
+   * ¿Se ofrece al cargar una reserva? (migración reservas_sector). Opcional: los ensayos y las pruebas arman sectores
+   * sin este dato, y sin él vale que sí.
+   */
+  reservable?: boolean
 }
 
 export type FloorTableMeta = {
@@ -102,7 +107,7 @@ type RawTableRow = {
 
 const EMPTY: FloorPlanData = { areas: [], elements: [], unplacedTables: [], inactiveTables: [] }
 
-const AREA_COLUMNS = 'id, name, position, width, height, number_start'
+const AREA_COLUMNS = 'id, name, position, width, height, number_start, reservable'
 const ELEMENT_COLUMNS =
   'id, area_id, kind, shape, physical_table_id, x, y, width, height, rotation, corner_radius, z_index, label, color, physical_tables(label, capacity, qr_token, active)'
 
@@ -240,6 +245,8 @@ export async function getFloorPlan(
     width: a.width,
     height: a.height,
     number_start: a.number_start,
+    // «Se puede reservar» (los ajustes del sector lo muestran en una sucursal sin plantas).
+    reservable: a.reservable !== false,
   }))
 
   return { areas, elements, unplacedTables, inactiveTables }

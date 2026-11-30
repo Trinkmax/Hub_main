@@ -37,6 +37,7 @@ import {
 } from './party-size'
 import { computePeakWindow, type PeakWindow } from './peak'
 import type { WithPrivateGroups } from './private-groups'
+import { SECTOR_FILTER_NONE } from './sectors'
 import type { ServiceRow } from './services'
 import type {
   CakeOptionRow,
@@ -73,7 +74,8 @@ const RESERVATION_JOIN_SELECT = `
     template:scheduled_event_templates(id, name, slug, color_hex, consume_special_reservations)
   ),
   customer:customers(id, first_name, last_name, phone, service_alerts, points_balance, tier:loyalty_tiers!customers_current_tier_id_fkey(name, color)),
-  cake_option:cake_options(id, name, base, fillings)
+  cake_option:cake_options(id, name, base, fillings),
+  area:floor_plan_areas!salon_reservations_area_fkey(id, name, position)
 `
 
 function normalizeJoin<T>(value: T | T[] | null | undefined): T | null {
@@ -127,6 +129,8 @@ function flattenReservation(row: Record<string, unknown>): ReservationWithJoins 
       } as CustomerJoin)
     : null
   base.cake_option = normalizeJoin(row.cake_option as ReservationWithJoins['cake_option'])
+  // El sector del plano (sucursales sin plantas). Con el sector vacío el join viene null.
+  base.area = normalizeJoin(row.area as ReservationWithJoins['area'])
   return base
 }
 
@@ -144,6 +148,11 @@ export type ReservationFilters = {
   dateFrom?: string // YYYY-MM-DD inclusive
   dateTo?: string
   zone?: ReservationWithJoins['zone']
+  /**
+   * Un sector del plano (sucursales sin plantas): su id, o `SECTOR_FILTER_NONE` para las que todavía no tienen
+   * sector («Sin ubicar»).
+   */
+  area?: string
   /** Un solo servicio: desayuno, almuerzo, merienda o cena. */
   mealType?: MealType
   /** Solo cumpleaños / solo especiales — el filtro de "lo que no es una mesa más". */
@@ -196,6 +205,13 @@ export class PageOutOfRangeError extends Error {
   }
 }
 
+/** El filtro de sector: las que no tienen sector, o las de uno. */
+function applyAreaFilter(query: SBAny, area: string | undefined): SBAny {
+  if (area === SECTOR_FILTER_NONE) return query.is('area_id', null)
+  if (area) return query.eq('area_id', area)
+  return query
+}
+
 /**
  * Los filtros del listado, aplicados a un query ya armado. Compartido entre la
  * página (paginada) y la exportación (entera): un filtro nuevo se agrega acá y
@@ -206,6 +222,7 @@ function applyReservationFilters(query: SBAny, opts: ReservationFilters): SBAny 
   if (opts.dateFrom) q = q.gte('reservation_date', opts.dateFrom)
   if (opts.dateTo) q = q.lte('reservation_date', opts.dateTo)
   if (opts.zone) q = q.eq('zone', opts.zone)
+  q = applyAreaFilter(q, opts.area)
   if (opts.mealType) q = q.eq('meal_type', opts.mealType)
   if (opts.kind) q = q.eq('kind', opts.kind)
   if (opts.status) {
@@ -362,6 +379,8 @@ export async function listDayServiceRows(opts: {
    * otros chips darían 0 y no habría manera de volver.
    */
   zone?: SalonZone
+  /** Un sector del plano, o `SECTOR_FILTER_NONE` (ver `ReservationFilters.area`). */
+  area?: string
   status?: SalonReservationStatus
   managerId?: string
   q?: string
@@ -373,7 +392,7 @@ export async function listDayServiceRows(opts: {
     supabase
       .from('salon_reservations')
       .select(
-        'meal_type, zone, status, kind, cake_count, estimated_guests, actual_guests, reservation_time_local',
+        'meal_type, zone, area_id, status, kind, cake_count, estimated_guests, actual_guests, reservation_time_local, area:floor_plan_areas!salon_reservations_area_fkey(id, name, position)',
       )
       .eq('tenant_id', opts.tenantId)
       .eq('reservation_date', opts.date),
@@ -381,6 +400,7 @@ export async function listDayServiceRows(opts: {
   )
 
   if (opts.zone) query = query.eq('zone', opts.zone)
+  query = applyAreaFilter(query, opts.area)
   if (opts.status) query = query.eq('status', opts.status)
   if (opts.managerId) {
     query = query.or(
@@ -394,7 +414,11 @@ export async function listDayServiceRows(opts: {
 
   const { data, error } = await query
   if (error) throw error
-  return (data ?? []) as ServiceRow[]
+  // El sector viene como embed: PostgREST puede devolverlo como array.
+  return ((data ?? []) as Array<ServiceRow & { area?: unknown }>).map((r) => ({
+    ...r,
+    area: normalizeJoin(r.area as ServiceRow['area'] | ServiceRow['area'][]),
+  }))
 }
 
 /**
@@ -416,6 +440,8 @@ export async function listPartySizeRows(opts: {
   dateFrom?: string
   dateTo?: string
   zone?: SalonZone
+  /** Un sector del plano, o `SECTOR_FILTER_NONE` (ver `ReservationFilters.area`). */
+  area?: string
   status?: SalonReservationStatus
   mealType?: MealType
   managerId?: string

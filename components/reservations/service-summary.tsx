@@ -1,6 +1,7 @@
 import { Cake, PartyPopper } from 'lucide-react'
 import { type BranchRef, branchShortLabel } from '@/lib/branches/types'
-import { NO_FLOOR_LABEL, UNPLACED_LABEL } from '@/lib/salon/event-floor'
+import { UNPLACED_LABEL } from '@/lib/salon/event-floor'
+import { NO_SECTOR_LABEL } from '@/lib/salon/sectors'
 import type { ServiceBucket, ServiceRow, ZoneCovers } from '@/lib/salon/services'
 import { serviceTimeRange } from '@/lib/salon/services'
 import { ZONE_LABELS } from '@/lib/salon/types'
@@ -39,7 +40,23 @@ const ZONE_STYLE: Record<keyof ZoneCovers, { label: string; bar: string }> = {
   },
 }
 
-/** Un tramo de la barra: una planta, «Salón» (sin planta) o, mirando «Todas», una sucursal. */
+/**
+ * El color de cada sector del plano, por su lugar en el plano (así la Terraza tiene el mismo color en la cena y en el
+ * almuerzo, aunque el almuerzo no tenga a nadie en el Patio). Ocho tonos: los cinco del gráfico y tres más suaves;
+ * el uno y el tres no van juntos porque en oscuro son casi el mismo ámbar.
+ */
+const SECTOR_TONES = [
+  'bg-chart-1',
+  'bg-chart-2',
+  'bg-chart-4',
+  'bg-chart-3',
+  'bg-chart-5',
+  'bg-chart-1/50',
+  'bg-chart-2/50',
+  'bg-chart-4/50',
+] as const
+
+/** Un tramo de la barra: una planta, un sector del plano, «Sin ubicar» o, mirando «Todas», una sucursal. */
 type Slice = {
   key: string
   label: string
@@ -79,17 +96,30 @@ function slicesOf(
     tables: bucket.tablesByZone[key],
     className: ZONE_STYLE[key].bar,
   })
-  // Una sucursal sin plantas: la gente va al salón y cuenta igual. Va antes de «Sin ubicar».
-  const salon: Slice = {
-    key: 'salon',
-    label: NO_FLOOR_LABEL,
-    covers: bucket.noZone.covers,
-    tables: bucket.noZone.tables,
-    className: 'bg-foreground/35',
+  // Una sucursal sin plantas (el Cerro): cada sector del plano, en su orden, y lo que todavía no tiene sector.
+  const sectors: Slice[] = bucket.bySector.map((sector) => ({
+    key: `sector:${sector.id}`,
+    label: sector.name,
+    covers: sector.covers,
+    tables: sector.tables,
+    className: SECTOR_TONES[Math.abs(sector.position) % SECTOR_TONES.length],
+  }))
+  const placed = sectors.reduce((sum, s) => sum + s.covers, 0)
+  const placedTables = sectors.reduce((sum, s) => sum + s.tables, 0)
+  const unplaced: Slice = {
+    key: 'sin-sector',
+    label: NO_SECTOR_LABEL,
+    covers: Math.max(0, bucket.noZone.covers - placed),
+    tables: Math.max(0, bucket.noZone.tables - placedTables),
+    className: 'bg-foreground/30',
   }
-  return [zone('planta_alta'), zone('planta_baja'), salon, zone('event_floating')].filter(
-    (slice) => slice.covers > 0,
-  )
+  return [
+    zone('planta_alta'),
+    zone('planta_baja'),
+    ...sectors,
+    unplaced,
+    zone('event_floating'),
+  ].filter((slice) => slice.covers > 0)
 }
 
 export function ServiceSummary({

@@ -1590,6 +1590,8 @@ export function FloorPlanEditor({
                 slug={slug}
                 branchId={branch?.id ?? null}
                 multiBranch={multiBranch}
+                // Sin plantas (no es la principal), la reserva elige el sector: cada uno dice si se ofrece.
+                reservesBySector={branch ? !branch.is_default : false}
                 areas={areas}
                 activeAreaId={activeArea?.id ?? ''}
                 counts={counts}

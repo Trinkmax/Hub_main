@@ -125,10 +125,16 @@ describe('el filtro en la URL de una descarga', () => {
 })
 
 describe('una sucursal sin plantas: la reserva no lleva planta', () => {
-  it('floorLabel y placeLabel dicen «Salón» o el evento', () => {
+  it('placeLabel dice el sector, el evento o «Sin ubicar» (en el Cerro «Salón» es un sector)', () => {
     expect(floorLabel(null)).toBe(NO_FLOOR_LABEL)
-    expect(placeLabel({ zone: null, scheduled_event_id: null }, null)).toBe('Salón')
+    expect(placeLabel({ zone: null, scheduled_event_id: null }, null)).toBe('Sin ubicar')
     expect(placeLabel({ zone: null, scheduled_event_id: 'e1' }, 'Coraline')).toBe('Coraline')
+    expect(
+      placeLabel({ zone: null, scheduled_event_id: null, area: { name: 'Terraza' } }, null),
+    ).toBe('Terraza')
+    expect(
+      placeLabel({ zone: null, scheduled_event_id: 'e1', area: { name: 'Patio' } }, 'Coraline'),
+    ).toBe('Coraline · Patio')
     expect(placeLabel({ zone: 'planta_alta', scheduled_event_id: null }, null)).toBe('Planta Alta')
   })
 

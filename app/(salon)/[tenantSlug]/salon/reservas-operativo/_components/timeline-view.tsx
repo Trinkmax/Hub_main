@@ -55,6 +55,8 @@ const JOIN_KEYS = [
   'primary_manager_id',
   'assistant_manager_id',
   'scheduled_event_id',
+  // El sector del plano: el nombre viene del join.
+  'area_id',
 ] as const
 // El reloj solo elige qué servicio va adelante: con un minuto de precisión sobra.
 const CLOCK_TICK_MS = 60_000

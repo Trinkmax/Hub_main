@@ -1350,6 +1350,7 @@ export function FloorLive({
         slug={slug}
         table={opening}
         reservations={snapshot.reservations}
+        areaNames={areaName}
         nowService={nowService}
         onClose={() => setOpening(null)}
         onOpened={(sessionId) => {

@@ -29,7 +29,15 @@ import { depositMethodLabel } from '@/lib/salon/deposit-method'
 import { EVENT_FLOOR_QUESTION, isEventReservation, zoneChoicesFor } from '@/lib/salon/event-floor'
 import { ARSFormat } from '@/lib/salon/format'
 import { joinedEventName, placeLabel } from '@/lib/salon/place-label'
-import { fetchDaySegments } from '@/lib/salon/segment-actions'
+import {
+  NO_SECTOR_LABEL,
+  offeredSectors,
+  type ReservationSector,
+  SECTOR_UNDECIDED_LABEL,
+  sectorFill,
+  sectorFillLabel,
+} from '@/lib/salon/sectors'
+import { fetchBranchSectors, fetchDaySegments } from '@/lib/salon/segment-actions'
 import {
   type DaySegmentsSnapshot,
   mealTypeForSegment,
@@ -65,7 +73,36 @@ function fmtDate(d: string): string {
   return `${day}/${m}/${y}`
 }
 /** Lo que el panel edita y mueve la cuenta del servicio. */
-type PanelValues = { guests: number; zone: SalonZone; time: string; meal: MealType }
+type PanelValues = {
+  guests: number
+  zone: SalonZone
+  time: string
+  meal: MealType
+  /** El sector del plano (sucursales sin plantas). */
+  area: string | null
+}
+
+/**
+ * Los sectores del plano de cada sucursal, ya pedidos en esta pestaña: abrir diez reservas del Cerro seguidas no
+ * pide el plano diez veces. Dura un minuto (si cambian el plano, la próxima ficha lo trae nuevo).
+ */
+const sectorCache = new Map<string, { at: number; sectors: Promise<ReservationSector[] | null> }>()
+const SECTOR_CACHE_MS = 60_000
+
+function loadBranchSectors(slug: string, branchId: string): Promise<ReservationSector[] | null> {
+  const key = `${slug}:${branchId}`
+  const hit = sectorCache.get(key)
+  if (hit && Date.now() - hit.at < SECTOR_CACHE_MS) return hit.sectors
+  const sectors = fetchBranchSectors(slug, branchId)
+    .then((res) => (res.ok ? res.data : null))
+    .catch(() => null)
+  sectorCache.set(key, { at: Date.now(), sectors })
+  // Un fallo no queda guardado: la próxima ficha lo vuelve a pedir.
+  void sectors.then((value) => {
+    if (value === null) sectorCache.delete(key)
+  })
+  return sectors
+}
 
 /**
  * Cómo queda el servicio de la reserva con los valores del panel. Es la MISMA
@@ -91,6 +128,7 @@ function projectPanel(
     reservation_time_local: v.time,
     scheduled_event_id: r.scheduled_event_id,
     zone: v.zone,
+    area_id: v.area,
     guests: isPost ? v.guests : (r.actual_guests ?? v.guests),
     kind: r.kind,
     cake_count: r.cake_count,
@@ -370,6 +408,7 @@ function QuickEditPanel({
   const isPost = r.status === 'arrived' || r.status === 'seated' || r.status === 'closed'
   const serverGuests = isPost ? (r.actual_guests ?? r.estimated_guests) : r.estimated_guests
   const serverZone = r.zone
+  const serverArea = r.area_id ?? null
   const serverTime = fmtTime(r.reservation_time_local)
   const serverMeal = r.meal_type
 
@@ -378,12 +417,14 @@ function QuickEditPanel({
   // Estado optimista (el número/chip cambia YA; si el guardado falla, revierte).
   const [guests, setGuests] = useState(serverGuests)
   const [zone, setZone] = useState<SalonZone>(serverZone)
+  const [area, setArea] = useState<string | null>(serverArea)
   const [time, setTime] = useState(serverTime)
   const [meal, setMeal] = useState<MealType>(serverMeal)
 
   // Refs espejo para leer el valor vigente desde closures (debounce, flush).
   const guestsRef = useRef(guests)
   const zoneRef = useRef(zone)
+  const areaRef = useRef(area)
   const timeRef = useRef(time)
   // meal_type vigente: cambia junto con la hora cuando cruza de servicio. Los
   // saves siguientes (personas, zona) lo leen de acá; si leyeran r.meal_type
@@ -392,15 +433,18 @@ function QuickEditPanel({
   const mealRef = useRef(meal)
   const serverGuestsRef = useRef(serverGuests)
   const serverZoneRef = useRef(serverZone)
+  const serverAreaRef = useRef(serverArea)
   const serverTimeRef = useRef(serverTime)
   const serverMealRef = useRef(serverMeal)
   serverGuestsRef.current = serverGuests
   serverZoneRef.current = serverZone
+  serverAreaRef.current = serverArea
   serverTimeRef.current = serverTime
   serverMealRef.current = serverMeal
 
   const guestsDirtyRef = useRef(false)
   const zoneDirtyRef = useRef(false)
+  const areaDirtyRef = useRef(false)
   const timeDirtyRef = useRef(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -434,6 +478,10 @@ function QuickEditPanel({
     zoneRef.current = z
     setZone(z)
   }
+  function setAreaBoth(a: string | null) {
+    areaRef.current = a
+    setArea(a)
+  }
   function setTimeBoth(t: string) {
     timeRef.current = t
     setTime(t)
@@ -447,7 +495,7 @@ function QuickEditPanel({
   // o load() del popup del día) y no hay una edición local en curso. Un cambio
   // de estado (marcaron "Llegó" desde abajo) descarta un número frenado: pasó
   // a ser otro número (el real) y la pregunta ya no aplica.
-  const serverKey = `${serverGuests}|${serverZone}|${serverTime}|${serverMeal}|${r.status}`
+  const serverKey = `${serverGuests}|${serverZone}|${serverArea}|${serverTime}|${serverMeal}|${r.status}`
   const [prevServerKey, setPrevServerKey] = useState(serverKey)
   const [prevStatus, setPrevStatus] = useState(r.status)
   if (prevServerKey !== serverKey) {
@@ -464,6 +512,7 @@ function QuickEditPanel({
       committedGuestsRef.current = serverGuests
     }
     if (!zoneDirtyRef.current) setZoneBoth(serverZone)
+    if (!areaDirtyRef.current) setAreaBoth(serverArea)
     if (!timeDirtyRef.current) {
       setTimeBoth(serverTime)
       setMealBoth(serverMeal)
@@ -495,16 +544,33 @@ function QuickEditPanel({
     r.estimated_guests,
     r.actual_guests,
     r.zone,
+    r.area_id,
     r.status,
     r.reservation_time_local,
     r.meal_type,
   ])
+
+  // Los sectores del plano de la sucursal de la reserva, solo en una sucursal sin plantas (la base guarda la reserva
+  // sin planta): para cambiarle el sector desde acá. `null` mientras llegan (o si fallaron: queda el chip fijo).
+  const noFloors = (r.zone as SalonZone | null) === null
+  const [branchSectors, setBranchSectors] = useState<ReservationSector[] | null>(null)
+  useEffect(() => {
+    if (!noFloors) return
+    let alive = true
+    loadBranchSectors(tenantSlug, r.branch_id).then((list) => {
+      if (alive) setBranchSectors(list ?? [])
+    })
+    return () => {
+      alive = false
+    }
+  }, [noFloors, tenantSlug, r.branch_id])
 
   /** Proyección con los valores vigentes (refs), pisando lo que se está por cambiar. */
   function projectNow(patch: Partial<PanelValues> = {}): SegmentProjection | null {
     return projectPanel(daySnapshot, r, isPost, {
       guests: guestsRef.current,
       zone: zoneRef.current,
+      area: areaRef.current,
       time: timeRef.current,
       meal: mealRef.current,
       ...patch,
@@ -687,7 +753,15 @@ function QuickEditPanel({
   const hasEvent = isEventReservation(r)
   const eventName = joinedEventName(r)
   const zoneChoices = zoneChoicesFor(r)
-  const zoneText = placeLabel({ zone, scheduled_event_id: r.scheduled_event_id }, eventName)
+  // El sector se nombra con el plano (si ya llegó) o con el join de la reserva (el que tenía al abrir).
+  const sectorOptions = offeredSectors(branchSectors ?? undefined, serverArea)
+  const areaName =
+    sectorOptions.find((s) => s.id === area)?.name ??
+    (area && area === r.area?.id ? r.area.name : null)
+  const zoneText = placeLabel(
+    { zone, scheduled_event_id: r.scheduled_event_id, area: areaName ? { name: areaName } : null },
+    eventName,
+  )
   function saveZone(z: SalonZone) {
     setZoneOpen(false)
     if (z === zoneRef.current) return
@@ -707,8 +781,40 @@ function QuickEditPanel({
     })
   }
 
+  // ── Sector del plano (sucursales sin plantas) ──
+  // Mismo patrón que la zona: optimista, y si el guardado falla vuelve al del server. El resto del payload no lo
+  // manda (ausente = no se toca), así que cambiar personas u hora no le pisa el sector.
+  const [areaOpen, setAreaOpen] = useState(false)
+  function saveArea(next: string | null) {
+    setAreaOpen(false)
+    if (next === areaRef.current) return
+    areaDirtyRef.current = true
+    setAreaBoth(next)
+    startTransition(async () => {
+      const res = await updateSalonReservation(tenantSlug, panelPayload({ area_id: next }))
+      areaDirtyRef.current = false
+      if (res.ok) {
+        onChanged?.()
+      } else {
+        setAreaBoth(serverAreaRef.current)
+        toast.error(res.message ?? 'No pudimos cambiar el sector.')
+      }
+    })
+  }
+
   // ── Cupo del servicio (se calcula con el estado que se ve en pantalla) ──
-  const projection = projectPanel(daySnapshot, r, isPost, { guests, zone, time, meal })
+  const projection = projectPanel(daySnapshot, r, isPost, { guests, zone, area, time, meal })
+  // Gente de cada sector en el servicio SIN esta reserva (el popover le suma la propia al elegido). Las personas de
+  // la reserva son las mismas que cuenta la proyección.
+  const countedGuests = isPost ? guests : (r.actual_guests ?? guests)
+  const sectorOthers: Record<string, number> | null = projection
+    ? (() => {
+        const others = { ...projection.after.byArea }
+        if (area) others[area] = Math.max(0, (others[area] ?? 0) - countedGuests)
+        return others
+      })()
+    : null
+  const segmentWhere = projection ? SEGMENT_WITH_ARTICLE[projection.segment] : null
   const overProjection = projection?.after.status === 'over' ? projection : null
 
   // Hora en borrador: a qué servicio pasaría y si hay que confirmar.
@@ -717,7 +823,13 @@ function QuickEditPanel({
   const draftCrossesTo = draftValid && draftMeal !== meal ? segmentOfMealType(draftMeal) : null
   const draftProjection =
     draftValid && timeArmedFor === timeDraft
-      ? projectPanel(daySnapshot, r, isPost, { guests, zone, time: timeDraft, meal: draftMeal })
+      ? projectPanel(daySnapshot, r, isPost, {
+          guests,
+          zone,
+          area,
+          time: timeDraft,
+          meal: draftMeal,
+        })
       : null
   const timeArmed = draftProjection?.needsConfirm === true
 
@@ -855,7 +967,86 @@ function QuickEditPanel({
             tocar: ahora se le elige la planta sin sacarla del evento. En una
             sucursal sin plantas (la base guarda la reserva sin planta) no hay
             nada que elegir: se dice dónde se sienta y listo. */}
-        {(r.zone as SalonZone | null) === null ? (
+        {noFloors && sectorOptions.length > 0 ? (
+          // Una sucursal sin plantas con sectores en el plano (el Cerro): se elige el sector, sin sacarla del evento.
+          <Popover open={areaOpen} onOpenChange={setAreaOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className={cn(
+                  'h-11 max-w-full gap-2 rounded-full px-4',
+                  area === null && 'border-dashed text-muted-foreground',
+                )}
+                aria-label={`Cambiar sector (actual ${area === null ? NO_SECTOR_LABEL : zoneText})`}
+                disabled={guestsHeld}
+              >
+                {hasEvent ? (
+                  <Sparkles aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <MapPin aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                )}
+                <span className="truncate text-sm">{zoneText}</span>
+                <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 space-y-1.5">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Sector</p>
+              {hasEvent ? (
+                <p className="text-[11px] leading-snug text-muted-foreground">
+                  Sigue en {eventName ?? 'el evento'}: esto solo dice en qué sector.
+                </p>
+              ) : null}
+              {sectorOptions.map((sector) => {
+                const chosen = area === sector.id
+                const fill = sectorOthers
+                  ? sectorFill((sectorOthers[sector.id] ?? 0) + countedGuests, sector.seats)
+                  : null
+                return (
+                  <Button
+                    key={sector.id}
+                    type="button"
+                    variant={chosen ? 'default' : 'outline'}
+                    aria-pressed={chosen}
+                    className="h-11 w-full justify-between gap-3"
+                    onClick={() => saveArea(sector.id)}
+                  >
+                    <span className="truncate">{sector.name}</span>
+                    {fill && segmentWhere ? (
+                      <span
+                        className={cn(
+                          'shrink-0 font-mono text-[11px] tabular-nums',
+                          !chosen && fill.tone === 'over' && 'text-destructive',
+                          !chosen && fill.tone === 'warn' && 'text-warning-text',
+                          !chosen &&
+                            (fill.tone === 'ok' || fill.tone === 'idle') &&
+                            'text-muted-foreground',
+                        )}
+                        title={`Con esta reserva, en ${segmentWhere}`}
+                      >
+                        {sectorFillLabel(fill)}
+                      </span>
+                    ) : null}
+                  </Button>
+                )
+              })}
+              <Button
+                type="button"
+                variant={area === null ? 'default' : 'ghost'}
+                aria-pressed={area === null}
+                className="h-11 w-full justify-start"
+                onClick={() => saveArea(null)}
+              >
+                {SECTOR_UNDECIDED_LABEL}
+              </Button>
+              {segmentWhere ? (
+                <p className="pt-1 text-[11px] leading-snug text-muted-foreground">
+                  Con esta reserva, en {segmentWhere}, contra los lugares del plano.
+                </p>
+              ) : null}
+            </PopoverContent>
+          </Popover>
+        ) : (r.zone as SalonZone | null) === null ? (
           <span className="inline-flex h-11 max-w-full items-center gap-2 rounded-full border px-4">
             <MapPin aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate text-sm">{zoneText}</span>

@@ -18,6 +18,9 @@ export function humanizeSalonError(message: string): string {
       ? `La fecha no coincide con el evento (el evento es del ${eventDate}).`
       : 'La fecha no coincide con la del evento programado.'
   }
+  // El sector del plano tiene que ser de la sucursal de la reserva (FK compuesta, migración reservas_sector).
+  if (m.includes('salon_reservations_area_fkey'))
+    return 'Ese sector no es del plano de la sucursal de la reserva. Elegí otro.'
   if (m.includes('reservation_event_not_found'))
     return 'El evento programado ya no existe. Elegí otro.'
   if (m.includes('reservation_event_tenant_mismatch')) return 'Ese evento es de otro local.'

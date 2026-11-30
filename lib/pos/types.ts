@@ -137,6 +137,11 @@ export type FloorReservation = {
   alerts: string[]
   customer_id: string | null
   event: string | null
+  /**
+   * El sector del plano que eligió la reservista (sucursales sin plantas). Llega desde la migración
+   * `reservas_sector`; antes no viene.
+   */
+  area_id?: string | null
 }
 
 export type FloorSnapshot = {

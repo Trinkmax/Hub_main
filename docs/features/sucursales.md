@@ -16,6 +16,10 @@ Del dueño (17/11):
 Mías: «Todas» la tiene cualquiera con más de una sucursal; el salón nunca está en «Todas» (es un lugar); el cupo
 nunca se suma entre sucursales (no comparten sillas); en una sucursal sin plantas la reserva no lleva planta.
 
+Desde el 30/11/2026, en una sucursal sin plantas la reserva elige el **sector del plano** (Terraza, Patio, Cava…):
+los sectores son los de su plano, con sus lugares, y se ven en la lista, el operativo, el popup, el mapa y la
+planilla. Ver `docs/reservas.md` › «El sector del plano».
+
 ## Cómo funciona
 
 - **Base.** `branches` + `membership_branches` (quién trabaja dónde, la escribe solo un dueño con
