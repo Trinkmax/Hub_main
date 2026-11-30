@@ -64,7 +64,7 @@ en HUB, 50 de las 75 compras sin pagar de funciones por venir ya estaban resuelt
   tocan la reserva, solo la sacan de «Por confirmar», y el aviso trae «Deshacer» (la fila también).
   Se marca recién con el lugar vencido (mientras paga, Mercado Pago la puede aprobar). Columnas
   `ticket_orders.dismissed_reason` (`paid_elsewhere` | `not_paid`), `dismissed_at`, `dismissed_by`
-  (migración `20261130140000_ticketing_orders_ya_pago`); la acción `markTicketOrder` (dueño y
+  (migración `20261130141651_ticketing_orders_ya_pago`); la acción `markTicketOrder` (dueño y
   anfitriona, service_role después de validar el rol, `audit_log` `ticket_order.marked_*` y
   `ticket_order.mark_undone`). «Confirmar transferencia» no confirma una marcada: primero «Deshacer».
   Si Mercado Pago la aprueba igual, manda el pago y la marca no se mira.

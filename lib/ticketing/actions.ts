@@ -1157,7 +1157,7 @@ const MARK_MESSAGE: Record<'paid_elsewhere' | 'not_paid' | 'undo', string> = {
  * (video del 27/11/2026): una compra que Mercado Pago no cobró y que se pagó de otra forma (otra
  * compra, efectivo, otro número) no tiene que seguir con «Confirmar transferencia». «No pagó» es
  * para las que nunca llegaron. Ninguna de las dos toca la compra, los lugares ni la reserva: solo la
- * sacan de «Por confirmar» (ticket_orders.dismissed_*, migración 20261130140000).
+ * sacan de «Por confirmar» (ticket_orders.dismissed_*, migración 20261130141651).
  *
  * La hacen el dueño y la anfitriona, como «Confirmar transferencia», con la sesión validada y
  * service_role (la tabla es de solo lectura para la API). Queda en audit_log con quién fue.
