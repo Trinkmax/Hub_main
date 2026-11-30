@@ -130,7 +130,7 @@ con el número real:
 - Frenada o sin lugar manda sobre «Avisar» (`functionState`: agotada > frenada > «Avisar» > los
   últimos). A lo público el dato viaja solo si está prendido y a la venta (`showLeft`), para que la
   entrada recalcule sin recargar.
-- `scheduled_events.online_show_left` (migración `20261130160000_ticketing_show_left`), la acción
+- `scheduled_events.online_show_left` (migración `20261130150017_ticketing_show_left`), la acción
   `setFunctionShowLeft` (dueño y anfitriona, con su sesión: la RLS `sev_staff_write`), auditada como
   `scheduled_event.show_left_on` / `show_left_off`. La fila del panel dice qué ve la gente («· en la
   cartelera dice «Quedan 11»»).
