@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { getBranchScope } from '@/lib/branches/scope'
 import { addDays, todayInCordoba } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -73,11 +74,17 @@ export async function startCount(input: unknown): Promise<KitchenResult<{ countI
     return { ok: false, message: 'Los eventos se cuentan hasta dos meses adelante, como mucho.' }
   }
 
+  // Se cuenta donde está este equipo (el salón es un lugar): el conteo y sus pedidos son de esa sucursal.
+  const scope = await getBranchScope(slug, 'device')
+  const branchId = scope.current?.id ?? scope.device?.id ?? scope.branches[0]?.id ?? null
+  if (!branchId) return { ok: false, message: 'Este equipo no tiene una sucursal elegida.' }
+
   const db = await createClient()
   const { data, error } = await db
     .from('pur_counts')
     .insert({
       tenant_id: auth.tenantId,
+      branch_id: branchId,
       kind,
       count_date: countDate,
       events_until: eventsUntil,
@@ -87,11 +94,13 @@ export async function startCount(input: unknown): Promise<KitchenResult<{ countI
     .select('id')
     .single()
   if (error) {
+    // Ya hay uno abierto en esta sucursal (`pur_counts_one_open`): se sigue ese.
     if (error.code === '23505') {
       const open = await db
         .from('pur_counts')
         .select('id')
         .eq('tenant_id', auth.tenantId)
+        .eq('branch_id', branchId)
         .eq('status', 'open')
         .maybeSingle()
       if (open.data) return { ok: true, countId: open.data.id }

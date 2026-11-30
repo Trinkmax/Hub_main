@@ -4,6 +4,7 @@ import { Copy, MessageCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useTransition } from 'react'
 import { toast } from 'sonner'
+import { BranchTag } from '@/components/branches/branch-tag'
 import { Button } from '@/components/ui/button'
 import { formatDayMonth, isoDayInCordoba } from '@/lib/dates'
 import { closeDifferences } from '@/lib/purchasing/order-actions'
@@ -17,11 +18,14 @@ export function DifferencesCard({
   order,
   supplier,
   senderName,
+  deliverTo = null,
 }: {
   slug: string
   order: PurOrder
   supplier: PurSupplier | null
   senderName: string
+  /** A qué sucursal había ido, en el reclamo (con una sola sucursal, vacío). */
+  deliverTo?: string | null
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -33,6 +37,7 @@ export function DifferencesCard({
     senderName,
     contactName: supplier?.contactName ?? null,
     receivedDate: receivedDay,
+    deliverTo,
     lines: diffs.map((l) => ({
       name: l.name,
       packs: expectedPacks(l),
@@ -57,7 +62,10 @@ export function DifferencesCard({
 
   return (
     <article className="rounded-3xl border-2 border-destructive/35 bg-card p-5 shadow-xs">
-      <h3 className="text-lg font-semibold">{supplier?.name ?? 'Sin proveedor'}</h3>
+      <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+        {supplier?.name ?? 'Sin proveedor'}
+        <BranchTag branchId={order.branchId} />
+      </h3>
       <p className="text-sm text-muted-foreground">
         Recibió {order.receivedByName ?? 'la cocina'}
         {receivedDay ? ` el ${formatDayMonth(receivedDay)}` : ''} · {diffs.length}{' '}

@@ -171,6 +171,8 @@ export function toEventPlan(row: Row<'pur_event_plans'>): PurEventPlan {
 
 export function toCalendarEvent(row: {
   scheduled_event_id: string
+  /** Desde la migración compras_por_sucursal; antes no venía. */
+  branch_id?: string | null
   event_date: string
   starts_at_local: string | null
   name: string
@@ -180,6 +182,7 @@ export function toCalendarEvent(row: {
 }): CalendarEvent {
   return {
     id: row.scheduled_event_id,
+    branchId: row.branch_id ?? null,
     date: row.event_date,
     startsAt: row.starts_at_local ? row.starts_at_local.slice(0, 5) : null,
     name: row.name,
@@ -192,6 +195,7 @@ export function toCalendarEvent(row: {
 export function toCount(row: Row<'pur_counts'>): PurCount {
   return {
     id: row.id,
+    branchId: row.branch_id,
     kind: oneOf<CountKind>(row.kind, COUNT_KINDS, 'order'),
     countDate: row.count_date,
     eventsUntil: row.events_until,
@@ -243,6 +247,7 @@ export function toOrder(
 ): PurOrder {
   return {
     id: row.id,
+    branchId: row.branch_id,
     countId: row.count_id,
     supplierId: row.supplier_id,
     status: oneOf<OrderStatus>(row.status, ORDER_STATUSES, 'draft'),

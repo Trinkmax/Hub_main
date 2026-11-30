@@ -53,6 +53,8 @@ export function draftOutcome(input: {
   edit: DraftEdit
   /** Quién firma: el nombre de los ajustes de Compras o, si no hay, el del bar. */
   senderName: string
+  /** A qué sucursal va (de `deliveryPlaces`, por la sucursal del pedido); vacío con una sola. */
+  deliverTo?: string | null
   today: string
 }): DraftOutcome {
   const { order, supplier, edit } = input
@@ -90,6 +92,7 @@ export function draftOutcome(input: {
       unit: l.unit,
     })),
     note: edit.note,
+    deliverTo: input.deliverTo ?? null,
   })
   return {
     lines,

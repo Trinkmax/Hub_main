@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
+import { BranchTag } from '@/components/branches/branch-tag'
 import { QtyStepper } from '@/components/purchasing/qty-stepper'
 import {
   AlertDialog,
@@ -58,6 +59,7 @@ export function DraftCard({
   items,
   zones,
   senderName,
+  deliverTo = null,
   defaultOpen,
   eventRows = [],
 }: {
@@ -69,6 +71,8 @@ export function DraftCard({
   items: readonly PurItem[]
   zones: readonly PurZone[]
   senderName: string
+  /** A qué sucursal va, en el WhatsApp (con una sola sucursal, vacío). */
+  deliverTo?: string | null
   defaultOpen: boolean
   /** Los eventos que lleva este pedido, con su plazo: avisa si llega tarde o si hay que mandarlo hoy. */
   eventRows?: { event: PlannedEvent; row: SupplierDeadline }[]
@@ -121,6 +125,7 @@ export function DraftCard({
     expectedDate: expected,
     lines: toOrder.map((l) => ({ ...l, packs: l.packs ?? 0 })),
     note: note.trim() || null,
+    deliverTo,
   })
   const waUrl = chosen ? whatsappLink(chosen.whatsapp, message) : null
   const dirty =
@@ -223,8 +228,11 @@ export function DraftCard({
         )}
       >
         <span className="min-w-0">
-          <span className="block truncate text-lg font-semibold">
-            {supplier?.name ?? 'Sin proveedor'}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-lg font-semibold">
+              {supplier?.name ?? 'Sin proveedor'}
+            </span>
+            <BranchTag branchId={order.branchId} />
           </span>
           <span className="block text-sm text-muted-foreground">
             {count} {count === 1 ? 'producto' : 'productos'}

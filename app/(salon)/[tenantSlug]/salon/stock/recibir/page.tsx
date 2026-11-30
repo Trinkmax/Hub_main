@@ -1,6 +1,6 @@
 import { ReceiveList } from '@/components/purchasing/kitchen/receive-list'
 import { todayInCordoba } from '@/lib/dates'
-import { requirePurchasingPage } from '@/lib/purchasing/access'
+import { kitchenBranch, requirePurchasingPage } from '@/lib/purchasing/access'
 import { getCatalog, getOrders } from '@/lib/purchasing/queries'
 import { PURCHASING_KITCHEN_ROLES } from '@/lib/tenant/roles'
 
@@ -14,8 +14,10 @@ export default async function ReceiveListPage({
 }) {
   const { tenantSlug } = await params
   const { tenant } = await requirePurchasingPage(tenantSlug, PURCHASING_KITCHEN_ROLES)
+  // Lo que llega a esta sucursal (la de este equipo).
+  const { branch } = await kitchenBranch(tenantSlug)
   const [orders, catalog] = await Promise.all([
-    getOrders(tenant.id, ['sent', 'confirmed']),
+    getOrders(tenant.id, ['sent', 'confirmed'], { ids: [branch.id] }),
     getCatalog(tenant.id),
   ])
   return (

@@ -56,6 +56,7 @@ const recipe = (
 })
 
 const event = (over: Partial<CalendarEvent> & Pick<CalendarEvent, 'id'>): CalendarEvent => ({
+  branchId: 'b-principal',
   date: '2026-11-18',
   startsAt: '21:00',
   name: 'Evento',

@@ -4,6 +4,7 @@ import { Copy, MessageCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
+import { BranchTag } from '@/components/branches/branch-tag'
 import { QtyStepper } from '@/components/purchasing/qty-stepper'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -56,7 +57,10 @@ export function SentCard({
     <article className="card-hairline rounded-3xl bg-card p-5 shadow-xs">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h3 className="truncate text-lg font-semibold">{supplier?.name ?? 'Sin proveedor'}</h3>
+          <h3 className="flex min-w-0 items-center gap-2 text-lg font-semibold">
+            <span className="truncate">{supplier?.name ?? 'Sin proveedor'}</span>
+            <BranchTag branchId={order.branchId} />
+          </h3>
           <p className="text-sm text-muted-foreground">
             {sentDay ? `Enviado ${formatDayMonth(sentDay)} · ` : ''}
             {lines.length} {lines.length === 1 ? 'producto' : 'productos'}

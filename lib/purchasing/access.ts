@@ -1,5 +1,7 @@
 import 'server-only'
 import { notFound } from 'next/navigation'
+import { getBranchScope } from '@/lib/branches/scope'
+import type { BranchRef } from '@/lib/branches/types'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -38,4 +40,18 @@ export async function viewerFirstName(): Promise<string | null> {
   if (typeof raw !== 'string') return null
   const first = raw.trim().split(/\s+/)[0] ?? ''
   return first ? first.slice(0, 40) : null
+}
+
+/**
+ * La sucursal donde trabaja la cocina: la de este equipo (el salón es un lugar y nunca mira «Todas»). Los
+ * conteos que empieza y los pedidos que recibe son de esa sucursal. `multi` dice si hay que nombrarla.
+ */
+export async function kitchenBranch(
+  tenantSlug: string,
+): Promise<{ branch: BranchRef; multi: boolean }> {
+  const scope = await getBranchScope(tenantSlug, 'device')
+  const branch = scope.current ?? scope.device ?? scope.branches[0] ?? null
+  // Sin ninguna sucursal activa no hay dónde contar ni recibir.
+  if (!branch) notFound()
+  return { branch, multi: scope.multi }
 }

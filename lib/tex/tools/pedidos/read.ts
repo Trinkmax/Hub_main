@@ -3,6 +3,7 @@ import 'server-only'
 import { z } from 'zod'
 import { getCatalog, getOrder, getOrders, getPanelData } from '@/lib/purchasing/queries'
 import { PURCHASING_MANAGE_ROLES } from '@/lib/tenant/roles'
+import { isAllBranches, rowBranchTag, withViewedBranch } from '../../branch'
 import { defineTool, type TexToolNeed, type TexToolResult } from '../types'
 import {
   eventsData,
@@ -19,7 +20,8 @@ import {
 
 /**
  * Lo que Tex mira de Compras: los pedidos, los insumos y los proveedores. Lo mismo que el panel de quien
- * compra (`/compras`), que es del dueño: la RLS lo vuelve a decidir al leer.
+ * compra (`/compras`), que es del dueño: la RLS lo vuelve a decidir al leer. Los pedidos y los conteos son de
+ * la sucursal que mira Tex (en «Todas», todos, cada uno con su sucursal); insumos y proveedores, del bar.
  */
 export const PEDIDOS_NEED: TexToolNeed = { roles: PURCHASING_MANAGE_ROLES, feature: 'purchasing' }
 
@@ -61,8 +63,13 @@ export const pedidosReadTools = [
         }
       }
 
-      const panel = await getPanelData(ctx.tenantId)
+      const panel = await getPanelData(
+        ctx.tenantId,
+        ctx.branch.filter,
+        ctx.branch.branches.map((branch) => branch.id),
+      )
       const { suppliers } = panel.catalog
+      const tag = rowBranchTag(ctx.branch, isAllBranches(ctx.branch))
       let supplierId: string | null = null
       if (input.proveedor) {
         const picked = pickSupplier(suppliers, input.proveedor)
@@ -80,20 +87,28 @@ export const pedidosReadTools = [
         (o) => statuses.has(o.status) && (supplierId === null || o.supplierId === supplierId),
       )
       const general = !input.estado && !input.proveedor
+      const counting = panel.openCounts.map((count) => openCountData(count, tag(count.branchId)))
       return {
         kind: 'data',
-        data: {
-          ...(orders.length
-            ? ordersData({ orders, suppliers, today: ctx.today })
-            : { pedidos: 'no hay ninguno así' }),
-          ...(general
-            ? {
-                cocina_contando: openCountData(panel.openCount) ?? 'no hay un conteo abierto',
-                eventos_de_la_semana: eventsData(panel.deadlines, ctx.today),
-                datos_para_corregir: issuesData(panel.issues) ?? 'nada',
-              }
-            : {}),
-        },
+        data: withViewedBranch(
+          {
+            ...(orders.length
+              ? ordersData({ orders, suppliers, today: ctx.today, branchOf: tag })
+              : { pedidos: 'no hay ninguno así' }),
+            ...(general
+              ? {
+                  cocina_contando: counting.length
+                    ? counting.length === 1
+                      ? counting[0]
+                      : counting
+                    : 'no hay un conteo abierto',
+                  eventos_de_la_semana: eventsData(panel.deadlines, ctx.today),
+                  datos_para_corregir: issuesData(panel.issues) ?? 'nada',
+                }
+              : {}),
+          },
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -118,7 +133,8 @@ export const pedidosReadTools = [
     run: async (input, ctx) => {
       const [catalog, drafts] = await Promise.all([
         getCatalog(ctx.tenantId),
-        getOrders(ctx.tenantId, ['draft']),
+        // Lo que ya está en un pedido para revisar, en la sucursal que se mira.
+        getOrders(ctx.tenantId, ['draft'], ctx.branch.filter),
       ])
       let supplierId: string | null = null
       if (input.proveedor) {

@@ -2,6 +2,8 @@
 
 import { revalidatePath } from 'next/cache'
 import { logAudit } from '@/lib/audit'
+import { branchErrorMessage, branchForWrite } from '@/lib/branches/filter'
+import { getBranchScope } from '@/lib/branches/scope'
 import { addDays, todayInCordoba } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -14,7 +16,7 @@ import {
 } from '@/lib/tenant'
 import { effectiveDeliveryDate, nextDeliveryDate } from './dates'
 import { computeEventNeeds } from './events'
-import { getCatalog, getEventsBetween } from './queries'
+import { getCatalog, getDeliveryPlaces, getEventsBetween } from './queries'
 import { toItem, toOrder, toSettings, toSupplier } from './rows'
 import {
   confirmChangesSchema,
@@ -202,6 +204,19 @@ export async function createDraft(input: unknown): Promise<OrderResult<{ orderId
   const { slug, supplierId, lines, supplierNote } = parsed.data
   const auth = await authorize(slug)
   if (!auth) return { ok: false, message: NO_ACCESS }
+  // El pedido es de una sucursal: la pedida o la que se mira (en «Todas» hay que decirla). Sin sucursales a la
+  // vista (un bar de antes de las sucursales) no se manda: la base pone la principal.
+  const scope = await getBranchScope(slug)
+  let branchId: string | null = null
+  if (scope.branches.length > 0) {
+    try {
+      branchId = branchForWrite(scope, parsed.data.branchId)
+    } catch (error) {
+      const message = branchErrorMessage(error)
+      if (message) return { ok: false, message: `${message} El pedido es para una sucursal.` }
+      throw error
+    }
+  }
   const db = await createClient()
 
   const [supplierRes, itemsRes, draftRes] = await Promise.all([
@@ -219,13 +234,15 @@ export async function createDraft(input: unknown): Promise<OrderResult<{ orderId
         'id',
         lines.map((l) => l.itemId),
       ),
-    db
-      .from('pur_orders')
-      .select('id')
-      .eq('tenant_id', auth.tenantId)
-      .eq('status', 'draft')
-      .eq('supplier_id', supplierId)
-      .limit(1),
+    (() => {
+      const drafts = db
+        .from('pur_orders')
+        .select('id')
+        .eq('tenant_id', auth.tenantId)
+        .eq('status', 'draft')
+        .eq('supplier_id', supplierId)
+      return (branchId ? drafts.eq('branch_id', branchId) : drafts).limit(1)
+    })(),
   ])
   if (supplierRes.error || itemsRes.error || draftRes.error) {
     console.error('[purchasing.createDraft]', {
@@ -271,6 +288,7 @@ export async function createDraft(input: unknown): Promise<OrderResult<{ orderId
     .from('pur_orders')
     .insert({
       tenant_id: auth.tenantId,
+      ...(branchId ? { branch_id: branchId } : {}),
       supplier_id: supplier.id,
       status: 'draft',
       expected_date: nextDeliveryDate(
@@ -303,7 +321,7 @@ export async function createDraft(input: unknown): Promise<OrderResult<{ orderId
     action: 'purchasing.order_created',
     entity: 'pur_order',
     entityId: orderId,
-    payload: { lines: rows.length },
+    payload: { lines: rows.length, branch_id: branchId },
   })
   revalidateOrders(slug)
   return { ok: true, orderId }
@@ -353,13 +371,16 @@ export async function addEventToOrder(
     return { ok: false, message: `La receta no le pide nada a ${supplier.name}.` }
   }
 
+  // Lo de una fecha se pide para SU sucursal: se suma al borrador de ese proveedor en esa sucursal.
+  const branchId = event.branchId
   const db = await createClient()
-  const existing = await db
+  const draftQuery = db
     .from('pur_orders')
     .select('*, pur_order_lines(*)')
     .eq('tenant_id', auth.tenantId)
     .eq('status', 'draft')
     .eq('supplier_id', supplier.id)
+  const existing = await (branchId ? draftQuery.eq('branch_id', branchId) : draftQuery)
     .order('created_at', { ascending: true })
     .limit(1)
   if (existing.error) {
@@ -430,6 +451,8 @@ export async function addEventToOrder(
       .from('pur_orders')
       .insert({
         tenant_id: auth.tenantId,
+        // Sin sucursal (una fecha vieja), la base pone la principal.
+        ...(branchId ? { branch_id: branchId } : {}),
         supplier_id: supplier.id,
         status: 'draft',
         expected_date: nextDeliveryDate(today, supplier.deliveryWeekdays, supplier.leadDays),
@@ -490,7 +513,7 @@ export async function approveOrder(input: unknown): Promise<OrderResult<{ messag
   if (!lines.length) return { ok: false, message: 'No hay nada para pedir: usá «Hoy no pido».' }
   if (!order.supplierId) return { ok: false, message: 'Elegí a qué proveedor se le pide.' }
 
-  const [supplierRes, settingsRes] = await Promise.all([
+  const [supplierRes, settingsRes, places] = await Promise.all([
     db
       .from('pur_suppliers')
       .select('*')
@@ -498,6 +521,7 @@ export async function approveOrder(input: unknown): Promise<OrderResult<{ messag
       .eq('id', order.supplierId)
       .single(),
     db.from('pur_settings').select('*').eq('tenant_id', auth.tenantId).maybeSingle(),
+    getDeliveryPlaces(auth.tenantId),
   ])
   if (supplierRes.error) return { ok: false, message: GENERIC }
   const supplier = toSupplier(supplierRes.data)
@@ -508,6 +532,8 @@ export async function approveOrder(input: unknown): Promise<OrderResult<{ messag
     senderName: settings.senderName ?? auth.tenantName,
     contactName: supplier.contactName,
     expectedDate: expected,
+    // Con dos o más sucursales, el proveedor tiene que saber a cuál va.
+    deliverTo: places[order.branchId] ?? null,
     lines: lines.map((l) => ({
       name: l.name,
       packs: l.orderedPacks ?? 0,

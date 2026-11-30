@@ -66,7 +66,8 @@ nunca se suma entre sucursales (no comparten sillas); en una sucursal sin planta
 | Comisiones, «Cómo nos fue», señas | sí (por la reserva) | 1 |
 | Salón (mapa, comanda, tele, caja, escanear, stock) | sí (la del dispositivo) | 2 |
 | Estadísticas, Resumen, Clientes («vinieron a»), reseñas, audiencias | sí | 2 |
-| Compras (conteos, pedidos, zonas, stock deseado) | sí (catálogo y proveedores del bar) | 3 |
+| Compras: conteos, pedidos y recepción (el selector de arriba en Compras › Pedidos; la cocina, la sucursal del equipo) | sí; insumos, recetas, proveedores y ajustes son del bar (ver `compras.md` › Por sucursal) | 30/11 |
+| Compras: zonas y stock deseado de cada sucursal | pendiente (entrega 2 de Compras) | — |
 | Administración: compras y pagos, gastos fijos, cajas, comprobantes («Cambiar de sucursal») | sí, un solo libro (migración `20261123160922_acc_sucursales`; ver docs/features/administracion-simple.md › Por sucursal) | 3a, en main |
 | Administración: cierre del día, ventas, Proyección y objetivos, plan de pagos, Resumen | sí, un solo libro (migración `20261126183104_acc_sucursales_ventas`; ver docs/features/administracion-simple.md › Por sucursal, segunda parte) | 3b |
 | Administración: sueldos, accesos | sí (los lleva la sesión de las revisiones del 22/11) | — |

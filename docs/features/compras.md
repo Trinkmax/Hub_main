@@ -160,6 +160,40 @@ facturan con distintas razones sociales? Tengo el caso de Vittis».
 - La migración pasó las 24 uniones que había en HUB: 19 proveedores de Compras tomaron los días, la anticipación o el
   WhatsApp de Administración, y Barracuda le completó el teléfono a Debelius SAS.
 
+## Por sucursal (30/11/2026)
+
+Pedido de Nacho («hazlo en compras también», después de la Carta y Ventas por sucursal). Entrega 1, migración
+`compras_por_sucursal`:
+
+- **Cada sucursal cuenta, pide y recibe lo suyo.** `pur_counts.branch_id` y `pur_orders.branch_id` (obligatorias,
+  FK compuesta con el bar). Lo que había quedó en la principal.
+- **La cocina** (Salón › Stock) trabaja en la sucursal de su equipo (`kitchenBranch`): el conteo que empieza es de
+  ahí, «¿Qué llegó?» muestra lo que va a ahí y los eventos de la semana son los de ahí. Puede haber un conteo
+  abierto en cada sucursal a la vez (`pur_counts_one_open` es por sucursal).
+- **Mandar un conteo** (`pur_submit_count`) arma, junta, reemplaza y descarta los borradores de **su** sucursal: un
+  conteo del Cerro nunca pisa los de Alta Córdoba. Lo que está en camino y «cuándo se contó por última vez» también
+  son de la sucursal del conteo.
+- **El panel** (Compras › Pedidos) sigue al selector de arriba. En «Todas», cada pedido, cada fecha y cada conteo
+  abierto llevan la etiqueta de su sucursal, y los plazos de cada fecha se calculan con los conteos y los pedidos
+  de su sucursal. Insumos, recetas y proveedores son del bar (el selector dice «… es de todo el bar»).
+- **El WhatsApp al proveedor** dice a dónde va cuando el bar tiene dos o más sucursales: «Te paso el pedido para
+  el miércoles 2/12 (entrega en Cerro):» (con la dirección si la sucursal la tiene; `deliveryPlaces`). El reclamo
+  también. Es la misma cuenta en el panel, al mandar y en Tex (`getDeliveryPlaces`), así el mensaje que se abre es
+  el que se guarda.
+- **Un pedido a mano** (Tex: «pedile a Coca 10 packs») va a la sucursal que se mira; en «Todas», Tex pregunta
+  cuál. «Sumar al pedido» desde una fecha lo suma al borrador de la sucursal de esa fecha.
+- **Tex** lee los pedidos de la sucursal que mira (en «Todas», cada uno con su sucursal) y, si un proveedor tiene un
+  borrador en cada sucursal, pregunta de cuál (o se le dice en `sucursal`).
+
+Lo viejo sigue andando mientras sube la app: lo que llega sin sucursal toma la de su conteo o la principal, y
+`pur_events_between` acepta los mismos tres parámetros de antes (el cuarto, `p_branch_id`, es opcional).
+
+**Entrega 2 (pendiente):** las zonas y el stock deseado de cada sucursal. Hoy el recorrido del conteo y el objetivo
+de cada insumo son los mismos en todas: en el Cerro, Tomás corrige las cantidades del borrador antes de mandarlo.
+
+Pruebas: `tests/lib/purchasing-branches.test.ts` (secciones y mensajes), `tests/lib/tex-pedidos.test.ts` › con dos
+sucursales, `tests/rls/purchasing-branches.test.ts` (la base, en CI).
+
 ## Estados de un pedido
 
 `draft` (Para revisar) → `sent` (Enviado) → `confirmed` (Confirmado) → `completed`, o → `with_differences` →

@@ -70,6 +70,7 @@ const zones: PurZone[] = [
 
 const event = (over: Partial<CalendarEvent> = {}): CalendarEvent => ({
   id: 'e1',
+  branchId: 'b-principal',
   date: '2026-10-27',
   startsAt: '21:00',
   name: 'Shrek',
