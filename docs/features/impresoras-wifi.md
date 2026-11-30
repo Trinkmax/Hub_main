@@ -6,6 +6,38 @@ que el mozo identifique a qué mesa pertenece el pedido. Las otras 2 van una en 
 Hacé la integración para que se pueda conectar a las printers térmicas lo más rápido posible». Las tres
 están **conectadas por WiFi**.
 
+## Desde el 30/11/2026: la app de Windows «HUB Impresoras»
+
+Pedido de Nacho (30/11): «quiero que hagas lo que prende la comandera hoy en día que se tira en el cmd de
+la compu… que sea un ejecutable con una UI bonita, que se puedan gestionar y agregar las comanderas desde
+ahí». El programa de la ventana negra pasó a ser una **app de Windows con ventana** (`desktop/hub-impresoras`,
+README ahí): mismo motor y mismo tique, más:
+
+- **Se instala con doble clic** (`HUB-Impresoras-Setup.exe`, sin Node ni la ventana negra), queda al lado
+  del reloj, arranca sola al prender la compu y no deja que la compu se duerma mientras imprime.
+- **Las comanderas se agregan y se cambian desde la ventana**: busca en la red, «Imprimir su número» para
+  saber cuál es cuál, qué estaciones imprime cada una (con los íconos y colores de la carta), un tique por
+  estación, rollo de 80 o 58, copias, la dirección si cambió, y cuál saca las cuentas y las facturas.
+- **Cada comandera dibujada con el último tique saliendo por la ranura** (el mismo dibujo del papel) y una
+  luz: lista, imprimiendo o «no responde» (pregunta cada minuto si contesta). Arriba, si está todo bien y
+  cuántos tiques salieron hoy (el día empieza a las 5).
+- **Lo último que salió**, con «Ver» y «Reimprimir» (sale marcado «Reimpresión»), por si se cortó el papel.
+- **Se actualiza sola**: cada versión nueva se publica en la descarga de GitHub (etiqueta fija
+  `hub-impresoras`) y la app la instala a la mañana, sin pedidos. Ya no hay que bajar el programa de nuevo
+  en cada compu cuando cambia el tique (pero sí hay que **publicar la versión nueva**: README).
+- **Se pasa sola del programa de antes**: si está abierto, la app no imprime (cada tique saldría dos veces)
+  y ofrece «Cerrarlo y pasar todo a esta app», que cierra la ventana negra, trae su configuración, su sesión
+  y lo ya impreso, y saca su acceso de «Inicio».
+- La sesión de la cuenta de la cocina queda **cifrada con la cuenta de Windows**; la contraseña no se guarda.
+- Avisos de Windows si una comandera deja de contestar más de un minuto o si la cuenta se desconecta.
+
+Probado el 30/11 en la Mac con impresoras de mentira y pedidos de práctica del bar de ejemplo (la comanda de
+la mesa 5 salió partida en Cocina y Plancha, la pizza en su comandera, la prueba en las tres), y el paso
+desde el programa de antes con el programa de antes abierto. **No se probó en una compu con Windows de
+verdad ni con las impresoras reales**: lo primero a mirar al instalarla.
+
+El programa de la ventana negra (lo que sigue abajo) queda para Mac o Linux.
+
 ## Por qué un programa aparte
 
 Una página web no puede abrir conexiones a la red local: el navegador no le puede mandar un tique a
