@@ -62,7 +62,7 @@ export function SalesToolbar({
                 )}
               >
                 {toConfirm}
-                <span className="sr-only"> compras</span>
+                <span className="sr-only">{toConfirm === 1 ? ' compra' : ' compras'}</span>
               </span>
             ) : null}
           </FilterLink>
