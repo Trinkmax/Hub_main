@@ -75,6 +75,7 @@ planilla. Ver `docs/reservas.md` › «El sector del plano».
 | Administración: compras y pagos, gastos fijos, cajas, comprobantes («Cambiar de sucursal») | sí, un solo libro (migración `20261123160922_acc_sucursales`; ver docs/features/administracion-simple.md › Por sucursal) | 3a, en main |
 | Administración: cierre del día, ventas, Proyección y objetivos, plan de pagos, Resumen | sí, un solo libro (migración `20261126183104_acc_sucursales_ventas`; ver docs/features/administracion-simple.md › Por sucursal, segunda parte) | 3b |
 | Administración: sueldos | sí: la planilla de cada sucursal, «Todas» suma; «Devengar» es uno por mes y por sucursal (en «Todas», el estado de cada una) (ver administracion-simple.md › Sueldos por sucursal) | 30/11 |
+| Administración: saldos iniciales (Puesta en marcha) | sí: cada sucursal carga los suyos una vez; las cajas de todo el bar van con la principal (migración `20261201110457_acc_saldos_por_sucursal_y_dia_de_cobro`; ver administracion-simple.md › Saldos iniciales por sucursal) | 01/12 |
 | Administración: accesos | sí (los lleva la sesión de las revisiones del 22/11) | — |
 | Carta: qué se vende en cada sucursal y su precio propio (Carta y Precios siguen al selector) | sí; nombre, foto, orden y precio de la carta son del bar (ver `carta-por-sucursal.md` › En el panel) | 29/11 |
 | Club, Mensajería, páginas, tareas, configuración, «Cocina y aclaraciones» | del bar | — |

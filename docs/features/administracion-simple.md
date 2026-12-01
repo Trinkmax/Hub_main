@@ -248,6 +248,46 @@ Pedido de Nacho: «que se separen las partes de los sueldos también». Sin migr
   (la pantalla con dos sucursales), `tex-sucursales.test.ts` (Tex), `administracion-fin-de-mes.test.ts` (el cierre) y
   `tests/rls/acc-simple.test.ts` (`accruals` en el informe).
 
+## Saldos iniciales por sucursal (01/12/2026)
+
+Pedido de los socios (30/11): «hay un apartado para cargar los saldos iniciales, pero no se puede seleccionar una sola
+sucursal», y Tex no podía cargarlos: con la lista vieja de deudas de Alta Córdoba armó un asiento manual (de todo el
+bar, contra «Resultados no asignados») que quedó en los libros pero no en Compras y pagos mirando Alta Córdoba.
+
+- **Uno por sucursal.** Puesta en marcha › Saldos iniciales sigue al selector de arriba (`administracion/configurar`
+  pasó a `PER_BRANCH` en `lib/branches/sections.ts`). Cada sucursal carga los suyos una vez: lo que había en sus cajas
+  y lo que les debía a sus proveedores. El asiento de apertura lleva su `branch_id` (`postOpening` lo valida con
+  `checkFormBranch`) y la fecha de arranque de los libros, como siempre.
+- **Las cajas de todo el bar** (Mercado Pago, los bancos, la tarjeta) van con los saldos de la principal: tienen un
+  solo saldo y así no se cargan dos veces. En el formulario de otra sucursal se dice dónde van
+  (`treasuriesForOpening`, `sharedTreasuriesElsewhere` en `configurar/_lib/opening-branches.ts`).
+- **Mirando «Todas»**: cada sucursal con su estado («Cargados el … por … · $ …» con «Ver el asiento #…», o
+  «Pendientes» con «Cargarlos», que cambia el selector a esa sucursal). Mirando una que ya los tiene: que ya están,
+  cómo se cambian (se anula el asiento y se cargan de nuevo) y las demás. Con todas cargadas, el «Listo» de siempre
+  y el panel por sucursal abajo.
+- **Una apertura sin sucursal** (de antes de separar; en la base no hay ninguna) vale para todas.
+- **«Arrancar en cero»** sigue siendo de todo el bar: solo se ofrece mientras ninguna sucursal cargó los suyos.
+- **El borrador** del navegador es uno por sucursal (`hub:acc:draft:apertura:<bar>:<sucursal>`).
+- **Base** (migración `20261201110457_acc_saldos_por_sucursal_y_dia_de_cobro`, parte A): el índice único
+  `adoc_one_opening_uq` (una apertura vigente por bar) pasó a `adoc_one_opening_per_branch_uq` (bar, sucursal,
+  `nulls not distinct`); `acc_check_document` contesta `opening_exists` si ya hay una de esa sucursal o una sin
+  sucursal; `acc_void_doc` deja `opening_status = 'pending'` solo si no queda ninguna; `acc_set_document_branch` no
+  pasa una apertura a una sucursal que ya tiene la suya. `opening_status` sigue siendo del bar: con la primera
+  apertura queda `posted` (los avisos de «Faltan los saldos iniciales» se apagan).
+- **Tex**: `preparar_saldos_iniciales` (`lib/tex/tools/actions/saldos-iniciales.ts`) arma la apertura de una sucursal
+  desde una lista pegada, con el motor de la pantalla (`buildOpening`) y la misma acción al confirmar (`postOpening`).
+  Los renglones en $ 0 no van (los cuenta el tique), un monto negativo es un saldo a favor (del otro lado de la cuenta
+  del proveedor), los proveedores que no encuentra se preguntan todos juntos y, si la sucursal ya los tiene, lo dice.
+  `preparar_asiento` avisa que no es para esto.
+- **HUB (01/12, con el «sí» de Nacho, como Ignacio Baldovino):** se anuló el asiento manual de Tex del 30/11 y se
+  cargaron los saldos iniciales de Alta Córdoba (asiento #96, al 12/10/2026): 28 proveedores de la lista de Tomás,
+  todos ya cargados (por nombre o nombre de fantasía; Branca = Magnum SA y Vittis Vino repartido entre American Wine
+  Group y Vitis, como dijo Tomás), $ 31.302.573,42 de deuda sin vencimiento y $ 2 a favor de Duo Late. El Cerro no
+  tiene los suyos. El ensayo, la carga y el mapa lista → proveedor quedaron en el scratchpad de la sesión
+  (`saldos/mapa.mjs`, `saldos/carga-hub.sql`).
+- Pruebas: `tests/lib/administracion-opening-branches.test.ts` (lo puro), `tests/lib/tex-saldos-iniciales.test.ts`
+  (Tex de punta a punta con el motor) y `tests/lib/branches-engine.test.ts` (la sección por sucursal).
+
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 
 Pedido de los socios (Piojo y Tomás): «en sueldos, opción en blanco y en negro», «una opción de hora extra […] se
@@ -336,6 +376,19 @@ blanco o negro (se dice al pasarlo a los libros).
 7. Con la contadora: Sueldos sin bandeja, sin «en negro» en ningún lado, sin botones.
 
 ## Smoke manual
+
+**Saldos iniciales por sucursal (01/12/2026, `demo-administracion`, con clics por CDP y mirando la base)**
+1. `configurar?sucursal=todas`: «Saldos iniciales por sucursal» con Alta Córdoba «Cargados el 07/10/2026 por Dueño
+   QA · $ 4.300.000» (Ver el asiento #1) y Cerro «Pendientes» con «Cargarlos». El selector de arriba dice «Todas»
+   (ya no está atenuado en «Todo el bar»).
+2. `?sucursal=alta-cordoba`: «Los saldos iniciales de Alta Córdoba ya están cargados.», cómo se cambian y el panel.
+3. `?sucursal=cerro`: «Saldos iniciales de Cerro» con una sola caja (Caja Cerro) y debajo «Mercado Pago, Banco
+   Nación, Cuenta QA y Visa del bar son de todo el bar: van con los saldos iniciales de Alta Córdoba.»
+4. Caja Cerro $ 150.000 → el ticket «Lo que había al 01/09/2026» lo suma; «Guardar los saldos de Cerro» → asiento
+   #172 del Cerro y la pantalla pasa a «Listo» con las dos sucursales cargadas. Se anuló después (QA): el bar sigue
+   con sus saldos cargados (queda la de Alta Córdoba).
+5. En la base real, antes de aplicar: una segunda apertura en la misma sucursal → `opening_exists`; anular la única →
+   `pending`; anular una con otra vigente → sigue `posted`.
 
 **«Nuevo gasto» lee la foto (16/11/2026, `demo-administracion`)**
 1. `?accion=gasto` → «Leer la foto» → subir una Factura A de prueba sin QR. En ~5 s: «La leímos con IA: el proveedor, el
