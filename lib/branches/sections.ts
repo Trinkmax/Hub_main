@@ -31,14 +31,15 @@ const PER_BRANCH: ReadonlyArray<string> = [
   'salon',
   // Administración: lo de cada local (un solo libro). Compras, gastos fijos, caja y comprobantes desde la entrega 1;
   // Ventas (cierre del día, planilla, objetivos, cobros) y el Resumen desde la entrega 2; Sueldos desde el 30/11
-  // (con su devengamiento: uno por mes y por sucursal). Contabilidad, Ajustes, la guía, Configurar e Importar
-  // siguen siendo de todo el bar.
+  // (con su devengamiento: uno por mes y por sucursal); los saldos iniciales de la puesta en marcha desde el 01/12
+  // (uno por sucursal). Contabilidad, Ajustes, la guía e Importar siguen siendo de todo el bar.
   'administracion/compras',
   'administracion/gastos-fijos',
   'administracion/cajas',
   'administracion/comprobantes',
   'administracion/ventas',
   'administracion/sueldos',
+  'administracion/configurar',
 ]
 
 /** Pantallas por sucursal que se nombran solas (la ruta entera, no un prefijo): el Resumen de Administración. */

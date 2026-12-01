@@ -413,6 +413,8 @@ describe('qué pantallas se miran por sucursal', () => {
       // Sueldos, desde el 30/11: la planilla de la gente de cada local.
       '/hub/administracion/sueldos',
       '/hub/administracion/sueldos?mes=2026-11',
+      // Los saldos iniciales, desde el 01/12: cada sucursal carga los suyos.
+      '/hub/administracion/configurar',
     ]) {
       expect(branchScopeForPath(path, 'hub'), path).toBe('branch')
     }
@@ -427,7 +429,6 @@ describe('qué pantallas se miran por sucursal', () => {
       '/hub/administracion/plan-de-cuentas',
       '/hub/administracion/ajustes',
       '/hub/administracion/guias/como-arrancar',
-      '/hub/administracion/configurar',
       '/hub/administracion/importar/mercado-pago',
       '/hub/administracion/cajasx',
       '/hub/compras/insumos',

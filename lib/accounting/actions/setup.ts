@@ -21,6 +21,7 @@ import { tryLoadPostingContext } from '@/lib/accounting/context'
 import { ACC_ERRORS, engineErrorsState, warningCopy } from '@/lib/accounting/errors'
 import { buildOpening, toRpcPayload } from '@/lib/accounting/posting'
 import { bootstrapSchemaAt, openingSchema } from '@/lib/accounting/schemas'
+import { checkFormBranch } from '@/lib/accounting/server/post-document'
 import { todayInCordoba } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -144,7 +145,9 @@ export async function skipOpening(slug: string): Promise<AccSimpleState> {
 /**
  * Paso 3 del asistente: el asiento de apertura (E.5.16) por el mismo camino
  * que todo comprobante (G.3): contexto desde la base, el mismo armador que vio
- * el formulario, hash de la vista previa, avisos y `acc_post_bundle`.
+ * el formulario, hash de la vista previa, avisos y `acc_post_bundle`. Con
+ * sucursales, uno por sucursal (`branchId`, la que se mira): la base frena el
+ * segundo de la misma con `opening_exists`.
  */
 export async function postOpening(slug: string, raw: unknown): Promise<AccActionState> {
   try {
@@ -155,10 +158,16 @@ export async function postOpening(slug: string, raw: unknown): Promise<AccAction
     if (!parsed.success) return invalidState(parsed.error)
     const { clientRef, previewHash, ...input } = parsed.data
 
+    // Con sucursales, los saldos son de la que se mira (01/12/2026): tiene que ser una de las suyas. Sin
+    // sucursal (un bar de una sola), la decide la base: la principal.
+    const branchId = input.branchId ?? null
+    const branchFailure = await checkFormBranch(slug, branchId)
+    if (branchFailure) return branchFailure
+
     const loaded = await tryLoadPostingContext(auth.tenantId)
     if (!loaded.ok) return loaded.state
 
-    const built = buildOpening(input, loaded.ctx, { clientRef })
+    const built = buildOpening(input, loaded.ctx, { clientRef, branchId })
     if (!built.ok) return engineErrorsState(built.errors)
     if (built.hash !== previewHash) {
       return {

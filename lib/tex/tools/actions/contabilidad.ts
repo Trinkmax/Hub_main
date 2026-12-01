@@ -256,7 +256,7 @@ export const contabilidadActionTools = [
   defineTool({
     name: 'preparar_asiento',
     description:
-      'Prepara un asiento manual con Debe y Haber, para un ajuste o lo que no entra en ningún comprobante. No guarda nada: muestra un tique con el asiento para confirmar. Si no cuadra, no se arma.',
+      'Prepara un asiento manual con Debe y Haber, para un ajuste o lo que no entra en ningún comprobante. NO sirve para los saldos iniciales ni para una deuda vieja con proveedores: eso va con preparar_saldos_iniciales (un asiento manual no deja la deuda de cada proveedor en Compras y pagos). No guarda nada: muestra un tique con el asiento para confirmar. Si no cuadra, no se arma.',
     input: z.object({
       concepto: z.string().min(1).max(200).describe('El concepto del asiento.'),
       respaldo: z
