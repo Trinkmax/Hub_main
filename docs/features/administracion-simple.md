@@ -382,7 +382,7 @@ blanco o negro (se dice al pasarlo a los libros).
    QA · $ 4.300.000» (Ver el asiento #1) y Cerro «Pendientes» con «Cargarlos». El selector de arriba dice «Todas»
    (ya no está atenuado en «Todo el bar»).
 2. `?sucursal=alta-cordoba`: «Los saldos iniciales de Alta Córdoba ya están cargados.», cómo se cambian y el panel.
-3. `?sucursal=cerro`: «Saldos iniciales de Cerro» con una sola caja (Caja Cerro) y debajo «Mercado Pago, Banco
+3. `?sucursal=cerro`: «Saldos iniciales» («Lo que había en cada caja de Cerro…») con una sola caja (Caja Cerro) y debajo «Mercado Pago, Banco
    Nación, Cuenta QA y Visa del bar son de todo el bar: van con los saldos iniciales de Alta Córdoba.»
 4. Caja Cerro $ 150.000 → el ticket «Lo que había al 01/09/2026» lo suma; «Guardar los saldos de Cerro» → asiento
    #172 del Cerro y la pantalla pasa a «Listo» con las dos sucursales cargadas. Se anuló después (QA): el bar sigue

@@ -237,7 +237,8 @@ export default async function ConfigurarPage({
   return (
     <AdmPage width="comfortable">
       <AdmHeader
-        title={viewed ? `Saldos iniciales de ${viewed.name}` : 'Saldos iniciales'}
+        // Corto: en el celular el título se achica arriba, al lado del selector (que ya dice la sucursal).
+        title="Saldos iniciales"
         description={
           viewed
             ? `Lo que había en cada caja de ${viewed.name} y lo que se debía al empezar el ${formatIsoDay(settings.booksStartDate)}. Cada sucursal los carga una vez.`
