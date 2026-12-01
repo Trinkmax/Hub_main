@@ -1180,6 +1180,7 @@ export type Database = {
           id: string
           name: string
           notes: string | null
+          pay_day: number | null
           pay_frequency: string
           sort: number
           tenant_id: string
@@ -1194,6 +1195,7 @@ export type Database = {
           id?: string
           name: string
           notes?: string | null
+          pay_day?: number | null
           pay_frequency?: string
           sort?: number
           tenant_id: string
@@ -1208,6 +1210,7 @@ export type Database = {
           id?: string
           name?: string
           notes?: string | null
+          pay_day?: number | null
           pay_frequency?: string
           sort?: number
           tenant_id?: string
@@ -3002,6 +3005,8 @@ export type Database = {
           iva_settlement_mode: string
           legal_name: string
           opening_status: string
+          payroll_pay_day: number | null
+          payroll_pay_next_month: boolean
           setup_completed_at: string | null
           tax_settings: Json
           tenant_id: string
@@ -3032,6 +3037,8 @@ export type Database = {
           iva_settlement_mode?: string
           legal_name: string
           opening_status?: string
+          payroll_pay_day?: number | null
+          payroll_pay_next_month?: boolean
           setup_completed_at?: string | null
           tax_settings?: Json
           tenant_id: string
@@ -3062,6 +3069,8 @@ export type Database = {
           iva_settlement_mode?: string
           legal_name?: string
           opening_status?: string
+          payroll_pay_day?: number | null
+          payroll_pay_next_month?: boolean
           setup_completed_at?: string | null
           tax_settings?: Json
           tenant_id?: string
@@ -12996,6 +13005,10 @@ export type Database = {
       }
       acc_save_payment_budget: {
         Args: { p_branch_id?: string; p_items: Json; p_tenant_id: string; p_week_start: string }
+        Returns: Json
+      }
+      acc_save_payroll_schedule: {
+        Args: { p_next_month: boolean; p_pay_day: number; p_tenant_id: string }
         Returns: Json
       }
       acc_save_recurring_expense: {
