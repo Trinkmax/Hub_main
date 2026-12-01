@@ -13,6 +13,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   canManageAccountant,
+  canManageEncargado,
   RoleRequiredError,
   requireRole,
   requireTenantAccess,
@@ -60,11 +61,16 @@ const PROTECTED_MEMBER =
   'Esta persona tiene acceso a Administración: solo quien administra los accesos puede cambiarle el rol o sacarla del equipo.'
 const PROTECTED_PASSWORD =
   'Esta persona tiene acceso a Administración: solo quien administra los accesos puede cambiarle la contraseña.'
+// El encargado entra a Compras y pagos por su rol (01/12/2026): con Administración prendida, sumarlo o sacarlo de
+// encargado es dar o quitar ese acceso (la base lo exige con `encargado_requires_acc_admin`).
+const ENCARGADO_ADMIN_ONLY =
+  'Los encargados entran a Compras y pagos de Administración: solo quien administra los accesos puede sumarlos o cambiarlos.'
 
 /** Errores de los triggers de gobierno de Administración → texto para el dueño. */
 function accountingGuardMessage(error: { message?: string } | null): string | null {
   const message = error?.message ?? ''
   if (message.includes('accountant_requires_acc_admin')) return ACCOUNTANT_ADMIN_ONLY
+  if (message.includes('encargado_requires_acc_admin')) return ENCARGADO_ADMIN_ONLY
   if (message.includes('protected_accounting_member')) return PROTECTED_MEMBER
   return null
 }
@@ -117,6 +123,10 @@ export async function createMemberWithPassword(
   // el cliente de servicio, que el trigger de la base no frena.
   if (parsed.data.role === 'accountant' && !canManageAccountant(access.accounting)) {
     return { ok: false, field: 'role', message: ACCOUNTANT_ADMIN_ONLY }
+  }
+  // Lo mismo el encargado con Administración prendida: su rol entra a Compras y pagos.
+  if (parsed.data.role === 'cashier' && !canManageEncargado(access.accounting)) {
+    return { ok: false, field: 'role', message: ENCARGADO_ADMIN_ONLY }
   }
 
   const service = createServiceClient()
@@ -271,6 +281,14 @@ export async function updateMemberRole(
   }
   if (target.role === 'accountant' && !access.accounting.admin) {
     return { ok: false, message: ACCOUNTANT_ADMIN_ONLY }
+  }
+  // Encargado (con Administración prendida): pasar a alguien a ese rol o sacarlo de él lo hace quien da accesos.
+  if (
+    (parsed.data.role === 'cashier' || target.role === 'cashier') &&
+    parsed.data.role !== target.role &&
+    !canManageEncargado(access.accounting)
+  ) {
+    return { ok: false, message: ENCARGADO_ADMIN_ONLY }
   }
 
   if (parsed.data.role !== 'owner' && target.role === 'owner') {

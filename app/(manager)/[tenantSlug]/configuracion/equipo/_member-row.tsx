@@ -146,11 +146,11 @@ export function MemberRow({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="owner">Dueño</SelectItem>
-          <SelectItem value="cashier">Cajero</SelectItem>
+          <SelectItem value="cashier">Encargado</SelectItem>
           <SelectItem value="waiter">Mozo</SelectItem>
           <SelectItem value="kitchen">Cocina</SelectItem>
           <SelectItem value="editor">Contenido</SelectItem>
-          <SelectItem value="host">Anfitrión</SelectItem>
+          <SelectItem value="host">Reservista</SelectItem>
         </SelectContent>
       </Select>
 

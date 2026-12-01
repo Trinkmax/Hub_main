@@ -8,19 +8,25 @@ import { type AccountingAccess, isTenantRole, TENANT_ROLES, type TenantRole } fr
  * (migración 20260716120100).
  */
 
+/**
+ * Los nombres que se ven. Desde el 01/12/2026 el rol `cashier` se llama «Encargado» y `host`, «Reservista»
+ * (pedido de Nacho: «quiero que los cajeros se llamen encargados, perfiles como el de Luz se llama reservista»).
+ * El enum de la base no cambió: solo lo que se lee.
+ */
 export const ROLE_LABELS: Record<TenantRole, string> = {
   owner: 'Dueño',
-  cashier: 'Cajero',
+  cashier: 'Encargado',
   waiter: 'Mozo',
   kitchen: 'Cocina',
   editor: 'Contenido',
-  host: 'Anfitrión',
+  host: 'Reservista',
   accountant: 'Contabilidad',
 }
 
 export const ROLE_DESCRIPTIONS: Record<TenantRole, string> = {
   owner: 'Acceso total: configuración, estadísticas, equipo y todo lo demás.',
-  cashier: 'Opera el salón: cierra mesas, carga consumo y gestiona reservas.',
+  cashier:
+    'Opera el salón y la caja: cierra mesas, carga consumo y gestiona reservas. Con Administración, carga compras y pagos a proveedores y ve lo que se les debe; nada más de Administración.',
   waiter: 'Atiende mesas: registra clientes y check-in en eventos.',
   kitchen:
     'Cocina: cuenta el stock, recibe la mercadería y, si está prendida, avanza las comandas.',
@@ -154,6 +160,19 @@ export const ACCOUNTING_READ_ROLES: ReadonlyArray<TenantRole> = ['owner', 'accou
 export const ACCOUNTING_WRITE_ROLES: ReadonlyArray<TenantRole> = ['owner']
 
 /**
+ * Compras y pagos (01/12/2026): además de los dueños con acceso y la contadora, el encargado (`cashier`), que entra
+ * por su rol al nivel «solo compras y pagos»: ve los proveedores con su cuenta corriente y los comprobantes, y carga
+ * compras, gastos y pagos. Nada más de Administración. La base lo decide en `acc_buyer_tenant_ids()` y
+ * `acc_my_access()` (migración `roles_encargado_compras_y_pagos`); esto es el prerrequisito de rol.
+ */
+export const ACCOUNTING_BUY_READ_ROLES: ReadonlyArray<TenantRole> = [
+  'owner',
+  'accountant',
+  'cashier',
+]
+export const ACCOUNTING_BUY_WRITE_ROLES: ReadonlyArray<TenantRole> = ['owner', 'cashier']
+
+/**
  * Compras (docs/features/compras.md). La cocina —y la caja, donde la caja cuenta— cuenta el stock y
  * recibe la mercadería desde el salón (/salon/stock). El dueño revisa y manda los pedidos, y es el único
  * que edita insumos, recetas y proveedores. Espejan las policies `pur_*` y las RPC `pur_submit_count`,
@@ -170,6 +189,16 @@ export const PURCHASING_MANAGE_ROLES: ReadonlyArray<TenantRole> = ['owner']
  */
 export function canManageAccountant(accounting: Pick<AccountingAccess, 'enabled' | 'admin'>) {
   return accounting.enabled && accounting.admin
+}
+
+/**
+ * ¿Puede sumar a alguien como encargado, sacarlo de encargado o cambiarle la contraseña? Con Administración
+ * prendida el rol abre Compras y pagos, así que lo maneja quien administra los accesos (como a la contadora; la
+ * base lo exige con `encargado_requires_acc_admin` y `protected_accounting_member`). Sin Administración, el
+ * encargado es el cajero de siempre: cualquier dueño.
+ */
+export function canManageEncargado(accounting: Pick<AccountingAccess, 'enabled' | 'admin'>) {
+  return !accounting.enabled || accounting.admin
 }
 
 /**
@@ -235,6 +264,21 @@ export const MANAGER_SCOPED_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<s
   host: ['reservas', 'eventos', 'operativo', 'ventas-online', 'mis-numeros', 'tareas'],
   accountant: ['administracion'],
 } satisfies Record<ScopedManagerRole, ReadonlyArray<string>>
+
+/**
+ * Lo del panel de gestión que puede abrir un rol del salón (01/12/2026): el encargado entra a Administración, donde
+ * la sección lo deja solo en Compras y pagos (la base y la página deciden el resto). Su casa sigue siendo /salon.
+ */
+export const STAFF_MANAGER_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<string>>> = {
+  cashier: ['administracion'],
+}
+
+/** ¿Este rol del salón puede abrir esta ruta del panel? (rest = segmentos post-slug) */
+export function canStaffAccessManagerPath(role: string, rest: ReadonlyArray<string>): boolean {
+  const allowed = STAFF_MANAGER_PREFIXES[role as TenantRole]
+  const head = rest[0]
+  return Boolean(allowed && head && allowed.includes(head))
+}
 
 /** ¿Puede este rol ver esta ruta del workspace manager? (rest = segmentos post-slug) */
 export function canAccessManagerPath(role: string, rest: ReadonlyArray<string>): boolean {

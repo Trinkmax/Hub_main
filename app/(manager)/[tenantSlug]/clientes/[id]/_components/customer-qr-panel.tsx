@@ -84,7 +84,7 @@ export function CustomerQrPanel({
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight">QR personal</h2>
           <p className="text-xs text-muted-foreground">
-            El cajero lo escanea para acreditar puntos sin cargar items.
+            Quien cobra lo escanea para acreditar puntos sin cargar items.
           </p>
         </div>
       </header>

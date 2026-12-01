@@ -247,7 +247,8 @@ export const NAV_GROUPS: NavGroup[] = [
         short: 'Admin',
         href: (s) => `/${s}/administracion`,
         icon: 'Landmark',
-        roles: ['owner', 'accountant'],
+        // El encargado (01/12/2026) entra por su rol a «solo compras y pagos».
+        roles: ['owner', 'accountant', 'cashier'],
         feature: 'accounting',
         // También quien tiene «solo compras y pagos»: el Resumen lo manda a Compras.
         accounting: 'buy_or_setup',
@@ -270,6 +271,15 @@ export const NAV_GROUPS: NavGroup[] = [
         roles: ['owner'],
         newTab: true,
         feature: 'pos',
+      },
+      {
+        // El encargado que vino del salón a Compras y pagos vuelve por acá (misma pestaña: el salón es su casa).
+        key: 'salon',
+        label: 'Salón',
+        short: 'Salón',
+        href: (s) => `/${s}/salon`,
+        icon: 'LayoutGrid',
+        roles: ['cashier'],
       },
     ],
   },

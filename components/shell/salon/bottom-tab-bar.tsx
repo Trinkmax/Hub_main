@@ -30,17 +30,20 @@ export function BottomTabBar({
   role,
   features,
   isPlatformAdmin,
+  canBuy = false,
 }: {
   tenantSlug: string
   role: TenantRole
   features: TenantFeatures
   isPlatformAdmin: boolean
+  /** Entra a Compras y pagos de Administración (el encargado): suma la pestaña «Proveedores». */
+  canBuy?: boolean
 }) {
   const pathname = usePathname()
   const [moreOpen, setMoreOpen] = useState(false)
   const tabs = useMemo(
-    () => visibleSalonTabs({ role, features, isPlatformAdmin }),
-    [role, features, isPlatformAdmin],
+    () => visibleSalonTabs({ role, features, isPlatformAdmin, canBuy }),
+    [role, features, isPlatformAdmin, canBuy],
   )
   const { bar, more } = useMemo(() => splitSalonTabs(tabs), [tabs])
 

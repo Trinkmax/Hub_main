@@ -94,8 +94,8 @@ type NamedOption = { id: string; name: string }
  */
 const TRIGGER_META: Record<PunchTriggerType, { label: string; hint: string }> = {
   manual: {
-    label: 'A mano (el cajero sella)',
-    hint: 'El cajero aprieta "+1" al cobrar, desde Acreditar. No depende de nada más.',
+    label: 'A mano (se sella al cobrar)',
+    hint: 'Quien cobra aprieta "+1" al cobrar, desde Acreditar. No depende de nada más.',
   },
   item: {
     label: 'Al consumir un ítem',
@@ -1032,8 +1032,8 @@ export function PunchCardsManager({
         <div className="space-y-0.5">
           <h2 className="font-display text-base font-semibold">Tus punch cards</h2>
           <p className="max-w-prose text-xs text-muted-foreground text-pretty">
-            "Junta N sellos y ganás algo". Por defecto las sella el cajero desde Acreditar; el orden
-            de esta lista es el que ve el socio en su billetera.
+            "Junta N sellos y ganás algo". Por defecto las sella quien cobra, desde Acreditar; el
+            orden de esta lista es el que ve el socio en su billetera.
           </p>
         </div>
         <Dialog
@@ -1102,7 +1102,7 @@ export function PunchCardsManager({
         <EmptyState
           icon={Stamp}
           title="Todavía no hay punch cards"
-          description='Creá la primera: "Junta 6 cafés y el 7mo va de regalo". El cajero la sella con un toque al cobrar.'
+          description='Creá la primera: "Junta 6 cafés y el 7mo va de regalo". Quien cobra la sella con un toque al cobrar.'
           action={
             <Button onClick={() => setShowCreate(true)} className="h-11 gap-1.5">
               <Plus className="size-4" />

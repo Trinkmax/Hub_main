@@ -354,10 +354,10 @@ function cashStep(facts: BranchFacts): OpeningStep {
 export function teamSentence(team: TeamFacts): string {
   const parts = [
     team.owner > 0 ? count(team.owner, 'dueño', 'dueños') : null,
-    team.cashier > 0 ? `${team.cashier} en la caja` : null,
+    team.cashier > 0 ? count(team.cashier, 'encargado', 'encargados') : null,
     team.waiter > 0 ? count(team.waiter, 'mozo', 'mozos') : null,
     team.kitchen > 0 ? `${team.kitchen} en la cocina` : null,
-    team.host > 0 ? count(team.host, 'anfitrión', 'anfitriones') : null,
+    team.host > 0 ? count(team.host, 'reservista', 'reservistas') : null,
   ].filter((part): part is string => part !== null)
   return joinList(parts)
 }

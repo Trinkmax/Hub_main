@@ -88,8 +88,26 @@ describe('menú: Administración es UNA entrada (H.0)', () => {
     expect(groups.flatMap((g) => g.items.map((i) => i.label))).toEqual(['Administración'])
   })
 
+  it('el encargado la ve por su rol, si la base le da compras y pagos (01/12/2026)', () => {
+    const ENCARGADO: AccountingAccess = {
+      ...NONE,
+      enabled: true,
+      setUp: true,
+      buyRead: true,
+      buyWrite: true,
+      scope: 'purchases',
+    }
+    expect(
+      adminEntries(resolveNavGroups('cashier', SLUG, accountingOn, false, ENCARGADO)).map(
+        (item) => item.key,
+      ),
+    ).toEqual(['administracion'])
+    // Sin lo que dice la base (el bar no la configuró), nada.
+    expect(adminEntries(resolveNavGroups('cashier', SLUG, accountingOn, false, NONE))).toEqual([])
+  })
+
   it('el resto de los roles no la ve aunque el objeto diga que sí', () => {
-    for (const role of ['editor', 'host', 'cashier', 'waiter', 'kitchen'] as const) {
+    for (const role of ['editor', 'host', 'waiter', 'kitchen'] as const) {
       expect(
         adminEntries(resolveNavGroups(role, SLUG, accountingOn, false, OWNER_WITH_ACCESS)),
       ).toEqual([])

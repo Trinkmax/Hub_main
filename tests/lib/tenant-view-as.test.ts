@@ -77,8 +77,21 @@ describe('accountingAs', () => {
     expect(accountingAs({ ...FULL, read: false, write: false }, 'accountant').read).toBe(false)
   })
 
+  it('el encargado ve Compras y pagos, como «solo compras y pagos» (01/12/2026)', () => {
+    const view = accountingAs(FULL, 'cashier')
+    expect(view.read || view.write || view.admin || view.canSetUp).toBe(false)
+    expect(view.buyRead && view.buyWrite).toBe(true)
+    expect(view.scope).toBe('purchases')
+    // Un dueño que no carga compras no puede mirar más de lo que ve.
+    const none = accountingAs(
+      { ...FULL, read: false, write: false, buyRead: false, buyWrite: false },
+      'cashier',
+    )
+    expect(none.buyRead || none.buyWrite).toBe(false)
+  })
+
   it('el resto del equipo no ve Administración', () => {
-    for (const role of ['cashier', 'waiter', 'kitchen', 'editor', 'host'] as const) {
+    for (const role of ['waiter', 'kitchen', 'editor', 'host'] as const) {
       const view = accountingAs(FULL, role)
       expect(view.read || view.write || view.admin || view.canSetUp).toBe(false)
       expect(view.buyRead || view.buyWrite).toBe(false)

@@ -123,6 +123,7 @@ export default async function SalonLayout({
       role={access.role}
       isPlatformAdmin={access.isPlatformAdmin}
       email={access.user.email ?? ''}
+      canBuy={access.accounting.enabled && access.accounting.buyRead === true}
       viewAs={access.canViewAs ? { slug: tenantSlug, viewAs: access.viewAs } : null}
       printStation={
         printBranches.length > 0

@@ -4,7 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import {
   AccountingDisabledError,
   AccountingForbiddenError,
-  accountingAllows,
+  accountingCan,
   isPurchasesOnly,
   requireAccountingAccess,
 } from '@/lib/accounting/access'
@@ -51,9 +51,7 @@ export async function requireBooksAccess(
       access,
       canWrite: access.accounting.write,
       purchasesOnly,
-      canAttach:
-        access.role === 'owner' &&
-        accountingAllows(access.accounting, purchases ? 'buy_write' : 'write'),
+      canAttach: accountingCan(access, purchases ? 'buy_write' : 'write'),
     }
   } catch (error) {
     if (error instanceof UnauthenticatedError) {

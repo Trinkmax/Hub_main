@@ -76,6 +76,59 @@ una etiqueta, quién da accesos, y la oración «Los accesos los da …». Ning�
 3. A cada empleado que ya tenía acceso lo pasa a **«Solo compras y pagos»** (confirma).
 4. A un empleado que todavía no entra: «Dar acceso» → queda en «Solo compras y pagos» con dos toques.
 
+## El encargado entra por su rol (01/12/2026)
+
+> Pedido de Nacho: «quiero que los cajeros se llamen encargados, perfiles como el de Luz se llama reservista. Los
+> encargados ahora están puestos como dueños pero yo necesito que puedan ver de Administración únicamente: cuenta
+> corriente y cargar pagos; deberían poder ver los comprobantes». En sus respuestas: que carguen compras **y**
+> pagos, y que el acceso venga **con el rol** (sin darlo persona por persona). A las personas las cambia él desde
+> Configuración › Equipo.
+
+**Los nombres.** El rol `cashier` se llama **Encargado** y `host`, **Reservista** (`ROLE_LABELS` en
+`lib/tenant/roles.ts`, las listas de Equipo, Tex, los avisos del punto de venta). El enum de la base no cambió.
+
+**Qué ve.** Lo mismo que «Solo compras y pagos», sin fila en `acc_access`: los proveedores con su cuenta corriente,
+los comprobantes, y cargar compras, compras y pagos y pagos. Nada más de Administración (ni saldos de las cajas, ni
+ventas, ni sueldos, ni libros; no anula). Sigue con todo lo del salón (caja, mapa, plano, stock, reservas del día).
+En HUB la caja ya aprobaba descuentos y anulaciones (`pos_settings.approver_roles`), así que pasar de Dueño a
+Encargado no le saca eso.
+
+**Por dónde entra.** En el salón, la pestaña **«Proveedores»** (cuarta, después de Salón, Caja y Reservas) abre
+Compras y pagos en el panel de gestión. Ahí su menú tiene solo **Administración** y **Salón** (para volver); en el
+celular, la barra «Admin · Salón». ⌘K le ofrece Compra, Compra y pago, Pago, Proveedores y Comprobantes. Tex no se
+le muestra (vive en el salón). Cualquier otra dirección del panel lo devuelve al salón.
+
+**Quién lo maneja.** Como ahora el rol abre Administración, con Administración prendida a alguien lo pasa a
+Encargado, lo saca de encargado o del equipo, o le cambia la contraseña **quien administra los accesos** (igual que
+a la contadora). Sin Administración prendida, el encargado es el cajero de siempre y lo maneja cualquier dueño. En
+Ajustes › Accesos, el bloque «Los encargados» dice quiénes entran por su rol.
+
+**En la base** (migración `roles_encargado_compras_y_pagos`, aplicada el 01/12/2026):
+- `acc_buyer_tenant_ids()` suma los bares donde la persona es `cashier` (con el flag `accounting`). Todo lo de
+  compras ya pasaba por ahí: las 13 políticas `*_select_buyers`, las 3 de los comprobantes en storage,
+  `acc_assert_buyer(_writer)`, `acc_assert_poster`, `acc_allocate`, `acc_save_party`, `acc_attach_document_file`.
+- `acc_my_access()` le da `buy_read`, `buy_write` y `scope = 'purchases'`; `read`, `write` y `admin` siguen
+  siendo de los dueños con acceso.
+- Guardas: `acc_member_is_protected` (contraseña), `acc_tg_protect_accounting_members` (cambiarle el rol o
+  sacarlo), `acc_tg_guard_accountant_membership` y `_invitation` (sumarlo: `encargado_requires_acc_admin`).
+
+**En la app:** `ACCOUNTING_BUY_READ_ROLES` / `ACCOUNTING_BUY_WRITE_ROLES`, `canStaffAccessManagerPath` y
+`canManageEncargado` (`lib/tenant/roles.ts`); `accountingRolesFor` y `accountingCan` (`lib/accounting/access.ts`),
+que usan `requireAccountingAccess`, `getAccountingState` y las puertas de Compras y de la ficha del comprobante;
+el proxy (`lib/supabase/middleware.ts`) y el layout del panel lo dejan abrir solo `administracion`; la pestaña del
+salón es `compras` en `components/shell/salon/salon-nav.ts` (`needsBuy`); «Ver como» Encargado ve lo mismo
+(`accountingAs`). Pruebas: `tests/lib/encargado-compras-y-pagos.test.ts`.
+
+**Recorrido (01/12/2026, bar de ejemplo, `qa.cajero+demoadm`, encargado del Cerro):**
+1. Salón en el celular: la barra dice «Salón · Caja · Reservas · Proveedores · Más».
+2. «Proveedores» → Compras y pagos (Proveedores · Comprobantes · Cargar), con «De la caja del salón» arriba; la
+   barra del panel, «Admin · Salón».
+3. En la computadora, `/administracion` lo lleva a Compras; Gastos fijos da «Esto no está en Compras y pagos»;
+   `/reservas` y `/configuracion/equipo` lo devuelven al salón.
+4. Ficha de un proveedor → «Pagar» → $ 1 de la Caja Cerro → «Pago registrado». Quedó en la base como del
+   encargado y del Cerro (#173); lo anuló el dueño de prueba.
+5. Como dueño: Equipo muestra «Encargado» y «Reservista»; Ajustes › Accesos, el bloque «Los encargados».
+
 ## Socio = dueño con acceso completo
 
 El mismo dato decide quién ve la plata del salón: la caja a ciegas, el mail del cierre de caja y las

@@ -327,7 +327,7 @@ describe('el equipo', () => {
     expect(step(open(), 'team')).toMatchObject({
       state: 'done',
       shared: true,
-      detail: '3 dueños, 1 en la caja, 4 mozos, 2 en la cocina y 1 anfitrión.',
+      detail: '3 dueños, 1 encargado, 4 mozos, 2 en la cocina y 1 reservista.',
     })
   })
 
@@ -340,13 +340,13 @@ describe('el equipo', () => {
   it('avisa si todavía no hay mozos ni caja', () => {
     const team = step(open({ team: { cashier: 0, waiter: 0, kitchen: 0, host: 1 } }), 'team')
     expect(team.state).toBe('done')
-    expect(team.detail).toBe('3 dueños y 1 anfitrión.')
+    expect(team.detail).toBe('3 dueños y 1 reservista.')
     expect(team.notes).toEqual(['Todavía nadie con rol de mozo ni de caja.'])
   })
 
   it('teamSentence nombra solo los roles que tienen a alguien', () => {
     expect(teamSentence({ owner: 1, cashier: 0, waiter: 1, kitchen: 0, host: 2 })).toBe(
-      '1 dueño, 1 mozo y 2 anfitriones',
+      '1 dueño, 1 mozo y 2 reservistas',
     )
   })
 })

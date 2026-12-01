@@ -74,6 +74,8 @@ export type SectionDef = {
 }
 
 const ACCOUNTING_ROLES: readonly TenantRole[] = ['owner', 'accountant']
+/** Compras y pagos: también el encargado, que entra por su rol (01/12/2026). */
+const ACCOUNTING_BUY_ROLES: readonly TenantRole[] = ['owner', 'accountant', 'cashier']
 
 export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
   // El inicio del dueño (28/11/2026, pedido del dueño: «esto ponlo anidado en Resumen»): el Resumen y,
@@ -247,9 +249,9 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         label: 'Compras y pagos',
         shortLabel: 'Compras',
         path: 'administracion/compras',
-        roles: ACCOUNTING_ROLES,
+        roles: ACCOUNTING_BUY_ROLES,
         feature: 'accounting',
-        // La única pestaña que ve quien tiene «solo compras y pagos».
+        // La única pestaña que ve quien tiene «solo compras y pagos» (y el encargado).
         accounting: 'buy',
       },
       // Pestaña propia desde el 12/10/2026 (pedido de los socios: aparte de «Compras y pagos»).

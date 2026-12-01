@@ -266,7 +266,8 @@ export function CreateMemberForm({ tenantSlug }: { tenantSlug: string }) {
                 <span className="font-medium">Dueño</span> — control total
               </SelectItem>
               <SelectItem value="cashier">
-                <span className="font-medium">Cajero</span> — cobra y maneja la caja
+                <span className="font-medium">Encargado</span> — la caja; compras y pagos a
+                proveedores
               </SelectItem>
               <SelectItem value="waiter">
                 <span className="font-medium">Mozo</span> — registra clientes
@@ -278,7 +279,7 @@ export function CreateMemberForm({ tenantSlug }: { tenantSlug: string }) {
                 <span className="font-medium">Contenido</span> — edita la carta
               </SelectItem>
               <SelectItem value="host">
-                <span className="font-medium">Anfitrión</span> — reservas y eventos
+                <span className="font-medium">Reservista</span> — reservas y eventos
               </SelectItem>
             </SelectContent>
           </Select>

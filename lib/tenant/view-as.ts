@@ -72,10 +72,25 @@ export function canViewAs(realRole: TenantRole, isPlatformAdmin: boolean): boole
 
 /**
  * Administración como la ve ese rol. La contadora lee (si el dueño lee) pero no carga, no
- * cierra meses ni da accesos; el resto del equipo no la ve.
+ * cierra meses ni da accesos; el encargado entra a Compras y pagos por su rol (como «solo compras y
+ * pagos», si el dueño carga compras); el resto del equipo no la ve.
  */
 export function accountingAs(real: AccountingAccess, role: TenantRole): AccountingAccess {
   if (role === 'owner') return real
+  if (role === 'cashier') {
+    const buys = real.enabled && real.setUp && (real.write || real.buyWrite === true)
+    return {
+      enabled: real.enabled,
+      setUp: real.setUp,
+      read: false,
+      write: false,
+      admin: false,
+      canSetUp: false,
+      buyRead: buys,
+      buyWrite: buys,
+      scope: buys ? 'purchases' : null,
+    }
+  }
   return {
     enabled: real.enabled,
     setUp: real.setUp,

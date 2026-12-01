@@ -13,6 +13,7 @@ import {
 import {
   canAccessManagerPath,
   canAccessSalonPath,
+  canStaffAccessManagerPath,
   homePathForRole,
   SALON_ROLES,
 } from '@/lib/tenant/roles'
@@ -327,7 +328,8 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Ruteo por rol dentro del tenant:
-  //  - staff de salón (cashier/waiter/kitchen) → siempre /salon
+  //  - staff de salón (cashier/waiter/kitchen) → siempre /salon, salvo lo del panel que su rol puede abrir
+  //    (el encargado, Compras y pagos de Administración: `canStaffAccessManagerPath`)
   //  - roles acotados del manager (editor/host) → solo sus prefijos permitidos
   //  - owner navega libre (peek mode en /salon permitido), salvo con «Ver como»
   // Es SOLO ruteo: la autorización real la hace cada layout/page contra la DB
@@ -350,7 +352,9 @@ export async function updateSession(request: NextRequest) {
           return NextResponse.redirect(new URL(homePathForRole(role, slug), request.url))
         }
       } else if (STAFF_ROLES.has(role)) {
-        return NextResponse.redirect(new URL(`/${slug}/salon`, request.url))
+        if (!canStaffAccessManagerPath(role, rest)) {
+          return NextResponse.redirect(new URL(`/${slug}/salon`, request.url))
+        }
       } else if (!canAccessManagerPath(role, rest)) {
         return NextResponse.redirect(new URL(homePathForRole(role, slug), request.url))
       }
