@@ -25,16 +25,18 @@ import {
 } from '@/components/administracion/planilla'
 import { Button } from '@/components/ui/button'
 import { payrollHref } from '@/lib/accounting/payroll'
-import { endOfMonth, formatDayMonth } from '@/lib/dates'
+import { formatDayMonth } from '@/lib/dates'
 import { formatCentsShort } from '@/lib/money'
 import { cn } from '@/lib/utils'
+import { PayrollScheduleButton } from '../../sueldos/_components/payroll-schedule'
 import {
   type AutoTaxPlan,
   monthWord,
-  type PayrollSums,
   payrollRowStatus,
   type Sheet,
   type SheetItem,
+  type SheetPayroll,
+  type SheetPayrollRow,
   type SheetStretch,
   type SheetTotals,
   sheetCarry,
@@ -86,8 +88,8 @@ export function SheetView({
 }: {
   sheet: Sheet
   totals: SheetTotals
-  /** La planilla de Sueldos; `null` si no se pudo leer. */
-  payroll: PayrollSums | null
+  /** Los sueldos que vencen en el mes (una fila por fecha); sus `rows` en `null` si no se pudieron leer. */
+  payroll: SheetPayroll
   autoTax: AutoTaxPlan
   tenantSlug: string
   canWrite: boolean
@@ -220,12 +222,17 @@ export function SheetView({
                 </Fragment>
               )
             })}
-            <PayrollRow
-              tenantSlug={tenantSlug}
-              month={month}
-              payroll={payroll}
-              writable={writable}
-            />
+            {(payroll.rows ?? [null]).map((row) => (
+              <PayrollRow
+                key={row?.dueDate ?? 'sin-leer'}
+                tenantSlug={tenantSlug}
+                month={month}
+                payroll={payroll}
+                row={row}
+                today={sheet.today}
+                writable={writable}
+              />
+            ))}
           </tbody>
           <tfoot>
             <PTotalRow>
@@ -307,43 +314,72 @@ export function SheetView({
 }
 
 /**
- * La fila fija de los sueldos: el total de la planilla de Sueldos y lo que falta pagar. Suma al
- * totalizador. Si en el bar hay gastos fijos viejos con nombre de sueldos, siguen siendo otra fila:
- * no se tocan.
+ * La fila de los sueldos: los que vencen en el mes que se mira, con su fecha (desde el 01/12/2026: con la regla de
+ * HUB, la hoja de diciembre trae los de noviembre, que vencen el 06/12). Si alguien cobra otro día, una fila por
+ * fecha. Suma al totalizador y, pasada la fecha con algo sin pagar, al «Vencido». Tocar la fila lleva a la planilla
+ * de Sueldos de ese mes; a quien carga, tocar la fecha le deja cambiar cuándo vencen. Si en el bar hay gastos fijos
+ * viejos con nombre de sueldos, siguen siendo otra fila: no se tocan.
  */
 function PayrollRow({
   tenantSlug,
   month,
   payroll,
+  row,
+  today,
   writable,
 }: {
   tenantSlug: string
+  /** El mes de la hoja. */
   month: string
-  payroll: PayrollSums | null
+  payroll: SheetPayroll
+  /** `null`: los sueldos no se pudieron leer. */
+  row: SheetPayrollRow | null
+  today: string
   writable: boolean
 }) {
-  const status = payrollRowStatus(payroll)
-  const salary = payroll?.salaryCents ?? 0
+  const { workMonth, schedule } = payroll
+  const status = payrollRowStatus(row?.sums ?? null, row ? { date: row.dueDate, today } : undefined)
+  const salary = row?.sums.salaryCents ?? 0
+  const name = workMonth === month ? 'Sueldos del personal' : `Sueldos de ${monthWord(workMonth)}`
+  const shown = row ? formatDayMonth(row.dueDate) : null
+  // A quien carga, la fecha se toca: cuándo vencen los sueldos (la de alguien que cobra otro día, en Sueldos).
+  const date = (className?: string) =>
+    shown === null ? null : writable && row?.general ? (
+      <PayrollScheduleButton
+        schedule={schedule}
+        workMonth={workMonth}
+        sheetMonth={month}
+        label={`Cambiar cuándo vencen los sueldos (ahora, el ${shown})`}
+        className={cn('relative z-[1]', className)}
+        peopleNote="Si alguien cobra otro día, se le pone en Sueldos › Editar, en su fila."
+      >
+        {shown}
+      </PayrollScheduleButton>
+    ) : (
+      shown
+    )
   return (
     <PRow className="relative">
       <PTd className="w-9 pr-0" />
-      <PTd className={cn('whitespace-nowrap text-muted-foreground', PHONE_HIDDEN)}>
-        {formatDayMonth(endOfMonth(month))}
-      </PTd>
+      <PTd className={cn('whitespace-nowrap text-muted-foreground', PHONE_HIDDEN)}>{date()}</PTd>
       <PTd>
         <Link
-          href={payrollHref(tenantSlug, month)}
+          href={payrollHref(tenantSlug, workMonth)}
           className="font-medium underline-offset-4 outline-none after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
         >
-          Sueldos del personal
+          {name}
         </Link>
         <small className="block text-xs text-muted-foreground max-sm:hidden">
-          Tocá para ver el detalle
+          {row?.who ?? 'Tocá para ver el detalle'}
         </small>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:hidden">
-          <small className="text-xs text-muted-foreground">
-            {formatDayMonth(endOfMonth(month))}
-          </small>
+          {row?.who ? <small className="text-xs text-muted-foreground">{row.who}</small> : null}
+          {shown ? (
+            // En el celular, la fecha se toca con el dedo: el área crece sin mover la fila.
+            <small className="text-xs text-muted-foreground">
+              {date('-my-2 inline-block py-2 pr-2')}
+            </small>
+          ) : null}
           <StatusMark label={status.label} tone={status.tone} stamp={status.stamp} />
         </span>
       </PTd>
@@ -353,7 +389,12 @@ function PayrollRow({
         </span>
       </PTd>
       <PTd className={PHONE_HIDDEN}>
-        <StatusMark label={status.label} tone={status.tone} stamp={status.stamp} />
+        <span className="flex flex-col items-start gap-0.5">
+          <StatusMark label={status.label} tone={status.tone} stamp={status.stamp} />
+          {status.detail ? (
+            <span className="text-xs text-muted-foreground text-pretty">{status.detail}</span>
+          ) : null}
+        </span>
       </PTd>
       {writable ? <PTd className="w-10 pl-0" /> : null}
     </PRow>

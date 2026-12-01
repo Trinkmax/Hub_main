@@ -31,6 +31,7 @@ import {
   accrualFor,
   accrualOffer,
   canAccrueByBranch,
+  END_OF_MONTH_SCHEDULE,
   employeeBalanceCents,
   employeeSalarySchema,
   employeeSchema,
@@ -98,6 +99,7 @@ import {
   PAPER_WORDS,
   PAYROLL_KIND_WORDS,
   PAYROLL_KINDS_OF,
+  payDayWords,
   quickVoucherOfPaper,
   type RecurringChange,
   recurringExpenseValues,
@@ -841,6 +843,15 @@ export const gastosActionTools = [
       sucursal: sucursalField.describe(
         'Dónde trabaja, por su nombre. En un alta: solo si mira «Todas» o dijo otra. En una edición: solo para pasarlo a otra sucursal.',
       ),
+      dia_de_cobro: z
+        .number()
+        .int()
+        .min(0)
+        .max(31)
+        .optional()
+        .describe(
+          'El día del mes en que cobra, si no es el de todos (1 a 31). 0: vuelve al día de todos. Si no lo dijo, no lo mandes.',
+        ),
     }),
     need: 'write',
     mood: 'working',
@@ -872,6 +883,13 @@ export const gastosActionTools = [
         frequency: input.frecuencia ? EMPLOYEE_FREQUENCIES[input.frecuencia] : undefined,
         active: input.activo,
         notes: input.nota,
+        // 0 = el de todos.
+        payDay:
+          input.dia_de_cobro === undefined
+            ? undefined
+            : input.dia_de_cobro === 0
+              ? null
+              : input.dia_de_cobro,
       }
       // Dónde trabaja: en un alta, la que dijo, la que se mira o, mirando «Todas», la pregunta; en una edición,
       // solo si dijo otra (lo pasa; lo que ya se le pagó queda donde está).
@@ -924,6 +942,14 @@ export const gastosActionTools = [
           ? [{ label: 'Estado', value: input.activo ? 'De alta' : 'De baja' }]
           : []),
         ...(movedTo ? [{ label: 'Pasa a', value: branchName(ctx.branch, movedTo) }] : []),
+        ...(change.payDay !== undefined
+          ? [
+              {
+                label: 'Cobra',
+                value: payDayWords(change.payDay, report.schedule ?? END_OF_MONTH_SCHEDULE),
+              },
+            ]
+          : []),
         ...(input.nota ? [{ label: 'Nota', value: input.nota }] : []),
       ]
       return {

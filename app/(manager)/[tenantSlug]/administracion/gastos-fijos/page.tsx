@@ -4,9 +4,9 @@ import { PlanillaBar, SimplePage } from '@/components/administracion/planilla'
 import { Totalizer } from '@/components/administracion/planilla/totalizer'
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
 import { loadPostingCatalog } from '@/lib/accounting/context'
-import { payrollTotals } from '@/lib/accounting/payroll'
+import { END_OF_MONTH_SCHEDULE, payrollWorkMonthFor } from '@/lib/accounting/payroll'
 import { listRecurringExpenses, settleQuery } from '@/lib/accounting/queries'
-import { getPayrollReport } from '@/lib/accounting/queries/payroll'
+import { getPayrollReport, getPayrollSchedule } from '@/lib/accounting/queries/payroll'
 import { listRecurringPayments } from '@/lib/accounting/queries/recurring'
 import { addMonthsToYearMonth, monthOf, todayInCordoba } from '@/lib/dates'
 import { formatCentsShort } from '@/lib/money'
@@ -28,6 +28,7 @@ import {
   autoTaxPlan,
   monthWord,
   type Sheet,
+  sheetPayroll,
   sheetTotals,
 } from './_lib/planilla-words'
 
@@ -64,13 +65,16 @@ export default async function GastosFijosPage({
   const tenantId = access.tenant.id
   const today = todayInCordoba()
 
-  const [rowsOutcome, paymentsOutcome, catalogOutcome] = await Promise.all([
+  const [rowsOutcome, paymentsOutcome, catalogOutcome, scheduleOutcome] = await Promise.all([
     settleQuery(
       listRecurringExpenses(tenantId, { includeInactive: true, today, branch: branch.filter }),
     ),
     settleQuery(listRecurringPayments(tenantId, branch.id)),
     canWrite ? settleQuery(loadPostingCatalog(tenantId)) : null,
+    // Cuándo vencen los sueldos: dice qué mes de sueldos trae la hoja. Si no se lee, lo de siempre.
+    settleQuery(getPayrollSchedule(tenantId)),
   ])
+  const schedule = scheduleOutcome.ok ? scheduleOutcome.data : END_OF_MONTH_SCHEDULE
 
   // Sin los pagos no se dibuja la hoja: un pagado que se ve «sin pagar» invita a pagar dos veces.
   if (!rowsOutcome.ok || !paymentsOutcome.ok) {
@@ -150,11 +154,18 @@ export default async function GastosFijosPage({
   const sheet = month === nextMonth ? sheets.next : sheets.current
   const auto = asked === null && opened === null && fallback.auto
 
-  // Si los sueldos no se pueden leer, la planilla igual se dibuja: su fila lo dice y no suman. Son los
-  // empleados de la sucursal que se mira (en «Todas», los de todas).
-  const payrollOutcome = await settleQuery(getPayrollReport(tenantId, month, branch.id))
-  const payroll = payrollOutcome.ok ? payrollTotals(payrollOutcome.data.employees) : null
-  const totals = sheetTotals(sheet, payroll)
+  // Los sueldos que VENCEN en el mes (pedido de los socios del 30/11/2026): con «el 6 del mes siguiente», la hoja
+  // de diciembre trae la planilla de noviembre. Si no se pueden leer, la planilla igual se dibuja: su fila lo dice y
+  // no suman. Son los empleados de la sucursal que se mira (en «Todas», los de todas).
+  const workMonth = payrollWorkMonthFor(month, schedule)
+  const payrollOutcome = await settleQuery(getPayrollReport(tenantId, workMonth, branch.id))
+  const payroll = sheetPayroll({
+    employees: payrollOutcome.ok ? payrollOutcome.data.employees : null,
+    workMonth,
+    schedule,
+    today,
+  })
+  const totals = sheetTotals(sheet, payroll.sums)
   // «Todas»: la parte de cada sucursal en cada número.
   const split =
     branch.scope.isAll && branch.scope.multi
@@ -165,6 +176,7 @@ export default async function GastosFijosPage({
           employees: payrollOutcome.ok ? payrollOutcome.data.employees : null,
           month,
           today,
+          schedule,
         })
       : null
 

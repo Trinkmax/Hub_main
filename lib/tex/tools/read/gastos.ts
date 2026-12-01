@@ -11,7 +11,9 @@ import {
   installmentWords,
   type Sheet,
   type SheetItem,
+  type SheetPayroll,
   type SheetTotals,
+  sheetPayroll,
   sheetTotals,
 } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_lib/planilla-words'
 import {
@@ -19,16 +21,22 @@ import {
   type AccrualOffer,
   accrualOffer,
   branchAccruals,
+  END_OF_MONTH_SCHEDULE,
   employeeBalanceCents,
+  monthWord,
   PAY_FREQUENCY_LABELS,
   type PayrollEmployee,
   type PayrollReport,
+  type PayrollSchedule,
   type PayrollTotals,
+  payrollDueDate,
   payrollTotals,
+  payrollWorkMonthFor,
   pendingCashSums,
+  scheduleWords,
 } from '@/lib/accounting/payroll'
 import { listRecurringExpenses } from '@/lib/accounting/queries/documents'
-import { getPayrollReport } from '@/lib/accounting/queries/payroll'
+import { getPayrollReport, getPayrollSchedule } from '@/lib/accounting/queries/payroll'
 import { listRecurringPayments } from '@/lib/accounting/queries/recurring'
 import { settleQuery } from '@/lib/accounting/queries/shared'
 import type { RecurringLineState } from '@/lib/accounting/recurring-status'
@@ -94,6 +102,8 @@ export function sheetData(
   totals: SheetTotals,
   payroll: PayrollTotals | null,
   branchOf: (branchId: string | null | undefined) => string | null = () => null,
+  /** Las filas de sueldos de la hoja (los que vencen en el mes, con su fecha). Falta = sin fecha que decir. */
+  dues: SheetPayroll | null = null,
 ) {
   const pending = sheet.items.filter((item) => NEEDS_DOING.has(item.line.state))
   const paid = sheet.items.filter((item) => item.line.state === 'paid')
@@ -121,7 +131,11 @@ export function sheetData(
         ? 'No se pudieron leer: el total no los cuenta.'
         : totals.payrollCents === null
           ? null
-          : { total: money(payroll.salaryCents), falta: money(payroll.owedCents) },
+          : compact({
+              total: money(payroll.salaryCents),
+              falta: money(payroll.owedCents),
+              ...payrollDueData(sheet.month, dues),
+            }),
     faltan: missing.filas,
     faltan_hay_mas: missing.hay_mas || null,
     pagados: done.filas,
@@ -141,6 +155,33 @@ export function sheetData(
   })
 }
 
+/**
+ * De qué mes son los sueldos de la hoja y cuándo vencen (desde el 01/12/2026: con «el 6 del mes siguiente», la hoja
+ * de diciembre trae los de noviembre). Con más de una fecha, cada una con quiénes.
+ */
+function payrollDueData(sheetMonth: string, dues: SheetPayroll | null) {
+  if (!dues?.rows || dues.rows.length === 0) return {}
+  const rows = dues.rows
+  const first = rows[0]
+  return {
+    de: dues.workMonth === sheetMonth ? null : monthWord(dues.workMonth),
+    vencen: rows.length === 1 && first ? dayText(first.dueDate) : null,
+    regla: `vencen ${scheduleWords(dues.schedule)}`,
+    vencido: moneyIf(dues.sums?.overdueCents ?? 0),
+    por_fecha:
+      rows.length > 1
+        ? rows.map((row) =>
+            compact({
+              vence: dayText(row.dueDate),
+              quienes: row.who,
+              total: money(row.sums.salaryCents),
+              falta: money(row.sums.owedCents),
+            }),
+          )
+        : null,
+  }
+}
+
 /** Mirando «Todas»: la parte de cada sucursal en los números del mes (la barrita del totalizador). */
 export function sheetSplitData(split: SheetBranchTotals, branches: readonly TexBranch[]) {
   const of = (sums: Record<string, number>, id: string) => money(sums[id] ?? 0)
@@ -158,14 +199,22 @@ export function sheetSplitData(split: SheetBranchTotals, branches: readonly TexB
 export function employeeRow(
   employee: PayrollEmployee,
   tag: (branchId: string | null | undefined) => string | null = () => null,
+  /** El mes de la planilla y cuándo vencen: para decir cuándo cobra si tiene su propio día. */
+  due: { month: string; schedule: PayrollSchedule } | null = null,
 ) {
   const balance = employeeBalanceCents(employee)
+  const own = employee.payDay ?? null
   return compact({
     id: employee.id,
     empleado: employee.name,
     // Mirando «Todas»: dónde trabaja.
     sucursal: tag(employee.branchId),
     cobra: PAY_FREQUENCY_LABELS[employee.payFrequency],
+    // Solo quien cobra otro día que el de todos: su fecha y su día.
+    cobra_el:
+      due && own !== null
+        ? `${dayText(payrollDueDate(due.month, due.schedule, own))} (su día: el ${own})`
+        : null,
     sueldo: money(employee.salaryCents),
     adelantos: moneyIf(employee.advancesCents),
     pagado: moneyIf(employee.paidCents),
@@ -213,8 +262,10 @@ export function payrollData(
             accrualOffer(report, today, view.kind === 'branch' ? view.branchId : null),
           ),
         }
+  const schedule = report.schedule ?? END_OF_MONTH_SCHEDULE
+  const due = { month: report.month, schedule }
   const { filas, hay_mas } = capped(
-    report.employees.map((employee) => employeeRow(employee, tag)),
+    report.employees.map((employee) => employeeRow(employee, tag, due)),
     LIST_MAX,
   )
   return {
@@ -223,6 +274,8 @@ export function payrollData(
     adelantos: money(totals.advancesCents),
     pagado: money(totals.paidCents),
     le_debes_a_fin_de_mes: money(totals.owedCents),
+    // Cuándo vencen los de este mes (la regla de todos; quien cobra otro día lo dice en su fila).
+    vencen: `${dayText(payrollDueDate(report.month, schedule))} (${scheduleWords(schedule)})`,
     ...accrual,
     cuantos: totals.count,
     filas,
@@ -237,7 +290,7 @@ export const gastosReadTools = [
   defineTool({
     name: 'ver_gastos_fijos',
     description:
-      'Los gastos fijos de un mes: cuáles faltan y cuáles se pagaron, con id, monto y vencimiento, y los totales con los sueldos. Se puede mirar este mes o el que viene.',
+      'Los gastos fijos de un mes: cuáles faltan y cuáles se pagaron, con id, monto y vencimiento, y los totales con los sueldos que vencen ese mes y su fecha. Se puede mirar este mes o el que viene.',
     input: z.object({
       mes: monthField('Este mes o el que viene, yyyy-MM. Si no se dice, este.').optional(),
     }),
@@ -257,6 +310,9 @@ export const gastosReadTools = [
       // pagó sigue contando. Es la misma lectura de la pantalla: los gastos fijos, sus pagos y la fila
       // de sueldos de la sucursal que se mira (en «Todas», los de todas).
       const branchId = branchReadId(ctx.branch)
+      // Los sueldos que VENCEN en el mes (la fila de la pantalla): con «el 6 del mes siguiente», los del anterior.
+      const schedule = await getPayrollSchedule(ctx.tenantId).catch(() => END_OF_MONTH_SCHEDULE)
+      const workMonth = payrollWorkMonthFor(month, schedule)
       const [rows, payments, payroll] = await Promise.all([
         listRecurringExpenses(ctx.tenantId, {
           includeInactive: true,
@@ -264,15 +320,22 @@ export const gastosReadTools = [
           branch: ctx.branch.filter,
         }),
         listRecurringPayments(ctx.tenantId, branchId),
-        settleQuery(getPayrollReport(ctx.tenantId, month, branchId)),
+        settleQuery(getPayrollReport(ctx.tenantId, workMonth, branchId)),
       ])
       const sheet = buildSheet(rows, payments, { month, today: ctx.today })
       const salaries = payroll.ok ? payrollTotals(payroll.data.employees) : null
+      const dues = sheetPayroll({
+        employees: payroll.ok ? payroll.data.employees : null,
+        workMonth,
+        schedule,
+        today: ctx.today,
+      })
       const data = sheetData(
         sheet,
-        sheetTotals(sheet, salaries),
+        sheetTotals(sheet, dues.sums),
         salaries,
         rowBranchTag(ctx.branch, branchId === null),
+        dues,
       )
       // «Todas»: cuánto de cada número es de cada sucursal, como el totalizador de la pantalla.
       const split =
@@ -285,6 +348,7 @@ export const gastosReadTools = [
                 employees: payroll.ok ? payroll.data.employees : null,
                 month,
                 today: ctx.today,
+                schedule,
               }),
               ctx.branch.branches,
             )
@@ -299,7 +363,7 @@ export const gastosReadTools = [
   defineTool({
     name: 'ver_sueldos',
     description:
-      'La planilla de sueldos de un mes, la de la sucursal que se mira (en «Todas», la de todas): cada empleado con su id, sueldo, adelantos, pagado y saldo, y si se devengó (en «Todas», cada sucursal).',
+      'La planilla de sueldos de un mes, la de la sucursal que se mira (en «Todas», la de todas): cada empleado con su id, sueldo, adelantos, pagado y saldo, cuándo vencen (y quién cobra otro día), y si se devengó (en «Todas», cada sucursal).',
     input: z.object({
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),

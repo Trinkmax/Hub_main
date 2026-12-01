@@ -119,8 +119,9 @@ const ADD_TREASURY = { row: null } as const
 type Banner = { tone: 'error' | 'info'; message: string }
 type ItemList = 'payables' | 'receivables'
 
-function draftKey(slug: string): string {
-  return `hub:acc:draft:apertura:${slug}`
+/** Un borrador por sucursal (con una sola, el de siempre). */
+function draftKey(slug: string, branchId: string | null): string {
+  return branchId ? `hub:acc:draft:apertura:${slug}:${branchId}` : `hub:acc:draft:apertura:${slug}`
 }
 
 function partyRefOf(saved: SavedParty): PartyRef {
@@ -197,6 +198,9 @@ export function OpeningStep({
   accounts,
   otherAccountIds,
   loadedSinceStart = false,
+  branch = null,
+  canSkip = true,
+  sharedNote = null,
 }: {
   tenantSlug: string
   booksStartDate: string
@@ -211,6 +215,15 @@ export function OpeningStep({
    * mismo día): se avisa que esas NO van acá, para que no se anoten dos veces.
    */
   loadedSinceStart?: boolean
+  /**
+   * La sucursal de estos saldos (con más de una, la que se mira arriba): va en el asiento y en el borrador. `null`
+   * = un bar de una sola (la decide la base, la principal).
+   */
+  branch?: { id: string; name: string } | null
+  /** «Arrancar en cero» (de todo el bar): solo mientras ninguna sucursal cargó los suyos. */
+  canSkip?: boolean
+  /** Las cajas de todo el bar que no están acá porque van con la principal («Mercado Pago … van con …»). */
+  sharedNote?: string | null
 }) {
   const router = useRouter()
   const [form, setForm] = useState<OpeningFormState>(() =>
@@ -239,11 +252,12 @@ export function OpeningStep({
   const [draftLoaded, setDraftLoaded] = useState(false)
   const formRef = useRef<HTMLFormElement | null>(null)
   const counter = useRef(2)
+  const branchId = branch?.id ?? null
 
   // ─── Borrador ──────────────────────────────────────────────────────────────
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(draftKey(tenantSlug))
+      const raw = window.localStorage.getItem(draftKey(tenantSlug, branchId))
       if (raw) {
         const parsed = openingStateFromDraft(JSON.parse(raw))
         if (parsed && hasAnyOpeningValue(parsed)) {
@@ -260,25 +274,25 @@ export function OpeningStep({
       // Sin localStorage o un borrador roto: se arranca de cero.
     }
     setDraftLoaded(true)
-  }, [tenantSlug])
+  }, [tenantSlug, branchId])
 
   useEffect(() => {
     // Hasta leer el borrador no se escribe nada (si no, el formulario vacío lo pisaría).
     if (!draftLoaded || done) return
     try {
       if (hasAnyOpeningValue(form)) {
-        window.localStorage.setItem(draftKey(tenantSlug), JSON.stringify(form))
+        window.localStorage.setItem(draftKey(tenantSlug, branchId), JSON.stringify(form))
       } else {
-        window.localStorage.removeItem(draftKey(tenantSlug))
+        window.localStorage.removeItem(draftKey(tenantSlug, branchId))
       }
     } catch {
       // Sin espacio o sin permiso: el formulario sigue andando igual.
     }
-  }, [form, tenantSlug, done, draftLoaded])
+  }, [form, tenantSlug, branchId, done, draftLoaded])
 
   const clearDraft = () => {
     try {
-      window.localStorage.removeItem(draftKey(tenantSlug))
+      window.localStorage.removeItem(draftKey(tenantSlug, branchId))
     } catch {
       // nada que limpiar
     }
@@ -324,19 +338,20 @@ export function OpeningStep({
       clientRef,
       previewHash: NO_HASH,
       warningsAck: [],
+      branchId,
       ...payload.values,
     })
     if (parsed.success) {
       const { clientRef: ref, previewHash: _hash, ...input } = parsed.data
       try {
-        const built = buildOpening(input, engineCtx, { clientRef: ref })
+        const built = buildOpening(input, engineCtx, { clientRef: ref, branchId })
         if (built.ok) entries = built.preview
       } catch {
         entries = []
       }
     }
     return { entries, totals, values: payload.values }
-  }, [form, treasuries, engineCtx, clientRef])
+  }, [form, treasuries, engineCtx, clientRef, branchId])
 
   // ─── Cambios ───────────────────────────────────────────────────────────────
   const nextId = (prefix: string) => {
@@ -392,9 +407,11 @@ export function OpeningStep({
   const finish = (message: string) => {
     clearDraft()
     toast.success(message)
-    // Es el último paso de la puesta en marcha: el ticket queda con su tilde y se sigue al Resumen.
     setDone(true)
-    router.push(`/${tenantSlug}/administracion`)
+    // Con sucursales, la pantalla dice que esta ya está y muestra las que faltan. Si no, es el último paso de
+    // la puesta en marcha: el ticket queda con su tilde y se sigue al Resumen.
+    if (branch) router.refresh()
+    else router.push(`/${tenantSlug}/administracion`)
   }
 
   const submit = (accepted: WarningKey[]) => {
@@ -405,6 +422,7 @@ export function OpeningStep({
       clientRef,
       previewHash: NO_HASH,
       warningsAck: accepted,
+      branchId,
       ...payload.values,
     })
     if (!parsed.success) {
@@ -417,7 +435,7 @@ export function OpeningStep({
       return
     }
     const { clientRef: ref, previewHash: _hash, ...input } = parsed.data
-    const built = buildOpening(input, engineCtx, { clientRef: ref })
+    const built = buildOpening(input, engineCtx, { clientRef: ref, branchId })
     if (!built.ok) {
       const state = engineErrorsState(built.errors)
       setErrors(mapErrors(state.fieldErrors ?? {}, payload.index, state.message))
@@ -432,6 +450,7 @@ export function OpeningStep({
           clientRef,
           previewHash: built.hash,
           warningsAck: accepted,
+          branchId,
         })
       } catch {
         setBanner({ tone: 'error', message: ACC_UNREACHABLE.offline })
@@ -535,6 +554,7 @@ export function OpeningStep({
       entries={preview.entries}
       saved={done}
       showBooks={showBooks}
+      branchName={branch?.name ?? null}
     />
   )
 
@@ -737,6 +757,9 @@ export function OpeningStep({
                   Falta una caja o cuenta
                 </button>
               </div>
+              {sharedNote ? (
+                <p className="mt-3 text-xs text-muted-foreground text-pretty">{sharedNote}</p>
+              ) : null}
             </StepCard>
 
             {/* 2 · Lo que debías */}
@@ -962,7 +985,11 @@ export function OpeningStep({
               id="op-guardar"
               title="Revisá y guardá"
               state={done ? 'done' : anything ? 'current' : 'todo'}
-              summary="Se guarda una sola vez: mirá el resumen antes. Después, una caja se corrige con «Contar la caja»."
+              summary={
+                branch
+                  ? `Se guarda una vez para ${branch.name}: mirá el resumen antes. Después, una caja se corrige con «Contar la caja».`
+                  : 'Se guarda una sola vez: mirá el resumen antes. Después, una caja se corrige con «Contar la caja».'
+              }
             >
               <div className="grid gap-4">
                 {banner ? <Callout tone={banner.tone}>{banner.message}</Callout> : null}
@@ -973,19 +1000,29 @@ export function OpeningStep({
                     className="h-12 min-w-[220px] px-6 text-base"
                     disabled={busy}
                   >
-                    {done ? 'Guardado' : pending ? 'Guardando…' : 'Guardar los saldos iniciales'}
+                    {done
+                      ? 'Guardado'
+                      : pending
+                        ? 'Guardando…'
+                        : branch
+                          ? `Guardar los saldos de ${branch.name}`
+                          : 'Guardar los saldos iniciales'}
                   </Button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={cn(
-                      TEXT_LINK,
-                      'text-sm disabled:pointer-events-none disabled:opacity-50',
-                    )}
-                    onClick={() => setConfirmSkip(true)}
-                  >
-                    No tengo los números: arrancar todo en cero
-                  </button>
+                  {canSkip ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={cn(
+                        TEXT_LINK,
+                        'text-sm disabled:pointer-events-none disabled:opacity-50',
+                      )}
+                      onClick={() => setConfirmSkip(true)}
+                    >
+                      {branch
+                        ? 'No tengo los números: arrancar todo el bar en cero'
+                        : 'No tengo los números: arrancar todo en cero'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </StepCard>
@@ -1062,10 +1099,13 @@ export function OpeningStep({
       <AlertDialog open={confirmSkip} onOpenChange={setConfirmSkip}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Arrancás todo en cero?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {branch ? '¿Arrancás todo el bar en cero?' : '¿Arrancás todo en cero?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Las cajas y las deudas arrancan en $ 0 y los saldos iniciales ya no se pueden cargar
-              después. Si más adelante una caja no coincide, se corrige con «Contar la caja».
+              {branch
+                ? 'Las cajas y las deudas de todas las sucursales arrancan en $ 0 y los saldos iniciales ya no se pueden cargar después, en ninguna. Si más adelante una caja no coincide, se corrige con «Contar la caja».'
+                : 'Las cajas y las deudas arrancan en $ 0 y los saldos iniciales ya no se pueden cargar después. Si más adelante una caja no coincide, se corrige con «Contar la caja».'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

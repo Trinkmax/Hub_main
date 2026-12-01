@@ -6,6 +6,8 @@ import { buildSetup } from '@/lib/accounting/home'
 import { ONBOARDING_HAVE_AT_HAND } from '@/lib/accounting/onboarding'
 import { getAccountingSettings, settleQuery } from '@/lib/accounting/queries'
 import { getOnboarding } from '@/lib/accounting/queries/onboarding'
+import { listOpenings } from '@/lib/accounting/queries/openings'
+import { getBranchScope } from '@/lib/branches/scope'
 import { formatIsoDay, todayInCordoba } from '@/lib/dates'
 import { listManagers } from '@/lib/salon/queries'
 import {
@@ -17,10 +19,19 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import { OpeningBranchDone, OpeningBranches } from './_components/opening-branches'
 import { OpeningStep } from './_components/opening-step'
 import { SetupDone } from './_components/setup-done'
 import { SetupRail } from './_components/setup-rail'
 import { SetupWizard } from './_components/setup-wizard'
+import {
+  allBranchesOpened,
+  namesList,
+  type OpeningBranchState,
+  openingBranchStates,
+  sharedTreasuriesElsewhere,
+  treasuriesForOpening,
+} from './_lib/opening-branches'
 import { configSteps, doneNextSteps } from './_lib/setup-next'
 import { OPENING_RAIL_STEP, welcomeChecklist } from './_lib/wizard-steps'
 
@@ -54,6 +65,10 @@ async function defaultDisplayName(access: TenantAccess): Promise<string> {
  * pendientes, el paso 5; y ya resuelto, «Listo». No hay parámetros de URL:
  * todo link a `/configurar` cae en lo que toca. Ninguna página confía solo en
  * el layout: acá se vuelve a mirar el acceso.
+ *
+ * Con más de una sucursal (01/12/2026) el paso 5 es de la sucursal que se mira arriba: cada una carga sus
+ * saldos iniciales una vez (sus cajas y lo que les debía a sus proveedores). Mirando «Todas», cada sucursal
+ * con lo suyo y un botón para cargar lo que falta. Las cajas de todo el bar van con la principal.
  */
 export default async function ConfigurarPage({
   params,
@@ -116,33 +131,88 @@ export default async function ConfigurarPage({
   const settings = await getAccountingSettings(access.tenant.id)
   if (!settings) notFound()
 
-  // ─── Listo ─────────────────────────────────────────────────────────────────
-  if (settings.openingStatus !== 'pending') {
-    // Lo próximo sale de la guía «Cómo arrancar»; si no carga, ese bloque no va.
+  // «Listo» de toda la puesta en marcha: lo próximo sale de la guía «Cómo arrancar»; si no carga, ese bloque no va.
+  const setupDone = async () => {
     const onboarding = await settleQuery(getOnboarding(access.tenant.id))
     const strip =
       onboarding.ok && onboarding.data
         ? buildSetup({ summary: null, settings, onboarding: onboarding.data, canWrite: true, base })
         : null
     return (
+      <SetupDone
+        tenantSlug={tenantSlug}
+        next={strip ? doneNextSteps(configSteps(strip)) : []}
+        guideHref={strip?.guideHref}
+      />
+    )
+  }
+
+  // ─── Sucursales: cada una carga los suyos (01/12/2026) ─────────────────────
+  const scope = await getBranchScope(tenantSlug)
+  const multi = scope.multi && settings.openingStatus !== 'skipped'
+  let states: OpeningBranchState[] = []
+  if (multi) {
+    states = openingBranchStates(
+      scope.branches.map((b) => ({ id: b.id, name: b.name, isDefault: b.isDefault })),
+      await listOpenings(access.tenant.id),
+    )
+  }
+  const viewed = multi ? (scope.current ?? null) : null
+  const viewedState = viewed ? (states.find((s) => s.branch.id === viewed.id) ?? null) : null
+
+  // ─── Listo ─────────────────────────────────────────────────────────────────
+  if (!multi && settings.openingStatus !== 'pending') {
+    return (
       <AdmPage width="compact">
         <AdmHeader title="Puesta en marcha" back={back} />
-        <SetupDone
+        {await setupDone()}
+      </AdmPage>
+    )
+  }
+
+  // Mirando «Todas»: cada sucursal con lo suyo. Mirando una que ya los cargó: que ya está y las demás.
+  if (multi && (!viewed || viewedState?.doc)) {
+    const all = allBranchesOpened(states)
+    return (
+      <AdmPage width="compact">
+        <AdmHeader
+          title={all ? 'Puesta en marcha' : 'Saldos iniciales'}
+          description={
+            all
+              ? undefined
+              : `Lo que había en cada caja y lo que se debía al empezar el ${formatIsoDay(settings.booksStartDate)}. Cada sucursal los carga una vez.`
+          }
+          back={back}
+        />
+        {all ? await setupDone() : null}
+        {/* Con todas cargadas, «Listo» ya lo dice y el panel muestra cada una. */}
+        {viewedState && !all ? (
+          <OpeningBranchDone tenantSlug={tenantSlug} state={viewedState} />
+        ) : null}
+        <OpeningBranches
           tenantSlug={tenantSlug}
-          next={strip ? doneNextSteps(configSteps(strip)) : []}
-          guideHref={strip?.guideHref}
+          states={states}
+          currentId={viewed?.id ?? null}
+          describe={all}
         />
       </AdmPage>
     )
   }
 
-  // ─── Paso 5: saldos iniciales ──────────────────────────────────────────────
+  // ─── Paso 5: saldos iniciales (de la sucursal que se mira, si hay varias) ──
   const catalog = await loadPostingCatalog(access.tenant.id)
   const ctx = buildPostingContext(catalog)
-  const treasuries = catalog.treasuries
+  const activeTreasuries = catalog.treasuries
     .filter((t) => t.active)
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'es'))
-    .map((t) => ({ id: t.id, name: t.name, kind: t.kind }))
+  const branch = viewed ? { id: viewed.id, isDefault: viewed.isDefault } : null
+  const treasuries = treasuriesForOpening(activeTreasuries, branch).map((t) => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+  }))
+  const elsewhere = sharedTreasuriesElsewhere(activeTreasuries, branch)
+  const mainName = scope.branches.find((b) => b.isDefault)?.name ?? 'la principal'
   const accounts = catalog.accounts.map((a) => ({
     id: a.id,
     code: a.code,
@@ -167,8 +237,13 @@ export default async function ConfigurarPage({
   return (
     <AdmPage width="comfortable">
       <AdmHeader
+        // Corto: en el celular el título se achica arriba, al lado del selector (que ya dice la sucursal).
         title="Saldos iniciales"
-        description={`Lo que había en cada caja y lo que se debía al empezar el ${formatIsoDay(settings.booksStartDate)}. Se carga una sola vez.`}
+        description={
+          viewed
+            ? `Lo que había en cada caja de ${viewed.name} y lo que se debía al empezar el ${formatIsoDay(settings.booksStartDate)}. Cada sucursal los carga una vez.`
+            : `Lo que había en cada caja y lo que se debía al empezar el ${formatIsoDay(settings.booksStartDate)}. Se carga una sola vez.`
+        }
         back={back}
       />
       <SetupRail current={OPENING_RAIL_STEP} orientation="horizontal" className="max-w-md" />
@@ -180,7 +255,18 @@ export default async function ConfigurarPage({
         accounts={accounts}
         otherAccountIds={otherAccountIds}
         loadedSinceStart={settings.hasDocuments}
+        branch={viewed ? { id: viewed.id, name: viewed.name } : null}
+        // «Arrancar en cero» es de todo el bar: solo mientras ninguna sucursal cargó los suyos.
+        canSkip={settings.openingStatus === 'pending'}
+        sharedNote={
+          elsewhere.length > 0
+            ? `${namesList(elsewhere.map((t) => t.name))} ${elsewhere.length === 1 ? 'es' : 'son'} de todo el bar: ${elsewhere.length === 1 ? 'va' : 'van'} con los saldos iniciales de ${mainName}.`
+            : null
+        }
       />
+      {multi ? (
+        <OpeningBranches tenantSlug={tenantSlug} states={states} currentId={viewed?.id ?? null} />
+      ) : null}
     </AdmPage>
   )
 }

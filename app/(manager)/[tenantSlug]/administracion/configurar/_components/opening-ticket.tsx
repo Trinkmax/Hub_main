@@ -42,6 +42,7 @@ export function OpeningTicket({
   entries,
   saved = false,
   showBooks = true,
+  branchName = null,
 }: {
   /** «12/10/2026». */
   startDate: string
@@ -60,6 +61,8 @@ export function OpeningTicket({
   saved?: boolean
   /** «Ver cómo queda en los libros», debajo. */
   showBooks?: boolean
+  /** Con sucursales, de cuál son estos saldos: se guardan una vez por sucursal. */
+  branchName?: string | null
 }) {
   const empty =
     boxes.length === 0 &&
@@ -137,8 +140,12 @@ export function OpeningTicket({
         {saved ? null : (
           <TicketNote>
             {empty
-              ? 'Se guarda una sola vez, con el botón del último paso.'
-              : 'Todavía no está guardado: se guarda una sola vez, en el último paso.'}
+              ? branchName
+                ? `Se guarda una vez para ${branchName}, con el botón del último paso.`
+                : 'Se guarda una sola vez, con el botón del último paso.'
+              : branchName
+                ? `Todavía no está guardado: se guarda una vez para ${branchName}, en el último paso.`
+                : 'Todavía no está guardado: se guarda una sola vez, en el último paso.'}
           </TicketNote>
         )}
       </Ticket>

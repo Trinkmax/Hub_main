@@ -23,6 +23,14 @@ tiene prendida; ver `docs/features/compras.md`). Cada área trae sus herramienta
 pedido es chico: el modelo busca las herramientas que necesita (`tool_search`) y lee el manual del área cuando le hace falta
 (`leer_manual`).
 
+**Saldos iniciales (01/12/2026).** `preparar_saldos_iniciales` carga los de una sucursal desde una lista pegada (lo que
+se les debía a los proveedores al arrancar los libros y, si las dice, las cajas), con el mismo motor y la misma acción
+que la pantalla de Puesta en marcha. El 30/11 Tex no tenía cómo y armó un asiento manual, que no deja la deuda de cada
+proveedor en Compras y pagos: `preparar_asiento` ahora avisa que no es para eso. Ver
+`administracion-simple.md` › Saldos iniciales por sucursal. Ese día también: `ver_gastos_fijos` y `ver_sueldos` dicen
+cuándo vencen los sueldos y `preparar_empleado` acepta el día en que cobra cada uno (`administracion-simple.md` › Sueldos:
+cuándo vencen).
+
 ## Cómo se prende
 
 Con `ANTHROPIC_API_KEY` en las variables de entorno (`.env` en local, Vercel en producción). Sin la clave, Tex no se

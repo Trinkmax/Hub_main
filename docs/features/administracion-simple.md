@@ -248,6 +248,82 @@ Pedido de Nacho: «que se separen las partes de los sueldos también». Sin migr
   (la pantalla con dos sucursales), `tex-sucursales.test.ts` (Tex), `administracion-fin-de-mes.test.ts` (el cierre) y
   `tests/rls/acc-simple.test.ts` (`accruals` en el informe).
 
+## Sueldos: cuándo vencen y el día en que cobra cada uno (01/12/2026)
+
+Audios de Tomi (30/11): «los gastos fijos de sueldo de noviembre se pagan el 6 de diciembre y yo lo veo en noviembre;
+los de diciembre se pagan en enero, siempre es el 6», «que nos dé la opción de poner el vencimiento como le ponemos a lo
+otro» y «que le podamos poner a cada uno cuándo cobra, porque cobran distintos días». La fila de sueldos de Gastos fijos
+vencía siempre el último día del mismo mes, y la planilla solo muestra el mes de hoy y el que viene: en diciembre ya no
+se veían los de noviembre que se pagan el 6.
+
+- **La regla de todos** (`acc_settings.payroll_pay_day` + `payroll_pay_next_month`, `acc_save_payroll_schedule`): «el
+  día N del mes siguiente» o «del mismo mes». Sin regla, lo de siempre (el último día del mes). Si el mes no tiene ese
+  día, el último. HUB quedó con «el 6 del mes siguiente».
+- **El día de cada uno** (`acc_employees.pay_day`): Sueldos › Editar › «Cobra el día» (vacío = el de todos). Cae en el
+  mes que dice la regla de todos. Dar de baja no lo toca.
+- **Gastos fijos**: la hoja de un mes trae los sueldos que VENCEN en ese mes (`payrollWorkMonthFor`): con la regla de
+  HUB, la de diciembre muestra «Sueldos de noviembre» con fecha 06/12 y lleva a Sueldos de noviembre. Si alguien
+  cobra otro día, una fila por fecha que dice quiénes (`payrollDueGroups`). Pasada la fecha con plata sin pagar, la
+  fila dice «Vencido · falta $ X · venció hace N días» y suma al «Vencido» del totalizador (y a la barrita de cada
+  sucursal en «Todas»). La fila sigue al final, como en la planilla de los socios. A quien carga, tocar la fecha abre
+  «¿Cuándo vencen los sueldos?» con el día, «del mes siguiente / del mismo mes» y cómo queda la hoja; a la
+  contadora se le ve como texto.
+- **Sueldos**: cada persona dice «cobra el 06/12» (resaltado si tiene su día); el totalizador dice «Vencen el dom
+  06/12» y el pie abre la misma tarjeta de la regla.
+- **Resumen**: «Falta de fijos y sueldos» cuenta los sueldos que vencen este mes, igual que Gastos fijos.
+- **Tex**: `ver_gastos_fijos` dice de qué mes son los sueldos, la regla, lo vencido y cada fecha; `ver_sueldos` dice
+  cuándo vencen y quién cobra otro día; `preparar_empleado` acepta `dia_de_cobro` (0 = el de todos).
+- **Base** (migración `20261201110457_acc_saldos_por_sucursal_y_dia_de_cobro`, parte B): las dos columnas de
+  `acc_settings` y `acc_employees.pay_day` (checks 1–31), `acc_save_payroll_schedule` (con auditoría
+  `acc_settings.updated`), `acc_save_employee` con `pay_day` (clave ausente = no se toca; vacía = el de todos) y
+  `acc_report_payroll` con `pay_day` y `schedule`. La app lee la regla aparte (`getPayrollSchedule`) porque la
+  necesita ANTES de pedir la planilla: dice qué mes de sueldos trae la hoja.
+- Lo hizo un fork en paralelo (rama `feat/sueldos-dia-de-cobro`). Decisiones suyas: la fila sigue al final; «Sueldos
+  del personal» si son del mismo mes y «Sueldos de noviembre» si son de otro; una fecha sin sueldos (solo un pago
+  suelto) no hace fila pero suma en el totalizador; si la regla no se puede leer, la de siempre.
+- Pruebas: `tests/lib/administracion-sueldos-vencimiento.test.ts` (lo puro y la hoja),
+  `administracion-gastos-fijos-render.test.tsx`, `administracion-sueldos-planilla.test.tsx` y las de Tex.
+
+## Saldos iniciales por sucursal (01/12/2026)
+
+Pedido de los socios (30/11): «hay un apartado para cargar los saldos iniciales, pero no se puede seleccionar una sola
+sucursal», y Tex no podía cargarlos: con la lista vieja de deudas de Alta Córdoba armó un asiento manual (de todo el
+bar, contra «Resultados no asignados») que quedó en los libros pero no en Compras y pagos mirando Alta Córdoba.
+
+- **Uno por sucursal.** Puesta en marcha › Saldos iniciales sigue al selector de arriba (`administracion/configurar`
+  pasó a `PER_BRANCH` en `lib/branches/sections.ts`). Cada sucursal carga los suyos una vez: lo que había en sus cajas
+  y lo que les debía a sus proveedores. El asiento de apertura lleva su `branch_id` (`postOpening` lo valida con
+  `checkFormBranch`) y la fecha de arranque de los libros, como siempre.
+- **Las cajas de todo el bar** (Mercado Pago, los bancos, la tarjeta) van con los saldos de la principal: tienen un
+  solo saldo y así no se cargan dos veces. En el formulario de otra sucursal se dice dónde van
+  (`treasuriesForOpening`, `sharedTreasuriesElsewhere` en `configurar/_lib/opening-branches.ts`).
+- **Mirando «Todas»**: cada sucursal con su estado («Cargados el … por … · $ …» con «Ver el asiento #…», o
+  «Pendientes» con «Cargarlos», que cambia el selector a esa sucursal). Mirando una que ya los tiene: que ya están,
+  cómo se cambian (se anula el asiento y se cargan de nuevo) y las demás. Con todas cargadas, el «Listo» de siempre
+  y el panel por sucursal abajo.
+- **Una apertura sin sucursal** (de antes de separar; en la base no hay ninguna) vale para todas.
+- **«Arrancar en cero»** sigue siendo de todo el bar: solo se ofrece mientras ninguna sucursal cargó los suyos.
+- **El borrador** del navegador es uno por sucursal (`hub:acc:draft:apertura:<bar>:<sucursal>`).
+- **Base** (migración `20261201110457_acc_saldos_por_sucursal_y_dia_de_cobro`, parte A): el índice único
+  `adoc_one_opening_uq` (una apertura vigente por bar) pasó a `adoc_one_opening_per_branch_uq` (bar, sucursal,
+  `nulls not distinct`); `acc_check_document` contesta `opening_exists` si ya hay una de esa sucursal o una sin
+  sucursal; `acc_void_doc` deja `opening_status = 'pending'` solo si no queda ninguna; `acc_set_document_branch` no
+  pasa una apertura a una sucursal que ya tiene la suya. `opening_status` sigue siendo del bar: con la primera
+  apertura queda `posted` (los avisos de «Faltan los saldos iniciales» se apagan).
+- **Tex**: `preparar_saldos_iniciales` (`lib/tex/tools/actions/saldos-iniciales.ts`) arma la apertura de una sucursal
+  desde una lista pegada, con el motor de la pantalla (`buildOpening`) y la misma acción al confirmar (`postOpening`).
+  Los renglones en $ 0 no van (los cuenta el tique), un monto negativo es un saldo a favor (del otro lado de la cuenta
+  del proveedor), los proveedores que no encuentra se preguntan todos juntos y, si la sucursal ya los tiene, lo dice.
+  `preparar_asiento` avisa que no es para esto.
+- **HUB (01/12, con el «sí» de Nacho, como Ignacio Baldovino):** se anuló el asiento manual de Tex del 30/11 y se
+  cargaron los saldos iniciales de Alta Córdoba (asiento #96, al 12/10/2026): 28 proveedores de la lista de Tomás,
+  todos ya cargados (por nombre o nombre de fantasía; Branca = Magnum SA y Vittis Vino repartido entre American Wine
+  Group y Vitis, como dijo Tomás), $ 31.302.573,42 de deuda sin vencimiento y $ 2 a favor de Duo Late. El Cerro no
+  tiene los suyos. El ensayo, la carga y el mapa lista → proveedor quedaron en el scratchpad de la sesión
+  (`saldos/mapa.mjs`, `saldos/carga-hub.sql`).
+- Pruebas: `tests/lib/administracion-opening-branches.test.ts` (lo puro), `tests/lib/tex-saldos-iniciales.test.ts`
+  (Tex de punta a punta con el motor) y `tests/lib/branches-engine.test.ts` (la sección por sucursal).
+
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 
 Pedido de los socios (Piojo y Tomás): «en sueldos, opción en blanco y en negro», «una opción de hora extra […] se
@@ -336,6 +412,28 @@ blanco o negro (se dice al pasarlo a los libros).
 7. Con la contadora: Sueldos sin bandeja, sin «en negro» en ningún lado, sin botones.
 
 ## Smoke manual
+
+**Sueldos: cuándo vencen y el día de cada uno (01/12/2026, `demo-administracion`, con clics por CDP)**
+1. Gastos fijos de diciembre, sin regla: «Sueldos del personal» con fecha 31/12. Tocar la fecha → «¿Cuándo vencen los
+   sueldos?» → día 6, «del mes siguiente» → «Los de diciembre vencen el mié 06/01» → Guardar.
+2. La hoja de diciembre pasa a «Sueldos de noviembre» con fecha 06/12, $ 1.000.000 y «Falta $ 485.000».
+3. Sueldos de noviembre: cada persona «cobra el 06/12»; el totalizador «Vencen el dom 06/12». Editar a Bruno Díaz QA →
+   «Cobra el día» 10 → «Empleado guardado.» y su fila dice «cobra el 10/12».
+4. En el celular (390 px) la fecha de la fila se toca y abre la misma tarjeta.
+5. El bar de ejemplo quedó con la regla «el 6 del mes siguiente» y Bruno Díaz QA cobrando el 10.
+
+**Saldos iniciales por sucursal (01/12/2026, `demo-administracion`, con clics por CDP y mirando la base)**
+1. `configurar?sucursal=todas`: «Saldos iniciales por sucursal» con Alta Córdoba «Cargados el 07/10/2026 por Dueño
+   QA · $ 4.300.000» (Ver el asiento #1) y Cerro «Pendientes» con «Cargarlos». El selector de arriba dice «Todas»
+   (ya no está atenuado en «Todo el bar»).
+2. `?sucursal=alta-cordoba`: «Los saldos iniciales de Alta Córdoba ya están cargados.», cómo se cambian y el panel.
+3. `?sucursal=cerro`: «Saldos iniciales» («Lo que había en cada caja de Cerro…») con una sola caja (Caja Cerro) y debajo «Mercado Pago, Banco
+   Nación, Cuenta QA y Visa del bar son de todo el bar: van con los saldos iniciales de Alta Córdoba.»
+4. Caja Cerro $ 150.000 → el ticket «Lo que había al 01/09/2026» lo suma; «Guardar los saldos de Cerro» → asiento
+   #172 del Cerro y la pantalla pasa a «Listo» con las dos sucursales cargadas. Se anuló después (QA): el bar sigue
+   con sus saldos cargados (queda la de Alta Córdoba).
+5. En la base real, antes de aplicar: una segunda apertura en la misma sucursal → `opening_exists`; anular la única →
+   `pending`; anular una con otra vigente → sigue `posted`.
 
 **«Nuevo gasto» lee la foto (16/11/2026, `demo-administracion`)**
 1. `?accion=gasto` → «Leer la foto» → subir una Factura A de prueba sin QR. En ~5 s: «La leímos con IA: el proveedor, el

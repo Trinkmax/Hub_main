@@ -63,7 +63,10 @@ vi.mock('@/lib/accounting/queries/parties', async (original) => ({
   listPartyBalances: vi.fn(),
   listOpenItems: vi.fn(),
 }))
-vi.mock('@/lib/accounting/queries/payroll', () => ({ getPayrollReport: vi.fn() }))
+vi.mock('@/lib/accounting/queries/payroll', () => ({
+  getPayrollReport: vi.fn(),
+  getPayrollSchedule: async () => ({ payDay: null, nextMonth: false }),
+}))
 vi.mock('@/lib/accounting/queries/projection', async (original) => ({
   ...(await original<typeof import('@/lib/accounting/queries/projection')>()),
   getSalesProjection: vi.fn(),

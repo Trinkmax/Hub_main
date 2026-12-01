@@ -32,11 +32,13 @@ import {
   type SheetItem,
 } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_lib/planilla-words'
 import { treasuryFitsBranch } from '@/lib/accounting/branch'
-import type {
-  EmployeeValues,
-  PayFrequency,
-  PayrollEmployee,
-  PayrollKind,
+import {
+  type EmployeeValues,
+  type PayFrequency,
+  type PayrollEmployee,
+  type PayrollKind,
+  type PayrollSchedule,
+  scheduleWords,
 } from '@/lib/accounting/payroll'
 import type { RecurringExpenseRow } from '@/lib/accounting/queries/documents'
 import { type RecurringPaymentFacts, recurringLine } from '@/lib/accounting/recurring-status'
@@ -492,6 +494,15 @@ export const PAYROLL_KIND_WORDS: Readonly<
   overtime: { the: 'las horas extra', title: 'Horas extra', done: 'las horas extra' },
 }
 
+/**
+ * El día en que cobra alguien, dicho para el tique: «el 10 del mes siguiente», o «el de todos (el 6 del mes
+ * siguiente)». El mes es el de la regla de todos.
+ */
+export function payDayWords(payDay: number | null, schedule: PayrollSchedule): string {
+  if (payDay === null) return `el de todos (${scheduleWords(schedule)})`
+  return `el ${payDay} ${schedule.payDay !== null && schedule.nextMonth ? 'del mes siguiente' : 'del mismo mes'}`
+}
+
 export type EmployeeChange = {
   name?: string
   frequency?: PayFrequency
@@ -499,6 +510,8 @@ export type EmployeeChange = {
   notes?: string
   /** Dónde trabaja: en un alta, la sucursal elegida; en una edición, solo para pasarlo a otra. */
   branchId?: string
+  /** El día en que cobra; `null` = vuelve al de todos. Falta = no se toca. */
+  payDay?: number | null
 }
 
 /**
@@ -508,7 +521,7 @@ export type EmployeeChange = {
 export function employeeValues(
   employee: Pick<
     PayrollEmployee,
-    'id' | 'name' | 'payFrequency' | 'active' | 'notes' | 'branchId'
+    'id' | 'name' | 'payFrequency' | 'active' | 'notes' | 'branchId' | 'payDay'
   > | null,
   change: EmployeeChange,
 ): EmployeeValues | null {
@@ -519,12 +532,15 @@ export function employeeValues(
     const notes = change.notes ?? employee.notes
     // La sucursal viaja solo si cambia: sin ella, la base deja la que tenía.
     const moved = change.branchId !== undefined && change.branchId !== (employee.branchId ?? null)
+    // El día en que cobra, igual: solo si cambia (sin la clave, la base no lo toca).
+    const newDay = change.payDay !== undefined && change.payDay !== (employee.payDay ?? null)
     const same =
       name === employee.name &&
       payFrequency === employee.payFrequency &&
       active === employee.active &&
       notes === employee.notes &&
-      !moved
+      !moved &&
+      !newDay
     return same
       ? null
       : {
@@ -534,6 +550,7 @@ export function employeeValues(
           active,
           notes,
           ...(moved ? { branchId: change.branchId } : {}),
+          ...(newDay ? { payDay: change.payDay } : {}),
         }
   }
   return {
@@ -543,5 +560,6 @@ export function employeeValues(
     active: change.active ?? true,
     notes: change.notes ?? null,
     ...(change.branchId ? { branchId: change.branchId } : {}),
+    ...(change.payDay !== undefined ? { payDay: change.payDay } : {}),
   }
 }

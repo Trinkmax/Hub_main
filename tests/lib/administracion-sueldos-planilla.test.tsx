@@ -8,6 +8,7 @@ import {
   saveEmployee,
   saveEmployeeSalary,
   saveEmployeeSalaryParts,
+  savePayrollSchedule,
 } from '@/lib/accounting/actions/payroll'
 import {
   accrualOffer,
@@ -1739,5 +1740,96 @@ describe('la pantalla, con lo del 22/11', () => {
     for (const button of html.match(/<button\b[^>]*>/g) ?? []) {
       expect(button).toContain('aria-controls=')
     }
+  })
+})
+
+describe('cuándo cobran (pedido de los socios del 30/11/2026)', () => {
+  /** La regla de HUB: el 6 del mes siguiente. Martina cobra el 10. */
+  const SCHEDULED: PayrollReport = {
+    ...REPORT,
+    schedule: { payDay: 6, nextMonth: true },
+    employees: REPORT.employees.map((e) => (e.name === 'Martina Ríos' ? { ...e, payDay: 10 } : e)),
+  }
+  const textOf = (html: string) =>
+    html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;| /g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const page = async () =>
+    renderToStaticMarkup(
+      await SueldosPage({
+        params: Promise.resolve({ tenantSlug: SLUG }),
+        searchParams: Promise.resolve({}),
+      }),
+    )
+
+  it('cada uno dice cuándo cobra lo del mes, y el pie, cuándo vencen los de todos', async () => {
+    db.report = SCHEDULED
+    const html = await page()
+    const text = textOf(html)
+    expect(text).toContain('Martina Ríos Mensual · cobra el 10/12')
+    expect(text).toContain('Joaquín Paz Quincenal · cobra el 06/12')
+    // El totalizador ya no adivina «1.ª semana»: dice la fecha.
+    expect(text).toContain('Vencen el dom 06/12')
+    expect(text).not.toContain('1.ª semana de diciembre')
+    expect(html).toContain(
+      'aria-label="Cambiar cuándo vencen los sueldos (ahora, el 6 del mes siguiente)"',
+    )
+  })
+
+  it('sin regla ni días propios, como siempre (nada de «cobra el»)', async () => {
+    db.report = REPORT
+    const text = textOf(await page())
+    expect(text).not.toContain('cobra el')
+    expect(text).toContain('1.ª semana de diciembre')
+  })
+
+  it('a la contadora no se le ofrece cambiar la regla', async () => {
+    ui.readOnly = true
+    db.report = SCHEDULED
+    const html = await page()
+    expect(textOf(html)).toContain('cobra el 10/12')
+    expect(html).not.toContain('Cambiar cuándo vencen los sueldos')
+  })
+
+  it('guardar a alguien manda su día (vacío: el de todos); darlo de baja no lo toca', async () => {
+    const person = { id: uuid(1), name: 'Martina Ríos', payFrequency: 'monthly' as const }
+    await saveEmployee(SLUG, { ...person, payDay: 10 })
+    expect(db.rpc).toHaveBeenLastCalledWith('acc_save_employee', {
+      p_tenant_id: 'tenant-1',
+      p_employee: expect.objectContaining({ pay_day: 10 }),
+    })
+    await saveEmployee(SLUG, { ...person, payDay: null })
+    expect(db.rpc).toHaveBeenLastCalledWith('acc_save_employee', {
+      p_tenant_id: 'tenant-1',
+      p_employee: expect.objectContaining({ pay_day: null }),
+    })
+    await saveEmployee(SLUG, { ...person, active: false })
+    const last = db.rpc.mock.calls.at(-1)?.[1] as { p_employee: Record<string, unknown> }
+    expect(last.p_employee).not.toHaveProperty('pay_day')
+  })
+
+  it('la regla: el día y si es del mes siguiente; sin día, el último del mes', async () => {
+    db.rpc.mockResolvedValue({ data: { changed: true }, error: null })
+    const result = await savePayrollSchedule(SLUG, { payDay: 6, nextMonth: true })
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.message).toBe('Listo: los sueldos vencen el 6 del mes siguiente.')
+    expect(db.rpc).toHaveBeenLastCalledWith('acc_save_payroll_schedule', {
+      p_tenant_id: 'tenant-1',
+      p_pay_day: 6,
+      p_next_month: true,
+    })
+    await savePayrollSchedule(SLUG, { payDay: null, nextMonth: true })
+    expect(db.rpc).toHaveBeenLastCalledWith('acc_save_payroll_schedule', {
+      p_tenant_id: 'tenant-1',
+      p_pay_day: null,
+      p_next_month: false,
+    })
+    db.rpc.mockClear()
+    const bad = await savePayrollSchedule(SLUG, { payDay: 40, nextMonth: true })
+    expect(bad.ok).toBe(false)
+    expect(db.rpc).not.toHaveBeenCalled()
   })
 })

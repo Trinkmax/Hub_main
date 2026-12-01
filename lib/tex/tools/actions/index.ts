@@ -5,6 +5,7 @@ import { cajasActionTools, cajasExecutors } from './cajas'
 import { comprasActionTools, comprasExecutors } from './compras'
 import { contabilidadActionTools, contabilidadExecutors } from './contabilidad'
 import { gastosActionTools, gastosExecutors } from './gastos'
+import { saldosInicialesActionTools, saldosInicialesExecutors } from './saldos-iniciales'
 import { ventasActionTools, ventasExecutors } from './ventas'
 
 /**
@@ -18,6 +19,7 @@ export const texActionTools: readonly TexTool[] = [
   ...cajasActionTools,
   ...gastosActionTools,
   ...contabilidadActionTools,
+  ...saldosInicialesActionTools,
 ]
 
 export const texExecutors: Readonly<Record<string, TexExecutor>> = {
@@ -26,4 +28,5 @@ export const texExecutors: Readonly<Record<string, TexExecutor>> = {
   ...cajasExecutors,
   ...gastosExecutors,
   ...contabilidadExecutors,
+  ...saldosInicialesExecutors,
 }
