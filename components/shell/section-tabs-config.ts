@@ -76,6 +76,8 @@ export type SectionDef = {
 const ACCOUNTING_ROLES: readonly TenantRole[] = ['owner', 'accountant']
 /** Reservas (la lista, el Operativo y el Calendario): el dueño, la anfitriona y, desde el 01/12/2026, el encargado. */
 const RESERVATION_TAB_ROLES: readonly TenantRole[] = ['owner', 'host', 'cashier']
+/** El Operativo, además, el mozo, que también recepciona (01/12/2026). */
+const OPERATIVO_TAB_ROLES: readonly TenantRole[] = [...RESERVATION_TAB_ROLES, 'waiter']
 /** Compras y pagos: también el encargado, que entra por su rol (01/12/2026). */
 const ACCOUNTING_BUY_ROLES: readonly TenantRole[] = ['owner', 'accountant', 'cashier']
 
@@ -126,7 +128,7 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         value: 'operativo',
         label: 'Operativo',
         path: 'operativo',
-        roles: RESERVATION_TAB_ROLES,
+        roles: OPERATIVO_TAB_ROLES,
         icon: 'MonitorSmartphone',
       },
       // Los eventos del mes; los formatos viven en su propia pestaña adentro de la página

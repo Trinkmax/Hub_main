@@ -111,6 +111,7 @@ export type ResolvedNavGroup = {
  *   accountant → sólo Administración
  *   cashier    → (vive en el salón) Reservas sin «Ventas online», Administración (Compras y pagos) y la vuelta
  *                al Salón (01/12/2026)
+ *   waiter     → (vive en el salón) el Operativo, para recepcionar, y la vuelta al Salón (01/12/2026)
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -144,6 +145,15 @@ export const NAV_GROUPS: NavGroup[] = [
         roles: ['owner', 'host', 'cashier'],
         section: 'reservas',
         activePaths: (s) => [`/${s}/operativo`, `/${s}/eventos/programados`, `/${s}/ventas-online`],
+      },
+      {
+        // El mozo también recepciona (01/12/2026): del panel abre solo el Operativo. Se llama «Reservas», como su
+        // pestaña del salón.
+        key: 'operativo',
+        label: 'Reservas',
+        href: (s) => `/${s}/operativo`,
+        icon: 'CalendarCheck',
+        roles: ['waiter'],
       },
       {
         // Personas (con sus segmentos Reservas / Walk-in) y el Club: pestañas arriba de la página.
@@ -276,14 +286,14 @@ export const NAV_GROUPS: NavGroup[] = [
         feature: 'pos',
       },
       {
-        // El encargado que vino del salón a Reservas o a Compras y pagos vuelve por acá (misma pestaña: el salón es
-        // su casa).
+        // El encargado que vino del salón a Reservas o a Compras y pagos, y el mozo que vino al Operativo, vuelven
+        // por acá (misma pestaña: el salón es su casa).
         key: 'salon',
         label: 'Salón',
         short: 'Salón',
         href: (s) => `/${s}/salon`,
         icon: 'LayoutGrid',
-        roles: ['cashier'],
+        roles: ['cashier', 'waiter'],
       },
     ],
   },

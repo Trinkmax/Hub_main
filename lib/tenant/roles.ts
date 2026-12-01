@@ -276,6 +276,10 @@ export const MANAGER_SCOPED_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<s
  */
 export const STAFF_MANAGER_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<string>>> = {
   cashier: ['administracion', 'reservas', 'operativo', 'eventos'],
+  // El mozo también recepciona (Nacho, 01/12/2026: «los mozos también tienen que ver las reservas porque los mozos
+  // también hacen de recepcionista»): el Operativo, donde marca «Llegó», ve quién falta y suma puntos. Crear o
+  // editar reservas, el calendario y vincular la reserva a un cliente siguen siendo de quien gestiona reservas.
+  waiter: ['operativo'],
 }
 
 /** ¿Este rol del salón puede abrir esta ruta del panel? (rest = segmentos post-slug) */

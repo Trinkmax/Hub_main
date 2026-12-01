@@ -114,6 +114,11 @@ type Props = {
   canDoor: boolean
   /** Puede vincular la reserva a un socio (STAFF: dueño, caja, anfitrión). */
   canLink: boolean
+  /**
+   * Gestiona reservas (STAFF): crearlas y abrir la ficha. El mozo recepciona desde acá (01/12/2026) pero no las
+   * carga: sin esto no se le ofrece «Nueva reserva» ni la ficha (las dos lo devolverían al salón).
+   */
+  canManage: boolean
   isOwner: boolean
 }
 
@@ -159,6 +164,7 @@ export function OperativoBoard({
   canAward,
   canDoor,
   canLink,
+  canManage,
   isOwner,
 }: Props) {
   const router = useRouter()
@@ -840,6 +846,7 @@ export function OperativoBoard({
       canOperate={canOperate}
       canAward={canAward}
       canLink={canLink}
+      canManage={canManage}
       isOwner={isOwner}
       onClose={closePanel}
       remoteTouched={Boolean(remoteTouched[selected.id])}
@@ -857,6 +864,7 @@ export function OperativoBoard({
           tenantSlug={tenantSlug}
           canAward={canAward}
           canDoor={canDoor}
+          canManage={canManage}
         />
 
         <div className="mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-6">
@@ -894,6 +902,7 @@ export function OperativoBoard({
               date={date}
               canAward={canAward}
               canDoor={canDoor}
+              canManage={canManage}
             />
 
             <LayoutGroup id="operativo">
@@ -915,6 +924,7 @@ export function OperativoBoard({
                 date={date}
                 isToday={isToday}
                 emptyAll={counts.all === 0}
+                canManage={canManage}
                 renderCard={(r, flatIndex) => (
                   <ReservationCard
                     key={r.id}

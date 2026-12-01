@@ -266,6 +266,7 @@ describe('OperativoBoard (SSR)', () => {
         canAward: true,
         canDoor: false,
         canLink: true,
+        canManage: true,
         isOwner: true,
       }),
     )
@@ -395,6 +396,7 @@ describe('OperativoBoard (SSR)', () => {
         canAward: true,
         canDoor: false,
         canLink: true,
+        canManage: true,
         isOwner: true,
       }),
     )
@@ -430,6 +432,7 @@ describe('OperativoBoard (SSR)', () => {
       canAward: false,
       canDoor: false,
       canLink: true,
+      canManage: true,
       isOwner: false,
     }
     const empty = renderToString(
@@ -452,6 +455,58 @@ describe('OperativoBoard (SSR)', () => {
     )
     expect(future).toContain('todavía no se puede marcar llegadas')
     expect(future).not.toContain('>Llegó<')
+  })
+
+  it('el mozo recepciona pero no carga reservas: sin «Nueva reserva» ni «Edición completa» (01/12/2026)', async () => {
+    const { OperativoBoard } = await import(
+      '@/app/(manager)/[tenantSlug]/operativo/_components/operativo-board'
+    )
+    const waiter = {
+      tenantSlug: 'hub',
+      tenantId: 't',
+      role: 'waiter' as const,
+      branchFilter: { ids: ['b'] },
+      capacityHidden: false,
+      initialSegmentCaps: SAT_CAPS,
+      initialEvents: [],
+      initialAwards: [],
+      earnRate: null,
+      canOperate: true,
+      canAward: true,
+      canDoor: false,
+      canLink: false,
+      canManage: false,
+      isOwner: false,
+      date: '2026-09-05',
+      today: '2026-09-05',
+    }
+    const empty = renderToString(
+      createElement(OperativoBoard, { ...waiter, initialReservations: [] }),
+    )
+    expect(empty).toContain('Nada reservado para hoy')
+    expect(empty).not.toContain('/reservas/nuevo')
+    expect(empty).not.toContain('Cargar una reserva')
+
+    const night = renderToString(
+      createElement(OperativoBoard, {
+        ...waiter,
+        initialReservations: [reservation({ id: 'x', reservation_date: '2026-09-05' })],
+      }),
+    )
+    expect(night).not.toContain('/reservas/nuevo')
+    expect(night).not.toContain('Nueva reserva')
+
+    // Quien gestiona reservas (dueño, encargado, reservista) sigue con los dos.
+    const staff = renderToString(
+      createElement(OperativoBoard, {
+        ...waiter,
+        role: 'cashier' as const,
+        canLink: true,
+        canManage: true,
+        initialReservations: [],
+      }),
+    )
+    expect(staff).toContain('/reservas/nuevo')
   })
 })
 

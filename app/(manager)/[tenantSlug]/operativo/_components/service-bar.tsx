@@ -33,6 +33,7 @@ export function ServiceBar({
   date,
   canAward,
   canDoor,
+  canManage,
 }: {
   ref?: Ref<HTMLInputElement>
   query: string
@@ -49,6 +50,8 @@ export function ServiceBar({
   date: string
   canAward: boolean
   canDoor: boolean
+  /** Gestiona reservas: el mozo recepciona pero no las carga (sin «Nueva reserva»). */
+  canManage: boolean
 }) {
   const searching = query.trim().length > 0
 
@@ -130,11 +133,13 @@ export function ServiceBar({
               </Link>
             </Button>
           ) : null}
-          <Button asChild size="icon" className="size-11 rounded-full" aria-label="Nueva reserva">
-            <Link href={`/${tenantSlug}/reservas/nuevo?date=${date}`} prefetch={false}>
-              <CalendarPlus className="size-5" aria-hidden />
-            </Link>
-          </Button>
+          {canManage ? (
+            <Button asChild size="icon" className="size-11 rounded-full" aria-label="Nueva reserva">
+              <Link href={`/${tenantSlug}/reservas/nuevo?date=${date}`} prefetch={false}>
+                <CalendarPlus className="size-5" aria-hidden />
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 

@@ -112,6 +112,7 @@ export function ReservationPanel({
   canOperate,
   canAward,
   canLink,
+  canManage,
   isOwner,
   onClose,
   remoteTouched,
@@ -132,6 +133,8 @@ export function ReservationPanel({
   canOperate: boolean
   canAward: boolean
   canLink: boolean
+  /** Gestiona reservas: el mozo recepciona pero no edita (sin «Edición completa», que lo devolvería al salón). */
+  canManage: boolean
   isOwner: boolean
   onClose: () => void
   remoteTouched: boolean
@@ -624,12 +627,14 @@ export function ReservationPanel({
                 {fmtStamp(r.closed_at) ? <span>· cerrada {fmtStamp(r.closed_at)}</span> : null}
                 {!r.arrived_at && !r.closed_at ? <span>sin movimientos todavía</span> : null}
               </span>
-              <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5">
-                <Link href={`/${tenantSlug}/reservas/${r.id}`} prefetch={false}>
-                  <Pencil className="size-3.5" aria-hidden />
-                  Edición completa
-                </Link>
-              </Button>
+              {canManage ? (
+                <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5">
+                  <Link href={`/${tenantSlug}/reservas/${r.id}`} prefetch={false}>
+                    <Pencil className="size-3.5" aria-hidden />
+                    Edición completa
+                  </Link>
+                </Button>
+              ) : null}
             </div>
           </motion.div>
         )}

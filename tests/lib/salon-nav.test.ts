@@ -29,8 +29,8 @@ describe('visibleSalonTabs — el orden de siempre, sin punto de venta', () => {
     expect(keys('kitchen', { purchasing: true })).toEqual(['stock'])
   })
 
-  it('sin nada prendido, el mozo ve el club y las reservas', () => {
-    expect(keys('waiter', {})).toEqual(['escanear', 'qr-club', 'reservas'])
+  it('sin nada prendido, el mozo ve el club y las reservas (las del Operativo del panel, 01/12/2026)', () => {
+    expect(keys('waiter', {})).toEqual(['escanear', 'qr-club', 'operativo'])
   })
 })
 
@@ -52,7 +52,8 @@ describe('visibleSalonTabs — con el punto de venta manda el salón en vivo', (
 
   it('el mozo no ve la caja ni la pantalla de cocina', () => {
     const waiter = keys('waiter', on)
-    expect(waiter.slice(0, 2)).toEqual(['mapa', 'reservas'])
+    // Sus reservas son el Operativo del panel (01/12/2026: el mozo también recepciona).
+    expect(waiter.slice(0, 2)).toEqual(['mapa', 'operativo'])
     expect(waiter).not.toContain('caja')
     expect(waiter).not.toContain('tele')
     expect(waiter).not.toContain('stock')
