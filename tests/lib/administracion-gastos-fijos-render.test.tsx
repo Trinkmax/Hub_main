@@ -14,9 +14,10 @@ import {
 } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_lib/planilla-words'
 import CompletarPlanillaPage from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/completar/page'
 import GastosFijosPage from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/page'
+import { END_OF_MONTH_SCHEDULE } from '@/lib/accounting/payroll'
 import { type RecurringExpenseRow, recurringMonthStatus } from '@/lib/accounting/queries/documents'
 import type { RecurringDocument, RecurringPaymentFacts } from '@/lib/accounting/recurring-status'
-import { daysBetween } from '@/lib/dates'
+import { daysBetween, endOfMonth } from '@/lib/dates'
 
 /**
  * La planilla de gastos fijos ya dibujada: lo que la pantalla le promete a cada
@@ -42,6 +43,10 @@ const data = vi.hoisted(() => ({
   taxAuto: false,
   payroll: null as unknown,
   payrollFails: false,
+  /** Cuándo vencen los sueldos (`getPayrollSchedule`). */
+  schedule: { payDay: null, nextMonth: false } as { payDay: number | null; nextMonth: boolean },
+  /** Los meses de sueldos que pidió la pantalla. */
+  payrollMonths: [] as string[],
 }))
 
 vi.mock('next/navigation', () => ({
@@ -102,8 +107,10 @@ vi.mock('@/lib/accounting/queries/recurring', () => ({
 vi.mock('@/lib/accounting/queries/payroll', () => ({
   getPayrollReport: async (_tenant: string, month: string) => {
     if (data.payrollFails) throw new Error('sin lectura')
+    data.payrollMonths.push(month)
     return data.payroll ?? { month, employees: [], accrual: null }
   },
+  getPayrollSchedule: async () => data.schedule,
 }))
 vi.mock('@/lib/accounting/context', () => ({
   AccountingContextError: class extends Error {},
@@ -132,6 +139,8 @@ afterEach(() => {
   data.taxAuto = false
   data.payroll = null
   data.payrollFails = false
+  data.schedule = { payDay: null, nextMonth: false }
+  data.payrollMonths = []
 })
 
 /** El texto que se lee en pantalla: sin etiquetas, con el espacio duro de la plata como espacio. */
@@ -279,11 +288,19 @@ function planilla(
     today: TODAY,
   })
   const payroll = opts.payroll === undefined ? NO_PAYROLL : opts.payroll
+  const month = opts.month ?? '2026-10'
   return renderToStaticMarkup(
     <SheetView
       sheet={sheet}
       totals={sheetTotals(sheet, payroll)}
-      payroll={payroll}
+      payroll={{
+        workMonth: month,
+        schedule: END_OF_MONTH_SCHEDULE,
+        rows: payroll
+          ? [{ dueDate: endOfMonth(month), general: true, sums: payroll, who: null }]
+          : null,
+        sums: payroll,
+      }}
       autoTax={{}}
       tenantSlug={SLUG}
       canWrite={canWrite}
@@ -594,6 +611,75 @@ describe('la fila de los sueldos', () => {
     expect(text).toContain('No se pudo leer')
     expect(text).toMatch(/\$ ?915\.000/)
     expect(text).not.toContain('de sueldos')
+  })
+})
+
+describe('los sueldos con su vencimiento (pedido de los socios del 30/11/2026)', () => {
+  // La regla de HUB: el 6 del mes siguiente. Hoy es el 13/10: la hoja de octubre trae los de septiembre.
+  const HUB_RULE = { payDay: 6, nextMonth: true }
+
+  it('la hoja trae los sueldos que vencen en el mes, con su fecha, y vencidos suman al «Vencido»', async () => {
+    data.rows = DEMO
+    data.accounts = ACCOUNTS
+    data.payroll = PAYROLL_REPORT
+    data.schedule = HUB_RULE
+    const html = await page()
+    const text = textOf(html)
+    expect(data.payrollMonths).toEqual(['2026-09'])
+    expect(text).toContain('Sueldos de septiembre')
+    expect(text).not.toContain('Sueldos del personal')
+    expect(text).toContain('06/10')
+    expect(text).toContain('Vencido')
+    expect(text).toContain('falta $ 700.000 · venció hace 7 días')
+    expect(html).toContain(`href="/${SLUG}/administracion/sueldos?mes=2026-09"`)
+    // $ 880.000 de fijos vencidos (el demo) más $ 700.000 de sueldos vencidos.
+    expect(text).toMatch(/Vencido \$ ?1\.580\.000/)
+    // Quien carga toca la fecha para cambiar cuándo vencen.
+    expect(html).toContain('aria-label="Cambiar cuándo vencen los sueldos (ahora, el 06/10)"')
+  })
+
+  it('quien cobra otro día va en su fila, con su fecha y su nombre', async () => {
+    data.rows = DEMO
+    data.accounts = ACCOUNTS
+    data.schedule = HUB_RULE
+    data.payroll = {
+      ...PAYROLL_REPORT,
+      employees: PAYROLL_REPORT.employees.map((e) =>
+        e.name === 'Joaquín Paz' ? { ...e, payDay: 20 } : e,
+      ),
+    }
+    const text = textOf(await page())
+    expect(text).toContain('06/10')
+    expect(text).toContain('Martina Ríos')
+    expect(text).toContain('20/10')
+    expect(text).toContain('Joaquín Paz')
+    // El 20 todavía no llegó: lo de Joaquín no está vencido.
+    expect(text).toContain('Falta $ 200.000')
+    // $ 880.000 de fijos vencidos más los $ 500.000 de Martina.
+    expect(text).toMatch(/Vencido \$ ?1\.380\.000/)
+  })
+
+  it('a la contadora la fecha se le dibuja como texto', async () => {
+    ui.readOnly = true
+    data.rows = DEMO
+    data.accounts = ACCOUNTS
+    data.payroll = PAYROLL_REPORT
+    data.schedule = HUB_RULE
+    const html = await page()
+    expect(textOf(html)).toContain('06/10')
+    expect(html).not.toContain('Cambiar cuándo vencen los sueldos')
+  })
+
+  it('el mes que viene trae los de este mes, sin vencer', async () => {
+    data.rows = DEMO
+    data.accounts = ACCOUNTS
+    data.payroll = PAYROLL_REPORT
+    data.schedule = HUB_RULE
+    const text = textOf(await page({ mes: '2026-11' }))
+    expect(data.payrollMonths).toEqual(['2026-10'])
+    expect(text).toContain('Sueldos de octubre')
+    expect(text).toContain('06/11')
+    expect(text).toContain('Falta $ 700.000')
   })
 })
 

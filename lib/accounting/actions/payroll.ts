@@ -5,8 +5,8 @@
  * campo de plata convierten en el borde. Nunca se loguean nombres ni importes: solo la operación y
  * el código.
  *
- * - `saveEmployee`, `saveEmployeeSalary`, `saveEmployeeSalaryParts`: una RPC que audita adentro
- *   (`runSimpleRpc`).
+ * - `saveEmployee`, `saveEmployeeSalary`, `saveEmployeeSalaryParts`, `savePayrollSchedule`: una RPC que
+ *   audita adentro (`runSimpleRpc`).
  * - `postPayrollMovement`, `postPayrollAccrual`: primero dejan anotado a qué empleado o a qué mes
  *   corresponde ese `clientRef` y después siguen el camino de todo comprobante (`runPostDocument`:
  *   vista previa, avisos, `acc_post_bundle`). Si el comprobante no se guarda, lo anotado no cuenta:
@@ -39,8 +39,11 @@ import {
   employeeSchema,
   type PayrollAccrualInput,
   type PayrollMovementInput,
+  type PayrollScheduleValues,
   payrollAccrualTargetSchema,
   payrollMovementTargetSchema,
+  payrollScheduleSchema,
+  scheduleWords,
 } from '@/lib/accounting/payroll'
 import { errorName, logFailure, runPostDocument } from '@/lib/accounting/server/post-document'
 import { runSimpleRpc } from '@/lib/accounting/server/simple-rpc'
@@ -63,6 +66,35 @@ export async function saveEmployee(
     done: (data, v) => ({
       data: { id: idOf(data, v.id) },
       message: v.id === null ? 'Empleado agregado.' : 'Empleado guardado.',
+    }),
+  })
+}
+
+/**
+ * Cuándo vencen los sueldos de un mes (Gastos fijos › la fila de sueldos, y Sueldos): el día y si es del mes
+ * siguiente. Sin día, el último del mes. La base audita el cambio (`acc_save_payroll_schedule`).
+ */
+export async function savePayrollSchedule(
+  slug: string,
+  input: PayrollScheduleValues,
+): Promise<AccSimpleState> {
+  return runSimpleRpc(slug, input, {
+    op: 'payroll.schedule',
+    schema: payrollScheduleSchema,
+    call: (tenantId, v) => ({
+      fn: 'acc_save_payroll_schedule',
+      args: {
+        p_tenant_id: tenantId,
+        p_pay_day: v.payDay,
+        p_next_month: v.payDay !== null && v.nextMonth,
+      },
+    }),
+    done: (_data, v) => ({
+      data: undefined,
+      message: `Listo: los sueldos vencen ${scheduleWords({
+        payDay: v.payDay,
+        nextMonth: v.payDay !== null && v.nextMonth,
+      })}.`,
     }),
   })
 }

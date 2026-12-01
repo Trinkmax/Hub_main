@@ -7,7 +7,13 @@ import {
   type SetupStrip,
   type TodayItem,
 } from '@/lib/accounting/home'
-import { type PayrollReport, type PayrollTotals, payrollTotals } from '@/lib/accounting/payroll'
+import {
+  END_OF_MONTH_SCHEDULE,
+  type PayrollReport,
+  type PayrollTotals,
+  payrollTotals,
+  payrollWorkMonthFor,
+} from '@/lib/accounting/payroll'
 import { buildProjection, type Projection } from '@/lib/accounting/projection'
 import {
   type AccountingSettings,
@@ -26,7 +32,7 @@ import {
   type IntegrationAttentionItem,
 } from '@/lib/accounting/queries/integrations'
 import { getOnboarding, type OnboardingOverview } from '@/lib/accounting/queries/onboarding'
-import { getPayrollReport } from '@/lib/accounting/queries/payroll'
+import { getPayrollReport, getPayrollSchedule } from '@/lib/accounting/queries/payroll'
 import { getSalesProjection } from '@/lib/accounting/queries/projection'
 import { listRecurringPayments } from '@/lib/accounting/queries/recurring'
 import { getWeekPlan } from '@/lib/accounting/queries/week-plan'
@@ -126,7 +132,15 @@ export function loadHome(input: {
     listRecurringExpenses(tenantId, { includeInactive: true, today, branch: filter }),
   )
   const payments = settleQuery(listRecurringPayments(tenantId, branchId))
-  const payrollReport = settleQuery(getPayrollReport(tenantId, monthOf(today), branchId))
+  // Los sueldos que vencen este mes (la misma fila de Gastos fijos): con «el 6 del mes siguiente», en diciembre los de
+  // noviembre. Si no se puede leer cuándo vencen, los del mes (lo de siempre).
+  const payrollReport = settleQuery(
+    getPayrollSchedule(tenantId)
+      .catch(() => END_OF_MONTH_SCHEDULE)
+      .then((schedule) =>
+        getPayrollReport(tenantId, payrollWorkMonthFor(monthOf(today), schedule), branchId),
+      ),
+  )
   const payroll = payrollReport.then(
     (outcome): QueryOutcome<PayrollTotals> =>
       outcome.ok ? { ok: true, data: payrollTotals(outcome.data.employees) } : outcome,

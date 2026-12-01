@@ -14,11 +14,22 @@
  */
 
 import { fixedProgress, type RecurringPayments } from '@/lib/accounting/home'
-import { type PayrollEmployee, payrollTotals } from '@/lib/accounting/payroll'
+import {
+  END_OF_MONTH_SCHEDULE,
+  type PayrollEmployee,
+  type PayrollSchedule,
+  payrollWorkMonthFor,
+} from '@/lib/accounting/payroll'
 import { type RecurringExpenseRow, recurringMonthStatus } from '@/lib/accounting/queries/documents'
 import { type RecurringPaymentFacts, recurringLine } from '@/lib/accounting/recurring-status'
 import { addMonthsToYearMonth, isRealYearMonth, monthOf } from '@/lib/dates'
-import { type Sheet, type SheetItem, type SheetStretch, sheetTotals } from './planilla-words'
+import {
+  type Sheet,
+  type SheetItem,
+  type SheetStretch,
+  sheetPayroll,
+  sheetTotals,
+} from './planilla-words'
 
 function factsOf(
   payments: RecurringPayments | null | undefined,
@@ -158,7 +169,8 @@ export type SheetBranchTotals = Record<
 /**
  * La parte de cada sucursal en los números de «Todas» (la barrita debajo de cada uno): la misma hoja y la
  * misma cuenta del totalizador, con los gastos fijos y los empleados de esa sucursal. `employees` en `null`:
- * no se pudieron leer los sueldos (no suman, como en el total).
+ * no se pudieron leer los sueldos (no suman, como en el total). Son los de la planilla del mes de sueldos que
+ * vence en la hoja (`payrollWorkMonthFor`), con su vencimiento según `schedule`.
  */
 export function sheetTotalsByBranch(input: {
   branchIds: readonly string[]
@@ -167,7 +179,11 @@ export function sheetTotalsByBranch(input: {
   employees: readonly PayrollEmployee[] | null
   month: string
   today: string
+  /** Cuándo vencen los sueldos. Falta = el último día del mes (lo de siempre). */
+  schedule?: PayrollSchedule
 }): SheetBranchTotals {
+  const schedule = input.schedule ?? END_OF_MONTH_SCHEDULE
+  const workMonth = payrollWorkMonthFor(input.month, schedule)
   const out: SheetBranchTotals = {
     totalCents: {},
     paidCents: {},
@@ -180,9 +196,14 @@ export function sheetTotalsByBranch(input: {
       input.payments,
       { month: input.month, today: input.today },
     )
-    const payroll = input.employees
-      ? payrollTotals(input.employees.filter((employee) => employee.branchId === branchId))
-      : null
+    const payroll = sheetPayroll({
+      employees: input.employees
+        ? input.employees.filter((employee) => employee.branchId === branchId)
+        : null,
+      workMonth,
+      schedule,
+      today: input.today,
+    }).sums
     const totals = sheetTotals(sheet, payroll)
     out.totalCents[branchId] = totals.totalCents ?? 0
     out.paidCents[branchId] = totals.paidCents ?? 0

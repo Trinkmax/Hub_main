@@ -90,6 +90,11 @@ export type PayrollPendingCash = {
 export type PayrollEmployee = {
   id: string
   name: string
+  /**
+   * El día en que cobra, si no es el de todos (`acc_employees.pay_day`, desde el 01/12/2026). Falta = el de todos
+   * (`PayrollSchedule.payDay`).
+   */
+  payDay?: number | null
   /** Dónde trabaja (`acc_report_payroll` › `branch_id`). Vacía si la base todavía no lo dice. */
   branchId?: string | null
   payFrequency: PayFrequency
@@ -120,6 +125,20 @@ export type PayrollAccrual = {
   branchId?: string | null
 }
 
+/**
+ * Cuándo vencen los sueldos de un mes (pedido de los socios del 30/11/2026: «los de noviembre se pagan el 6 de
+ * diciembre»). `acc_settings.payroll_pay_day` / `payroll_pay_next_month`.
+ */
+export type PayrollSchedule = {
+  /** El día en que vencen. `null` = el último día del mes (lo de siempre). */
+  payDay: number | null
+  /** Vencen en el mes siguiente (los de noviembre, el 6 de diciembre). Solo cuenta con día. */
+  nextMonth: boolean
+}
+
+/** Lo de siempre: los sueldos de un mes vencen el último día de ese mes. */
+export const END_OF_MONTH_SCHEDULE: PayrollSchedule = { payDay: null, nextMonth: false }
+
 export type PayrollReport = {
   /** `yyyy-MM`. */
   month: string
@@ -131,9 +150,18 @@ export type PayrollReport = {
    * sucursal, los de esa y los de todo el bar. Falta = la base de antes: el único `accrual`, de todo el bar.
    */
   accruals?: PayrollAccrual[]
+  /** Cuándo vencen los sueldos (`acc_report_payroll` › `schedule`). Falta = la base de antes: el último del mes. */
+  schedule?: PayrollSchedule
 }
 
 const centsField = z.coerce.number().int()
+
+/** Un día del mes (1 a 31) o nada: lo que no lo es, nada (la base ya no lo deja guardar). */
+function dayOfMonthOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 31
+    ? value
+    : null
+}
 
 const dayOrNull = z
   .string()
@@ -178,6 +206,7 @@ const rawEmployeeSchema = z.object({
   overtime_cents: centsField.nullish(),
   settled_off_books_cents: centsField.nullish(),
   pending_cash: z.array(rawPendingCashSchema).nullish(),
+  pay_day: z.unknown().optional(),
 })
 
 const rawAccrualSchema = z.object({
@@ -187,11 +216,26 @@ const rawAccrualSchema = z.object({
   branch_id: z.string().nullish(),
 })
 
+const rawScheduleSchema = z.object({
+  pay_day: z.unknown().optional(),
+  next_month: z.boolean().nullish(),
+})
+
 const rawReportSchema = z.object({
   employees: z.array(rawEmployeeSchema),
   accrual: rawAccrualSchema.nullish(),
   accruals: z.array(rawAccrualSchema).nullish(),
+  schedule: rawScheduleSchema.nullish(),
 })
+
+/** `{ pay_day, next_month }` → el cronograma. Sin día no hay «mes siguiente». */
+export function parsePayrollSchedule(raw: {
+  pay_day?: unknown
+  next_month?: boolean | null
+}): PayrollSchedule {
+  const payDay = dayOfMonthOrNull(raw.pay_day)
+  return { payDay, nextMonth: payDay !== null && raw.next_month === true }
+}
 
 function toAccrual(raw: z.infer<typeof rawAccrualSchema>): PayrollAccrual {
   return {
@@ -206,7 +250,7 @@ function toAccrual(raw: z.infer<typeof rawAccrualSchema>): PayrollAccrual {
 export function parsePayrollReport(raw: unknown, month: string): PayrollReport | null {
   const parsed = rawReportSchema.safeParse(raw)
   if (!parsed.success) return null
-  const { employees, accrual, accruals } = parsed.data
+  const { employees, accrual, accruals, schedule } = parsed.data
   return {
     month,
     employees: employees.map((e) => {
@@ -253,6 +297,8 @@ export function parsePayrollReport(raw: unknown, month: string): PayrollReport |
         employee.settledOffBooksCents = e.settled_off_books_cents ?? 0
       }
       if (pendingCash.length > 0) employee.pendingCash = pendingCash
+      const payDay = dayOfMonthOrNull(e.pay_day)
+      if (payDay !== null) employee.payDay = payDay
       return employee
     }),
     accrual: accrual
@@ -264,6 +310,8 @@ export function parsePayrollReport(raw: unknown, month: string): PayrollReport |
       : null,
     // La base de antes (sin la migración del 30/11/2026) no los trae: queda sin `accruals`.
     ...(accruals ? { accruals: accruals.map(toAccrual) } : {}),
+    // La de antes del 01/12/2026 no dice cuándo vencen: queda sin `schedule` (el último del mes).
+    ...(schedule ? { schedule: parsePayrollSchedule(schedule) } : {}),
   }
 }
 
@@ -655,6 +703,105 @@ export function payrollHref(slug: string, month?: string | null): string {
   return `/${slug}/administracion/sueldos${month ? `?mes=${month}` : ''}`
 }
 
+// ─── Cuándo vencen ───────────────────────────────────────────────────────────
+
+/** El día de ese mes, o el último si el mes no lo tiene (el 31 de noviembre es el 30). */
+function dayOfMonth(month: string, day: number): string {
+  const last = Number(endOfMonth(month).slice(8, 10))
+  return `${month}-${String(Math.min(day, last)).padStart(2, '0')}`
+}
+
+/** El mes en que vencen los sueldos de `workMonth`: el mismo o, con «del mes siguiente», el que sigue. */
+export function payrollDueMonth(workMonth: string, schedule: PayrollSchedule): string {
+  return schedule.payDay !== null && schedule.nextMonth
+    ? addMonthsToYearMonth(workMonth, 1)
+    : workMonth
+}
+
+/**
+ * Cuándo vencen los sueldos de `workMonth` de alguien: su día (`payDay`) o el de todos, en el mes que dice el
+ * cronograma. Sin ningún día, el último del mes (lo de siempre). Si el mes no tiene ese día, el último.
+ */
+export function payrollDueDate(
+  workMonth: string,
+  schedule: PayrollSchedule,
+  payDay?: number | null,
+): string {
+  const month = payrollDueMonth(workMonth, schedule)
+  const day = payDay ?? schedule.payDay
+  return day === null ? endOfMonth(month) : dayOfMonth(month, day)
+}
+
+/**
+ * Qué mes de sueldos vence en `month` (la fila de sueldos de Gastos fijos y el Resumen): el mismo o, si vencen en
+ * el mes siguiente, el anterior. Con la regla de HUB (el 6 del mes siguiente), en diciembre vencen los de noviembre.
+ */
+export function payrollWorkMonthFor(month: string, schedule: PayrollSchedule): string {
+  return schedule.payDay !== null && schedule.nextMonth ? addMonthsToYearMonth(month, -1) : month
+}
+
+/** La regla, dicha: «el 6 del mes siguiente», «el 30 del mismo mes», «el último día del mes». */
+export function scheduleWords(schedule: PayrollSchedule): string {
+  if (schedule.payDay === null) return 'el último día del mes'
+  return `el ${schedule.payDay} ${schedule.nextMonth ? 'del mes siguiente' : 'del mismo mes'}`
+}
+
+/** La gente que vence en una misma fecha, con sus totales. */
+export type PayrollDueGroup = {
+  dueDate: string
+  /** Es la fecha de todos (no la de alguien que cobra otro día). */
+  general: boolean
+  employees: PayrollEmployee[]
+  totals: PayrollTotals
+}
+
+/**
+ * La planilla de `workMonth` por fecha de vencimiento (cada uno con su día o el de todos), de la primera a la
+ * última. Una fecha sin sueldos (nadie con sueldo ese mes, aunque haya un pago suelto) no hace renglón; si no hay
+ * ninguna con sueldos, queda una sola con la fecha de todos y toda la gente (para decir «Sin cargar» o «Sin
+ * sueldos», como siempre). Lo que no hace renglón igual suma en el totalizador (`payrollTotals` de todos).
+ */
+export function payrollDueGroups(
+  employees: readonly PayrollEmployee[],
+  workMonth: string,
+  schedule: PayrollSchedule,
+): PayrollDueGroup[] {
+  const general = payrollDueDate(workMonth, schedule)
+  const byDate = new Map<string, PayrollEmployee[]>()
+  for (const employee of employees) {
+    const due = payrollDueDate(workMonth, schedule, employee.payDay)
+    const list = byDate.get(due)
+    if (list) list.push(employee)
+    else byDate.set(due, [employee])
+  }
+  const groups = [...byDate]
+    .map(([dueDate, list]) => ({
+      dueDate,
+      general: dueDate === general,
+      employees: list,
+      totals: payrollTotals(list),
+    }))
+    .filter((group) => group.totals.salaryCents > 0)
+    .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0))
+  if (groups.length > 0) return groups
+  return [
+    {
+      dueDate: general,
+      general: true,
+      employees: [...employees],
+      totals: payrollTotals(employees),
+    },
+  ]
+}
+
+/** Lo que falta pagar de las fechas que ya pasaron (antes de hoy): suma al «Vencido» de Gastos fijos. */
+export function payrollOverdueCents(groups: readonly PayrollDueGroup[], today: string): number {
+  return groups.reduce(
+    (sum, group) => (group.dueDate < today ? sum + group.totals.owedCents : sum),
+    0,
+  )
+}
+
 // ─── Devengar ────────────────────────────────────────────────────────────────
 
 export type AccrualOffer =
@@ -864,6 +1011,25 @@ const yearMonthField = z
   .refine((value) => isRealYearMonth(value), { message: 'Elegí el mes.' })
 const employeeIdField = z.uuid({ message: 'Ese empleado no existe.' })
 
+const DAY_MESSAGE = 'El día va del 1 al 31.'
+const payDayField = z
+  .number({ message: DAY_MESSAGE })
+  .int(DAY_MESSAGE)
+  .min(1, DAY_MESSAGE)
+  .max(31, DAY_MESSAGE)
+
+/** Cuándo vencen los sueldos de un mes (Gastos fijos › la fila de sueldos, y Sueldos). */
+export const payrollScheduleSchema = z.object(
+  {
+    /** `null` = el último día del mes (lo de siempre). */
+    payDay: payDayField.nullable(),
+    /** Del mes siguiente. Sin día no cuenta (la base lo apaga). */
+    nextMonth: z.boolean({ message: BAD_DATA }).default(false),
+  },
+  { message: BAD_DATA },
+)
+export type PayrollScheduleValues = z.input<typeof payrollScheduleSchema>
+
 export const employeeSchema = z.object(
   {
     id: employeeIdField.nullable().default(null),
@@ -885,6 +1051,11 @@ export const employeeSchema = z.object(
      * solo si se la pasa a otra. Vacía = no se toca (un alta sin sucursal va a la principal, como siempre).
      */
     branchId: z.uuid({ message: 'Elegí en qué sucursal trabaja.' }).nullable().default(null),
+    /**
+     * El día en que cobra, si no es el de todos. Falta = no se toca (dar de baja no lo cambia); `null` = vuelve al de
+     * todos. El formulario de la persona lo manda siempre.
+     */
+    payDay: payDayField.nullable().optional(),
   },
   { message: BAD_DATA },
 )
@@ -897,7 +1068,7 @@ export type EmployeeValues = z.input<typeof employeeSchema>
  */
 export function employeeRpcPayload(
   values: z.output<typeof employeeSchema>,
-): Record<string, string | boolean | null> {
+): Record<string, string | number | boolean | null> {
   return {
     id: values.id,
     name: values.name,
@@ -905,6 +1076,8 @@ export function employeeRpcPayload(
     active: values.active,
     notes: values.notes,
     ...(values.branchId ? { branch_id: values.branchId } : {}),
+    // El día en que cobra: sin la clave, la base no lo toca; vacía, vuelve al de todos.
+    ...(values.payDay !== undefined ? { pay_day: values.payDay } : {}),
   }
 }
 

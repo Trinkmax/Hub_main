@@ -29,7 +29,14 @@ import { dueInMonth } from '@/app/(manager)/[tenantSlug]/administracion/compras/
 import type { SheetParty } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/sheet-types'
 import type { FixedProgress } from '@/lib/accounting/home'
 import { isNotInvoicedVoucher } from '@/lib/accounting/invoiced'
-import type { PayrollTotals } from '@/lib/accounting/payroll'
+import {
+  type PayrollEmployee,
+  type PayrollSchedule,
+  type PayrollTotals,
+  payrollDueGroups,
+  payrollOverdueCents,
+  payrollTotals,
+} from '@/lib/accounting/payroll'
 import type { RecurringExpenseRow, RecurringMonthStatus } from '@/lib/accounting/queries/documents'
 import type {
   RecurringDocument,
@@ -1025,7 +1032,76 @@ export function sheetCarry(
 export type PayrollSums = Pick<
   PayrollTotals,
   'count' | 'salaryCents' | 'advancesCents' | 'paidCents' | 'owedCents'
->
+> & {
+  /** Lo que falta pagar de las fechas que ya pasaron: suma al «Vencido». Falta = nada vencido. */
+  overdueCents?: number
+}
+
+/** Una fila de sueldos de la hoja: la gente que vence ese día. */
+export type SheetPayrollRow = {
+  dueDate: string
+  /** Es el día de todos (no el de alguien que cobra otro día). */
+  general: boolean
+  sums: PayrollSums
+  /** Quiénes, cuando hay más de una fecha: «Martina Ríos», «Ana y Pedro», «12 personas». */
+  who: string | null
+}
+
+/**
+ * Los sueldos de la hoja de un mes: los que VENCEN en ese mes (pedido de los socios del 30/11/2026: «los de
+ * noviembre se pagan el 6 de diciembre»). Con la regla de HUB, la hoja de diciembre trae los de noviembre.
+ */
+export type SheetPayroll = {
+  /** El mes de sueldos que vence en la hoja (`yyyy-MM`): el link va a su planilla de Sueldos. */
+  workMonth: string
+  schedule: PayrollSchedule
+  /** Una fila por fecha. `null`: no se pudieron leer (la fila lo dice y no suman). */
+  rows: SheetPayrollRow[] | null
+  /** Todo junto, para el totalizador. `null`: no se pudieron leer. */
+  sums: PayrollSums | null
+}
+
+/** Los que se nombran en la fila: quienes tienen sueldo ese mes. */
+function withMoney(employee: PayrollEmployee): boolean {
+  return employee.salaryCents > 0
+}
+
+function whoWords(employees: readonly PayrollEmployee[]): string {
+  const people = employees.filter(withMoney)
+  if (people.length === 1) return people[0]?.name ?? '1 persona'
+  if (people.length === 2) return `${people[0]?.name} y ${people[1]?.name}`
+  return `${people.length} personas`
+}
+
+/**
+ * Las filas de sueldos de la hoja y lo que suman: la planilla del mes de sueldos que vence en la hoja, por fecha
+ * (cada uno con su día o el de todos). `employees` en `null`: no se pudo leer.
+ */
+export function sheetPayroll(input: {
+  employees: readonly PayrollEmployee[] | null
+  workMonth: string
+  schedule: PayrollSchedule
+  today: string
+}): SheetPayroll {
+  const { employees, workMonth, schedule, today } = input
+  if (employees === null) return { workMonth, schedule, rows: null, sums: null }
+  const groups = payrollDueGroups(employees, workMonth, schedule)
+  const several = groups.length > 1
+  return {
+    workMonth,
+    schedule,
+    rows: groups.map((group) => ({
+      dueDate: group.dueDate,
+      general: group.general,
+      sums: {
+        ...group.totals,
+        overdueCents: group.dueDate < today ? group.totals.owedCents : 0,
+      },
+      who: several ? whoWords(group.employees) : null,
+    })),
+    sums: { ...payrollTotals(employees), overdueCents: payrollOverdueCents(groups, today) },
+  }
+}
 
 export type SheetTotals = {
   /** `null`: nada suma todavía. Nunca «$ 0» por un dato que falta. */
@@ -1067,23 +1143,33 @@ export function sheetTotals(
       : null
   // Nada suma todavía: sin «$ 0». Lo que quedó de antes puede estar vencido igual.
   const nothing = !counted && !salaries
+  // Los sueldos cuya fecha ya pasó y falta pagar también están vencidos.
+  const overdue = progress.overdueCents + (salaries?.overdueCents ?? 0)
   return {
     totalCents: nothing ? null : own.totalCents + (salaries?.salaryCents ?? 0),
     paidCents: nothing
       ? null
       : own.paidCents + (salaries ? salaries.advancesCents + salaries.paidCents : 0),
     pendingCents: nothing ? null : own.remainingCents + (salaries?.owedCents ?? 0),
-    overdueCents: nothing && progress.overdueCents === 0 ? null : progress.overdueCents,
+    overdueCents: nothing && overdue === 0 ? null : overdue,
     payrollCents: salaries?.salaryCents ?? null,
     noAmount: own.noAmount,
   }
 }
 
-/** Cómo va la fila fija de los sueldos: «Falta $ X», «Pagado» o que todavía no hay nada. */
-export function payrollRowStatus(payroll: PayrollSums | null): {
+/**
+ * Cómo va una fila de los sueldos: «Falta $ X», «Pagado» o que todavía no hay nada. Con su fecha (`due`), pasada
+ * y con algo sin pagar, «Vencido» (desde el 01/12/2026: los sueldos tienen vencimiento).
+ */
+export function payrollRowStatus(
+  payroll: PayrollSums | null,
+  due?: { date: string; today: string },
+): {
   label: string
   tone: RowTone
   stamp: boolean
+  /** Lo que sigue, en gris: «falta $ 700.000 · venció hace 2 días». Solo si hay algo que decir. */
+  detail?: string
 } {
   if (payroll === null) return { label: 'No se pudo leer', tone: 'bad', stamp: false }
   if (payroll.salaryCents <= 0) {
@@ -1094,6 +1180,18 @@ export function payrollRowStatus(payroll: PayrollSums | null): {
     }
   }
   if (payroll.owedCents > 0) {
+    const owed = `falta ${pesos(payroll.owedCents)}`
+    if (due && due.date < due.today) {
+      return {
+        label: 'Vencido',
+        tone: 'bad',
+        stamp: false,
+        detail: `${owed} · ${dueBehind(due.date, due.today)}`,
+      }
+    }
+    if (due && due.date === due.today) {
+      return { label: 'Vence hoy', tone: 'warn', stamp: false, detail: owed }
+    }
     return { label: `Falta ${pesos(payroll.owedCents)}`, tone: 'muted', stamp: false }
   }
   return { label: 'Pagado', tone: 'ok', stamp: true }
