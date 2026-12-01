@@ -248,6 +248,42 @@ Pedido de Nacho: «que se separen las partes de los sueldos también». Sin migr
   (la pantalla con dos sucursales), `tex-sucursales.test.ts` (Tex), `administracion-fin-de-mes.test.ts` (el cierre) y
   `tests/rls/acc-simple.test.ts` (`accruals` en el informe).
 
+## Sueldos: cuándo vencen y el día en que cobra cada uno (01/12/2026)
+
+Audios de Tomi (30/11): «los gastos fijos de sueldo de noviembre se pagan el 6 de diciembre y yo lo veo en noviembre;
+los de diciembre se pagan en enero, siempre es el 6», «que nos dé la opción de poner el vencimiento como le ponemos a lo
+otro» y «que le podamos poner a cada uno cuándo cobra, porque cobran distintos días». La fila de sueldos de Gastos fijos
+vencía siempre el último día del mismo mes, y la planilla solo muestra el mes de hoy y el que viene: en diciembre ya no
+se veían los de noviembre que se pagan el 6.
+
+- **La regla de todos** (`acc_settings.payroll_pay_day` + `payroll_pay_next_month`, `acc_save_payroll_schedule`): «el
+  día N del mes siguiente» o «del mismo mes». Sin regla, lo de siempre (el último día del mes). Si el mes no tiene ese
+  día, el último. HUB quedó con «el 6 del mes siguiente».
+- **El día de cada uno** (`acc_employees.pay_day`): Sueldos › Editar › «Cobra el día» (vacío = el de todos). Cae en el
+  mes que dice la regla de todos. Dar de baja no lo toca.
+- **Gastos fijos**: la hoja de un mes trae los sueldos que VENCEN en ese mes (`payrollWorkMonthFor`): con la regla de
+  HUB, la de diciembre muestra «Sueldos de noviembre» con fecha 06/12 y lleva a Sueldos de noviembre. Si alguien
+  cobra otro día, una fila por fecha que dice quiénes (`payrollDueGroups`). Pasada la fecha con plata sin pagar, la
+  fila dice «Vencido · falta $ X · venció hace N días» y suma al «Vencido» del totalizador (y a la barrita de cada
+  sucursal en «Todas»). La fila sigue al final, como en la planilla de los socios. A quien carga, tocar la fecha abre
+  «¿Cuándo vencen los sueldos?» con el día, «del mes siguiente / del mismo mes» y cómo queda la hoja; a la
+  contadora se le ve como texto.
+- **Sueldos**: cada persona dice «cobra el 06/12» (resaltado si tiene su día); el totalizador dice «Vencen el dom
+  06/12» y el pie abre la misma tarjeta de la regla.
+- **Resumen**: «Falta de fijos y sueldos» cuenta los sueldos que vencen este mes, igual que Gastos fijos.
+- **Tex**: `ver_gastos_fijos` dice de qué mes son los sueldos, la regla, lo vencido y cada fecha; `ver_sueldos` dice
+  cuándo vencen y quién cobra otro día; `preparar_empleado` acepta `dia_de_cobro` (0 = el de todos).
+- **Base** (migración `20261201110457_acc_saldos_por_sucursal_y_dia_de_cobro`, parte B): las dos columnas de
+  `acc_settings` y `acc_employees.pay_day` (checks 1–31), `acc_save_payroll_schedule` (con auditoría
+  `acc_settings.updated`), `acc_save_employee` con `pay_day` (clave ausente = no se toca; vacía = el de todos) y
+  `acc_report_payroll` con `pay_day` y `schedule`. La app lee la regla aparte (`getPayrollSchedule`) porque la
+  necesita ANTES de pedir la planilla: dice qué mes de sueldos trae la hoja.
+- Lo hizo un fork en paralelo (rama `feat/sueldos-dia-de-cobro`). Decisiones suyas: la fila sigue al final; «Sueldos
+  del personal» si son del mismo mes y «Sueldos de noviembre» si son de otro; una fecha sin sueldos (solo un pago
+  suelto) no hace fila pero suma en el totalizador; si la regla no se puede leer, la de siempre.
+- Pruebas: `tests/lib/administracion-sueldos-vencimiento.test.ts` (lo puro y la hoja),
+  `administracion-gastos-fijos-render.test.tsx`, `administracion-sueldos-planilla.test.tsx` y las de Tex.
+
 ## Saldos iniciales por sucursal (01/12/2026)
 
 Pedido de los socios (30/11): «hay un apartado para cargar los saldos iniciales, pero no se puede seleccionar una sola
@@ -376,6 +412,15 @@ blanco o negro (se dice al pasarlo a los libros).
 7. Con la contadora: Sueldos sin bandeja, sin «en negro» en ningún lado, sin botones.
 
 ## Smoke manual
+
+**Sueldos: cuándo vencen y el día de cada uno (01/12/2026, `demo-administracion`, con clics por CDP)**
+1. Gastos fijos de diciembre, sin regla: «Sueldos del personal» con fecha 31/12. Tocar la fecha → «¿Cuándo vencen los
+   sueldos?» → día 6, «del mes siguiente» → «Los de diciembre vencen el mié 06/01» → Guardar.
+2. La hoja de diciembre pasa a «Sueldos de noviembre» con fecha 06/12, $ 1.000.000 y «Falta $ 485.000».
+3. Sueldos de noviembre: cada persona «cobra el 06/12»; el totalizador «Vencen el dom 06/12». Editar a Bruno Díaz QA →
+   «Cobra el día» 10 → «Empleado guardado.» y su fila dice «cobra el 10/12».
+4. En el celular (390 px) la fecha de la fila se toca y abre la misma tarjeta.
+5. El bar de ejemplo quedó con la regla «el 6 del mes siguiente» y Bruno Díaz QA cobrando el 10.
 
 **Saldos iniciales por sucursal (01/12/2026, `demo-administracion`, con clics por CDP y mirando la base)**
 1. `configurar?sucursal=todas`: «Saldos iniciales por sucursal» con Alta Córdoba «Cargados el 07/10/2026 por Dueño
