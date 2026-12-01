@@ -717,6 +717,60 @@ const allowedTools = (role: TenantRole) =>
 
 const viewer = (role: TenantRole) => ({ role, features: {}, accounting: false })
 
+describe('el encargado (01/12/2026: Tex en el panel, para las reservas)', () => {
+  const CASHIER: TexToolContext = { ...CTX, role: 'cashier' }
+
+  it('ve el área; mozos y cocina no llegan a Tex', () => {
+    expect(agendaArea.visible(CASHIER)).toBe(true)
+    expect(agendaArea.visible({ ...CTX, role: 'waiter' })).toBe(false)
+    expect(agendaArea.visible({ ...CTX, role: 'kitchen' })).toBe(false)
+  })
+
+  it('llega a la lista, la ficha y el alta, al Operativo y al Calendario; nada más del panel', () => {
+    const all = texScreensFor(viewer('cashier'))
+    expect(all.every((s) => agendaScreens.includes(s))).toBe(true)
+    expect(all.map((s) => s.id)).toEqual([
+      'reservas.lista',
+      'reservas.ficha',
+      'reservas.nueva',
+      'operativo.tablero',
+      'eventos.calendario',
+      'eventos.ficha',
+      'eventos.nuevo',
+      'eventos.formatos',
+    ])
+  })
+
+  it('reserva, cambia, cancela y marca estados; la plata, los cupos y los formatos siguen siendo del dueño', () => {
+    const tools = allowedTools('cashier')
+    for (const name of [
+      'ver_reservas',
+      'buscar_reserva',
+      'ver_tablero',
+      'ver_eventos',
+      'preparar_reserva',
+      'preparar_cambio_reserva',
+      'preparar_estado_reserva',
+      'preparar_cancelar_reserva',
+    ]) {
+      expect(tools, name).toContain(name)
+    }
+    for (const name of [
+      'ver_comisiones',
+      'ver_tarifas_comision',
+      'ver_senas',
+      'ver_entradas',
+      'ver_ventas_entradas',
+      'ver_mis_numeros',
+      'preparar_formato',
+      'preparar_cupo_especial',
+      'preparar_cupo_semanal',
+    ]) {
+      expect(tools, name).not.toContain(name)
+    }
+  })
+})
+
 describe('la anfitriona', () => {
   it('ve el área; Contenido y la contadora, no', () => {
     expect(agendaArea.visible(HOST)).toBe(true)

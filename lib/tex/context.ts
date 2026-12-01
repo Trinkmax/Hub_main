@@ -7,18 +7,11 @@ import {
   RoleRequiredError,
   requireTenantAccess,
   TenantNotFoundError,
-  type TenantRole,
   UnauthenticatedError,
 } from '@/lib/tenant'
 import { texBranchView } from './branch'
+import { TEX_ROLES } from './enabled'
 import type { TexToolContext } from './tools/types'
-
-/**
- * Quién usa a Tex: el panel de gestión. Los del salón (mozos, caja, cocina) viven en otro espacio y no
- * lo tienen. Cada rol ve solo lo suyo: lo deciden `visible` de cada área y `need` de cada herramienta, y
- * después, al leer o escribir, la RLS y las acciones de siempre.
- */
-export const TEX_ROLES: ReadonlyArray<TenantRole> = ['owner', 'editor', 'host', 'accountant']
 
 export type TexContextResult =
   | { ok: true; ctx: TexToolContext }

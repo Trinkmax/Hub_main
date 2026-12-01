@@ -103,10 +103,10 @@ describe('Administración: el rol del encargado alcanza para Compras y pagos', (
   })
 })
 
-describe('el ruteo: del panel, el encargado abre solo Administración', () => {
+describe('el ruteo: del panel, el encargado abre Administración y Reservas', () => {
   const rest = (path: string) => path.split('/').filter(Boolean).slice(1)
 
-  it('Compras y pagos y sus fichas, sí; el resto del panel, no', () => {
+  it('Compras y pagos y sus fichas, sí', () => {
     for (const path of [
       '/hub/administracion',
       '/hub/administracion/compras',
@@ -116,7 +116,30 @@ describe('el ruteo: del panel, el encargado abre solo Administración', () => {
     ]) {
       expect(canStaffAccessManagerPath('cashier', rest(path)), path).toBe(true)
     }
-    for (const path of ['/hub', '/hub/reservas', '/hub/clientes', '/hub/configuracion/equipo']) {
+  })
+
+  it('las reservas, como cuando entraba de dueño: la lista, el Operativo y el Calendario', () => {
+    for (const path of [
+      '/hub/reservas',
+      '/hub/reservas/nuevo',
+      '/hub/reservas/6f1c2a54-1b2c-4d5e-8f90-1a2b3c4d5e6f',
+      '/hub/operativo',
+      '/hub/eventos/programados',
+      '/hub/eventos/programados/nuevo',
+    ]) {
+      expect(canStaffAccessManagerPath('cashier', rest(path)), path).toBe(true)
+    }
+  })
+
+  it('el resto del panel, no (tampoco Ventas online, que es de la reservista)', () => {
+    for (const path of [
+      '/hub',
+      '/hub/ventas-online',
+      '/hub/mis-numeros',
+      '/hub/clientes',
+      '/hub/estadisticas',
+      '/hub/configuracion/equipo',
+    ]) {
       expect(canStaffAccessManagerPath('cashier', rest(path)), path).toBe(false)
     }
   })
@@ -144,7 +167,8 @@ describe('el salón: «Proveedores» para el encargado que entra a Compras y pag
 
   it('va cuarta, después del salón, la caja y las reservas', () => {
     const tabs = keys('cashier', true)
-    expect(tabs.slice(0, 4)).toEqual(['mapa', 'caja', 'reservas', 'compras'])
+    // Las reservas del encargado son el Operativo del panel (`operativo`).
+    expect(tabs.slice(0, 4)).toEqual(['mapa', 'caja', 'operativo', 'compras'])
     const { bar } = splitSalonTabs(
       visibleSalonTabs({
         role: 'cashier',

@@ -12,9 +12,10 @@ import {
 } from './setup'
 
 /**
- * Tex (migraciones 20261105120000 a 120300): la charla es de quien la tuvo; cada uno ve sus acciones, y
- * quien lee Administración además las de un comprobante; un mensaje no se edita ni se borra; una charla
- * no se borra; lo usan los roles del panel, no los del salón; nada entre bares y nada para anónimos.
+ * Tex (migraciones 20261105120000 a 120300 y 20261201233142): la charla es de quien la tuvo; cada uno ve sus
+ * acciones, y quien lee Administración además las de un comprobante; un mensaje no se edita ni se borra; una
+ * charla no se borra; lo usan los roles del panel y el encargado, no mozos ni cocina; nada entre bares y nada
+ * para anónimos.
  * Corre contra el Supabase local del job `rls`.
  */
 
@@ -172,7 +173,10 @@ describeIfRls('Tex en todo el panel', () => {
   let editor: UserCtx
   let host: UserCtx
   let accountant: UserCtx
+  /** El encargado (01/12/2026): entra al panel a las reservas y tiene a Tex. */
+  let encargado: UserCtx
   let waiter: UserCtx
+  let kitchen: UserCtx
   let tenantId: string
   let ownerThread: string
   const customerActionId = randomUUID()
@@ -220,14 +224,19 @@ describeIfRls('Tex en todo el panel', () => {
     editor = await createUserClient({ email: uniqueEmail('tex-editor') })
     host = await createUserClient({ email: uniqueEmail('tex-host') })
     accountant = await createUserClient({ email: uniqueEmail('tex-contadora') })
+    encargado = await createUserClient({ email: uniqueEmail('tex-encargado') })
     waiter = await createUserClient({ email: uniqueEmail('tex-mozo') })
+    kitchen = await createUserClient({ email: uniqueEmail('tex-cocina') })
     tenantId = await createAccountingTenant('Bar de todo el panel', owner.userId)
     // El socio es dueño pero no tiene acceso a Administración.
     await add(partner, 'owner')
     await add(editor, 'editor')
     await add(host, 'host')
     await add(accountant, 'accountant')
+    // Con la service role la guarda del encargado (`encargado_requires_acc_admin`) no aplica: no hay quién inserta.
+    await add(encargado, 'cashier')
     await add(waiter, 'waiter')
+    await add(kitchen, 'kitchen')
 
     const { data, error } = await owner.client
       .from('acc_tex_threads')
@@ -258,7 +267,7 @@ describeIfRls('Tex en todo el panel', () => {
 
   afterAll(async () => {
     await getServiceClient().from('tenants').delete().eq('id', tenantId)
-    for (const user of [owner, partner, editor, host, accountant, waiter]) {
+    for (const user of [owner, partner, editor, host, accountant, encargado, waiter, kitchen]) {
       await deleteUser(user.userId)
     }
   })
@@ -269,8 +278,13 @@ describeIfRls('Tex en todo el panel', () => {
     }
   })
 
-  it('los del salón no tienen Tex', async () => {
+  it('el encargado charla con Tex (01/12/2026: entra al panel a las reservas)', async () => {
+    expect(await chat(encargado)).toEqual([])
+  })
+
+  it('mozos y cocina no tienen Tex', async () => {
     expect(await chat(waiter)).toEqual(['42501'])
+    expect(await chat(kitchen)).toEqual(['42501'])
   })
 
   it('la contadora no ve lo que otro hizo con Tex, salvo que sea un comprobante', async () => {
@@ -285,6 +299,12 @@ describeIfRls('Tex en todo el panel', () => {
     expect(data).toEqual([])
   })
 
+  it('el encargado tampoco: ni un comprobante (lee Compras y pagos, no Administración)', async () => {
+    const ids = [customerActionId, documentActionId]
+    const { data } = await encargado.client.from('acc_tex_actions').select('id').in('id', ids)
+    expect(data).toEqual([])
+  })
+
   it('quien la hizo ve la suya', async () => {
     const { data } = await owner.client
       .from('acc_tex_actions')
@@ -294,7 +314,7 @@ describeIfRls('Tex en todo el panel', () => {
   })
 
   it('nadie lee la charla de otro, aunque sea del mismo bar', async () => {
-    for (const user of [partner, editor, host, accountant]) {
+    for (const user of [partner, editor, host, accountant, encargado]) {
       const { data } = await user.client.from('acc_tex_threads').select('id').eq('id', ownerThread)
       expect(data).toEqual([])
     }

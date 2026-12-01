@@ -74,6 +74,8 @@ export type SectionDef = {
 }
 
 const ACCOUNTING_ROLES: readonly TenantRole[] = ['owner', 'accountant']
+/** Reservas (la lista, el Operativo y el Calendario): el dueño, la anfitriona y, desde el 01/12/2026, el encargado. */
+const RESERVATION_TAB_ROLES: readonly TenantRole[] = ['owner', 'host', 'cashier']
 /** Compras y pagos: también el encargado, que entra por su rol (01/12/2026). */
 const ACCOUNTING_BUY_ROLES: readonly TenantRole[] = ['owner', 'accountant', 'cashier']
 
@@ -103,7 +105,8 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
   },
   // Quién viene y cuándo (15/11/2026, pedido del dueño: «anidarlas para reducir el ruido visual»):
   // lo que eran cuatro entradas del menú (Reservas, Operativo, Calendario, Ventas online) es una
-  // sección. Son las mismas puertas que tenían en el sidebar: dueño y anfitriona.
+  // sección. Son las mismas puertas que tenían en el sidebar: dueño y anfitriona. Desde el 01/12/2026 también el
+  // encargado (lista, Operativo y Calendario; «Ventas online» no: confirmar transferencias es de la anfitriona).
   reservas: {
     label: 'Secciones de Reservas',
     width: 'wide',
@@ -115,7 +118,7 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         label: 'Reservas',
         path: 'reservas',
         exact: true,
-        roles: ['owner', 'host'],
+        roles: RESERVATION_TAB_ROLES,
         icon: 'CalendarCheck',
       },
       // El tablero de la noche (marcar «Llegó», mesas).
@@ -123,7 +126,7 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         value: 'operativo',
         label: 'Operativo',
         path: 'operativo',
-        roles: ['owner', 'host'],
+        roles: RESERVATION_TAB_ROLES,
         icon: 'MonitorSmartphone',
       },
       // Los eventos del mes; los formatos viven en su propia pestaña adentro de la página
@@ -132,7 +135,7 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         value: 'calendario',
         label: 'Calendario',
         path: 'eventos/programados',
-        roles: ['owner', 'host'],
+        roles: RESERVATION_TAB_ROLES,
         icon: 'CalendarDays',
       },
       // Las compras de la cartelera, día por día (y «Funciones y cupos»).

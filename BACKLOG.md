@@ -3,6 +3,23 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **«¿Olvidaste tu contraseña?» manda a `localhost:3000` (01/12/2026).** Lo vio Malena (encargada de Alta
+  Córdoba): el link del mail abre «No se puede acceder a este sitio». Pasa con todos (Tomás Burgos esa mañana
+  también). Nacho: «no importa ahora, si alguno pierde la contraseña la regeneramos nosotros» (Equipo; con
+  Administración prendida, a un encargado solo se la cambia quien «da accesos»). Son tres cosas:
+  1. La app arma la vuelta con `NEXT_PUBLIC_APP_URL` (`lib/auth/actions.ts`), que en producción no está, y cae
+     en `http://localhost:3000`. El mail de credenciales de Equipo (`configuracion/equipo/actions.ts`), igual.
+     Hay `getAppUrl()` (`lib/app-url.ts`), que usa el dominio del pedido.
+  2. Supabase Auth tiene `http://localhost:3000` como *Site URL* y solo acepta `localhost`/`127.0.0.1` como
+     destino (probado con `generate_link`): hay que poner `https://www.hubbar.com.ar` y sumar
+     `https://www.hubbar.com.ar/**` y `https://hubbar.com.ar/**` en Authentication › URL Configuration.
+  3. Aun llegando, la pantalla pediría la contraseña vieja: el callback marca «viene de recuperar» solo con
+     `type=recovery` en la dirección, y con PKCE Supabase vuelve solo con `?code=`. Además PKCE pide abrir el mail
+     en el mismo navegador (la app instalada en el iPhone y Safari no comparten cookies): la salida es la
+     plantilla con `{{ .TokenHash }}` + `verifyOtp` que recomienda Supabase, y el mail en castellano.
+  Había un arreglo armado (vuelta con `getAppUrl()` + `type=recovery`, callback con `token_hash`, aviso de link
+  vencido, `safeNext` sin `\`, pruebas); se sacó de la entrega del 01/12 por pedido de Nacho.
+
 - **Una visita mal cargada no se puede corregir desde el panel (06/11/2026).**
   Si la caja pone $129 por $129.000, hoy lo arregla soporte por SQL (8 casos en
   HUB entre el 26/10 y el 05/11, ver `docs/sistema-puntos.md`, addendum 2026-11).

@@ -26,7 +26,7 @@ export const ROLE_LABELS: Record<TenantRole, string> = {
 export const ROLE_DESCRIPTIONS: Record<TenantRole, string> = {
   owner: 'Acceso total: configuración, estadísticas, equipo y todo lo demás.',
   cashier:
-    'Opera el salón y la caja: cierra mesas, carga consumo y gestiona reservas. Con Administración, carga compras y pagos a proveedores y ve lo que se les debe; nada más de Administración.',
+    'Opera el salón y la caja: cierra mesas, carga consumo y gestiona las reservas (la lista, el Operativo y el Calendario, con Tex). Con Administración, carga compras y pagos a proveedores y ve lo que se les debe; nada más de Administración.',
   waiter: 'Atiende mesas: registra clientes y check-in en eventos.',
   kitchen:
     'Cocina: cuenta el stock, recibe la mercadería y, si está prendida, avanza las comandas.',
@@ -266,11 +266,16 @@ export const MANAGER_SCOPED_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<s
 } satisfies Record<ScopedManagerRole, ReadonlyArray<string>>
 
 /**
- * Lo del panel de gestión que puede abrir un rol del salón (01/12/2026): el encargado entra a Administración, donde
- * la sección lo deja solo en Compras y pagos (la base y la página deciden el resto). Su casa sigue siendo /salon.
+ * Lo del panel de gestión que puede abrir un rol del salón. Su casa sigue siendo /salon.
+ *   · El encargado (01/12/2026) entra a Administración, donde la sección lo deja solo en Compras y pagos (la base y
+ *     la página deciden el resto).
+ *   · Y a Reservas: la lista con el buscador, el Operativo y el Calendario, con Tex. Hasta ese día los encargados
+ *     entraban como dueños y trabajaban las reservas desde ahí; al pasarlos a Encargado, Alta Córdoba —que no usa el
+ *     punto de venta— se quedó sin el Operativo, el calendario, el buscador y Tex. Las páginas y la base ya los
+ *     dejaban (`RESERVATION_STAFF_ROLES`); «Ventas online» no (`TICKET_SALES_ROLES`).
  */
 export const STAFF_MANAGER_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<string>>> = {
-  cashier: ['administracion'],
+  cashier: ['administracion', 'reservas', 'operativo', 'eventos'],
 }
 
 /** ¿Este rol del salón puede abrir esta ruta del panel? (rest = segmentos post-slug) */

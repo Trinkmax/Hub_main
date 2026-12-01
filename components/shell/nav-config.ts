@@ -109,6 +109,8 @@ export type ResolvedNavGroup = {
  *   editor     → Carta («Ver carta» es un botón de la página) y Tareas
  *   host       → Reservas (con sus cuatro pestañas), Mis números y Tareas
  *   accountant → sólo Administración
+ *   cashier    → (vive en el salón) Reservas sin «Ventas online», Administración (Compras y pagos) y la vuelta
+ *                al Salón (01/12/2026)
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -138,7 +140,8 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Reservas',
         href: (s) => `/${s}/reservas`,
         icon: 'CalendarCheck',
-        roles: ['owner', 'host'],
+        // El encargado también (01/12/2026): la lista, el Operativo y el Calendario, como cuando entraba de dueño.
+        roles: ['owner', 'host', 'cashier'],
         section: 'reservas',
         activePaths: (s) => [`/${s}/operativo`, `/${s}/eventos/programados`, `/${s}/ventas-online`],
       },
@@ -273,7 +276,8 @@ export const NAV_GROUPS: NavGroup[] = [
         feature: 'pos',
       },
       {
-        // El encargado que vino del salón a Compras y pagos vuelve por acá (misma pestaña: el salón es su casa).
+        // El encargado que vino del salón a Reservas o a Compras y pagos vuelve por acá (misma pestaña: el salón es
+        // su casa).
         key: 'salon',
         label: 'Salón',
         short: 'Salón',

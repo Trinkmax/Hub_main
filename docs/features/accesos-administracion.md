@@ -94,9 +94,23 @@ En HUB la caja ya aprobaba descuentos y anulaciones (`pos_settings.approver_role
 Encargado no le saca eso.
 
 **Por dónde entra.** En el salón, la pestaña **«Proveedores»** (cuarta, después de Salón, Caja y Reservas) abre
-Compras y pagos en el panel de gestión. Ahí su menú tiene solo **Administración** y **Salón** (para volver); en el
-celular, la barra «Admin · Salón». ⌘K le ofrece Compra, Compra y pago, Pago, Proveedores y Comprobantes. Tex no se
-le muestra (vive en el salón). Cualquier otra dirección del panel lo devuelve al salón.
+Compras y pagos en el panel de gestión. Ahí su menú tiene **Reservas**, **Administración** y **Salón** (para volver); en
+el celular, la barra «Reservas · Admin · Salón». ⌘K le ofrece Compra, Compra y pago, Pago, Proveedores y Comprobantes,
+y lo de reservas. Cualquier otra dirección del panel lo devuelve al salón.
+
+**Y las reservas, desde el panel (01/12/2026, a la noche).** Ese día, al pasarlos de Dueño a Encargado, Alta Córdoba
+—que no usa el punto de venta y trabaja las reservas desde el panel— mandó dos videos: no veían el Operativo ni el
+calendario, al marcar «Llegó» no estaba la lupa para buscar el nombre y no tenían a Tex («la IA, que es lo que le
+consultamos siempre por el tema de las mesas y reservas»). Lo habían tenido siempre porque entraban como dueños. Ahora:
+- La pestaña **«Reservas»** del salón del encargado abre el **Operativo del panel** (`operativo` en
+  `components/shell/salon/salon-nav.ts`); «Reservas de hoy» del salón queda para mozos y reservista.
+- Del panel abre **Reservas, Operativo y Calendario** (`STAFF_MANAGER_PREFIXES.cashier`: `reservas`, `operativo`,
+  `eventos`), con sus pestañas, en el menú y en ⌘K. **Ventas online** no (confirmar transferencias es de la
+  reservista) y **Mis números** tampoco.
+- **Tex** sí (`TEX_ROLES`), con el área de reservas: reserva, cambia, cancela y marca estados; las comisiones, las
+  señas, las entradas, los cupos y los formatos siguen siendo del dueño. La base le abre las charlas con la migración
+  `20261201233142_tex_encargado`.
+- Las páginas y la base ya lo dejaban (`RESERVATION_STAFF_ROLES`): no hubo que tocar nada de reservas en la base.
 
 **Quién lo maneja.** Como ahora el rol abre Administración, con Administración prendida a alguien lo pasa a
 Encargado, lo saca de encargado o del equipo, o le cambia la contraseña **quien administra los accesos** (igual que
@@ -115,19 +129,35 @@ Ajustes › Accesos, el bloque «Los encargados» dice quiénes entran por su ro
 **En la app:** `ACCOUNTING_BUY_READ_ROLES` / `ACCOUNTING_BUY_WRITE_ROLES`, `canStaffAccessManagerPath` y
 `canManageEncargado` (`lib/tenant/roles.ts`); `accountingRolesFor` y `accountingCan` (`lib/accounting/access.ts`),
 que usan `requireAccountingAccess`, `getAccountingState` y las puertas de Compras y de la ficha del comprobante;
-el proxy (`lib/supabase/middleware.ts`) y el layout del panel lo dejan abrir solo `administracion`; la pestaña del
-salón es `compras` en `components/shell/salon/salon-nav.ts` (`needsBuy`); «Ver como» Encargado ve lo mismo
-(`accountingAs`). Pruebas: `tests/lib/encargado-compras-y-pagos.test.ts`.
+el proxy (`lib/supabase/middleware.ts`) y el layout del panel le abren `administracion` y las reservas
+(`STAFF_MANAGER_PREFIXES`); la pestaña del salón es `compras` en `components/shell/salon/salon-nav.ts` (`needsBuy`);
+«Ver como» Encargado ve lo mismo (`accountingAs`). Pruebas: `tests/lib/encargado-compras-y-pagos.test.ts`,
+`tests/lib/encargado-reservas.test.ts`, `tests/lib/tex-agenda.test.ts` › «el encargado» y `tests/rls/acc-tex.test.ts`.
 
 **Recorrido (01/12/2026, bar de ejemplo, `qa.cajero+demoadm`, encargado del Cerro):**
 1. Salón en el celular: la barra dice «Salón · Caja · Reservas · Proveedores · Más».
 2. «Proveedores» → Compras y pagos (Proveedores · Comprobantes · Cargar), con «De la caja del salón» arriba; la
    barra del panel, «Admin · Salón».
 3. En la computadora, `/administracion` lo lleva a Compras; Gastos fijos da «Esto no está en Compras y pagos»;
-   `/reservas` y `/configuracion/equipo` lo devuelven al salón.
+   `/reservas` y `/configuracion/equipo` lo devuelven al salón (desde la noche del 01/12, `/reservas` abre: ver «Y las
+   reservas, desde el panel»).
 4. Ficha de un proveedor → «Pagar» → $ 1 de la Caja Cerro → «Pago registrado». Quedó en la base como del
    encargado y del Cerro (#173); lo anuló el dueño de prueba.
 5. Como dueño: Equipo muestra «Encargado» y «Reservista»; Ajustes › Accesos, el bloque «Los encargados».
+
+**Recorrido de las reservas (01/12/2026, a la noche, `qa.cajero+demoadm`, celular 390 × 844, rama
+`fix/encargado-reservas-y-clave`):**
+1. Salón: la barra sigue diciendo «Salón · Caja · Reservas · Proveedores · Más». «Reservas» abre `/operativo` del
+   panel: pestañas Reservas · Operativo · Calendario (sin Ventas online), «Buscar reserva por nombre, teléfono, mesa
+   o gestor», el calendario al lado de la fecha, la barra «Reservas · Admin · Salón» y el botón de Tex.
+2. Calendario (`/eventos/programados`) y la lista (`/reservas`, con su buscador) abren.
+3. `/clientes`, `/ventas-online` y `/` lo devuelven al salón.
+4. Tex se abre con sugerencias de reservas («¿Cuántas reservas hay hoy?», «Armá una reserva», «¿Quién falta
+   llegar?»). Sin la migración, la primera charla daba «Se me trabó algo» (42501 al crear la charla). Con
+   `20261201233142_tex_encargado` aplicada: «¿Cuántas reservas hay hoy?» → «Miré las reservas · Hoy, martes 01/12, no
+   hay reservas cargadas».
+5. Con el mozo de prueba, nada cambió: «Salón · Reservas · Sumar puntos · QR del club», `/operativo` lo devuelve al
+   salón y no tiene Tex.
 
 ## Socio = dueño con acceso completo
 
