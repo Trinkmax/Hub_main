@@ -831,7 +831,7 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/operativo`,
     keywords: ['hoy', 'timeline', 'llegadas', 'dia'],
-    roles: ['owner', 'host', 'cashier'],
+    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'ticket-sales',

@@ -119,15 +119,17 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: CalendarCheck,
     href: (s) => `/${s}/salon/reservas-operativo`,
     match: (p, s) => p === `/${s}/salon` || p.startsWith(`/${s}/salon/reservas-operativo`),
-    // Los mismos que la página deja entrar (la cocina no ve las reservas), menos el encargado: las suyas son las del
-    // panel (la pestaña que sigue).
-    roles: SALON_READ_ROLES.filter((role) => role !== 'cashier'),
+    // Los mismos que la página deja entrar (la cocina no ve las reservas), menos el encargado y el mozo: las suyas son
+    // las del panel (la pestaña que sigue).
+    roles: SALON_READ_ROLES.filter((role) => role !== 'cashier' && role !== 'waiter'),
   },
   {
     // Las reservas del encargado (01/12/2026): el Operativo del panel, con la lista y su buscador, el Calendario y
     // Tex, como cuando entraba de dueño. Alta Córdoba, que no usa el punto de venta, trabaja las reservas desde ahí;
     // al pasar a Encargado se había quedado con «Reservas de hoy», sin calendario, sin buscador y sin Tex. Abre el
     // panel de gestión; la vuelta es «Salón».
+    // El mozo también (esa misma noche, Nacho: «los mozos también hacen de recepcionista»): para él es solo el
+    // Operativo (recepcionar, sumar puntos), sin cargar ni editar reservas.
     key: 'operativo',
     label: 'Reservas',
     title: 'Operativo',
@@ -137,7 +139,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
       p.startsWith(`/${s}/operativo`) ||
       p.startsWith(`/${s}/reservas`) ||
       p.startsWith(`/${s}/eventos`),
-    roles: ['cashier'],
+    roles: ['cashier', 'waiter'],
   },
   {
     // Compras y pagos de Administración (01/12/2026): el encargado ve la cuenta corriente de cada proveedor y los

@@ -44,6 +44,7 @@ export function ReservationList({
   date,
   isToday,
   emptyAll,
+  canManage,
   renderCard,
 }: {
   groups: Array<ServiceBucket<ReservationWithJoins>>
@@ -67,6 +68,8 @@ export function ReservationList({
   isToday: boolean
   /** No hay NINGUNA reserva operable en el día (distinto de "el filtro no deja nada"). */
   emptyAll: boolean
+  /** Gestiona reservas: el mozo recepciona pero no las carga (sin «Cargar una reserva»). */
+  canManage: boolean
   renderCard: (r: ReservationWithJoins, flatIndex: number) => ReactNode
 }) {
   const reduced = useReducedMotion()
@@ -105,12 +108,14 @@ export function ReservationList({
         <p className="mt-1 text-sm text-muted-foreground text-balance">
           Si entra una reserva, aparece acá sola.
         </p>
-        <Button asChild variant="outline" className="mt-5 h-11 gap-2 rounded-full">
-          <Link href={`/${tenantSlug}/reservas/nuevo?date=${date}`} prefetch={false}>
-            <CalendarPlus className="size-4" aria-hidden />
-            Cargar una reserva
-          </Link>
-        </Button>
+        {canManage ? (
+          <Button asChild variant="outline" className="mt-5 h-11 gap-2 rounded-full">
+            <Link href={`/${tenantSlug}/reservas/nuevo?date=${date}`} prefetch={false}>
+              <CalendarPlus className="size-4" aria-hidden />
+              Cargar una reserva
+            </Link>
+          </Button>
+        ) : null}
       </div>
     )
   }
@@ -129,15 +134,17 @@ export function ReservationList({
               <p className="mt-1 text-sm text-muted-foreground">
                 Probá con el apellido o los últimos dígitos del teléfono.
               </p>
-              <Button asChild variant="outline" className="mt-5 h-11 gap-2 rounded-full">
-                <Link
-                  href={`/${tenantSlug}/reservas/nuevo?date=${date}&guest_name=${encodeURIComponent(query.trim())}`}
-                  prefetch={false}
-                >
-                  <CalendarPlus className="size-4" aria-hidden />
-                  Nueva reserva para «{query.trim()}»
-                </Link>
-              </Button>
+              {canManage ? (
+                <Button asChild variant="outline" className="mt-5 h-11 gap-2 rounded-full">
+                  <Link
+                    href={`/${tenantSlug}/reservas/nuevo?date=${date}&guest_name=${encodeURIComponent(query.trim())}`}
+                    prefetch={false}
+                  >
+                    <CalendarPlus className="size-4" aria-hidden />
+                    Nueva reserva para «{query.trim()}»
+                  </Link>
+                </Button>
+              ) : null}
             </>
           ) : (
             <>

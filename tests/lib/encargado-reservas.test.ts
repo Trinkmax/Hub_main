@@ -70,10 +70,13 @@ describe('el menú del panel: Reservas para el encargado', () => {
     }
   })
 
-  it('mozos y cocina siguen sin panel', () => {
-    for (const role of ['waiter', 'kitchen'] as const) {
-      expect(resolveNavGroups(role, SLUG, HUB, false, NONE)).toEqual([])
-    }
+  it('la cocina sigue sin panel; el mozo, solo el Operativo y la vuelta al salón', () => {
+    expect(resolveNavGroups('kitchen', SLUG, HUB, false, NONE)).toEqual([])
+    const waiter = resolveNavGroups('waiter', SLUG, HUB, false, NONE).flatMap((g) => g.items)
+    expect(waiter.map((item) => [item.key, item.label, item.href])).toEqual([
+      ['operativo', 'Reservas', '/hub/operativo'],
+      ['salon', 'Salón', '/hub/salon'],
+    ])
   })
 })
 
@@ -114,9 +117,10 @@ describe('⌘K', () => {
     }
   })
 
-  it('el mozo, nada de reservas', () => {
+  it('el mozo, solo el Operativo: no carga reservas ni ve la lista o el calendario', () => {
     const waiter = ids('waiter')
-    for (const id of ['reservations', 'operativo', 'calendar', 'new-reservation']) {
+    expect(waiter).toContain('operativo')
+    for (const id of ['reservations', 'calendar', 'new-reservation', 'new-event']) {
       expect(waiter, id).not.toContain(id)
     }
   })
@@ -144,12 +148,17 @@ describe('el salón: la pestaña «Reservas» del encargado abre el Operativo de
     expect(tabs('cashier', false).map((t) => t.key)).not.toContain('reservas')
   })
 
-  it('mozos y reservista siguen con «Reservas de hoy» del salón', () => {
-    for (const role of ['waiter', 'host'] as const) {
-      const keys = tabs(role).map((t) => t.key)
-      expect(keys, role).toContain('reservas')
-      expect(keys, role).not.toContain('operativo')
-    }
+  it('el mozo también (recepciona): su «Reservas» abre el Operativo', () => {
+    const tab = tabs('waiter').find((t) => t.key === 'operativo')
+    expect(tab?.label).toBe('Reservas')
+    expect(tab?.href('hub')).toBe('/hub/operativo')
+    expect(tabs('waiter').map((t) => t.key)).not.toContain('reservas')
+  })
+
+  it('la reservista sigue con «Reservas de hoy» del salón', () => {
+    const keys = tabs('host').map((t) => t.key)
+    expect(keys).toContain('reservas')
+    expect(keys).not.toContain('operativo')
   })
 })
 

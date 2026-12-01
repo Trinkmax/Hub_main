@@ -63,7 +63,8 @@ export default async function OperativoPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, RESERVATION_STAFF_ROLES)
+    // También el mozo (01/12/2026): recepciona desde acá. Lo que no puede (crear, editar, vincular) no se le ofrece.
+    requireRole(access.role, RESERVATION_OPERATOR_ROLES)
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()
@@ -131,6 +132,7 @@ export default async function OperativoPage({
         (TICKET_DOOR_ROLES as ReadonlyArray<string>).includes(access.role)
       }
       canLink={(RESERVATION_STAFF_ROLES as ReadonlyArray<string>).includes(access.role)}
+      canManage={(RESERVATION_STAFF_ROLES as ReadonlyArray<string>).includes(access.role)}
       isOwner={access.role === 'owner'}
     />
   )

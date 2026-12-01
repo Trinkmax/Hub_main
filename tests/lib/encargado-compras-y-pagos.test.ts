@@ -144,10 +144,24 @@ describe('el ruteo: del panel, el encargado abre Administración y Reservas', ()
     }
   })
 
-  it('mozos y cocina: nada del panel', () => {
+  it('mozos y cocina: nada de Administración', () => {
     for (const role of ['waiter', 'kitchen'] as const) {
       expect(canStaffAccessManagerPath(role, ['administracion'])).toBe(false)
     }
+  })
+
+  it('el mozo, del panel, solo el Operativo (recepciona, 01/12/2026); la cocina, nada', () => {
+    expect(canStaffAccessManagerPath('waiter', ['operativo'])).toBe(true)
+    for (const rest of [
+      [],
+      ['reservas'],
+      ['reservas', 'nuevo'],
+      ['eventos', 'programados'],
+      ['clientes'],
+    ]) {
+      expect(canStaffAccessManagerPath('waiter', rest), rest.join('/')).toBe(false)
+    }
+    expect(canStaffAccessManagerPath('kitchen', ['operativo'])).toBe(false)
   })
 
   it('los roles acotados del panel siguen con lo suyo', () => {

@@ -70,6 +70,7 @@ export function DayNav({
   tenantSlug,
   canAward,
   canDoor,
+  canManage,
 }: {
   date: string
   today: string
@@ -78,6 +79,8 @@ export function DayNav({
   tenantSlug: string
   canAward: boolean
   canDoor: boolean
+  /** Gestiona reservas: el mozo recepciona pero no las carga (sin «Nueva reserva»). */
+  canManage: boolean
 }) {
   const [open, setOpen] = useState(false)
   const rel = relativeDay(date, today)
@@ -195,11 +198,13 @@ export function DayNav({
               </Link>
             </Button>
           ) : null}
-          <Button asChild className="h-11 gap-2 rounded-full px-4">
-            <Link href={`/${tenantSlug}/reservas/nuevo?date=${date}`} prefetch={false}>
-              Nueva reserva
-            </Link>
-          </Button>
+          {canManage ? (
+            <Button asChild className="h-11 gap-2 rounded-full px-4">
+              <Link href={`/${tenantSlug}/reservas/nuevo?date=${date}`} prefetch={false}>
+                Nueva reserva
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 
