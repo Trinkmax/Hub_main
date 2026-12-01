@@ -137,8 +137,8 @@ export function whoIsTalking(
     case 'host':
       return 'la reservista (reservas, calendario y el tablero de la noche)'
     case 'cashier':
-      // Hoy Tex no se le muestra al encargado (vive en el salón); si algún día lo ve, que sepa quién es.
-      return 'un encargado (el salón y la caja; en Administración solo Compras y pagos, que carga en esa pantalla: vos no ves ni cargás nada de Administración)'
+      // Desde el 01/12/2026 el encargado tiene a Tex en el panel, para las reservas.
+      return 'un encargado (el salón, la caja y las reservas: la lista, el tablero de la noche y el calendario; en Administración solo Compras y pagos, que carga en esa pantalla: vos no ves ni cargás nada de Administración)'
     default:
       if (canWriteAccounting) return 'un dueño, con acceso de carga en Administración'
       if (canReadAccounting) return 'un dueño, que en Administración solo puede mirar'

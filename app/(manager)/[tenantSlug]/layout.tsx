@@ -24,7 +24,7 @@ import {
   UnauthenticatedError,
 } from '@/lib/tenant'
 import { roleForSlug } from '@/lib/tenant/claims'
-import { texEnabled } from '@/lib/tex/enabled'
+import { texAvailableFor } from '@/lib/tex/enabled'
 import { PATH_HEADER } from '@/lib/workspace'
 
 // El panel se puede agregar a la pantalla de inicio del celular y abrirse como una app (sin la barra del
@@ -111,9 +111,9 @@ export default async function DashboardLayout({
 
   // Backstop con el rol REAL de la DB: el proxy rutea por el rol del JWT, que
   // puede quedar viejo hasta 1 h si el owner cambió el rol de esta persona. Lo único del panel que abre un rol
-  // del salón es lo de `canStaffAccessManagerPath` (el encargado: Compras y pagos); sin el header del proxy, al salón.
-  const isSalonRole = SALON_ROLES.includes(access.role)
-  if (isSalonRole) {
+  // del salón es lo de `canStaffAccessManagerPath` (el encargado: Reservas y Compras y pagos); sin el header del
+  // proxy, al salón.
+  if (SALON_ROLES.includes(access.role)) {
     const path = (await headers()).get(PATH_HEADER)
     const rest = path ? path.split('/').filter(Boolean).slice(1) : null
     if (!rest || !canStaffAccessManagerPath(access.role, rest)) redirect(`/${tenantSlug}/salon`)
@@ -168,16 +168,16 @@ export default async function DashboardLayout({
       email={access.user.email ?? ''}
       accounting={access.accounting}
       viewAs={access.canViewAs ? { slug: tenantSlug, viewAs: access.viewAs } : null}
-      tex={texEnabled() && !isSalonRole}
+      tex={texAvailableFor(access.role)}
     >
       {claimsStale ? <ClaimsRefresher /> : null}
       <RefreshOnReturn />
       {/* Con una versión nueva publicada, el panel se pone al día al cambiar de pantalla (nunca con algo a medio escribir). */}
       <AppVersionWatcher servedId={currentDeploymentId()} workspace="panel" />
       {children}
-      {/* En todo el panel de gestión; el salón (mozos, caja, cocina) es otro espacio: el encargado que entra a
-          Compras y pagos tampoco lo tiene acá. */}
-      {texEnabled() && !isSalonRole ? (
+      {/* En todo el panel de gestión, también para el encargado que entra a las reservas (TEX_ROLES); el salón
+          (mozos, caja, cocina) es otro espacio. */}
+      {texAvailableFor(access.role) ? (
         <Tex
           slug={tenantSlug}
           role={access.role}

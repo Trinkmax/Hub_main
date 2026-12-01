@@ -1,0 +1,172 @@
+/**
+ * El encargado y las reservas (01/12/2026). Al pasar a los encargados de Dueño a Encargado, Alta Córdoba —que no usa
+ * el punto de venta y trabaja las reservas desde el panel— se quedó sin el Operativo, el calendario, el buscador y
+ * Tex. Lo que se fija: que el encargado vuelva a tener Reservas (la lista, el Operativo y el Calendario) en el panel,
+ * en el menú, en las pestañas, en ⌘K y en el salón, y a Tex; y que no se le abra nada más.
+ */
+
+import { describe, expect, it } from 'vitest'
+import { visibleCommandEntries } from '@/components/command-palette/command-entries'
+import { resolveNavGroups } from '@/components/shell/nav-config'
+import { visibleSalonTabs } from '@/components/shell/salon/salon-nav'
+import { resolveSection } from '@/components/shell/section-tabs-config'
+import { getTenantFeatures, type TenantFeatures } from '@/lib/platform/features'
+import { ROLE_DESCRIPTIONS } from '@/lib/tenant/roles'
+import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
+import { TEX_ROLES } from '@/lib/tex/enabled'
+import { whoIsTalking } from '@/lib/tex/system-prompt'
+
+const SLUG = 'hub'
+
+const NONE: AccountingAccess = {
+  enabled: false,
+  setUp: false,
+  read: false,
+  write: false,
+  admin: false,
+  canSetUp: false,
+}
+
+const ENCARGADO: AccountingAccess = {
+  ...NONE,
+  enabled: true,
+  setUp: true,
+  buyRead: true,
+  buyWrite: true,
+  scope: 'purchases',
+}
+
+const HUB: TenantFeatures = {
+  ...getTenantFeatures({ feature_flags: {} }),
+  pos: true,
+  accounting: true,
+  purchasing: true,
+  ticket_door: true,
+}
+
+const viewer = (role: TenantRole, accounting: AccountingAccess = NONE) => ({
+  role,
+  features: HUB,
+  isPlatformAdmin: false,
+  accounting,
+})
+
+describe('el menú del panel: Reservas para el encargado', () => {
+  it('Reservas, Administración (si la base le da compras y pagos) y la vuelta al Salón', () => {
+    const items = resolveNavGroups('cashier', SLUG, HUB, false, ENCARGADO).flatMap((g) => g.items)
+    expect(items.map((item) => [item.key, item.href])).toEqual([
+      ['reservas', '/hub/reservas'],
+      ['administracion', '/hub/administracion'],
+      ['salon', '/hub/salon'],
+    ])
+  })
+
+  it('nada del dueño ni de la reservista', () => {
+    const keys = resolveNavGroups('cashier', SLUG, HUB, false, ENCARGADO)
+      .flatMap((g) => g.items)
+      .map((item) => item.key)
+    for (const key of ['resumen', 'clientes', 'mensajeria', 'mis-numeros', 'tareas', 'carta']) {
+      expect(keys, key).not.toContain(key)
+    }
+  })
+
+  it('mozos y cocina siguen sin panel', () => {
+    for (const role of ['waiter', 'kitchen'] as const) {
+      expect(resolveNavGroups(role, SLUG, HUB, false, NONE)).toEqual([])
+    }
+  })
+})
+
+describe('las pestañas de Reservas', () => {
+  it('el encargado: la lista, el Operativo y el Calendario; Ventas online no', () => {
+    const tabs = resolveSection('reservas', SLUG, viewer('cashier', ENCARGADO)).tabs
+    expect(tabs.map((tab) => tab.value)).toEqual(['reservas', 'operativo', 'calendario'])
+  })
+
+  it('la reservista y el dueño, las cuatro de siempre', () => {
+    for (const role of ['host', 'owner'] as const) {
+      const tabs = resolveSection('reservas', SLUG, viewer(role)).tabs
+      expect(
+        tabs.map((tab) => tab.value),
+        role,
+      ).toEqual(['reservas', 'operativo', 'calendario', 'ventas'])
+    }
+  })
+})
+
+describe('⌘K', () => {
+  const ids = (role: TenantRole) =>
+    visibleCommandEntries({
+      role,
+      features: HUB,
+      isPlatformAdmin: false,
+      accounting: role === 'cashier' ? ENCARGADO : NONE,
+    }).map((entry) => entry.id)
+
+  it('el encargado llega a las reservas, al Operativo y al calendario, y reserva', () => {
+    const cashier = ids('cashier')
+    for (const id of ['reservations', 'operativo', 'calendar', 'new-reservation', 'new-event']) {
+      expect(cashier, id).toContain(id)
+    }
+    // Ventas online y Mis números son de la reservista; Clientes y el equipo, del dueño.
+    for (const id of ['ticket-sales', 'my-numbers', 'people', 'new-customer', 'team']) {
+      expect(cashier, id).not.toContain(id)
+    }
+  })
+
+  it('el mozo, nada de reservas', () => {
+    const waiter = ids('waiter')
+    for (const id of ['reservations', 'operativo', 'calendar', 'new-reservation']) {
+      expect(waiter, id).not.toContain(id)
+    }
+  })
+})
+
+describe('el salón: la pestaña «Reservas» del encargado abre el Operativo del panel', () => {
+  const tabs = (role: TenantRole, pos = true) =>
+    visibleSalonTabs({
+      role,
+      features: { ...HUB, pos },
+      isPlatformAdmin: false,
+      canBuy: role === 'cashier',
+    })
+
+  it('se llama «Reservas» y va al Operativo', () => {
+    const tab = tabs('cashier').find((t) => t.key === 'operativo')
+    expect(tab?.label).toBe('Reservas')
+    expect(tab?.href('hub')).toBe('/hub/operativo')
+    // Una sola «Reservas»: la del salón ya no le aparece.
+    expect(tabs('cashier').filter((t) => t.label === 'Reservas')).toHaveLength(1)
+  })
+
+  it('sin el punto de venta, también', () => {
+    expect(tabs('cashier', false).map((t) => t.key)).toContain('operativo')
+    expect(tabs('cashier', false).map((t) => t.key)).not.toContain('reservas')
+  })
+
+  it('mozos y reservista siguen con «Reservas de hoy» del salón', () => {
+    for (const role of ['waiter', 'host'] as const) {
+      const keys = tabs(role).map((t) => t.key)
+      expect(keys, role).toContain('reservas')
+      expect(keys, role).not.toContain('operativo')
+    }
+  })
+})
+
+describe('Tex', () => {
+  it('el encargado lo tiene; mozos y cocina, no', () => {
+    expect(TEX_ROLES).toContain('cashier')
+    expect(TEX_ROLES).not.toContain('waiter')
+    expect(TEX_ROLES).not.toContain('kitchen')
+  })
+
+  it('sabe con quién habla: las reservas son del encargado, Administración no', () => {
+    const who = whoIsTalking('cashier', false)
+    expect(who).toContain('reservas')
+    expect(who).toContain('no ves ni cargás nada de Administración')
+  })
+
+  it('Equipo lo cuenta en la descripción del rol', () => {
+    expect(ROLE_DESCRIPTIONS.cashier).toContain('Operativo')
+  })
+})

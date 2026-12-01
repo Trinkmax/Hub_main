@@ -61,7 +61,8 @@ function manualTool(areas: readonly TexArea[]): TexTool {
         .enum(areas.map((area) => area.id) as [string, ...string[]])
         .describe('El área, de la lista «Áreas».'),
     }),
-    need: { roles: ['owner', 'editor', 'host', 'accountant'] },
+    // Todos los de `TEX_ROLES`: cada uno lee el manual de las áreas que ve.
+    need: { roles: ['owner', 'editor', 'host', 'accountant', 'cashier'] },
     core: true,
     doing: () => 'Repasando cómo funciona',
     done: () => 'Repasé cómo funciona',

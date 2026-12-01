@@ -58,9 +58,11 @@ describe('visibleSalonTabs — con el punto de venta manda el salón en vivo', (
     expect(waiter).not.toContain('stock')
   })
 
-  it('el cajero ve el salón, la caja y las reservas, no la pantalla de cocina', () => {
+  it('el encargado ve el salón, la caja y sus reservas (las del panel), no la pantalla de cocina', () => {
     const cashier = keys('cashier', on)
-    expect(cashier.slice(0, 3)).toEqual(['mapa', 'caja', 'reservas'])
+    // Sus reservas son el Operativo del panel (01/12/2026), en el mismo lugar que «Reservas» para los demás.
+    expect(cashier.slice(0, 3)).toEqual(['mapa', 'caja', 'operativo'])
+    expect(cashier).not.toContain('reservas')
     expect(cashier).not.toContain('tele')
   })
 

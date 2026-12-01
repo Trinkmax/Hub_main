@@ -1,5 +1,5 @@
 import { isRealIsoDay, isRealYearMonth } from '@/lib/dates/civil'
-import { canAccessManagerPath } from '@/lib/tenant/roles'
+import { canAccessManagerPath, canStaffAccessManagerPath, SALON_ROLES } from '@/lib/tenant/roles'
 import type { TenantRole } from '@/lib/tenant/types'
 import { agendaScreens } from './area-screens/agenda'
 import { clientesScreens } from './area-screens/clientes'
@@ -368,7 +368,11 @@ export function texScreenAllowed(screen: TexScreenDef, viewer: TexScreenViewer):
   if (screen.roles && !screen.roles.includes(viewer.role)) return false
   if (!screen.root) return viewer.accounting
   const head = screen.path.split('/').filter(Boolean)
-  return canAccessManagerPath(viewer.role, head) && !(head.length === 0 && viewer.role !== 'owner')
+  // Un rol del salón (el encargado) abre del panel solo lo suyo: sin esto, `canAccessManagerPath` le daría todo.
+  const pathOk = SALON_ROLES.includes(viewer.role)
+    ? canStaffAccessManagerPath(viewer.role, head)
+    : canAccessManagerPath(viewer.role, head)
+  return pathOk && !(head.length === 0 && viewer.role !== 'owner')
 }
 
 export function texScreensFor(viewer: TexScreenViewer): TexScreenDef[] {
