@@ -4,7 +4,9 @@ import { PlanillaBar, SimplePage } from '@/components/administracion/planilla'
 import { Totalizer, type TotalizerItem } from '@/components/administracion/planilla/totalizer'
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
 import {
+  END_OF_MONTH_SCHEDULE,
   parsePayrollMonth,
+  payrollDueDate,
   payrollExtras,
   payrollHref,
   payrollMonths,
@@ -17,7 +19,7 @@ import { settleQuery } from '@/lib/accounting/queries'
 import { getPayrollReport } from '@/lib/accounting/queries/payroll'
 import { listPosCashPending } from '@/lib/accounting/queries/pos-cash'
 import { inBranchFilter } from '@/lib/branches/filter'
-import { todayInCordoba } from '@/lib/dates'
+import { formatWeekdayDayMonth, todayInCordoba } from '@/lib/dates'
 import { formatCentsShort } from '@/lib/money'
 import { firstParam } from '../compras/_lib/links'
 import { requireComprasAccess } from '../compras/_lib/page-access'
@@ -43,6 +45,9 @@ function cashHint(cents: number): string | undefined {
  *
  * La misma puerta que Gastos fijos: leen los dueños con acceso y la contadora, y solo a quien carga se
  * le dibujan los controles que escriben. El mes vive en la URL (`?mes=yyyy-MM`).
+ *
+ * Cuándo cobran (pedido de los socios del 30/11/2026): la regla de todos («el 6 del mes siguiente») se ve y se
+ * cambia al pie, cada persona puede tener su día (Editar › Cobra el día) y la fila dice cuándo cobra lo del mes.
  *
  * Por sucursal (pedido de Nacho, 30/11/2026): con el selector de arriba en una sucursal, la planilla es la de su
  * gente (`acc_report_payroll` con `p_branch_id`) y la bandeja de la caja, la de su salón; en «Todas», todo, con la
@@ -100,6 +105,12 @@ export default async function SueldosPage({
     : []
   const totals = payrollTotals(report.employees)
   const extras = payrollExtras(report.employees)
+  // Cuándo vencen los de este mes (desde el 01/12/2026). Sin regla, la pista de siempre.
+  const schedule = report.schedule ?? END_OF_MONTH_SCHEDULE
+  const dueHint =
+    schedule.payDay !== null
+      ? `Vencen el ${formatWeekdayDayMonth(payrollDueDate(month, schedule))}`
+      : settleHint(month)
   // «Todas»: la parte de cada sucursal en cada número.
   const split =
     branch.scope.isAll && branch.scope.multi
@@ -150,7 +161,7 @@ export default async function SueldosPage({
       label: 'Le debés a fin de mes',
       cents: blank ? null : totals.owedCents,
       tone: totals.owedCents > 0 ? 'warn' : 'default',
-      hint: settleHint(month),
+      hint: dueHint,
       below: split && !blank ? <MoneyBranchSplit values={split.owedCents} /> : undefined,
     },
   ]

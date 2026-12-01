@@ -54,7 +54,11 @@ vi.mock('@/lib/accounting/queries/projection', async (actual) => ({
   ...(await actual<typeof import('@/lib/accounting/queries/projection')>()),
   getSalesProjection: mocks.getSalesProjection,
 }))
-vi.mock('@/lib/accounting/queries/payroll', () => ({ getPayrollReport: mocks.getPayrollReport }))
+vi.mock('@/lib/accounting/queries/payroll', () => ({
+  getPayrollReport: mocks.getPayrollReport,
+  // Cuándo vencen los sueldos: lo de siempre (el último día del mes).
+  getPayrollSchedule: async () => ({ payDay: null, nextMonth: false }),
+}))
 vi.mock('@/lib/accounting/queries/recurring', () => ({
   listRecurringPayments: mocks.listRecurringPayments,
 }))

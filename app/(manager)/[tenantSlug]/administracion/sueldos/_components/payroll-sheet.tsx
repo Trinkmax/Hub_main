@@ -52,6 +52,7 @@ import {
   type BranchAccrual,
   branchAccruals,
   canAccrueByBranch,
+  END_OF_MONTH_SCHEDULE,
   employeeAccrued,
   employeeBalanceCents,
   employeeParts,
@@ -66,21 +67,25 @@ import {
   type PayrollKind,
   type PayrollPendingCash,
   type PayrollReport,
+  type PayrollSchedule,
+  payrollDueDate,
   payrollExtras,
   payrollHref,
   payrollTotals,
   pendingCashMonth,
   pendingCashSums,
   periodWords,
+  scheduleWords,
 } from '@/lib/accounting/payroll'
 import {
   isPayrollPurpose,
   POS_CASH_PURPOSE_LABELS,
   type PosCashPending,
 } from '@/lib/accounting/pos-cash'
-import { formatDayMonth } from '@/lib/dates'
+import { formatDayMonth, formatWeekdayDayMonth } from '@/lib/dates'
 import { formatCentsShort } from '@/lib/money'
 import { cn } from '@/lib/utils'
+import { PayrollScheduleButton } from './payroll-schedule'
 import { SalaryPartsDialog, salaryPartsWords } from './salary-parts'
 
 /** Traen el motor contable: bajan recién cuando se abre uno. */
@@ -185,6 +190,9 @@ export function PayrollSheet({
   const writable = canWrite && !readOnly
   const { month, employees } = report
   const mes = monthWord(month)
+  // Cuándo vencen los de este mes (la base de antes no lo dice: el último del mes, lo de siempre).
+  const schedule = report.schedule ?? END_OF_MONTH_SCHEDULE
+  const due = payrollDueDate(month, schedule)
   const totals = payrollTotals(employees)
   const extras = payrollExtras(employees)
   const current = accrualBranches?.current ?? null
@@ -317,6 +325,7 @@ export function PayrollSheet({
                 key={`${employee.id}-${month}`}
                 employee={employee}
                 month={month}
+                schedule={schedule}
                 writable={writable}
                 // Devengada su sucursal (o todo el bar), su sueldo del mes queda fijo: se anula el asiento.
                 locked={employeeAccrued(report, employee)}
@@ -401,6 +410,22 @@ export function PayrollSheet({
                 ) : null}
               </div>
             )}
+            {writable && employees.length > 0 ? (
+              // Cuándo vencen los de este mes; tocarlo cambia la regla de todos (Gastos fijos dice lo mismo).
+              <p className="text-sm text-muted-foreground text-pretty">
+                Vencen el{' '}
+                <PayrollScheduleButton
+                  schedule={schedule}
+                  workMonth={month}
+                  label={`Cambiar cuándo vencen los sueldos (ahora, ${scheduleWords(schedule)})`}
+                  className="font-medium text-foreground tabular-nums"
+                  peopleNote="Si alguien cobra otro día, se le pone en su fila: Editar › Cobra el día."
+                >
+                  {formatWeekdayDayMonth(due)}
+                </PayrollScheduleButton>
+                <span className="max-sm:hidden"> ({scheduleWords(schedule)})</span>
+              </p>
+            ) : null}
             {writable && !adding && employees.length > 0 ? (
               <Button
                 type="button"
@@ -412,7 +437,9 @@ export function PayrollSheet({
                 Agregar empleado
               </Button>
             ) : null}
-            {writable && adding ? <EmployeeForm onClose={() => setAdding(false)} keepOpen /> : null}
+            {writable && adding ? (
+              <EmployeeForm schedule={schedule} onClose={() => setAdding(false)} keepOpen />
+            ) : null}
           </PlanillaFoot>
         ) : null}
       </Planilla>
@@ -589,6 +616,7 @@ function BranchAccrualList({
 function EmployeeRow({
   employee,
   month,
+  schedule,
   writable,
   locked,
   cols,
@@ -600,6 +628,8 @@ function EmployeeRow({
 }: {
   employee: PayrollEmployee
   month: string
+  /** Cuándo vencen los sueldos: el de todos, para decir cuándo cobra cada uno. */
+  schedule: PayrollSchedule
   writable: boolean
   locked: boolean
   cols: number
@@ -614,6 +644,12 @@ function EmployeeRow({
   const panelId = useId()
   const balance = employeeBalanceCents(employee)
   const frequency = PAY_FREQUENCY_LABELS[employee.payFrequency]
+  // Cuándo cobra lo de este mes: con una regla puesta, o si tiene su propio día (sin nada, como siempre).
+  const own = employee.payDay ?? null
+  const cobra =
+    schedule.payDay !== null || own !== null
+      ? formatDayMonth(payrollDueDate(month, schedule, own))
+      : null
   const pending = pendingCashSums(employee.pendingCash)
   // La apertura en blanco y en negro es de quien carga: a la contadora no se le dibuja.
   const partsWords = writable ? salaryPartsWords(employee) : null
@@ -633,6 +669,11 @@ function EmployeeRow({
           </button>
           <small className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             {employee.active ? frequency : `${frequency} · De baja`}
+            {cobra ? (
+              <span className={cn(own !== null && 'font-medium text-foreground')}>
+                · cobra el {cobra}
+              </span>
+            ) : null}
             {/* Mirando «Todas»: dónde trabaja. */}
             <BranchTag branchId={employee.branchId} />
           </small>
@@ -761,6 +802,7 @@ function EmployeeRow({
               {writable ? (
                 <EmployeeManage
                   employee={employee}
+                  schedule={schedule}
                   onSplit={locked ? null : onSplit}
                   onOvertime={() => onMove('overtime')}
                 />
@@ -911,10 +953,12 @@ function EmployeeMovements({
  */
 function EmployeeManage({
   employee,
+  schedule,
   onSplit,
   onOvertime,
 }: {
   employee: PayrollEmployee
+  schedule: PayrollSchedule
   /** `null`: el mes está devengado y el sueldo quedó fijo. */
   onSplit: (() => void) | null
   onOvertime: () => void
@@ -947,7 +991,11 @@ function EmployeeManage({
       }
     })
 
-  if (editing) return <EmployeeForm employee={employee} onClose={() => setEditing(false)} />
+  if (editing) {
+    return (
+      <EmployeeForm employee={employee} schedule={schedule} onClose={() => setEditing(false)} />
+    )
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-4">
       <button type="button" className={QUIET_BUTTON} onClick={() => setEditing(true)}>
@@ -1008,15 +1056,19 @@ function EmployeeManage({
 }
 
 /**
- * Nombre y Mensual/Quincenal, en el lugar. Al agregar queda abierto y con el cursor en el nombre: se
- * carga al equipo de corrido y después se bajan los sueldos con Enter.
+ * Nombre, Mensual/Quincenal y el día en que cobra, en el lugar. Al agregar queda abierto y con el cursor en el
+ * nombre: se carga al equipo de corrido y después se bajan los sueldos con Enter. El día vacío es el de todos
+ * (pedido de los socios del 30/11/2026: «a cada uno cuándo cobra, porque cobran distintos días»).
  */
 function EmployeeForm({
   employee,
+  schedule,
   onClose,
   keepOpen = false,
 }: {
   employee?: PayrollEmployee
+  /** Cuándo vencen los de todos: lo que se ve con el día vacío. */
+  schedule: PayrollSchedule
   onClose: () => void
   keepOpen?: boolean
 }) {
@@ -1026,6 +1078,7 @@ function EmployeeForm({
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(employee?.name ?? '')
   const [frequency, setFrequency] = useState<PayFrequency>(employee?.payFrequency ?? 'monthly')
+  const [payDay, setPayDay] = useState<number | null>(employee?.payDay ?? null)
   // Dónde trabaja: en un alta, la sucursal que se mira (en «Todas», se elige); en una edición, la suya, y
   // cambiarla lo pasa a la otra (sus pagos ya hechos quedan donde están).
   const branchScope = useBranchScope()
@@ -1063,6 +1116,8 @@ function EmployeeForm({
           active: employee?.active ?? true,
           notes: employee?.notes ?? null,
           branchId: sendBranch,
+          // Siempre: vacío vuelve al día de todos.
+          payDay,
         })
         if (!result.ok) {
           if (result.fieldErrors?.branchId) {
@@ -1080,6 +1135,7 @@ function EmployeeForm({
         router.refresh()
         if (keepOpen) {
           setName('')
+          setPayDay(null)
           nameRef.current?.focus()
         } else {
           onClose()
@@ -1133,6 +1189,35 @@ function EmployeeForm({
           { value: 'biweekly', label: PAY_FREQUENCY_LABELS.biweekly },
         ]}
       />
+      <div className="flex items-center gap-2">
+        <label
+          htmlFor={`${uid}-dia`}
+          className="text-xs font-medium whitespace-nowrap text-muted-foreground"
+        >
+          Cobra el día
+        </label>
+        <Input
+          id={`${uid}-dia`}
+          value={payDay === null ? '' : String(payDay)}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder={schedule.payDay === null ? 'último' : String(schedule.payDay)}
+          title={`Vacío: el de todos (${scheduleWords(schedule)}).`}
+          aria-describedby={`${uid}-dia-hint`}
+          onChange={(event) => {
+            const digits = event.target.value.replace(/\D/g, '').slice(0, 2)
+            setPayDay(digits === '' ? null : Math.min(31, Math.max(1, Number(digits))))
+          }}
+          className="h-11 w-14 text-center text-base tabular-nums md:pointer-fine:h-8 md:pointer-fine:text-sm"
+        />
+        <span id={`${uid}-dia-hint`} className="text-xs text-muted-foreground">
+          {payDay === null
+            ? `vacío: el de todos (${scheduleWords(schedule)})`
+            : schedule.nextMonth
+              ? 'del mes siguiente'
+              : 'del mismo mes'}
+        </span>
+      </div>
       {askBranch ? (
         <BranchField
           label="Trabaja en"

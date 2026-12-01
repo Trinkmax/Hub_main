@@ -48,7 +48,10 @@ vi.mock('@/lib/accounting/queries/parties', async (original) => ({
   listParties: vi.fn(),
   getPartyPosition: vi.fn(),
 }))
-vi.mock('@/lib/accounting/queries/payroll', () => ({ getPayrollReport: vi.fn() }))
+vi.mock('@/lib/accounting/queries/payroll', () => ({
+  getPayrollReport: vi.fn(),
+  getPayrollSchedule: async () => ({ payDay: null, nextMonth: false }),
+}))
 vi.mock('@/lib/accounting/queries/recurring', () => ({ listRecurringPayments: vi.fn() }))
 vi.mock('@/lib/accounting/queries/settings', async (original) => ({
   ...(await original<typeof import('@/lib/accounting/queries/settings')>()),
