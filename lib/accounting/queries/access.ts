@@ -52,6 +52,11 @@ export type AccessOverview = {
   ownersWithoutAccess: MemberName[]
   /** Personas con el rol Contabilidad (solo si lo pide un dueño). */
   accountants: MemberName[]
+  /**
+   * Personas con el rol Encargado (`cashier`), que entran a Compras y pagos por su rol desde el 01/12/2026 (solo si
+   * lo pide un dueño). No tienen fila en `acc_access`: el rol es la llave.
+   */
+  encargados: MemberName[]
   adminCount: number
 }
 
@@ -143,6 +148,7 @@ export async function getAccessOverview(
 
   const ownersWithoutAccess: MemberName[] = []
   const accountants: MemberName[] = []
+  const encargados: MemberName[] = []
   if (members) {
     if (members.error) throw queryError('get_tenant_members', members.error)
     const withAccess = new Set(active.map((r) => r.userId))
@@ -154,10 +160,13 @@ export async function getAccessOverview(
         ownersWithoutAccess.push({ userId, name: memberName(raw) })
       } else if (raw.role === 'accountant') {
         accountants.push({ userId, name: memberName(raw) })
+      } else if (raw.role === 'cashier') {
+        encargados.push({ userId, name: memberName(raw) })
       }
     }
     ownersWithoutAccess.sort((a, b) => a.name.localeCompare(b.name, 'es'))
     accountants.sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    encargados.sort((a, b) => a.name.localeCompare(b.name, 'es'))
   }
 
   return {
@@ -165,6 +174,7 @@ export async function getAccessOverview(
     revoked,
     ownersWithoutAccess,
     accountants,
+    encargados,
     adminCount: active.filter((r) => r.isAdmin).length,
   }
 }

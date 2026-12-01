@@ -16,9 +16,9 @@ import type { ApproverRole, PosSettings, SettingChange } from './types'
 /** Como se llama cada rol en Equipo. */
 export const APPROVER_LABEL: Readonly<Record<ApproverRole, string>> = {
   owner: 'Dueño',
-  cashier: 'Cajero',
+  cashier: 'Encargado',
   waiter: 'Mozo',
-  host: 'Anfitrión',
+  host: 'Reservista',
 }
 
 const pesos = (bill: number) => formatCentsShort(bill * 100)

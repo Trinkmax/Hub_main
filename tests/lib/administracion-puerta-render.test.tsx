@@ -261,6 +261,7 @@ const OVERVIEW: AccessOverview = {
     { userId: 'u4', name: 'Ana' },
   ],
   accountants: [],
+  encargados: [],
   adminCount: 1,
 }
 

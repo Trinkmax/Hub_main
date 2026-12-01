@@ -14,6 +14,7 @@ import { getBranchScope } from '@/lib/branches/scope'
 import { branchShortLabel, toClientScope } from '@/lib/branches/types'
 import {
   canAccessManagerPath,
+  canStaffAccessManagerPath,
   getMembershipsForUser,
   homePathForRole,
   MANAGER_SCOPED_PREFIXES,
@@ -109,8 +110,14 @@ export default async function DashboardLayout({
   }
 
   // Backstop con el rol REAL de la DB: el proxy rutea por el rol del JWT, que
-  // puede quedar viejo hasta 1 h si el owner cambió el rol de esta persona.
-  if (SALON_ROLES.includes(access.role)) redirect(`/${tenantSlug}/salon`)
+  // puede quedar viejo hasta 1 h si el owner cambió el rol de esta persona. Lo único del panel que abre un rol
+  // del salón es lo de `canStaffAccessManagerPath` (el encargado: Compras y pagos); sin el header del proxy, al salón.
+  const isSalonRole = SALON_ROLES.includes(access.role)
+  if (isSalonRole) {
+    const path = (await headers()).get(PATH_HEADER)
+    const rest = path ? path.split('/').filter(Boolean).slice(1) : null
+    if (!rest || !canStaffAccessManagerPath(access.role, rest)) redirect(`/${tenantSlug}/salon`)
+  }
   // Lo mismo para los roles acotados (editor, anfitrión, contadora): solo sus
   // prefijos. Sin el header del proxy no se decide nada (nunca rebotar a ciegas).
   if (MANAGER_SCOPED_PREFIXES[access.role]) {
@@ -161,15 +168,16 @@ export default async function DashboardLayout({
       email={access.user.email ?? ''}
       accounting={access.accounting}
       viewAs={access.canViewAs ? { slug: tenantSlug, viewAs: access.viewAs } : null}
-      tex={texEnabled()}
+      tex={texEnabled() && !isSalonRole}
     >
       {claimsStale ? <ClaimsRefresher /> : null}
       <RefreshOnReturn />
       {/* Con una versión nueva publicada, el panel se pone al día al cambiar de pantalla (nunca con algo a medio escribir). */}
       <AppVersionWatcher servedId={currentDeploymentId()} workspace="panel" />
       {children}
-      {/* En todo el panel de gestión; el salón (mozos, caja, cocina) es otro espacio. */}
-      {texEnabled() ? (
+      {/* En todo el panel de gestión; el salón (mozos, caja, cocina) es otro espacio: el encargado que entra a
+          Compras y pagos tampoco lo tiene acá. */}
+      {texEnabled() && !isSalonRole ? (
         <Tex
           slug={tenantSlug}
           role={access.role}

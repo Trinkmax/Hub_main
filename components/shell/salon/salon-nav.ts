@@ -8,6 +8,7 @@ import {
   type LucideIcon,
   QrCode,
   ScanLine,
+  Truck,
 } from 'lucide-react'
 import type { FeatureKey, TenantFeatures } from '@/lib/platform/features'
 import { POS_CASH_ROLES } from '@/lib/pos/cash/roles'
@@ -53,6 +54,8 @@ export type SalonTab = {
   match: (pathname: string, slug: string) => boolean
   roles?: ReadonlyArray<TenantRole>
   feature?: FeatureKey
+  /** Solo si entra a Compras y pagos de Administración (`buyRead`, que ya pide el módulo prendido y configurado). */
+  needsBuy?: boolean
 }
 
 export const SALON_TABS: ReadonlyArray<SalonTab> = [
@@ -120,6 +123,18 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     roles: SALON_READ_ROLES,
   },
   {
+    // Compras y pagos de Administración (01/12/2026): el encargado ve la cuenta corriente de cada proveedor y los
+    // comprobantes, y carga compras y pagos. Abre el panel de gestión, donde solo tiene esa sección y «Salón».
+    key: 'compras',
+    label: 'Proveedores',
+    title: 'Compras y pagos',
+    icon: Truck,
+    href: (s) => `/${s}/administracion/compras`,
+    match: (p, s) => p.startsWith(`/${s}/administracion`),
+    roles: ['cashier'],
+    needsBuy: true,
+  },
+  {
     key: 'puerta',
     label: 'Puerta',
     title: 'Puerta',
@@ -150,6 +165,8 @@ const POS_ORDER: ReadonlyArray<string> = [
   'mapa',
   'caja',
   'reservas',
+  // Los pagos a proveedores del encargado: cuarta, antes que lo del club (los puntos ya se suman al cobrar).
+  'compras',
   'tele',
   'escanear',
   'qr-club',
@@ -161,11 +178,14 @@ export function visibleSalonTabs(opts: {
   role: TenantRole
   features: TenantFeatures
   isPlatformAdmin: boolean
+  /** Entra a Compras y pagos de Administración (`accounting.buyRead`). Falta = no. */
+  canBuy?: boolean
 }): SalonTab[] {
   const tabs = SALON_TABS.filter((tab) => {
     const roleOk = !tab.roles || tab.roles.includes(opts.role)
     const featureOk = !tab.feature || opts.isPlatformAdmin || opts.features[tab.feature]
-    return roleOk && featureOk
+    const buyOk = !tab.needsBuy || opts.canBuy === true
+    return roleOk && featureOk && buyOk
   })
   if (!tabs.some((tab) => tab.feature === 'pos')) return tabs
   const rank = (key: string) => {

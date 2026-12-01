@@ -112,6 +112,8 @@ const accountingEntries: CommandEntry[] = [
       'nota de crédito',
       ...ACC_KEYWORDS,
     ],
+    // También el encargado, que carga compras y pagos por su rol (01/12/2026).
+    roles: ['owner', 'cashier'],
     accounting: 'buy_write',
   },
   {
@@ -122,6 +124,8 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/compras/nueva?modo=pago`,
     keywords: ['gasto', 'compra', 'ticket', 'pague', 'pagué', 'compre', 'compré', ...ACC_KEYWORDS],
+    // También el encargado, que carga compras y pagos por su rol (01/12/2026).
+    roles: ['owner', 'cashier'],
     accounting: 'buy_write',
   },
   {
@@ -153,6 +157,8 @@ const accountingEntries: CommandEntry[] = [
       'alquiler',
       ...ACC_KEYWORDS,
     ],
+    // También el encargado, que carga compras y pagos por su rol (01/12/2026).
+    roles: ['owner', 'cashier'],
     accounting: 'buy_write',
   },
   {
@@ -281,7 +287,7 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/compras`,
     keywords: ['compras', 'pagos', 'deudas', 'cuenta corriente', 'saldo', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
+    roles: ['owner', 'accountant', 'cashier'],
     accounting: 'buy_read',
   },
   {
@@ -303,7 +309,7 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/compras?tab=comprobantes`,
     keywords: ['facturas', 'con factura', 'sin factura', 'remitos', 'fotos', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
+    roles: ['owner', 'accountant', 'cashier'],
     accounting: 'buy_read',
   },
   // Pestaña propia de Administración desde el 12/10/2026 (antes, adentro de Compras).

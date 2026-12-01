@@ -125,9 +125,18 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
   })
 
   it('los roles de salón no ven el workspace manager (el proxy los manda a /salon)', () => {
-    for (const role of ['cashier', 'waiter', 'kitchen'] as const) {
+    for (const role of ['waiter', 'kitchen'] as const) {
       expect(resolveNavGroups(role, SLUG, HUB, true, OWNER_WITH_ACCESS)).toEqual([])
     }
+  })
+
+  it('el encargado, que entra a Compras y pagos, tiene a mano la vuelta al salón (01/12/2026)', () => {
+    const groups = resolveNavGroups('cashier', SLUG, HUB, true, OWNER_WITH_ACCESS)
+    expect(groups.flatMap((g) => g.items.map((item) => [item.key, item.href]))).toEqual(
+      expect.arrayContaining([['salon', '/hub/salon']]),
+    )
+    // Ni el Resumen ni nada que sea del dueño.
+    expect(groups.flatMap((g) => g.items.map((item) => item.key))).not.toContain('resumen')
   })
 })
 

@@ -46,7 +46,8 @@ export const SETUP_STEPS: readonly SetupStep[] = [
   {
     key: 'teamReady',
     title: 'Sumá a tu equipo',
-    description: 'Cada persona entra con su usuario y ve solo lo suyo: socios, anfitriona, mozos.',
+    description:
+      'Cada persona entra con su usuario y ve solo lo suyo: socios, encargados, reservistas y mozos.',
     cta: 'Sumar gente',
     href: (slug) => `/${slug}/configuracion/equipo`,
   },

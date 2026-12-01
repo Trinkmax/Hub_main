@@ -4,7 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import {
   AccountingDisabledError,
   AccountingForbiddenError,
-  accountingAllows,
+  accountingCan,
   isPurchasesOnly,
   requireAccountingAccess,
 } from '@/lib/accounting/access'
@@ -58,9 +58,8 @@ export async function requireComprasAccess(
     const branch = accBranchView(await getBranchScope(tenantSlug))
     return {
       access,
-      canWrite:
-        access.role === 'owner' &&
-        accountingAllows(access.accounting, purchases ? 'buy_write' : 'write'),
+      // Con `level: 'purchases'` también carga el encargado (su rol entra a compras y pagos).
+      canWrite: accountingCan(access, purchases ? 'buy_write' : 'write'),
       branch,
       purchasesOnly: purchases && isPurchasesOnly(access.accounting),
     }

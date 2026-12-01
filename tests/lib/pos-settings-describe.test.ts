@@ -87,7 +87,7 @@ describe('describeChanges', () => {
       ]),
     ).toBe('Mozo: ahora da el OK')
     expect(say([{ key: 'approverRoles', value: ['owner'], expected: ['owner', 'cashier'] }])).toBe(
-      'Cajero: ya no da el OK',
+      'Encargado: ya no da el OK',
     )
     expect(say([{ key: 'discountNeedsApproval', value: false, expected: true }])).toBe(
       'Los descuentos ya no piden el OK',

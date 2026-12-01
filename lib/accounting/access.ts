@@ -14,6 +14,8 @@ import { cache } from 'react'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import { createClient } from '@/lib/supabase/server'
 import {
+  ACCOUNTING_BUY_READ_ROLES,
+  ACCOUNTING_BUY_WRITE_ROLES,
   ACCOUNTING_READ_ROLES,
   ACCOUNTING_WRITE_ROLES,
   type AccountingAccess,
@@ -75,9 +77,28 @@ export function isPurchasesOnly(acc: AccountingAccess): boolean {
 }
 
 /**
+ * El prerrequisito de ROL de cada necesidad: ver todo es de dueños y la contadora; cargar, de dueños; Compras y
+ * pagos suma al encargado (`cashier`, 01/12/2026), que entra ahí por su rol. Puro.
+ */
+export function accountingRolesFor(need: AccountingNeed): ReadonlyArray<TenantRole> {
+  if (need === 'read') return ACCOUNTING_READ_ROLES
+  if (need === 'buy_read') return ACCOUNTING_BUY_READ_ROLES
+  if (need === 'buy_write') return ACCOUNTING_BUY_WRITE_ROLES
+  return ACCOUNTING_WRITE_ROLES
+}
+
+/** ¿Este rol y este acceso alcanzan para lo que se pide? Rol + acceso por persona (o por rol). Puro. */
+export function accountingCan(
+  access: { role: TenantRole; accounting: AccountingAccess },
+  need: AccountingNeed,
+): boolean {
+  return accountingRolesFor(need).includes(access.role) && accountingAllows(access.accounting, need)
+}
+
+/**
  * Para páginas y route handlers: devuelve el acceso o tira.
  * - Sin sesión / no miembro: los errores de `requireTenantAccess`.
- * - Rol que no es dueño (ni contadora, para leer): `RoleRequiredError`.
+ * - Rol que no es dueño (ni contadora, para leer; ni encargado, en Compras y pagos): `RoleRequiredError`.
  * - Flag apagado: `AccountingDisabledError`.
  * - Sin el acceso pedido: `AccountingForbiddenError`.
  */
@@ -86,10 +107,7 @@ export async function requireAccountingAccess(
   need: AccountingNeed,
 ): Promise<TenantAccess> {
   const access = await requireTenantAccess(slug)
-  requireRole(
-    access.role,
-    need === 'read' || need === 'buy_read' ? ACCOUNTING_READ_ROLES : ACCOUNTING_WRITE_ROLES,
-  )
+  requireRole(access.role, accountingRolesFor(need))
   if (!access.accounting.enabled) throw new AccountingDisabledError()
   if (!accountingAllows(access.accounting, need)) throw new AccountingForbiddenError()
   return access
@@ -180,7 +198,7 @@ export async function authorizeAccounting(
 
 export type AccountingState = {
   role: TenantRole
-  /** Dueño o contadora: los únicos roles que pueden llegar a ver Administración. */
+  /** Dueño, contadora o encargado: los únicos roles que pueden llegar a ver Administración (el encargado, solo Compras y pagos). */
   eligible: boolean
   isOwner: boolean
   isAccountant: boolean
@@ -242,11 +260,11 @@ export const getAccountingState = cache(async (slug: string): Promise<Accounting
   const acc = access.accounting
   const isOwner = access.role === 'owner'
   const isAccountant = access.role === 'accountant'
-  const eligible = ACCOUNTING_READ_ROLES.includes(access.role)
-  const read = eligible && accountingAllows(acc, 'read')
-  const write = isOwner && accountingAllows(acc, 'write')
-  const buyRead = eligible && accountingAllows(acc, 'buy_read')
-  const buyWrite = isOwner && accountingAllows(acc, 'buy_write')
+  const eligible = ACCOUNTING_BUY_READ_ROLES.includes(access.role)
+  const read = accountingCan(access, 'read')
+  const write = accountingCan(access, 'write')
+  const buyRead = accountingCan(access, 'buy_read')
+  const buyWrite = accountingCan(access, 'buy_write')
   const needsNames = isOwner && acc.enabled && !buyRead && !acc.canSetUp
   return {
     role: access.role,
@@ -260,7 +278,7 @@ export const getAccountingState = cache(async (slug: string): Promise<Accounting
     write,
     buyRead,
     buyWrite,
-    purchasesOnly: isOwner && isPurchasesOnly(acc),
+    purchasesOnly: eligible && isPurchasesOnly(acc),
     admin: isOwner && acc.admin,
     adminNames: needsNames ? await loadAdminNames(access.tenant.id) : [],
   }

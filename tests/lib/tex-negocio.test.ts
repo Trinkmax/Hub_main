@@ -2100,7 +2100,7 @@ describe('ver_configuracion', () => {
       equipo: {
         cuantos: 2,
         filas: [
-          { nombre: 'Luz Soria', rol: 'Anfitrión' },
+          { nombre: 'Luz Soria', rol: 'Reservista' },
           { nombre: 'Sin nombre cargado', rol: 'Contenido' },
         ],
       },
@@ -2209,8 +2209,9 @@ describe('preparar_capacidad', () => {
 describe('el manual', () => {
   it('es lo que dice el área y entra en lo que se pidió', () => {
     expect(negocioArea.manual).toBe(negocioManual)
-    // 6250 hasta el 06/11/2026: Ventas online y Compras sumaron su lugar en el menú lateral.
-    expect(negocioManual.length).toBeLessThanOrEqual(6500)
+    // 6250 hasta el 06/11/2026: Ventas online y Compras sumaron su lugar en el menú lateral. 6600 desde el
+    // 01/12/2026: el encargado entra a Compras y pagos (una línea en los roles).
+    expect(negocioManual.length).toBeLessThanOrEqual(6600)
   })
 
   it('orienta por todo el menú lateral', () => {

@@ -39,6 +39,7 @@ export function AppShellSalon({
   viewAs = null,
   printStation = null,
   waiterNotices = null,
+  canBuy = false,
   branchScope,
   children,
 }: {
@@ -59,6 +60,8 @@ export function AppShellSalon({
    * muestra el aviso, se mire la pantalla del salón que se mire). No dibuja nada.
    */
   waiterNotices?: { userId: string; branchIds: string[]; askOnEntry: boolean } | null
+  /** Entra a Compras y pagos de Administración (el encargado, por su rol): la barra suma «Proveedores». */
+  canBuy?: boolean
   /** La sucursal en la que trabaja este dispositivo (`getBranchScope(slug, 'device')`). */
   branchScope: BranchScopeClient
   children: React.ReactNode
@@ -90,6 +93,7 @@ export function AppShellSalon({
             role={role}
             features={features}
             isPlatformAdmin={isPlatformAdmin}
+            canBuy={canBuy}
           />
 
           {printStation?.branchIds.map((branchId) => (

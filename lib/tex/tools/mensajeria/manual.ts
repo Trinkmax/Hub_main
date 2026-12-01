@@ -48,7 +48,7 @@ Lo que le llega a un cliente no se puede deshacer: nunca sin tique. Lo que escri
 - Un tablero como el de Monday. Las tareas van en **grupos** que arma el dueño (Eventos, Promociones…). Lo terminado pasa a **Terminadas** y conserva su grupo: si se reabre, vuelve ahí.
 - Estados: Por hacer, En curso, Interrumpido, Terminado, Backlog (para después) y Esperando feedback (entregada, falta el visto bueno).
 - Cada tarea tiene **responsables** (de quién es), **involucrados** (a quién se le delegó una parte), un **vencimiento** y **notas**. Las **actualizaciones** son su hilo: ahí se deja lo entregado, con archivos o links.
-- La trabajan los dueños, Contenido y la anfitriona. Borra una tarea el dueño o quien la creó.
+- La trabajan los dueños, Contenido y la reservista. Borra una tarea el dueño o quien la creó.
 - **Rutina de la semana** (antes Orgánico): lo que se repite cada semana (historias, reels). Cada rutina tiene un cupo de veces por semana, y los tildes se reinician solos cada lunes.
 
 ## Lo que se hace en la pantalla

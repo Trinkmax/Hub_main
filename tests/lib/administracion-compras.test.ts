@@ -388,11 +388,11 @@ describe('nombres y accesos (12/10/2026)', () => {
     )
     expect(compras?.label).toBe('Compras y pagos')
     expect(fijos?.path).toBe('administracion/gastos-fijos')
-    // El mismo rol y el mismo flag; el acceso por persona, no: Gastos fijos es del nivel completo.
-    expect({ roles: fijos?.roles, feature: fijos?.feature }).toEqual({
-      roles: compras?.roles,
-      feature: compras?.feature,
-    })
+    // El mismo flag; el acceso por persona, no: Gastos fijos es del nivel completo. Compras y pagos suma al
+    // encargado, que entra por su rol (01/12/2026); Gastos fijos sigue siendo de dueños y la contadora.
+    expect(fijos?.feature).toBe(compras?.feature)
+    expect(fijos?.roles).toEqual(['owner', 'accountant'])
+    expect(compras?.roles).toEqual(['owner', 'accountant', 'cashier'])
     expect(fijos?.accounting).toBe('read')
     expect(compras?.accounting).toBe('buy')
   })

@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronRight, Eye, Search, UserPlus } from 'lucide-react'
+import { ChevronRight, Eye, Search, Truck, UserPlus } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useId, useOptimistic, useState } from 'react'
@@ -655,6 +655,47 @@ export function AccessPanel({
             La contadora entra con su propio usuario, en modo lectura.
           </p>
         )}
+      </Panel>
+
+      {/* Los encargados (01/12/2026): entran a Compras y pagos por su rol, sin acceso que dar. */}
+      <Panel title="Los encargados">
+        {showMembers && view.encargados.length > 0 ? (
+          <ul className="divide-y divide-border/60">
+            {view.encargados.map((e) => (
+              <li
+                key={e.userId}
+                className="flex min-w-0 items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+              >
+                <PersonChip name={e.name} />
+                <StatusPill tone="muted" icon={Truck}>
+                  Compras y pagos
+                </StatusPill>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p
+          className={cn(
+            'text-xs text-muted-foreground text-pretty',
+            showMembers && view.encargados.length > 0 && 'mt-3',
+          )}
+        >
+          Quien tiene el rol Encargado entra a Compras y pagos por su rol: ve los proveedores con su
+          cuenta corriente y los comprobantes, y carga compras y pagos. Nada más de Administración.
+          {isAdmin ? (
+            <>
+              {' '}
+              Se suma desde{' '}
+              <Link
+                href={`/${tenantSlug}/configuracion/equipo`}
+                className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Configuración › Equipo
+              </Link>
+              .
+            </>
+          ) : null}
+        </p>
       </Panel>
 
       {view.revoked.length > 0 ? (

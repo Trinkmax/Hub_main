@@ -60,6 +60,7 @@ const overview = (over: Partial<AccessOverview> = {}): AccessOverview => {
     ],
     accountants: [],
     ...over,
+    encargados: over.encargados ?? [],
     active,
     adminCount: over.adminCount ?? active.filter((row) => row.isAdmin).length,
   }

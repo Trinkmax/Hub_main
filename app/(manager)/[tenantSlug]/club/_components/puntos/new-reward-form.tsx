@@ -101,7 +101,7 @@ export function NewRewardForm({
           maxLength={300}
           rows={2}
           className="resize-none"
-          placeholder="Detalles que ve el cajero al canjear…"
+          placeholder="Detalles que ve quien entrega el canje…"
         />
       </div>
       {/* Foto que ve el cliente en el catálogo de canje de la carta. */}
