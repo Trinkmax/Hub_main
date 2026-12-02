@@ -749,7 +749,7 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate-new',
     href: (s) => `/${s}/reservas/nuevo`,
     keywords: ['reserva', 'mesa', 'agendar', 'crear'],
-    roles: ['owner', 'host', 'cashier'],
+    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'new-broadcast',
@@ -768,7 +768,7 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate-new',
     href: (s) => `/${s}/eventos/programados/nuevo`,
     keywords: ['fecha', 'agenda', 'show', 'fiesta', 'calendario'],
-    roles: ['owner', 'host', 'cashier'],
+    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'new-flow',
@@ -990,7 +990,7 @@ export const commandEntries: CommandEntry[] = [
       'reservar',
       'mesa',
     ],
-    roles: ['owner', 'host', 'cashier'],
+    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'reservations',
@@ -1000,7 +1000,7 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/reservas`,
     keywords: ['reserva', 'mesa', 'reservar', 'lista', 'pasar lista'],
-    roles: ['owner', 'host', 'cashier'],
+    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'menu',

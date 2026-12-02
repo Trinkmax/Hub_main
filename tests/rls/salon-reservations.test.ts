@@ -143,7 +143,7 @@ describeIfRls('RLS — salon_reservations + commission_ledger', () => {
     expect(error).not.toBeNull()
   })
 
-  it('waiter A NO puede INSERT directo (RLS sr_staff_write excluye waiter)', async () => {
+  it('waiter A SÍ puede INSERT directo (desde el 01/12/2026 carga reservas como el encargado: sr_staff_write)', async () => {
     const { error } = await waiterA.client.from('salon_reservations').insert({
       tenant_id: tenantA.id,
       guest_name: 'Waiter Tried',
@@ -155,7 +155,7 @@ describeIfRls('RLS — salon_reservations + commission_ledger', () => {
       origin: 'whatsapp',
       primary_manager_id: managerLuzA.id,
     })
-    expect(error).not.toBeNull()
+    expect(error).toBeNull()
   })
 
   it('waiter A SÍ puede ejecutar transition_reservation_status (RPC SECURITY DEFINER)', async () => {
@@ -229,7 +229,7 @@ describeIfRls('RLS — salon_reservations + commission_ledger', () => {
     expect(data ?? []).toEqual([])
   })
 
-  it('scheduled_events: cashier puede crear; waiter no', async () => {
+  it('scheduled_events: cashier puede crear, y el mozo también (01/12/2026)', async () => {
     const { data: ev, error } = await cashierA.client
       .from('scheduled_events')
       .insert({
@@ -253,7 +253,7 @@ describeIfRls('RLS — salon_reservations + commission_ledger', () => {
       capacity: 20,
       meal_type: 'dinner',
     })
-    expect(waiterErr).not.toBeNull()
+    expect(waiterErr).toBeNull()
   })
 
   it('mark_commission_paid: solo owner del tenant', async () => {

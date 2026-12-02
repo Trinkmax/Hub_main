@@ -12,9 +12,9 @@ import {
 } from './setup'
 
 /**
- * Tex (migraciones 20261105120000 a 120300 y 20261201233142): la charla es de quien la tuvo; cada uno ve sus
+ * Tex (migraciones 20261105120000 a 120300, 20261201233142 y 20261202000425): la charla es de quien la tuvo; cada uno ve sus
  * acciones, y quien lee Administración además las de un comprobante; un mensaje no se edita ni se borra; una
- * charla no se borra; lo usan los roles del panel y el encargado, no mozos ni cocina; nada entre bares y nada
+ * charla no se borra; lo usan los roles del panel, el encargado y el mozo, no la cocina; nada entre bares y nada
  * para anónimos.
  * Corre contra el Supabase local del job `rls`.
  */
@@ -282,8 +282,11 @@ describeIfRls('Tex en todo el panel', () => {
     expect(await chat(encargado)).toEqual([])
   })
 
-  it('mozos y cocina no tienen Tex', async () => {
-    expect(await chat(waiter)).toEqual(['42501'])
+  it('el mozo también charla con Tex (01/12/2026: carga y ve reservas como el encargado)', async () => {
+    expect(await chat(waiter)).toEqual([])
+  })
+
+  it('la cocina no tiene Tex', async () => {
     expect(await chat(kitchen)).toEqual(['42501'])
   })
 

@@ -87,23 +87,20 @@ describeIfRls('RLS — set_reservation_table_label (la mesa la carga el mozo)', 
     if (ownerB) await deleteUser(ownerB.userId)
   })
 
-  it('waiter de A NO puede hacer UPDATE directo de table_label (policy sr_staff_write)', async () => {
-    const { data } = await waiterA.client
+  it('waiter de A también puede hacer UPDATE directo de table_label (desde el 01/12/2026 carga reservas: sr_staff_write)', async () => {
+    const { data, error } = await waiterA.client
       .from('salon_reservations')
       .update({ table_label: 'Directo' })
       .eq('id', reservationA.id)
       .select('id, table_label')
+    expect(error).toBeNull()
+    expect(data).toEqual([{ id: reservationA.id, table_label: 'Directo' }])
 
-    // La RLS no tira error: simplemente no ve la fila para escribirla.
-    expect(data ?? []).toEqual([])
-
-    const service = getServiceClient()
-    const { data: row } = await service
+    // Se deja como estaba para las que siguen.
+    await getServiceClient()
       .from('salon_reservations')
-      .select('table_label')
+      .update({ table_label: null })
       .eq('id', reservationA.id)
-      .single()
-    expect(row?.table_label).toBeNull()
   })
 
   it('waiter de A SÍ puede asignar la mesa por la RPC', async () => {

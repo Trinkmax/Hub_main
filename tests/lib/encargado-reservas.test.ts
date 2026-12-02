@@ -70,12 +70,12 @@ describe('el menú del panel: Reservas para el encargado', () => {
     }
   })
 
-  it('la cocina sigue sin panel; el mozo, solo el Operativo y la vuelta al salón', () => {
+  it('la cocina sigue sin panel; el mozo, Reservas y la vuelta al salón (sin Administración)', () => {
     expect(resolveNavGroups('kitchen', SLUG, HUB, false, NONE)).toEqual([])
-    const waiter = resolveNavGroups('waiter', SLUG, HUB, false, NONE).flatMap((g) => g.items)
-    expect(waiter.map((item) => [item.key, item.label, item.href])).toEqual([
-      ['operativo', 'Reservas', '/hub/operativo'],
-      ['salon', 'Salón', '/hub/salon'],
+    const waiter = resolveNavGroups('waiter', SLUG, HUB, false, ENCARGADO).flatMap((g) => g.items)
+    expect(waiter.map((item) => [item.key, item.href])).toEqual([
+      ['reservas', '/hub/reservas'],
+      ['salon', '/hub/salon'],
     ])
   })
 })
@@ -117,12 +117,15 @@ describe('⌘K', () => {
     }
   })
 
-  it('el mozo, solo el Operativo: no carga reservas ni ve la lista o el calendario', () => {
+  it('el mozo, lo mismo de reservas que el encargado; nada de la plata ni de Administración', () => {
     const waiter = ids('waiter')
-    expect(waiter).toContain('operativo')
-    for (const id of ['reservations', 'calendar', 'new-reservation', 'new-event']) {
+    for (const id of ['reservations', 'operativo', 'calendar', 'new-reservation', 'new-event']) {
+      expect(waiter, id).toContain(id)
+    }
+    for (const id of ['ticket-sales', 'my-numbers', 'people', 'team', 'stats']) {
       expect(waiter, id).not.toContain(id)
     }
+    expect(waiter.filter((id) => id.startsWith('acc-'))).toEqual([])
   })
 })
 
@@ -163,9 +166,9 @@ describe('el salón: la pestaña «Reservas» del encargado abre el Operativo de
 })
 
 describe('Tex', () => {
-  it('el encargado lo tiene; mozos y cocina, no', () => {
+  it('el encargado y el mozo lo tienen; la cocina, no', () => {
     expect(TEX_ROLES).toContain('cashier')
-    expect(TEX_ROLES).not.toContain('waiter')
+    expect(TEX_ROLES).toContain('waiter')
     expect(TEX_ROLES).not.toContain('kitchen')
   })
 

@@ -457,7 +457,7 @@ describe('OperativoBoard (SSR)', () => {
     expect(future).not.toContain('>Llegó<')
   })
 
-  it('el mozo recepciona pero no carga reservas: sin «Nueva reserva» ni «Edición completa» (01/12/2026)', async () => {
+  it('quien no gestiona reservas no ve «Nueva reserva» ni «Edición completa» (`canManage`)', async () => {
     const { OperativoBoard } = await import(
       '@/app/(manager)/[tenantSlug]/operativo/_components/operativo-board'
     )

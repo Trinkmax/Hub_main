@@ -128,8 +128,8 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     // Tex, como cuando entraba de dueño. Alta Córdoba, que no usa el punto de venta, trabaja las reservas desde ahí;
     // al pasar a Encargado se había quedado con «Reservas de hoy», sin calendario, sin buscador y sin Tex. Abre el
     // panel de gestión; la vuelta es «Salón».
-    // El mozo también (esa misma noche, Nacho: «los mozos también hacen de recepcionista»): para él es solo el
-    // Operativo (recepcionar, sumar puntos), sin cargar ni editar reservas.
+    // El mozo también (esa misma noche: «los mozos también hacen de recepcionista»), con las mismas reservas que el
+    // encargado: recepciona, carga y ve la lista y el Calendario.
     key: 'operativo',
     label: 'Reservas',
     title: 'Operativo',

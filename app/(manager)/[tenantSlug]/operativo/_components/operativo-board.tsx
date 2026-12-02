@@ -115,8 +115,9 @@ type Props = {
   /** Puede vincular la reserva a un socio (STAFF: dueño, caja, anfitrión). */
   canLink: boolean
   /**
-   * Gestiona reservas (STAFF): crearlas y abrir la ficha. El mozo recepciona desde acá (01/12/2026) pero no las
-   * carga: sin esto no se le ofrece «Nueva reserva» ni la ficha (las dos lo devolverían al salón).
+   * Gestiona reservas (STAFF): crearlas y abrir la ficha. Sin esto no se ofrece «Nueva reserva» ni la ficha (las dos
+   * lo devolverían al salón). Desde el 01/12/2026 todos los que abren el Operativo gestionan (también el mozo); queda
+   * por si un rol vuelve a recepcionar sin cargar.
    */
   canManage: boolean
   isOwner: boolean

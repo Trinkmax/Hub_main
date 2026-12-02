@@ -112,6 +112,20 @@ consultamos siempre por el tema de las mesas y reservas»). Lo habían tenido si
   `20261201233142_tex_encargado`.
 - Las páginas y la base ya lo dejaban (`RESERVATION_STAFF_ROLES`): no hubo que tocar nada de reservas en la base.
 
+**Y el mozo, igual (01/12/2026, más tarde).** Primero Nacho: «los mozos también tienen que ver las reservas porque los
+mozos también hacen de recepcionista». Después, un audio de los socios: «no le demos tanta vuelta a lo que es mozo,
+encargados. Vi que en el Cerro no podían cargar una reserva: eso lo tienen que poder hacer. Lo único que no me
+interesa que vean es la administración, los números que ingresan, los sueldos».
+- `RESERVATION_STAFF_ROLES` suma `waiter`: carga, edita, cancela y vincula reservas, ve la lista, el Operativo y el
+  Calendario, y programa eventos, como el encargado. La base lo espeja con la migración `mozo_reservas`
+  (`sr_staff_write`, `sev_staff_write`, `set_staff_insert`, `ensure_scheduled_event_for_template` y las seis de Tex).
+  Hasta ese día el mozo solo operaba la reserva por RPC (llegó, mesa, cubiertos).
+- Del panel abre `reservas`, `operativo` y `eventos` (`STAFF_MANAGER_PREFIXES.waiter`); su «Reservas» del salón
+  abre el Operativo; tiene Tex. Ventas online, Mis números, Administración, Estadísticas y Clientes, no.
+- **Exportar** la planilla (teléfono y mail de cada reserva) queda para dueño, encargado y reservista
+  (`RESERVATION_EXPORT_ROLES`): decisión de esa noche, cambiable.
+- La cocina sigue sin reservas.
+
 **Quién lo maneja.** Como ahora el rol abre Administración, con Administración prendida a alguien lo pasa a
 Encargado, lo saca de encargado o del equipo, o le cambia la contraseña **quien administra los accesos** (igual que
 a la contadora). Sin Administración prendida, el encargado es el cajero de siempre y lo maneja cualquier dueño. En

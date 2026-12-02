@@ -136,6 +136,8 @@ export function whoIsTalking(
       return 'quien edita la carta del bar'
     case 'host':
       return 'la reservista (reservas, calendario y el tablero de la noche)'
+    case 'waiter':
+      return 'un mozo (atiende mesas y recepciona: las reservas, el tablero de la noche y el calendario; de Administración, nada)'
     case 'cashier':
       // Desde el 01/12/2026 el encargado tiene a Tex en el panel, para las reservas.
       return 'un encargado (el salón, la caja y las reservas: la lista, el tablero de la noche y el calendario; en Administración solo Compras y pagos, que carga en esa pantalla: vos no ves ni cargás nada de Administración)'

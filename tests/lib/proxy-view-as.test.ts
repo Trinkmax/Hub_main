@@ -103,6 +103,9 @@ describe('proxy con «Ver como»', () => {
       },
     }
     const cookie = encodeURIComponent(`${UID}:host`)
-    expect(redirectedTo(await updateSession(request('/hub/reservas', cookie)))).toBe('/hub/salon')
+    // Ventas online es de la reservista y no del mozo (que desde el 01/12/2026 sí entra a Reservas).
+    expect(redirectedTo(await updateSession(request('/hub/ventas-online', cookie)))).toBe(
+      '/hub/salon',
+    )
   })
 })

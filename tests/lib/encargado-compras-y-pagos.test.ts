@@ -150,14 +150,21 @@ describe('el ruteo: del panel, el encargado abre Administración y Reservas', ()
     }
   })
 
-  it('el mozo, del panel, solo el Operativo (recepciona, 01/12/2026); la cocina, nada', () => {
-    expect(canStaffAccessManagerPath('waiter', ['operativo'])).toBe(true)
+  it('el mozo, del panel, las reservas como el encargado (01/12/2026); la cocina, nada', () => {
     for (const rest of [
-      [],
+      ['operativo'],
       ['reservas'],
       ['reservas', 'nuevo'],
       ['eventos', 'programados'],
+    ]) {
+      expect(canStaffAccessManagerPath('waiter', rest), rest.join('/')).toBe(true)
+    }
+    for (const rest of [
+      [],
+      ['ventas-online'],
       ['clientes'],
+      ['administracion'],
+      ['estadisticas'],
     ]) {
       expect(canStaffAccessManagerPath('waiter', rest), rest.join('/')).toBe(false)
     }
