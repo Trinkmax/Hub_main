@@ -210,7 +210,7 @@ describeIfRls('RLS — grupos privados (scheduled_events.private_group)', () => 
   )
 
   it(
-    'el cajero marca; el mozo y el dueño de otro bar no tocan nada',
+    'el cajero marca, y el mozo también (01/12/2026: carga reservas y eventos como el encargado); el dueño de otro bar no toca nada',
     async () => {
       const cashier = await cashierA.client
         .from('scheduled_events')
@@ -221,13 +221,14 @@ describeIfRls('RLS — grupos privados (scheduled_events.private_group)', () => 
       expect(cashier.error).toBeNull()
       expect(cashier.data).toEqual([{ private_group: true }])
 
+      // Lo deja como lo dejó el cajero: las pruebas que siguen cuentan con la fecha privada.
       const waiter = await waiterA.client
         .from('scheduled_events')
-        .update({ private_group: false })
+        .update({ private_group: true })
         .eq('id', eventEmpty)
-        .select('id')
+        .select('private_group')
       expect(waiter.error).toBeNull()
-      expect(waiter.data ?? []).toEqual([])
+      expect(waiter.data).toEqual([{ private_group: true }])
 
       const otherBar = await ownerB.client
         .from('scheduled_events')
