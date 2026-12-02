@@ -4,6 +4,7 @@ import {
   buildMonthPlan,
   isMonday,
   type MonthPlan,
+  mergePlanRows,
   type PlanParty,
   type WeekPlanRow,
   weeksOfMonth,
@@ -60,7 +61,7 @@ export async function getWeekPlan(
     p_week_start: requireMonday(weekStart),
     ...branchRpcParam(branchId),
   })
-  return rows.map(toWeekPlanRow)
+  return mergePlanRows(rows.map(toWeekPlanRow))
 }
 
 /** Las semanas del mes una al lado de la otra: una lectura por semana, en paralelo. */

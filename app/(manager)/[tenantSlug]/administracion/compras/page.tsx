@@ -95,7 +95,7 @@ export default async function ComprasPage({
         <h1 className="font-serif text-2xl font-semibold tracking-tight">Clasificar proveedores</h1>
         <Suspense fallback={<SorterSkeleton />}>
           <SupplierSorterBlock
-            data={loadLibreta(tenantId, canWrite, branch.id)}
+            data={loadLibreta(tenantId, canWrite, branch.id, today)}
             tenantSlug={tenantSlug}
             sp={sp}
           />
@@ -124,7 +124,7 @@ export default async function ComprasPage({
       {tab === 'proveedores' ? (
         <Suspense fallback={<LibretaSkeleton />}>
           <SuppliersBody
-            data={loadLibreta(tenantId, canWrite, branch.id)}
+            data={loadLibreta(tenantId, canWrite, branch.id, today)}
             tenantSlug={tenantSlug}
             sp={sp}
             today={today}

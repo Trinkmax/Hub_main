@@ -114,17 +114,22 @@ export type PlanLeft =
   /** Sin presupuesto: no hay contra qué medir. */
   | { kind: 'none' }
   | { kind: 'left'; cents: number }
-  /** «Listo»: llegó justo. */
-  | { kind: 'done' }
-  /** «Te pasaste $ X». */
-  | { kind: 'over'; cents: number }
+  /** «Listo»: se pagó lo presupuestado o más. `extraCents` es lo que se pagó de más (0 si fue justo). */
+  | { kind: 'done'; extraCents: number }
 
-/** Lo que dice la columna «Falta» de una fila. */
+/** La planilla muestra pesos enteros: una diferencia de centavos no es ni «falta» ni «de más». */
+const ONE_PESO_CENTS = 100
+
+/**
+ * Lo que dice la columna «Falta» de una fila. La regla es de Tomás (02/12/2026): «si yo pagué más de lo que
+ * presupuesté, que me lo ponga listo también; si pagué menos, que me diga lo que falta». Había presupuestado $ 915.574
+ * para San José, pagó $ 915.575,29 y la fila decía «Te pasaste $ 1».
+ */
 export function planLeft(budgetCents: number, paidCents: number): PlanLeft {
   if (budgetCents <= 0) return { kind: 'none' }
   const left = budgetCents - paidCents
-  if (left > 0) return { kind: 'left', cents: left }
-  return left === 0 ? { kind: 'done' } : { kind: 'over', cents: -left }
+  if (left >= ONE_PESO_CENTS) return { kind: 'left', cents: left }
+  return { kind: 'done', extraCents: -left >= ONE_PESO_CENTS ? -left : 0 }
 }
 
 export type WeekPlanTotals = {
@@ -133,17 +138,20 @@ export type WeekPlanTotals = {
   purchasedCents: number
   budgetCents: number
   paidCents: number
-  /** Lo que falta pagar de la semana: nunca menos que cero. */
+  /**
+   * Lo que falta pagar de la semana: la suma de la columna «Falta». Lo pagado de más a uno, o a alguien sin
+   * presupuesto, no tapa lo que le falta a otro.
+   */
   remainingCents: number
-  /** Cuánto se pasó de lo presupuestado (`0` sin presupuesto o sin pasarse). */
-  overCents: number
-  /** Cuánto del presupuesto ya se pagó, de 0 a 100. */
+  /** Cuánto se pagó por encima de lo presupuestado, en las filas que tenían presupuesto. */
+  extraCents: number
+  /** Cuánto del presupuesto ya se pagó, de 0 a 100. Llega a 100 recién cuando no falta nada. */
   percent: number
 }
 
 /**
- * La suma de la planilla, con los mismos números que el totalizador y la fila de total. Lo que se
- * pagó cuenta aunque no tuviera presupuesto: es plata que salió esa semana.
+ * La suma de la planilla, con los mismos números que el totalizador y la fila de total. «Pagado» cuenta
+ * todo lo que salió esa semana, aunque no tuviera presupuesto.
  */
 export function weekPlanTotals(rows: readonly WeekPlanRow[]): WeekPlanTotals {
   let debtCents = 0
@@ -151,26 +159,53 @@ export function weekPlanTotals(rows: readonly WeekPlanRow[]): WeekPlanTotals {
   let purchasedCents = 0
   let budgetCents = 0
   let paidCents = 0
+  let remainingCents = 0
+  let extraCents = 0
   for (const row of rows) {
     debtCents += row.debtCents
     overdueCents += row.overdueCents
     purchasedCents += row.purchasedCents
     budgetCents += row.budgetCents
     paidCents += row.paidCents
+    const left = planLeft(row.budgetCents, row.paidCents)
+    if (left.kind === 'left') remainingCents += left.cents
+    if (left.kind === 'done') extraCents += left.extraCents
   }
-  const hasBudget = budgetCents > 0
+  const covered = budgetCents > 0 ? ((budgetCents - remainingCents) / budgetCents) * 100 : 0
   return {
     debtCents,
     overdueCents,
     purchasedCents,
     budgetCents,
     paidCents,
-    remainingCents: Math.max(0, budgetCents - paidCents),
-    overCents: hasBudget ? Math.max(0, paidCents - budgetCents) : 0,
-    percent: hasBudget
-      ? Math.min(100, Math.max(0, Math.round((paidCents / budgetCents) * 100)))
-      : 0,
+    remainingCents,
+    extraCents,
+    percent:
+      remainingCents > 0 ? Math.min(99, Math.max(0, Math.round(covered))) : Math.round(covered),
   }
+}
+
+/**
+ * Una fila por proveedor. Mirando «Todas» la base devuelve una por cada sucursal con presupuesto (la deuda, lo
+ * comprado y lo pagado vienen iguales en las dos, ya sumados): el proveedor salía repetido y su deuda se contaba dos
+ * veces en el total. Se junta en una, con el presupuesto de todas.
+ */
+export function mergePlanRows(rows: readonly WeekPlanRow[]): WeekPlanRow[] {
+  const byParty = new Map<string, WeekPlanRow>()
+  for (const row of rows) {
+    const seen = byParty.get(row.partyId)
+    byParty.set(
+      row.partyId,
+      seen ? { ...seen, budgetCents: seen.budgetCents + row.budgetCents } : row,
+    )
+  }
+  if (byParty.size === rows.length) return [...rows]
+  return [...byParty.values()].sort(
+    (a, b) =>
+      b.budgetCents - a.budgetCents ||
+      b.debtCents - a.debtCents ||
+      a.partyName.localeCompare(b.partyName, 'es'),
+  )
 }
 
 /**

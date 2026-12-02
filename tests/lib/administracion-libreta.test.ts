@@ -753,6 +753,11 @@ function listProps(canWrite: boolean) {
   const view = libretaView({
     rows: s.rows,
     classes: s.classes,
+    // Esta semana se le pagó a Barracuda y a Hielo Cristal.
+    paidWeek: new Map([
+      [s.late.partyId, 4_000_000],
+      [s.favor.partyId, 150_000],
+    ]),
     filter: 'todos',
     q: '',
     match: MATCH,
@@ -767,12 +772,10 @@ function listProps(canWrite: boolean) {
 }
 
 describe('la planilla de proveedores dibujada', () => {
-  it('quien carga ve Proveedor · Vencido · Esta semana · Saldo, [Pagar] y el ⋯', () => {
+  it('quien carga ve Vencido · Vence esta semana · Pagado esta semana · Saldo, [Pagar] y el ⋯', () => {
     const out = html(createElement(LibretaList, listProps(true)))
     const read = text(out)
-    for (const head of ['Proveedor', 'Vencido', 'Esta semana', 'Saldo']) {
-      expect(read).toContain(head)
-    }
+    expect(read).toContain('Proveedor Vencido Vence esta semana Pagado esta semana Saldo')
     expect(read).toContain('Barracuda Bebidas')
     expect(read).toContain('Pagar')
     expect(read).toContain('A favor $ 60.500')
@@ -784,6 +787,39 @@ describe('la planilla de proveedores dibujada', () => {
     expect(read).toContain('Total')
     expect(read).toContain('$ 192.358')
     expect(out).toContain('adm-double-rule')
+  })
+
+  it('«Pagado esta semana»: lo de cada uno, el total, y en el celular abajo del nombre', () => {
+    const out = html(
+      createElement(LibretaList, {
+        ...listProps(true),
+        week: { from: '2026-10-12', to: '2026-10-18' },
+      }),
+    )
+    const read = text(out)
+    expect(read).toContain('$ 40.000')
+    expect(read).toContain('$ 1.500')
+    // El total de la columna.
+    expect(read).toContain('$ 41.500')
+    // De qué días es, en el encabezado.
+    expect(out).toContain('title="Del lunes 12/10 al domingo 18/10"')
+    // La columna no entra en el celular: se dice en la fila, solo ahí.
+    expect(out).toMatch(/sm:hidden">Pagado esta semana \$ 40\.000/)
+  })
+
+  it('si no se pudo leer lo pagado, la planilla sale sin esa columna (no dice «$ 0»)', () => {
+    const s = sample()
+    const view = libretaView({
+      rows: s.rows,
+      classes: s.classes,
+      filter: 'todos',
+      q: '',
+      match: MATCH,
+    })
+    expect(view.paidWeekCents).toBeNull()
+    const read = text(html(createElement(LibretaList, { ...listProps(true), view })))
+    expect(read).toContain('Vence esta semana')
+    expect(read).not.toContain('Pagado esta semana')
   })
 
   it('«Elegir categoría» sigue en el ⋯ de la fila, para quien carga', () => {
@@ -1105,6 +1141,10 @@ describe('la pantalla de proveedores entera', () => {
       classes: { ok: true, data: classes },
       plan: null,
       settings: { ok: true, data: null },
+      paidWeek: {
+        ok: true,
+        data: { from: '2026-10-12', to: '2026-10-18', byParty: new Map<string, number>() },
+      },
     }) as unknown as LibretaData
 
   it('el totalizador y la planilla, sin héroe, ni puerta, ni franja', async () => {
@@ -1173,6 +1213,7 @@ describe('la pantalla de proveedores entera', () => {
           classes: { ok: true, data: new Map() },
           plan: null,
           settings: { ok: true, data: null },
+          paidWeek: { ok: false, code: 'error', message: 'No pudimos cargar esto.' },
         },
         true,
       ),

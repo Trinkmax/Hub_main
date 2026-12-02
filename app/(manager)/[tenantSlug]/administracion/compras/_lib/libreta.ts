@@ -47,6 +47,8 @@ export type LibretaEntry = {
   row: PartyListRow
   info: LibretaInfo | null
   state: SupplierClassification | null
+  /** Lo que se le pagó esta semana (pagos y lo pagado en el momento). `null` = no se pudo leer. */
+  paidWeekCents: number | null
 }
 
 /** Los predicados de `lib/accounting/queries/parties` (el filtro y la búsqueda de `listParties`). */
@@ -68,14 +70,22 @@ export type LibretaView = {
   shown: LibretaEntry[]
   /** Σ de los que se ven (la fila del total). */
   totals: SupplierTotals
+  /** Σ de lo pagado esta semana a los que se ven. `null` = no se pudo leer: la columna no se dibuja. */
+  paidWeekCents: number | null
 }
 
 function entryOf(
   row: PartyListRow,
   classes: ReadonlyMap<string, LibretaInfo> | null,
+  paidWeek: ReadonlyMap<string, number> | null,
 ): LibretaEntry {
   const info = classes?.get(row.partyId) ?? null
-  return { row, info, state: info ? supplierClassification(info) : null }
+  return {
+    row,
+    info,
+    state: info ? supplierClassification(info) : null,
+    paidWeekCents: paidWeek ? (paidWeek.get(row.partyId) ?? 0) : null,
+  }
 }
 
 /** El orden de `listParties`: más vencido → más deuda → nombre. */
@@ -94,18 +104,21 @@ function byUrgency(a: LibretaEntry, b: LibretaEntry): number {
  *
  * `rows` son TODOS los del grupo (lo que devuelve `listParties` sin filtro).
  * Si las fichas no se pudieron leer (`classes: null`), la libreta se arma
- * igual, sin categoría: «Sin categoría» queda en cero.
+ * igual, sin categoría: «Sin categoría» queda en cero. Lo mismo con lo pagado
+ * esta semana (`paidWeek`): sin eso, la planilla sale sin esa columna.
  */
 export function libretaView(input: {
   rows: readonly PartyListRow[]
   classes: ReadonlyMap<string, LibretaInfo> | null
+  paidWeek?: ReadonlyMap<string, number> | null
   filter: SupplierFilterValue
   q: string
   match: LibretaPredicates
 }): LibretaView {
   const q = input.q.trim()
   const found = input.rows.filter((row) => input.match.query(row, q))
-  const entries = found.map((row) => entryOf(row, input.classes))
+  const paidWeek = input.paidWeek ?? null
+  const entries = found.map((row) => entryOf(row, input.classes, paidWeek))
 
   const inFilter = (entry: LibretaEntry, value: SupplierFilterValue): boolean => {
     const def = SUPPLIER_FILTERS.find((f) => f.value === value) ?? SUPPLIER_FILTERS[0]
@@ -132,6 +145,7 @@ export function libretaView(input: {
     settled,
     shown,
     totals: supplierTotals(shown.map((e) => e.row)),
+    paidWeekCents: paidWeek ? shown.reduce((sum, e) => sum + (e.paidWeekCents ?? 0), 0) : null,
   }
 }
 
