@@ -1,9 +1,8 @@
 -- ═════════════════════════════════════════════════════════════════════════════
 -- Compras: la planilla de pedidos, producto por producto (reunión con Tomás Burgos, 02/12/2026)
 -- ═════════════════════════════════════════════════════════════════════════════
--- Lo que se habló: «me gustaría ver una tabla producto por producto, y que una columna sea el proveedor, con un desplegable
--- de los que ya tengo registrados»; «azúcar Waggon no tiene, se la voy a pedir a Dulcar»; «que si Facio lo cambio por
--- Barracuda se me ordene con todo lo de Barracuda».
+-- Lo que se habló: una tabla producto por producto, con el proveedor en un desplegable de los ya registrados; «azúcar Waggon
+-- no tiene, se le voy a pedir a Dulcar»; que si a algo de Facio le pone Barracuda, «se me ordene con todo lo de Barracuda».
 --
 -- Dos funciones para que la planilla se guarde sola sin pisar a nadie:
 --   · `pur_set_draft_packs`: cuánto se pide de varios renglones, solo si su pedido sigue para revisar.

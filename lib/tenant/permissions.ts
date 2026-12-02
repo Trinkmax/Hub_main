@@ -622,8 +622,8 @@ const SUMMARY: ReadonlyArray<{
 ]
 
 /**
- * Qué ve un rol, en renglones para leer: lo que pidió Tomás («este rol ve todo esto… para que nosotros podamos asignar
- * los roles de manera correcta»). Lo usan las tarjetas de Roles, Equipo, el resumen para mandar y Tex.
+ * Qué ve un rol, en renglones para leer: lo que pidió Tomás («el rol este ve todo esto, el rol este ve esto», para
+ * asignarlos bien). Lo usan las tarjetas de Roles, Equipo, el resumen para mandar y Tex.
  *
  * `available`: los permisos que tienen sentido en ese bar (sin los de funciones apagadas).
  */

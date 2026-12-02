@@ -1,8 +1,9 @@
 # Roles y permisos
 
-> Reunión con Tomás Burgos (02/12/2026): «poder editar qué paneles ve cada uno», «que una persona tenga dos roles» (Malena
-> es Encargada y además hace Contenido), y un resumen de «este rol ve todo esto, este ve esto» para que los socios asignen
-> bien. Para el Encargado: «el mismo panel que tengo yo, pero con menos cosas».
+> Reunión con Tomás Burgos (02/12/2026): que los dueños editen qué permisos tiene cada rol, también los actuales, y armen
+> roles nuevos; que una persona tenga dos («es encargada y trabaja en el equipo de contenido»); y un resumen, «el rol este ve
+> todo esto, el rol este ve esto», para asignarlos bien. Para el Encargado, «el mismo panel que tengo yo, pero con menos
+> cosas».
 
 ## Dónde
 

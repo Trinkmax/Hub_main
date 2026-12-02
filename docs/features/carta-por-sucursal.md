@@ -50,7 +50,8 @@ precio de la carta son de todo el bar.
 
 ### El Encargado: prender y apagar (02/12/2026)
 
-> Tomás: «que el encargado pueda subir o bajar cosas de la carta»: la cocina le avisa que se terminó algo.
+> Tomás, de los encargados: «de la carta tienen que ver también, para poder ellos subir o bajar productos». Si la cocina
+> tiene que bajar algo, «le avisan al encargado de salón y el encargado de salón lo hace».
 
 Quien tiene «Prender y apagar productos» pero no «Editar la carta» (de fábrica, el Encargado) entra a la misma Carta y ve
 otra cosa: solo eso, en su sucursal.

@@ -102,8 +102,8 @@ export function roleDescription(role: Pick<TeamRole, 'description' | 'base' | 'b
 }
 
 /**
- * El resumen para mandar por WhatsApp: cada rol con lo que ve. Es lo que pidió Tomás para repartir los roles («por el otro
- * lado haz un pequeño resumen, este rol ve todo esto, este rol ve todo esto»).
+ * El resumen para mandar por WhatsApp: cada rol con lo que ve. Es lo que pidió Tomás para repartirlos («un pequeño resumen
+ * de la parte de roles»: «el rol este ve todo esto, el rol este ve esto»).
  */
 export function rolesAsText(
   barName: string,

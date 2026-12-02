@@ -175,7 +175,7 @@ Pedido de Nacho («hazlo en compras también», después de la Carta y Ventas po
   conteo del Cerro nunca pisa los de Alta Córdoba. Lo que está en camino y «cuándo se contó por última vez» también
   son de la sucursal del conteo.
 - **El panel** (Compras › Pedidos) sigue al selector de arriba. En «Todas», cada sucursal va en su bloque, con **su
-  calendario y su planilla** (02/12: «que el panel de Alta Córdoba esté vinculado al calendario de Alta Córdoba»); lo
+  calendario y su planilla** (02/12: «que el panel de compras de Alta Córdoba se vincule con el calendario de Alta Córdoba»); lo
   enviado y lo que llega lleva la etiqueta de su sucursal. Los plazos de cada fecha se calculan con los conteos y los
   pedidos de su sucursal. Insumos, recetas y proveedores son del bar (el selector dice «… es de todo el bar»).
 - **El WhatsApp al proveedor** dice a dónde va cuando el bar tiene dos o más sucursales: «Te paso el pedido para
@@ -216,9 +216,10 @@ cambió mientras lo mirabas». Contar, mandar, confirmar y recibir quedan en `au
 
 ## La planilla de pedidos (02/12/2026)
 
-> Tomás: «me gustaría ver una tabla producto por producto, como la de la cuenta corriente, y que una columna sea el
-> proveedor, con un desplegable de los que ya tengo registrados». «Mejillones no tiene Barracuda: se lo pido a Facio, y que
-> se me ordene con todo lo de Facio».
+> Tomás: «me gustaría ver una planilla como la que vemos en la cuenta corriente», «una tabla producto por producto», con el
+> proveedor «con un desplegable de los proveedores que ya tengo registrados»; que si lo cambia «se me ordene con todo lo de
+> Barracuda», y «le doy okay al proveedor Dulcar y me aparece todo el pedido». Hasta acá, si Barracuda no tenía mejillones,
+> copiaba el mensaje, lo pegaba y los borraba a mano.
 
 «Para revisar y mandar» es una planilla: un producto por renglón, ordenada por proveedor, con las columnas siempre en el
 mismo lugar. En el celular, las del medio se juntan en una línea.
