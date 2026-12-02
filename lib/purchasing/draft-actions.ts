@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { logAudit } from '@/lib/audit'
+import { getBranchScope } from '@/lib/branches/scope'
 import { todayInCordoba } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -175,6 +176,10 @@ export async function addDraftLine(
   const { slug, branchId, itemId, packs } = parsed.data
   const auth = await authorize(slug)
   if (!auth) return { ok: false, message: NO_ACCESS }
+  const scope = await getBranchScope(slug)
+  if (scope.branches.length > 0 && !scope.branches.some((branch) => branch.id === branchId)) {
+    return { ok: false, message: 'Esa sucursal no es tuya.' }
+  }
   const db = await createClient()
 
   const [itemRes, draftsRes] = await Promise.all([

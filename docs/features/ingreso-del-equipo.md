@@ -21,6 +21,9 @@ No vale para:
 - quien se cambia su propia contraseña;
 - alguien que ya tenía cuenta y se suma al bar (no se le toca la contraseña, así que no se lo marca).
 
+Desde Equipo no se le cambia la contraseña a quien también usa esa cuenta **en otro bar** o maneja la plataforma: la cuenta
+es de la persona, y cambiársela sería poder entrar a todo lo suyo (02/12/2026). La cambia ella, o soporte.
+
 ## Cómo está hecho
 
 - La marca vive en la cuenta: `app_metadata.must_change_password` (con `must_change_since`, cuándo se

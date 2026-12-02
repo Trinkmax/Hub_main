@@ -200,7 +200,7 @@ export async function recalcAudience(
   const parsed = idSchema.safeParse({ id: formData.get('id') })
   if (!parsed.success) return { ok: false, message: 'id requerido.' }
   try {
-    const total = await refreshAudienceCount(parsed.data.id)
+    const total = await refreshAudienceCount(access.tenant.id, parsed.data.id)
     revalidatePath(`/${slug}/mensajeria/audiencias`)
     return { ok: true, message: `Audiencia recalculada: ${total} clientes.` }
   } catch (e) {

@@ -18,7 +18,7 @@ import {
   readPermissions,
 } from '@/lib/tenant/permissions'
 // Fuente ÚNICA de slugs reservados (evitamos el set duplicado/divergente de antes).
-import { isTenantRole, RESERVED_SLUGS } from '@/lib/tenant/types'
+import { isTenantRole, RESERVED_SLUGS, type TenantRole } from '@/lib/tenant/types'
 import { routingViewer, VIEW_AS_COOKIE } from '@/lib/tenant/view-as'
 import {
   BRANCH_PARAM_HEADER,
@@ -98,8 +98,20 @@ type ViewerLookup = PermissionViewer & { slug: string }
 // ── Fallbacks a la DB ───────────────────────────────────────────────────────
 // Sólo se usan cuando el JWT todavía no trae `app_metadata.tenants` (token
 // emitido antes del deploy del hook; expira en ≤1 h). Después de eso el proxy
-// no toca la DB nunca. Van con lo de fábrica del rol: alcanza para rutear, y la
-// página decide con los permisos de verdad.
+// no toca la DB nunca.
+
+/** Con lo que puede de verdad (su rol pudo haber cambiado); si no se puede leer, lo de fábrica. */
+async function withPermissions(
+  supabase: SupabaseClient,
+  tenantId: unknown,
+  role: TenantRole,
+): Promise<PermissionViewer> {
+  const { data } =
+    typeof tenantId === 'string'
+      ? await supabase.rpc('my_permissions', { p_tenant: tenantId })
+      : { data: null }
+  return { role, permissions: readPermissions(data, role) }
+}
 
 async function getViewerForSlug(
   supabase: SupabaseClient,
@@ -108,14 +120,14 @@ async function getViewerForSlug(
 ): Promise<PermissionViewer | null> {
   const { data, error } = await supabase
     .from('memberships')
-    .select('role, tenants!inner(slug)')
+    .select('role, tenant_id, tenants!inner(slug)')
     .eq('user_id', userId)
     .eq('tenants.slug', slug)
     .maybeSingle()
 
-  const role = (data as { role?: unknown } | null)?.role
-  if (error || !isTenantRole(role)) return null
-  return { role, permissions: readPermissions(null, role) }
+  const row = data as { role?: unknown; tenant_id?: unknown } | null
+  if (error || !isTenantRole(row?.role)) return null
+  return withPermissions(supabase, row.tenant_id, row.role)
 }
 
 async function getActiveViewer(
@@ -137,7 +149,7 @@ async function getActiveViewer(
   }
   const slug = Array.isArray(row.tenants) ? row.tenants[0]?.slug : row.tenants.slug
   if (!slug || !isTenantRole(row.role)) return null
-  return { role: row.role, permissions: readPermissions(null, row.role), slug }
+  return { ...(await withPermissions(supabase, activeTenantId, row.role)), slug }
 }
 
 /** `/{slug}/salon…` — el workspace mobile del staff, que es light-only. */

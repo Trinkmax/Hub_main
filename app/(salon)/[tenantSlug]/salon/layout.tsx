@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import { BranchGate } from '@/components/branches/branch-gate'
 import { AppVersionWatcher } from '@/components/shell/app-version-watcher'
@@ -14,15 +14,8 @@ import { getBranchScope } from '@/lib/branches/scope'
 import { toClientScope } from '@/lib/branches/types'
 import { getEffectiveFeatures } from '@/lib/platform/features'
 import { getActiveBranch } from '@/lib/pos/queries'
-import {
-  can,
-  canOpenSalonPath,
-  homePathFor,
-  requireTenantAccess,
-  TenantNotFoundError,
-  UnauthenticatedError,
-} from '@/lib/tenant'
-import { claimForSlug, claimMatches } from '@/lib/tenant/claims'
+import { can, requireTenantAccess, TenantNotFoundError, UnauthenticatedError } from '@/lib/tenant'
+import { claimsAreStale, layoutRedirect, SESSION_REFRESHED_COOKIE } from '@/lib/tenant/landing'
 import { roleNamesLabel } from '@/lib/tenant/roles'
 import { PATH_HEADER } from '@/lib/workspace'
 
@@ -80,21 +73,17 @@ export default async function SalonLayout({
 
   // Backstop con lo que dice la base, igual que el del panel: el proxy rutea con el JWT, que puede quedar viejo hasta 1 h
   // si un dueño cambió los roles de esta persona o lo que puede su rol.
-  if (access.role !== 'owner') {
-    const path = (await headers()).get(PATH_HEADER)
-    const rest = path ? path.split('/').filter(Boolean).slice(2) : null
-    if (rest && !canOpenSalonPath(access, rest)) {
-      const home = homePathFor(access, tenantSlug)
-      if (home !== path) redirect(home)
-    }
-  }
+  const goTo = layoutRedirect(
+    access,
+    tenantSlug,
+    (await headers()).get(PATH_HEADER),
+    (await cookies()).has(SESSION_REFRESHED_COOKIE),
+  )
+  if (goTo) redirect(goTo)
 
   // Si el JWT dice otra cosa que la base (el rol o los permisos), refrescar la sesión desde el browser (una vez/min).
   // Mirando como otro rol no: el que se muestra es otro a propósito.
-  const claimsStale =
-    access.user.tenants !== null &&
-    access.viewAs === null &&
-    !claimMatches(claimForSlug(access.user.tenants, tenantSlug), access)
+  const claimsStale = claimsAreStale(access, tenantSlug)
 
   // Con el punto de venta, la compu que tiene la comandera imprime sola desde cualquier pantalla del
   // salón: el marco necesita las sucursales del bar (cada dispositivo guarda en cuál imprime). Una

@@ -59,20 +59,43 @@ resto de Administración.
   (`private.normalize_permissions`).
 - **Compras y pagos de Administración** (`accounting_purchases`) lo da o lo saca solo quien «da accesos» en
   Administración, también a través de un rol: con Administración prendida, a otro dueño el interruptor le sale trabado.
-- **El ruteo** (`proxy.ts`) lee los permisos de la sesión. `get_tenant_access` los devuelve frescos en cada pantalla, así
-  que un cambio no espera a que la persona vuelva a entrar: lo ve en la próxima pantalla que abre.
+- **El ruteo** (`proxy.ts`) lee los permisos de la sesión, que puede quedar vieja hasta 1 h. `get_tenant_access` los
+  devuelve frescos en cada pantalla, así que un cambio no espera a que la persona vuelva a entrar: lo ve en la próxima
+  pantalla que abre. Si lo que pidió ya no es suyo, el layout primero le pone la sesión al día (`/auth/refresh`) y después la
+  lleva a su inicio (`lib/tenant/landing.ts`). Sin ese paso, pasar a alguien de Mozo a Contenido con la app abierta lo dejaba
+  yendo del salón a la carta sin parar, porque el proxy y el layout lo mandaban a inicios distintos.
 - **Cambiar los roles queda en el historial** (`audit_log`: `role.created`, `role.updated` con el antes y el después,
   `role.deleted` y `membership.roles_set`), y dos dueños que editan el mismo rol a la vez no se pisan (`stale_role`).
+
+**Lo que hay que saber: apagar un permiso no tapa la lectura de todo.** La base cuida con permisos lo que se *escribe* y lo
+sensible (la caja, Administración, Compras, la agenda). Pero los clientes, las reservas, las charlas de WhatsApp y los números
+de Estadísticas los puede *leer* cualquiera del equipo (así era antes de los roles: el salón busca clientes y ve reservas). A un
+rol sin «Clientes» no le aparece la pantalla, ni sus acciones; con conocimientos técnicos podría leer esos datos. Está en
+`BACKLOG.md`.
 
 | Función de la base | Para qué |
 |---|---|
 | `user_can(bar, permiso)` / `my_tenants_with(permisos…)` | Las preguntas de las políticas y de las acciones. |
 | `my_permissions(bar)` / `member_can(bar, persona, permiso)` | Lo que puede uno; lo que puede otro. |
+| `my_panel_tenants()` | Los bares donde abro algo del panel de gestión: quién charla con Tex. |
 | `save_tenant_role` / `delete_tenant_role` / `set_member_roles` | Guardar, borrar, dárselos a alguien. Solo dueños. |
 | `menu_set_availability(bar, sucursal, productos, hay)` | Prender y apagar sin poder tocar un precio (`carta-por-sucursal.md`). |
 
 Migración: `roles_y_permisos`. La app nueva la necesita aplicada antes; la de antes anda igual con la base nueva. Si la
 tabla no estuviera, `listTeamRoles` muestra los de fábrica sin poder editarlos y `readPermissions` usa lo de fábrica.
+
+## Lo que se cerró de paso (02/12/2026)
+
+Salió de revisar el cambio entero, y ya venía de antes:
+
+- **Contraseñas.** Un dueño le cambia la contraseña a su gente, pero la cuenta es de la persona: si también la usa en otro bar
+  o maneja la plataforma, no. Con un bar propio y el mail de alguien alcanzaba para quedarse con su cuenta
+  (`setMemberPassword`, `tests/lib/equipo-password.test.ts`).
+- **El lugar en el equipo no se pasa a otra cuenta** (`memberships_identity`): cambiándole el usuario, un dueño sin acceso a
+  Administración podía entrar con el de la contadora o el de un encargado.
+- **Las invitaciones por mail** (en desuso) respetan quién da «Compras y pagos», con cualquier rol que lo traiga.
+- **Automatizaciones y audiencias**: con el id de una de otro bar se la podía reescribir o contar. Ahora se mira el bar
+  (`tests/lib/messaging-other-tenant.test.ts`).
 
 ## Para sumar algo
 
@@ -87,5 +110,8 @@ tabla no estuviera, `listTeamRoles` muestra los de fábrica sin poder editarlos 
 
 - `tests/lib/permissions.test.ts`, `team-roles.test.ts`, `menu-availability-board.test.ts`: las reglas, que la lista de la
   app y la de la base sean la misma, y que de fábrica cada rol abra lo mismo que antes.
+- `tests/lib/stale-session.test.ts`: le cambian el rol con la app abierta, los 110 cambios posibles: siempre termina en una
+  pantalla suya.
 - `tests/rls/tenant-roles.test.ts` (en CI): quién lee y quién cambia los roles, que valga en el acto, que dos sumen y que
-  quien prende y apaga no pueda tocar un precio.
+  quien prende y apaga no pueda tocar un precio. Las guardas de Administración, en `acc-levels.test.ts`; Tex, en
+  `acc-tex.test.ts`.

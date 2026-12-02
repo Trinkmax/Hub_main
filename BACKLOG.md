@@ -2089,3 +2089,11 @@ Detalle en `docs/features/roles-y-permisos.md` y `docs/features/compras.md`.
 - **Zonas y stock deseado por sucursal** (entrega 2 de Compras por sucursal): el objetivo de la planilla es el mismo en las
   dos.
 - **En el celular, la etiqueta de la sucursal tapa un título largo** en la barra de arriba («Miércoles 02…» en Compras).
+- **[MEDIA] La lectura de clientes, reservas, charlas y Estadísticas no mira permisos en la base** (viene de antes): la RLS
+  deja leer a cualquiera del equipo (`customers`, `salon_reservations`, `conversations`, `messages`, las vistas `v_*`) y
+  también escribir clientes y mensajes. Apagar «Clientes» o «Estadísticas» en un rol saca la pantalla y sus acciones, no el
+  dato. Pasarlas a `my_tenants_with(…)` pide revisar qué lee el salón de cada una.
+- **Compras no mira la sucursal de cada persona** al mandar, guardar o descartar un pedido (`approveOrder`, `saveDraft`,
+  `skipOrder`, políticas `pur_orders`): importa recién si se le da «Compras» a alguien de una sola sucursal. La planilla sí.
+- **Funciones del servicio de mesa retirado** (`accept_ticket`, `activate_table_session`, `merge_sessions`,
+  `update_ticket_status`, …): siguen en la base con su lista de roles y ninguna pantalla las llama. Sacarles el permiso.

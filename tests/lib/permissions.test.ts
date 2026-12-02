@@ -9,6 +9,7 @@ import {
   isPermission,
   meetsNeed,
   normalizePermissions,
+  opensPanel,
   PERMISSION_GROUPS,
   PERMISSION_INFO,
   PERMISSION_NEEDS,
@@ -17,6 +18,7 @@ import {
   permissionsForFeatures,
   readPermissions,
   roleSummary,
+  SALON_PERMISSIONS,
   samePermissions,
   togglePermission,
 } from '@/lib/tenant/permissions'
@@ -60,6 +62,21 @@ describe('la app y la base dicen lo mismo', () => {
     expect(DEFAULT_PERMISSIONS.owner).toEqual([...PERMISSIONS])
     expect(sql).not.toContain("when 'accountant'")
     expect(DEFAULT_PERMISSIONS.accountant).toEqual([])
+  })
+
+  it('quién charla con Tex: quien abre algo del panel', () => {
+    const start = SQL.indexOf('create function public.my_panel_tenants()')
+    expect(start).toBeGreaterThan(-1)
+    const sql = SQL.slice(start, SQL.indexOf('\n$$;', start))
+    const salonOnly = words(/<@ array\[([^\]]*)\]/.exec(sql)?.[1] ?? '')
+    expect([...salonOnly].sort()).toEqual([...SALON_PERMISSIONS].sort())
+    for (const permission of PERMISSIONS) {
+      const alone = normalizePermissions([permission])
+      // La planilla y los formatos no existen sin Reservas.
+      if (alone.length === 0) continue
+      const inPanel = alone.some((item) => !salonOnly.includes(item))
+      expect(opensPanel({ role: 'kitchen', permissions: alone }), permission).toBe(inPanel)
+    }
   })
 
   it('lo que un permiso arrastra y lo que no es nada suelto', () => {

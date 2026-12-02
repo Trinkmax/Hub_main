@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { Tex } from '@/components/administracion/tex/tex'
 import { BranchGate } from '@/components/branches/branch-gate'
@@ -14,14 +14,12 @@ import { getBranchPulses } from '@/lib/branches/pulse'
 import { getBranchScope } from '@/lib/branches/scope'
 import { branchShortLabel, toClientScope } from '@/lib/branches/types'
 import {
-  canOpenPanelPath,
   getMembershipsForUser,
-  homePathFor,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
-import { claimForSlug, claimMatches } from '@/lib/tenant/claims'
+import { claimsAreStale, layoutRedirect, SESSION_REFRESHED_COOKIE } from '@/lib/tenant/landing'
 import { roleNamesLabel } from '@/lib/tenant/roles'
 import { texAvailableFor } from '@/lib/tex/enabled'
 import { PATH_HEADER } from '@/lib/workspace'
@@ -111,22 +109,18 @@ export default async function DashboardLayout({
   // Backstop con lo que dice la BASE: el proxy rutea con el JWT, que puede quedar viejo hasta 1 h si un dueño cambió los
   // roles de esta persona o lo que puede su rol. Cada uno abre las pantallas que sus permisos le dan; cualquier otra lo
   // lleva a su inicio. Sin el header del proxy no se decide nada (nunca rebotar a ciegas): cada página vuelve a pedir.
-  if (access.role !== 'owner') {
-    const path = (await headers()).get(PATH_HEADER)
-    const rest = path ? path.split('/').filter(Boolean).slice(1) : null
-    if (rest && !canOpenPanelPath(access, rest)) {
-      const home = homePathFor(access, tenantSlug)
-      if (home !== path) redirect(home)
-    }
-  }
+  const goTo = layoutRedirect(
+    access,
+    tenantSlug,
+    (await headers()).get(PATH_HEADER),
+    (await cookies()).has(SESSION_REFRESHED_COOKIE),
+  )
+  if (goTo) redirect(goTo)
 
   // Si el JWT dice otra cosa que la base (el rol o los permisos), forzar un refresh de sesión
   // desde el browser para que el hook re-inyecte los claims (una vez/min).
   // Mirando como otro rol no: el que se muestra es otro a propósito.
-  const claimsStale =
-    access.user.tenants !== null &&
-    access.viewAs === null &&
-    !claimMatches(claimForSlug(access.user.tenants, tenantSlug), access)
+  const claimsStale = claimsAreStale(access, tenantSlug)
 
   // «¿A dónde entrás hoy?»: con más de una sucursal y sin haber elegido en este equipo, la entrada va antes del panel
   // (en su lugar, no en otra dirección: al elegir se vuelve a pedir esta misma pantalla).

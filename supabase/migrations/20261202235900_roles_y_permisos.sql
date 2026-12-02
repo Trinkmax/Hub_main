@@ -287,6 +287,25 @@ $$;
 create trigger memberships_00_roles before insert or update of role, role_ids on public.memberships
   for each row execute function private.tg_memberships_roles();
 
+-- Un lugar en el equipo es de una persona en un bar: no se pasa a otra cuenta ni a otro bar. Cambiándole el `user_id`, un
+-- dueño que no «da accesos» podía entrar a Administración con el lugar de la contadora o de un encargado.
+create function private.tg_memberships_identity()
+returns trigger
+language plpgsql
+set search_path to ''
+as $$
+begin
+  if (select auth.uid()) is not null
+     and (new.user_id is distinct from old.user_id or new.tenant_id is distinct from old.tenant_id) then
+    raise exception 'membership_identity' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger memberships_identity before update of user_id, tenant_id on public.memberships
+  for each row execute function private.tg_memberships_identity();
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 3. Las políticas: de una lista de roles a un permiso
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -491,6 +510,7 @@ select pg_temp.perm_patch(x.fn::regprocedure, x.old, x.new)
     ('public.deliver_reward_redemption(text)', $o$v_role not in ('owner', 'cashier', 'waiter')$o$, $n$not public.user_can(v_row.tenant_id, 'loyalty')$n$),
     -- Canjear por el cliente y sacar un sello: quien maneja Clientes, y la caja como hasta hoy
     ('public.redeem_reward(uuid,uuid)', $o$v_role not in ('owner', 'cashier')$o$, $n$not (public.user_can(v_tenant_id, 'customers') or public.user_can(v_tenant_id, 'cash'))$n$),
+    ('public.close_table(uuid,jsonb,text)', $o$v_role not in ('owner', 'cashier')$o$, $n$not (public.user_can(v_tenant_id, 'customers') or public.user_can(v_tenant_id, 'cash'))$n$),
     ('public.remove_punch_stamp(uuid,integer)', $o$v_role not in ('owner', 'cashier')$o$, $n$not (public.user_can(v_card.tenant_id, 'customers') or public.user_can(v_card.tenant_id, 'cash'))$n$),
     -- El plano del salón
     ('public.fp_create_table(uuid,text,public.floor_element_shape,integer,integer,integer)', $o$v_role not in ('owner', 'cashier')$o$, $n$not public.user_can(v_tenant, 'floor_plan')$n$),
@@ -547,6 +567,42 @@ select pg_temp.perm_patch('public.get_marketing_team(uuid)'::regprocedure,
 alter policy mtp_member_insert on public.marketing_task_people
   with check (tenant_id in (select public.marketing_member_tenant_ids())
               and public.member_can(tenant_id, user_id, 'tasks'));
+
+-- Las charlas de Tex: de quien abre algo del panel de gestión, y de la contadora. El mismo corte que `opensPanel`
+-- (lib/tenant/permissions.ts): lo que no es de la app del salón. Con la lista de roles, a una persona de Cocina con la carta
+-- prendida le aparecía Tex y la primera charla fallaba.
+create function public.my_panel_tenants()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path to ''
+as $$
+  select m.tenant_id
+    from public.memberships m
+   where m.user_id = (select auth.uid())
+     and (m.role = 'accountant'
+          or not (private.member_permissions(m.tenant_id, m.role, m.role_ids)
+                  <@ array['floor', 'cash', 'kitchen', 'stock', 'loyalty', 'door', 'floor_plan']))
+$$;
+
+revoke all on function public.my_panel_tenants() from public, anon;
+grant execute on function public.my_panel_tenants() to authenticated, service_role;
+
+alter policy atxt_panel on public.acc_tex_threads
+  using (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()))
+  with check (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()));
+alter policy atxm_panel_select on public.acc_tex_messages
+  using (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()));
+alter policy atxm_panel_insert on public.acc_tex_messages
+  with check (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()));
+alter policy atxa_panel_select on public.acc_tex_actions
+  using (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()));
+alter policy atxa_panel_insert on public.acc_tex_actions
+  with check (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()));
+alter policy atxa_panel_update on public.acc_tex_actions
+  using (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()))
+  with check (user_id = (select auth.uid()) and tenant_id in (select public.my_panel_tenants()));
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 5. Administración: «compras y pagos» es un permiso del rol
@@ -641,6 +697,42 @@ end;
 $function$;
 create or replace trigger memberships_guard_accountant before insert or update of role, role_ids on public.memberships
   for each row execute function private.acc_tg_guard_accountant_membership();
+
+-- La invitación por mail (de antes: hoy se suma a la gente desde Equipo) respeta lo mismo: cualquier rol que traiga «Compras y
+-- pagos», y en cualquier cambio que la reviva (el mail, el vencimiento, volverla a abrir), no solo al cambiar el rol.
+create or replace function private.acc_tg_guard_accountant_invitation()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+declare
+  v_uid uuid := (select auth.uid());
+begin
+  if new.role = 'owner' then return new; end if;
+  if new.role <> 'accountant' and not (
+       'accounting_purchases' = any (private.member_permissions(new.tenant_id, new.role, null))
+       and exists (select 1 from public.tenants t
+                    where t.id = new.tenant_id and t.feature_flags -> 'accounting' = 'true'::jsonb)) then
+    return new;
+  end if;
+  -- Aceptarla o acortarla no le da nada a nadie.
+  if tg_op = 'UPDATE' and new.role = old.role and new.tenant_id = old.tenant_id and new.email = old.email
+     and new.expires_at <= old.expires_at and (old.accepted_at is null or new.accepted_at is not null) then
+    return new;
+  end if;
+  if v_uid is null then return new; end if;
+  -- Se chequea a quien la escribe (auth.uid()), no invited_by: invited_by lo escribe el propio cliente.
+  if new.tenant_id in (select public.acc_admin_tenant_ids()) then return new; end if;
+  if new.role = 'accountant' then
+    raise exception 'accountant_requires_acc_admin' using errcode = '42501';
+  end if;
+  raise exception 'encargado_requires_acc_admin' using errcode = '42501';
+end;
+$function$;
+
+create or replace trigger invitations_guard_accountant before insert or update on public.invitations
+  for each row execute function private.acc_tg_guard_accountant_invitation();
 
 -- El chequeo de aislamiento de la contadora sabe que un permiso también la deja afuera (nunca tiene ninguno).
 select pg_temp.perm_patch('public.acc_rpc_isolation_gaps()'::regprocedure,

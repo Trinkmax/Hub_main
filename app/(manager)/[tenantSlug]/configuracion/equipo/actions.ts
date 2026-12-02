@@ -67,6 +67,8 @@ const PROTECTED_MEMBER =
   'Esta persona tiene acceso a Administración: solo quien administra los accesos puede cambiarle el rol o sacarla del equipo.'
 const PROTECTED_PASSWORD =
   'Esta persona tiene acceso a Administración: solo quien administra los accesos puede cambiarle la contraseña.'
+const USED_ELSEWHERE =
+  'Esa cuenta también se usa fuera de este bar: la contraseña la cambia esa persona, desde «¿Olvidaste tu contraseña?».'
 // Un rol con «Compras y pagos» entra a esa parte de Administración: con el módulo prendido, darlo o sacarlo es dar o
 // quitar ese acceso (la base lo exige con `encargado_requires_acc_admin`).
 const PURCHASES_ADMIN_ONLY =
@@ -455,6 +457,34 @@ export async function removeMember(slug: string, membershipId: string): Promise<
   return { ok: true }
 }
 
+/**
+ * ¿Esa cuenta se usa fuera de este bar? La cuenta es de la persona, no del bar: ponerle otra contraseña es poder entrar a todo
+ * lo suyo. Y a un equipo se lo puede sumar con solo saber su mail: alcanzaba con abrir un bar propio, sumar a alguien de otro
+ * y «cambiarle» la contraseña para entrar como esa persona. `null` = no se pudo saber.
+ */
+async function usedElsewhere(userId: string, tenantId: string): Promise<boolean | null> {
+  const service = createServiceClient()
+  const [others, account] = await Promise.all([
+    service
+      .from('memberships')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .neq('tenant_id', tenantId),
+    service.auth.admin.getUserById(userId),
+  ])
+  if (others.error || account.error) return null
+  if ((others.count ?? 0) > 0) return true
+  const email = account.data.user?.email
+  if (!email) return false
+  const { data: admin, error } = await service
+    .from('platform_admins')
+    .select('id')
+    .eq('email', email)
+    .maybeSingle()
+  if (error) return null
+  return admin !== null
+}
+
 // ──────────────────────────────────────────────────────────
 // Resetear contraseña de un miembro (genera link efímero)
 //   El owner lo copia y se lo pasa al miembro por WhatsApp / SMS.
@@ -498,6 +528,13 @@ export async function setMemberPassword(
   }
   if (isProtected === true && !access.accounting.admin && target.user_id !== access.user.id) {
     return { ok: false, message: PROTECTED_PASSWORD }
+  }
+  if (target.user_id !== access.user.id && !access.isPlatformAdmin) {
+    const elsewhere = await usedElsewhere(target.user_id, tenant.id)
+    if (elsewhere === null) {
+      return { ok: false, message: 'No pudimos verificar los permisos. Probá de nuevo.' }
+    }
+    if (elsewhere) return { ok: false, message: USED_ELSEWHERE }
   }
 
   const service = createServiceClient()

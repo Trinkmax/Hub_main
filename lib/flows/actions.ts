@@ -108,7 +108,7 @@ export async function updateFlow(
   }
 
   const service = createServiceClient()
-  const { error } = await service
+  const { data: updated, error } = await service
     .from('flows')
     .update({
       name: parsed.name,
@@ -118,7 +118,10 @@ export async function updateFlow(
     })
     .eq('id', parsed.id)
     .eq('tenant_id', access.tenant.id)
+    .select('id')
   if (error) return { ok: false, message: error.message }
+  // Los pasos no llevan el bar: sin esto, con el id de una automatización ajena se los reescribía.
+  if (updated.length === 0) return { ok: false, message: 'Esa automatización ya no existe.' }
 
   // Reemplazo total de steps: simple y suficiente para v1.
   await service.from('flow_steps').delete().eq('flow_id', parsed.id)

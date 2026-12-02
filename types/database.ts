@@ -13674,6 +13674,7 @@ export type Database = {
         Returns: Json
       }
       my_branches: { Args: { p_tenant_id: string }; Returns: Json }
+      my_panel_tenants: { Args: never; Returns: string[] }
       my_permissions: { Args: { p_tenant: string }; Returns: string[] }
       my_tenants_with: { Args: { p_permissions: string[] }; Returns: string[] }
       pos_add_discount: {
