@@ -24,7 +24,8 @@ import { clockAt } from '@/lib/pos/order/clock'
 import { isVoidPayload } from '@/lib/pos/pay/approvals'
 import { bpLabel } from '@/lib/pos/pay/charge'
 import { discountsAfter, planDiscount } from '@/lib/pos/pay/discount-rule'
-import type { LineGroup } from '@/lib/pos/pay/lines'
+import { groupLines, type LineGroup } from '@/lib/pos/pay/lines'
+import { freeText, twoForOne } from '@/lib/pos/pay/two-for-one'
 import { discountWindow } from '@/lib/pos/pay/typed'
 import {
   COMP_REASONS,
@@ -334,11 +335,13 @@ const EMPTY_COMP: Omit<CompDraft, 'open'> = {
 }
 
 type DiscountDraft = {
-  mode: 'percent' | 'other' | 'amount' | null
+  mode: 'percent' | 'other' | 'amount' | '2x1' | null
   percent: number | null
   otherText: string
   cents: number | null
   kept: number | null
+  /** Los productos del 2x1 (`LineGroup.key`). */
+  picked: string[]
   reason: string
   otherReason: string | null
   busy: boolean
@@ -351,6 +354,7 @@ const EMPTY_DISCOUNT: DiscountDraft = {
   otherText: '',
   cents: null,
   kept: null,
+  picked: [],
   reason: '',
   otherReason: null,
   busy: false,
@@ -368,16 +372,28 @@ function parsePercent(text: string): number | null {
 export function DiscountSheet({
   open,
   bill,
+  twoForOneFrom = null,
   onClose,
   onSubmit,
 }: {
   open: boolean
   bill: Bill
+  /** Se abrió desde un producto de la cuenta («2x1 en …»): arranca en el 2x1 con ese producto. */
+  twoForOneFrom?: string | null
   onClose: () => void
   onSubmit: (choice: DiscountChoice) => SheetResult
 }) {
-  const [draft, setDraft] = useState({ open: false, ...EMPTY_DISCOUNT })
-  if (open !== draft.open) setDraft({ open, ...EMPTY_DISCOUNT })
+  const [draft, setDraft] = useState<DiscountDraft & { open: boolean }>({
+    open: false,
+    ...EMPTY_DISCOUNT,
+  })
+  if (open !== draft.open) {
+    setDraft({
+      open,
+      ...EMPTY_DISCOUNT,
+      ...(open && twoForOneFrom ? { mode: '2x1' as const, picked: [twoForOneFrom] } : {}),
+    })
+  }
   const patch = (change: Partial<DiscountDraft>) =>
     setDraft((d) => ({ ...d, error: null, ...change }))
 
@@ -398,13 +414,30 @@ export function DiscountSheet({
         : null
   const cents =
     draft.mode === 'amount' && typedSettled(draft.cents, range, draft.kept) ? draft.cents : null
+  // El 2x1: lo elegido de la cuenta, en cada par la más barata gratis (`lib/pos/pay/two-for-one.ts`).
+  const groups = groupLines(bill.lines)
+  const promo =
+    draft.mode === '2x1'
+      ? twoForOne(groups.filter((group) => draft.picked.includes(group.key)))
+      : null
   const chosen =
     percent !== null
       ? ({ kind: 'percent', value: percentToBp(percent) } as const)
       : cents !== null
         ? ({ kind: 'amount', value: cents } as const)
-        : null
-  const reason = (draft.otherReason !== null ? draft.otherReason : draft.reason).trim()
+        : promo !== null && promo.cents > 0
+          ? ({ kind: 'amount', value: promo.cents } as const)
+          : null
+  const reason =
+    promo !== null
+      ? promo.reason
+      : (draft.otherReason !== null ? draft.otherReason : draft.reason).trim()
+  const togglePick = (key: string) =>
+    patch({
+      picked: draft.picked.includes(key)
+        ? draft.picked.filter((picked) => picked !== key)
+        : [...draft.picked, key],
+    })
   const plan = chosen ? planDiscount(current, chosen, bill.bill.remaining_cents) : null
 
   const after = chosen
@@ -489,6 +522,15 @@ export function DiscountSheet({
               <span className="pos-sheet-q">¿Cuánto?</span>
             </legend>
             <div className="pay-opts">
+              <button
+                type="button"
+                className="pay-opt"
+                aria-pressed={draft.mode === '2x1'}
+                onClick={() => patch({ mode: '2x1' })}
+                data-testid="discount-2x1"
+              >
+                2x1
+              </button>
               {PERCENTS.map((value) => (
                 <button
                   key={value}
@@ -560,52 +602,85 @@ export function DiscountSheet({
             ) : null}
           </fieldset>
 
-          <fieldset className="pay-group" disabled={draft.busy}>
-            <legend>
-              <span className="pos-sheet-q">¿Por qué?</span>
-              <small>Queda anotado.</small>
-            </legend>
-            <div className="pay-opts">
-              {DISCOUNT_REASONS.map((text, i) => (
+          {draft.mode === '2x1' ? (
+            <fieldset className="pay-group" disabled={draft.busy} data-testid="discount-2x1-pick">
+              <legend>
+                <span className="pos-sheet-q">¿En qué?</span>
+                <small>En cada par va gratis la más barata.</small>
+              </legend>
+              <div className="pay-opts">
+                {groups.map((group, index) => (
+                  <button
+                    key={group.key}
+                    type="button"
+                    className="pay-opt"
+                    aria-pressed={draft.picked.includes(group.key)}
+                    onClick={() => togglePick(group.key)}
+                    data-testid={`discount-2x1-line-${index}`}
+                  >
+                    {group.quantity} × {group.name}
+                    <small>{money(group.unitCents)} c/u</small>
+                  </button>
+                ))}
+              </div>
+              {promo !== null && promo.units > 0 ? (
+                <p className="pay-sheet-sub is-ink" data-testid="discount-2x1-free">
+                  {promo.cents > 0
+                    ? `${promo.free.reduce((sum, item) => sum + item.quantity, 0) === 1 ? 'Va' : 'Van'} gratis ${freeText(promo.free)}: ${money(promo.cents)}.`
+                    : 'Con una sola no hay 2x1: elegí otra más.'}
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
+
+          {draft.mode === '2x1' ? null : (
+            <fieldset className="pay-group" disabled={draft.busy}>
+              <legend>
+                <span className="pos-sheet-q">¿Por qué?</span>
+                <small>Queda anotado.</small>
+              </legend>
+              <div className="pay-opts">
+                {DISCOUNT_REASONS.map((text, i) => (
+                  <button
+                    key={text}
+                    type="button"
+                    className="pay-opt"
+                    aria-pressed={draft.otherReason === null && draft.reason === text}
+                    onClick={() => patch({ reason: text, otherReason: null })}
+                    data-testid={`discount-reason-${i}`}
+                  >
+                    {text}
+                  </button>
+                ))}
                 <button
-                  key={text}
                   type="button"
                   className="pay-opt"
-                  aria-pressed={draft.otherReason === null && draft.reason === text}
-                  onClick={() => patch({ reason: text, otherReason: null })}
-                  data-testid={`discount-reason-${i}`}
+                  aria-pressed={draft.otherReason !== null}
+                  onClick={() => patch({ otherReason: draft.otherReason ?? '' })}
                 >
-                  {text}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="pay-opt"
-                aria-pressed={draft.otherReason !== null}
-                onClick={() => patch({ otherReason: draft.otherReason ?? '' })}
-              >
-                Otro motivo
-              </button>
-            </div>
-            {draft.otherReason !== null ? (
-              <>
-                <label className="sr-only" htmlFor="pay-discount-reason">
                   Otro motivo
-                </label>
-                <input
-                  id="pay-discount-reason"
-                  className="pay-text"
-                  type="text"
-                  value={draft.otherReason}
-                  maxLength={MAX_REASON}
-                  onChange={(event) => patch({ otherReason: event.target.value })}
-                  placeholder="Contá por qué"
-                  autoComplete="off"
-                  enterKeyHint="done"
-                />
-              </>
-            ) : null}
-          </fieldset>
+                </button>
+              </div>
+              {draft.otherReason !== null ? (
+                <>
+                  <label className="sr-only" htmlFor="pay-discount-reason">
+                    Otro motivo
+                  </label>
+                  <input
+                    id="pay-discount-reason"
+                    className="pay-text"
+                    type="text"
+                    value={draft.otherReason}
+                    maxLength={MAX_REASON}
+                    onChange={(event) => patch({ otherReason: event.target.value })}
+                    placeholder="Contá por qué"
+                    autoComplete="off"
+                    enterKeyHint="done"
+                  />
+                </>
+              ) : null}
+            </fieldset>
+          )}
 
           {after ? (
             same ? (
@@ -642,7 +717,9 @@ export function DiscountSheet({
             >
               {draft.busy ? <LoaderCircle className="pay-spin size-5" aria-hidden /> : null}
               {chosen === null
-                ? 'Elegí cuánto'
+                ? draft.mode === '2x1'
+                  ? 'Elegí qué va en 2x1'
+                  : 'Elegí cuánto'
                 : same
                   ? 'Ya lo tiene'
                   : reason === ''
@@ -751,11 +828,14 @@ export function BillLineSheet({
   bill,
   onClose,
   onRequest,
+  onTwoForOne,
 }: {
   target: LineGroup | null
   bill: Bill
   onClose: () => void
   onRequest: (line: BillLine, reason: string) => SheetResult
+  /** Ponerle el 2x1 a este producto (abre el descuento con el 2x1 elegido). Sin esto, no se ofrece. */
+  onTwoForOne?: (group: LineGroup) => void
 }) {
   const shown = useLast(target)
   const [state, setState] = useState<{
@@ -809,6 +889,26 @@ export function BillLineSheet({
                 {money(line ? line.line_total_cents : shown.totalCents)} en la cuenta
               </SheetDescription>
             </div>
+
+            {onTwoForOne ? (
+              <fieldset className="pay-group" disabled={state.busy !== null}>
+                <legend>
+                  <span className="pos-sheet-q">¿Es por una promo?</span>
+                  <small>No hace falta darlo de baja: queda en la cuenta con su descuento.</small>
+                </legend>
+                <div className="pay-opts">
+                  <button
+                    type="button"
+                    className="pay-opt"
+                    onClick={() => onTwoForOne(shown)}
+                    data-testid="bill-line-2x1"
+                  >
+                    2x1
+                    <small>{shown.name}</small>
+                  </button>
+                </div>
+              </fieldset>
+            ) : null}
 
             {shown.lines.length > 1 ? (
               <fieldset className="pay-group" disabled={state.busy !== null}>
