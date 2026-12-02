@@ -78,6 +78,11 @@ una etiqueta, quién da accesos, y la oración «Los accesos los da …». Ning�
 
 ## El encargado entra por su rol (01/12/2026)
 
+> **Desde el 02/12/2026 esto es un permiso, `accounting_purchases`**, que el Encargado trae de fábrica y que se le puede
+> prender o apagar a cualquier rol (`roles-y-permisos.md`). Lo que dice acá de «el rol» vale para quien tenga ese permiso, y
+> las listas `*_ROLES` y `STAFF_MANAGER_PREFIXES` que se nombran más abajo ya no existen: son `lib/tenant/permissions.ts`.
+> En Ajustes › Accesos, el bloque «Por su rol» dice quiénes entran así y con qué rol. Lo da o lo saca quien «da accesos».
+
 > Pedido de Nacho: «quiero que los cajeros se llamen encargados, perfiles como el de Luz se llama reservista. Los
 > encargados ahora están puestos como dueños pero yo necesito que puedan ver de Administración únicamente: cuenta
 > corriente y cargar pagos; deberían poder ver los comprobantes». En sus respuestas: que carguen compras **y**

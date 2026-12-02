@@ -24,13 +24,11 @@ export function CustomerQrPanel({
   customerId,
   initialQrToken,
   appUrl,
-  isOwner,
 }: {
   tenantSlug: string
   customerId: string
   initialQrToken: string
   appUrl: string
-  isOwner: boolean
 }) {
   const [qrToken, setQrToken] = useState(initialQrToken)
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
@@ -134,44 +132,42 @@ export function CustomerQrPanel({
                 Imprimir
               </Link>
             </Button>
-            {isOwner ? (
-              <AlertDialog open={confirmRotate} onOpenChange={setConfirmRotate}>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
+            <AlertDialog open={confirmRotate} onOpenChange={setConfirmRotate}>
+              <AlertDialogTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={pending}
+                  className="gap-1.5 text-muted-foreground"
+                >
+                  {pending ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-3.5" />
+                  )}
+                  {pending ? 'Rotando…' : 'Rotar'}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Regenerar el QR?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    El link anterior dejará de funcionar. Vas a tener que reimprimir el QR.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={pending}>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={onRotate}
                     disabled={pending}
-                    className="gap-1.5 text-muted-foreground"
+                    className="bg-destructive text-white hover:bg-destructive/90"
                   >
-                    {pending ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="size-3.5" />
-                    )}
-                    {pending ? 'Rotando…' : 'Rotar'}
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>¿Regenerar el QR?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      El link anterior dejará de funcionar. Vas a tener que reimprimir el QR.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel disabled={pending}>Cancelar</AlertDialogCancel>
-                    <AlertDialogAction
-                      onClick={onRotate}
-                      disabled={pending}
-                      className="bg-destructive text-white hover:bg-destructive/90"
-                    >
-                      Regenerar
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            ) : null}
+                    Regenerar
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </div>
       </div>

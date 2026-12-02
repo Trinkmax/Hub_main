@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { listMessages, type MessageRow } from '@/lib/bandeja/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -33,7 +33,7 @@ export async function loadOlderMessages(
 
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner', 'cashier', 'waiter'])
+    requirePermission(access, 'messaging')
     const messages = await listMessages(access.tenant.id, parsed.data.conversationId, {
       before: parsed.data.before,
       limit: parsed.data.limit ?? 50,

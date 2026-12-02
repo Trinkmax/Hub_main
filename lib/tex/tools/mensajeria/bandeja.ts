@@ -45,12 +45,10 @@ import {
 } from './_chat-values'
 import {
   actionState,
-  CATALOG_ROLES,
   dateTimeText,
   fail,
   failed,
   formDataOf,
-  INBOX_ROLES,
   maskedContactProblem,
   NO_UNDO_WARNING,
   placeOf,
@@ -170,7 +168,7 @@ export const bandejaTools = [
       todas: z.boolean().optional().describe('true: también las ya contestadas.'),
       etiqueta: z.string().min(1).max(40).optional().describe('Solo los chats con esta etiqueta.'),
     }),
-    need: { roles: INBOX_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando los chats',
     done: () => 'Miré los chats',
     run: async (input, ctx) => {
@@ -200,7 +198,7 @@ export const bandejaTools = [
       conversacion: conversationField,
       cuantos: z.number().int().min(1).max(MESSAGES_MAX).optional().describe('Cuántos mensajes.'),
     }),
-    need: { roles: INBOX_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando el chat',
     done: () => 'Miré el chat',
     run: async (input, ctx) => {
@@ -238,7 +236,7 @@ export const bandejaTools = [
     name: 'ver_etiquetas_de_chat',
     description: 'Las etiquetas que hay para ordenar los chats: Reservas, Quejas, VIP.',
     input: z.object({}),
-    need: { roles: CATALOG_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando las etiquetas',
     done: () => 'Miré las etiquetas',
     run: async (_input, ctx) => {
@@ -252,7 +250,7 @@ export const bandejaTools = [
     description:
       'Los mensajes rápidos: las respuestas guardadas para el chat, con su atajo. En el chat se usan escribiendo / y el atajo.',
     input: z.object({}),
-    need: { roles: CATALOG_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando los mensajes rápidos',
     done: () => 'Miré los mensajes rápidos',
     run: async (_input, ctx) => {
@@ -280,7 +278,7 @@ export const bandejaTools = [
       conversacion: conversationField,
       texto: z.string().trim().min(1).max(4096).describe('El mensaje, completo, tal como sale.'),
     }),
-    need: { roles: INBOX_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando la respuesta',
     done: () => 'Preparé la respuesta',
@@ -340,7 +338,7 @@ export const bandejaTools = [
         .optional()
         .describe('Qué va en cada hueco {{n}}, en orden. Se lee con ver_plantillas.'),
     }),
-    need: { roles: INBOX_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando la plantilla',
     done: () => 'Preparé la plantilla',
@@ -399,7 +397,7 @@ export const bandejaTools = [
       poner: z.array(z.string().min(1).max(40)).max(10).optional().describe('Nombres.'),
       sacar: z.array(z.string().min(1).max(40)).max(10).optional().describe('Nombres.'),
     }),
-    need: { roles: INBOX_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando las etiquetas',
     done: () => 'Preparé las etiquetas',
@@ -475,7 +473,7 @@ export const bandejaTools = [
       nombre: z.string().trim().min(1).max(40),
       color: z.enum(TAG_COLOR_NAMES).optional(),
     }),
-    need: { roles: CATALOG_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando la etiqueta',
     done: () => 'Preparé la etiqueta',
@@ -530,7 +528,7 @@ export const bandejaTools = [
         .describe('Si no lo dijo, sale del título.'),
       texto: z.string().trim().min(1).max(1024).optional().describe('En un alta, obligatorio.'),
     }),
-    need: { roles: CATALOG_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando el mensaje rápido',
     done: () => 'Preparé el mensaje rápido',

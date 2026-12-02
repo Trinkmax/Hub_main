@@ -3,6 +3,7 @@
  * se resuelven con un toque, con las palabras del bar.
  */
 
+import { DEFAULT_PERMISSIONS, type Permission } from '@/lib/tenant/permissions'
 import type { TenantRole } from '@/lib/tenant/types'
 
 const OWNER_DEFAULT = [
@@ -12,19 +13,24 @@ const OWNER_DEFAULT = [
   '¿Quiénes son los mejores clientes?',
 ]
 
-const EDITOR_DEFAULT = [
-  '¿Qué productos no tienen foto?',
-  'Cambiá un precio',
-  '¿Qué está sin stock?',
-  'Explicame esta pantalla',
+/**
+ * Para el equipo, según lo que puede cada uno (lo edita el bar): las primeras cuatro que le toquen. Nada que Tex después
+ * tenga que decirle que no es de su rol.
+ */
+const BY_PERMISSION: ReadonlyArray<readonly [Permission, string]> = [
+  ['reservations', '¿Cuántas reservas hay hoy?'],
+  ['reservations', 'Armá una reserva'],
+  ['menu', '¿Qué productos no tienen foto?'],
+  ['menu', 'Cambiá un precio'],
+  ['own_numbers', '¿Cuánta comisión llevo?'],
+  ['menu_availability', '¿Qué está sin stock?'],
+  ['messaging', '¿Quién me escribió?'],
+  ['customers', '¿Quiénes son los mejores clientes?'],
+  ['purchasing', '¿Qué pedidos hay para mandar?'],
+  ['event_results', '¿Cómo nos fue en el último evento?'],
+  ['reservations', '¿Qué eventos vienen esta semana?'],
 ]
-
-const HOST_DEFAULT = [
-  '¿Cuántas reservas hay hoy?',
-  'Armá una reserva',
-  '¿Qué eventos vienen esta semana?',
-  '¿Cuánta comisión llevo?',
-]
+const TEAM_SUGGESTIONS = 4
 
 const ACCOUNTANT_DEFAULT = [
   'Mostrame sumas y saldos del mes',
@@ -183,10 +189,14 @@ const BY_SCREEN: ReadonlyArray<{ path: RegExp; items: readonly string[] }> = [
   },
 ]
 
-const BY_ROLE: Readonly<Partial<Record<TenantRole, readonly string[]>>> = {
-  accountant: ACCOUNTANT_DEFAULT,
-  editor: EDITOR_DEFAULT,
-  host: HOST_DEFAULT,
+function defaultFor(role: TenantRole, permissions: ReadonlyArray<Permission>): readonly string[] {
+  if (role === 'owner') return OWNER_DEFAULT
+  if (role === 'accountant') return ACCOUNTANT_DEFAULT
+  const items = BY_PERMISSION.filter(([permission]) => permissions.includes(permission))
+  return [
+    ...items.slice(0, TEAM_SUGGESTIONS - 1).map(([, text]) => text),
+    'Explicame esta pantalla',
+  ]
 }
 
 /** Lo de arranque que es de Administración (Tex lo resuelve solo con acceso a leerla). */
@@ -200,13 +210,13 @@ const ACCOUNTING_ONLY: ReadonlySet<string> = new Set(['¿Cuánta plata hay?'])
 export function texSuggestions(
   path: string,
   role: TenantRole,
-  opts: { accounting?: boolean } = {},
+  opts: { accounting?: boolean; permissions?: ReadonlyArray<Permission> } = {},
 ): readonly string[] {
   const accounting = opts.accounting !== false
   const inAccounting = /\/administracion(?:\/|$|\?)/.test(path)
   const match =
     accounting || !inAccounting ? BY_SCREEN.find((entry) => entry.path.test(path)) : null
   if (match) return match.items
-  const base = BY_ROLE[role] ?? OWNER_DEFAULT
+  const base = defaultFor(role, opts.permissions ?? DEFAULT_PERMISSIONS[role])
   return accounting ? base : base.filter((text) => !ACCOUNTING_ONLY.has(text))
 }

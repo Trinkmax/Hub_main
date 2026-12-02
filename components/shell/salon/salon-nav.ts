@@ -9,18 +9,10 @@ import {
   QrCode,
   ScanLine,
   Truck,
+  UtensilsCrossed,
 } from 'lucide-react'
 import type { FeatureKey, TenantFeatures } from '@/lib/platform/features'
-import { POS_CASH_ROLES } from '@/lib/pos/cash/roles'
-import {
-  POS_FLOOR_ROLES,
-  POS_KITCHEN_SCREEN_ROLES,
-  PURCHASING_KITCHEN_ROLES,
-  REDEMPTION_STAFF_ROLES,
-  SALON_READ_ROLES,
-  TICKET_DOOR_ROLES,
-} from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import { type AccessNeed, meetsNeed, type PermissionViewer } from '@/lib/tenant/permissions'
 
 /**
  * Fuente ÚNICA de la navegación del salón.
@@ -40,6 +32,8 @@ import type { TenantRole } from '@/lib/tenant/types'
  * Con el punto de venta prendido el orden cambia (`POS_ORDER`): manda el salón en vivo, y sumar puntos
  * deja de ser lo primero porque los puntos se suman solos al cobrar.
  *
+ * Qué ve cada uno sale de lo que puede su rol (lib/tenant/permissions.ts), que edita cada bar en Equipo › Roles.
+ *
  * En un celular entran cinco pestañas. Si a alguien le tocan más (el dueño las tiene todas), la quinta
  * es «Más» y abre el resto: ningún nombre se corta con «…» (`splitSalonTabs`).
  */
@@ -52,11 +46,20 @@ export type SalonTab = {
   icon: LucideIcon
   href: (slug: string) => string
   match: (pathname: string, slug: string) => boolean
-  roles?: ReadonlyArray<TenantRole>
+  /** Lo que hay que poder: un permiso o alguno de varios. */
+  need: AccessNeed
+  /** Una condición que no es un permiso (quién trabaja las reservas desde el panel). */
+  when?: (viewer: PermissionViewer) => boolean
   feature?: FeatureKey
   /** Solo si entra a Compras y pagos de Administración (`buyRead`, que ya pide el módulo prendido y configurado). */
   needsBuy?: boolean
 }
+
+/**
+ * El dueño y la reservista viven en el panel: en el salón les queda el pase de lista de hoy. Al resto, «Reservas» los lleva
+ * a las del panel (el Operativo, con la lista y el Calendario), que es donde las trabajan.
+ */
+const livesInPanel = (viewer: PermissionViewer) => viewer.role === 'owner' || viewer.role === 'host'
 
 export const SALON_TABS: ReadonlyArray<SalonTab> = [
   {
@@ -67,7 +70,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: LayoutGrid,
     href: (s) => `/${s}/salon/mapa`,
     match: (p, s) => p.startsWith(`/${s}/salon/mapa`) || p.startsWith(`/${s}/salon/mesa/`),
-    roles: POS_FLOOR_ROLES,
+    need: 'floor',
     feature: 'pos',
   },
   {
@@ -78,7 +81,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: Banknote,
     href: (s) => `/${s}/salon/caja`,
     match: (p, s) => p.startsWith(`/${s}/salon/caja`),
-    roles: POS_CASH_ROLES,
+    need: 'cash',
     feature: 'pos',
   },
   {
@@ -90,7 +93,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: ChefHat,
     href: (s) => `/${s}/salon/tele`,
     match: (p, s) => p.startsWith(`/${s}/salon/tele`),
-    roles: POS_KITCHEN_SCREEN_ROLES,
+    need: 'kitchen',
     feature: 'pos',
   },
   {
@@ -101,7 +104,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     href: (s) => `/${s}/salon/escanear`,
     match: (p, s) => p.startsWith(`/${s}/salon/escanear`),
     // Sin `feature`: el club es fidelización, lo tiene cualquier bar.
-    roles: REDEMPTION_STAFF_ROLES,
+    need: 'loyalty',
   },
   {
     key: 'qr-club',
@@ -110,7 +113,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: QrCode,
     href: (s) => `/${s}/salon/qr-club`,
     match: (p, s) => p.startsWith(`/${s}/salon/qr-club`),
-    roles: REDEMPTION_STAFF_ROLES,
+    need: 'loyalty',
   },
   {
     key: 'reservas',
@@ -119,9 +122,9 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: CalendarCheck,
     href: (s) => `/${s}/salon/reservas-operativo`,
     match: (p, s) => p === `/${s}/salon` || p.startsWith(`/${s}/salon/reservas-operativo`),
-    // Los mismos que la página deja entrar (la cocina no ve las reservas), menos el encargado y el mozo: las suyas son
-    // las del panel (la pestaña que sigue).
-    roles: SALON_READ_ROLES.filter((role) => role !== 'cashier' && role !== 'waiter'),
+    // Las del que trabaja en el salón son las del panel (la pestaña que sigue).
+    need: 'reservations',
+    when: livesInPanel,
   },
   {
     // Las reservas del encargado (01/12/2026): el Operativo del panel, con la lista y su buscador, el Calendario y
@@ -139,19 +142,33 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
       p.startsWith(`/${s}/operativo`) ||
       p.startsWith(`/${s}/reservas`) ||
       p.startsWith(`/${s}/eventos`),
-    roles: ['cashier', 'waiter'],
+    need: 'reservations',
+    when: (viewer) => !livesInPanel(viewer),
   },
   {
     // Compras y pagos de Administración (01/12/2026): el encargado ve la cuenta corriente de cada proveedor y los
-    // comprobantes, y carga compras y pagos. Abre el panel de gestión, donde solo tiene esa sección y «Salón».
+    // comprobantes, y carga compras y pagos. Abre el panel de gestión. El dueño entra desde el panel.
     key: 'compras',
     label: 'Proveedores',
     title: 'Compras y pagos',
     icon: Truck,
     href: (s) => `/${s}/administracion/compras`,
     match: (p, s) => p.startsWith(`/${s}/administracion`),
-    roles: ['cashier'],
+    need: 'accounting_purchases',
+    when: (viewer) => viewer.role !== 'owner',
     needsBuy: true,
+  },
+  {
+    // La carta para prender y apagar productos (02/12/2026, pedido de los socios: «que pueda subir o bajar cosas de la
+    // carta»; la cocina le avisa al encargado). Abre el panel, en la versión que le toque a cada uno.
+    key: 'carta',
+    label: 'Carta',
+    title: 'Carta',
+    icon: UtensilsCrossed,
+    href: (s) => `/${s}/menu`,
+    match: (p, s) => p === `/${s}/menu` || p.startsWith(`/${s}/menu/`),
+    need: ['menu', 'menu_availability'],
+    when: (viewer) => viewer.role !== 'owner',
   },
   {
     key: 'puerta',
@@ -160,7 +177,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: DoorOpen,
     href: (s) => `/${s}/salon/puerta`,
     match: (p, s) => p.startsWith(`/${s}/salon/puerta`),
-    roles: TICKET_DOOR_ROLES,
+    need: 'door',
     feature: 'ticket_door',
   },
   {
@@ -171,7 +188,7 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     icon: Boxes,
     href: (s) => `/${s}/salon/stock`,
     match: (p, s) => p.startsWith(`/${s}/salon/stock`),
-    roles: PURCHASING_KITCHEN_ROLES,
+    need: 'stock',
     feature: 'purchasing',
   },
 ]
@@ -188,6 +205,8 @@ const POS_ORDER: ReadonlyArray<string> = [
   'operativo',
   // Los pagos a proveedores del encargado: cuarta, antes que lo del club (los puntos ya se suman al cobrar).
   'compras',
+  // Sacar de la carta lo que se terminó: la primera de «Más».
+  'carta',
   'tele',
   'escanear',
   'qr-club',
@@ -196,14 +215,14 @@ const POS_ORDER: ReadonlyArray<string> = [
 ]
 
 export function visibleSalonTabs(opts: {
-  role: TenantRole
+  viewer: PermissionViewer
   features: TenantFeatures
   isPlatformAdmin: boolean
   /** Entra a Compras y pagos de Administración (`accounting.buyRead`). Falta = no. */
   canBuy?: boolean
 }): SalonTab[] {
   const tabs = SALON_TABS.filter((tab) => {
-    const roleOk = !tab.roles || tab.roles.includes(opts.role)
+    const roleOk = meetsNeed(opts.viewer, tab.need) && (!tab.when || tab.when(opts.viewer))
     const featureOk = !tab.feature || opts.isPlatformAdmin || opts.features[tab.feature]
     const buyOk = !tab.needsBuy || opts.canBuy === true
     return roleOk && featureOk && buyOk

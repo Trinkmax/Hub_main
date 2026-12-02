@@ -7,9 +7,9 @@ import { posFont } from '@/lib/pos/font'
 import { parseStationParam } from '@/lib/pos/kitchen/stations'
 import { getActiveBranch, getKitchenQueue } from '@/lib/pos/queries'
 import {
-  POS_KITCHEN_ROLES,
+  can,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -39,7 +39,9 @@ export default async function KitchenTvPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, POS_KITCHEN_ROLES)
+    requirePermission(access, 'kitchen', 'floor')
+    // La reservista ve las mesas, no la cocina: el mismo corte que las funciones de la base (`pos_require_role`).
+    if (access.role === 'host' && !can(access, 'kitchen')) notFound()
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error

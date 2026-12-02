@@ -12,16 +12,12 @@ import type {
   SalonReservationStatus,
   SalonZone,
 } from '@/lib/salon/types'
-import type { TenantRole } from '@/lib/tenant/types'
 import { dayField } from '../types'
 
 /**
  * Las palabras con que Tex pide las cosas y lo que entiende el sistema, más lo que comparten todas las
  * herramientas del área. Puro: lo usan las herramientas y los tests.
  */
-
-/** Las pantallas de plata del área son de los dueños (`requireRole(['owner'])`). */
-export const OWNER_ONLY: readonly TenantRole[] = ['owner']
 
 /** Un día que además existe: el 31/02 tiene la forma de una fecha y Postgres lo rebota con un error crudo. */
 export const realDay = (description?: string) =>

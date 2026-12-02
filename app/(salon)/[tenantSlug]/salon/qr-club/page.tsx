@@ -3,8 +3,7 @@ import { HoldReload } from '@/components/shell/hold-reload'
 import { getAppUrl } from '@/lib/app-url'
 import { getCanonicalCaptureLink } from '@/lib/capture/canonical'
 import { renderQrSvg } from '@/lib/qr'
-import { requireRole, requireTenantAccess } from '@/lib/tenant'
-import { REDEMPTION_STAFF_ROLES } from '@/lib/tenant/roles'
+import { requirePermission, requireTenantAccess } from '@/lib/tenant'
 import { ClubQrStage } from './_components/club-qr-stage'
 
 export const metadata = { title: 'Salón · QR del club' }
@@ -27,7 +26,7 @@ export default async function QrClubPage({ params }: { params: Promise<{ tenantS
   let tenant: { id: string; name: string }
   try {
     const access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, REDEMPTION_STAFF_ROLES)
+    requirePermission(access, 'loyalty')
     tenant = { id: access.tenant.id, name: access.tenant.name }
   } catch {
     notFound()

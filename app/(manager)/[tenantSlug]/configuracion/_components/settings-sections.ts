@@ -35,6 +35,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         href: (s) => `/${s}/configuracion/equipo`,
       },
       {
+        // Lo que puede cada rol y los roles propios del bar (02/12/2026, docs/features/roles-y-permisos.md).
+        label: 'Roles',
+        description: 'Qué ve cada rol, y armar roles nuevos.',
+        href: (s) => `/${s}/configuracion/roles`,
+      },
+      {
         label: 'Comisiones',
         description: 'Tarifas, bonus y quiénes gestionan reservas.',
         href: (s) => `/${s}/configuracion/comisiones`,

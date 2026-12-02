@@ -146,6 +146,7 @@ import type {
   ScheduledEventTemplateRow,
 } from '@/lib/salon/types'
 import { fullUpdatePayload } from '@/lib/salon/update-payload'
+import { meetsNeed } from '@/lib/tenant/permissions'
 import type { TenantRole } from '@/lib/tenant/types'
 import { agendaScreens } from '@/lib/tex/area-screens/agenda'
 import { agendaArea } from '@/lib/tex/areas/agenda'
@@ -206,6 +207,7 @@ import {
 import type { AdminOrder } from '@/lib/ticketing/queries'
 import { getTicketingSettings, listRecentOrders } from '@/lib/ticketing/queries'
 import { salesView } from '@/lib/ticketing/sales-triage'
+import { factoryPermissions, viewerAs } from './_permissions'
 
 const TENANT = '00000000-0000-4000-8000-0000000000aa'
 const USER = '00000000-0000-4000-8000-0000000000cc'
@@ -228,13 +230,15 @@ const CTX: TexToolContext = {
   tenantName: 'Un bar',
   userId: USER,
   role: 'owner',
+  roleLabel: 'Dueño',
+  permissions: factoryPermissions('owner'),
   features: {} as never,
   isAccountant: false,
   access: { read: false, write: false, admin: false },
   today: '2026-11-05',
   branch: NO_BRANCHES,
 }
-const HOST: TexToolContext = { ...CTX, role: 'host' }
+const HOST: TexToolContext = { ...CTX, ...viewerAs('host') }
 
 function reservation(patch: Partial<ReservationWithJoins> = {}): ReservationWithJoins {
   return {
@@ -712,24 +716,25 @@ describe('las pantallas', () => {
 
 const allowedTools = (role: TenantRole) =>
   agendaArea.tools
-    .filter((tool) => typeof tool.need === 'object' && tool.need.roles.includes(role))
+    .filter((tool) => typeof tool.need === 'object' && meetsNeed(viewerAs(role), tool.need.can))
     .map((tool) => tool.name)
 
-const viewer = (role: TenantRole) => ({ role, features: {}, accounting: false })
+const viewer = (role: TenantRole) => ({ ...viewerAs(role), features: {}, accounting: false })
 
 describe('el encargado (01/12/2026: Tex en el panel, para las reservas)', () => {
-  const CASHIER: TexToolContext = { ...CTX, role: 'cashier' }
+  const CASHIER: TexToolContext = { ...CTX, ...viewerAs('cashier') }
 
   it('ve el área, y el mozo también; la cocina no llega a Tex', () => {
     expect(agendaArea.visible(CASHIER)).toBe(true)
-    expect(agendaArea.visible({ ...CTX, role: 'waiter' })).toBe(true)
-    expect(agendaArea.visible({ ...CTX, role: 'kitchen' })).toBe(false)
+    expect(agendaArea.visible({ ...CTX, ...viewerAs('waiter') })).toBe(true)
+    expect(agendaArea.visible({ ...CTX, ...viewerAs('kitchen') })).toBe(false)
   })
 
-  it('llega a la lista, la ficha y el alta, al Operativo y al Calendario; nada más del panel', () => {
+  it('de Reservas llega a la lista, la ficha y el alta, al Operativo y al Calendario; del resto del panel, a la Carta', () => {
     const all = texScreensFor(viewer('cashier'))
-    expect(all.every((s) => agendaScreens.includes(s))).toBe(true)
-    expect(all.map((s) => s.id)).toEqual([
+    const mine = all.filter((s) => agendaScreens.includes(s))
+    expect(all.filter((s) => !mine.includes(s)).map((s) => s.id)).toEqual(['carta.items'])
+    expect(mine.map((s) => s.id)).toEqual([
       'reservas.lista',
       'reservas.ficha',
       'reservas.nueva',
@@ -775,8 +780,10 @@ describe('la anfitriona', () => {
   it('ve el área; Contenido y la contadora, no', () => {
     expect(agendaArea.visible(HOST)).toBe(true)
     expect(agendaArea.visible(CTX)).toBe(true)
-    expect(agendaArea.visible({ ...CTX, role: 'editor' })).toBe(false)
-    expect(agendaArea.visible({ ...CTX, role: 'accountant', isAccountant: true })).toBe(false)
+    expect(agendaArea.visible({ ...CTX, ...viewerAs('editor') })).toBe(false)
+    expect(agendaArea.visible({ ...CTX, ...viewerAs('accountant'), isAccountant: true })).toBe(
+      false,
+    )
   })
 
   it('llega solo a reservas, eventos, operativo, mis números y ventas online', () => {
@@ -797,7 +804,7 @@ describe('la anfitriona', () => {
     ])
   })
 
-  it('marcado de punta a punta: lo del dueño dice `roles` aunque el proxy ya lo frene', () => {
+  it('lo del dueño no lo abre nadie más', () => {
     for (const id of [
       'entradas.lista',
       'entradas.pelicula',
@@ -809,7 +816,6 @@ describe('la anfitriona', () => {
     ]) {
       const screen = agendaScreens.find((s) => s.id === id)
       if (!screen) throw new Error(id)
-      expect(screen.roles, id).toEqual(['owner'])
       expect(texScreenAllowed(screen, viewer('host')), id).toBe(false)
       expect(texScreenAllowed(screen, viewer('owner')), id).toBe(true)
     }

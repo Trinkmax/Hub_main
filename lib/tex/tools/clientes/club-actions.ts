@@ -90,7 +90,7 @@ import {
   warn,
   yesNo,
 } from './_tickets'
-import { OWNER_ONLY, pickByName, pointsWord } from './_values'
+import { pickByName, pointsWord } from './_values'
 import { tierMembers } from './queries'
 
 /**
@@ -258,7 +258,7 @@ export const clubActionTools = [
         .optional()
         .describe('Por categoría: nombre o id. Cuenta solo los ítems que están directo en ella.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando la regla',
     done: () => 'Preparé la regla',
@@ -456,7 +456,7 @@ export const clubActionTools = [
         .describe('Hexadecimal: #RRGGBB.'),
       activo: z.boolean().optional().describe('false: lo pausa. true: lo activa.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando el nivel',
     done: () => 'Preparé el nivel',
@@ -554,7 +554,7 @@ export const clubActionTools = [
       aliado: z.string().trim().min(1).max(80).optional().describe('Para aliado: la marca.'),
       activo: z.boolean().optional().describe('false: lo pausa. true: lo activa.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando el beneficio',
     done: () => 'Preparé el beneficio',
@@ -674,7 +674,7 @@ export const clubActionTools = [
         .describe('Solo desde este nivel: nombre o id. null: para todos.'),
       activa: z.boolean().optional().describe('false: la pausa. true: la activa.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando la recompensa',
     done: () => 'Preparé la recompensa',
@@ -778,7 +778,7 @@ export const clubActionTools = [
         .optional()
         .describe('true: se ve en la billetera. false: queda en borrador. Por defecto, borrador.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando el aliado',
     done: () => 'Preparé el aliado',
@@ -867,7 +867,7 @@ export const clubActionTools = [
         .describe('A qué niveles llega: nombres o ids, o ["todos"]. Reemplaza los que tenía.'),
       activo: z.boolean().optional().describe('false: lo pausa. true: lo activa.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando el beneficio del aliado',
     done: () => 'Preparé el beneficio del aliado',
@@ -986,7 +986,7 @@ export const clubActionTools = [
         .describe('null: sin tope.'),
       activa: z.boolean().optional().describe('false: la pausa. true: la activa.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando la punch card',
     done: () => 'Preparé la punch card',
@@ -1116,7 +1116,7 @@ export const clubActionTools = [
       pesos_por_punto: pesosField('Cuánto vale un punto, en pesos.').optional(),
       tope: z.number().min(0).max(100).optional().describe('El % máximo de su parte de la cuenta.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'owner' },
     mood: 'working',
     doing: () => 'Preparando pagar con puntos',
     done: () => 'Preparé pagar con puntos',

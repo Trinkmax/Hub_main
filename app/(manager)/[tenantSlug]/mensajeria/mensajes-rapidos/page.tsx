@@ -4,7 +4,7 @@ import { PageShell } from '@/components/ui/page-shell'
 import { listQuickMessages } from '@/lib/quick-messages/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -22,7 +22,7 @@ export default async function QuickMessagesPage({
   let tenantId: string
   try {
     const access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner', 'cashier'])
+    requirePermission(access, 'messaging')
     tenantId = access.tenant.id
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()

@@ -48,6 +48,25 @@ Todo se guarda solo y al instante (optimista, con «Deshacer» en el aviso) con 
 (`setBranchAvailability`): solo viajan los productos que cambian. El nombre, la foto, la descripción, el orden y el
 precio de la carta son de todo el bar.
 
+### El Encargado: prender y apagar (02/12/2026)
+
+> Tomás, de los encargados: «de la carta tienen que ver también, para poder ellos subir o bajar productos». Si la cocina
+> tiene que bajar algo, «le avisan al encargado de salón y el encargado de salón lo hace».
+
+Quien tiene «Prender y apagar productos» pero no «Editar la carta» (de fábrica, el Encargado) entra a la misma Carta y ve
+otra cosa: solo eso, en su sucursal.
+
+- Una **pizarra** con lo que hoy no hay («Hay de todo», o la lista, cada uno con «Volvió»), y aparte lo que en esa
+  sucursal no se vende nunca.
+- Un **buscador** («¿Qué se terminó?») y los rubros plegados. Cada producto, con un interruptor grande: verde, **Hay**;
+  apagado, **No hay**.
+- Se ve al instante en la carta pública, en el salón y en la caja, con «Deshacer» en el aviso.
+
+No puede cambiar precios, textos ni fotos, y la base tampoco lo deja: escribe por `menu_set_availability`, que toca solo si
+se vende y solo en una sucursal suya. Es la misma acción que usan la Carta y Precios (`setBranchAvailability`). Pantalla:
+`menu/_components/availability-view.tsx`; lo puro, `lib/menu/availability-board.ts`
+(`tests/lib/menu-availability-board.test.ts`).
+
 Archivos: `lib/menu/branch-sales.ts` (lo puro, pruebas en `tests/lib/menu-branch-sales.test.ts`),
 `listMenuBranchSales` en `lib/menu/queries.ts` (con la sesión de quien mira; si falla, la Carta lo dice y no muestra
 nada de sucursales), `app/(manager)/[tenantSlug]/menu/_components/branch-carta.tsx` (el proveedor y las piezas).

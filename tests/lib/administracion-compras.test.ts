@@ -29,6 +29,7 @@ import {
 import { actionHref, readAction } from '@/components/administracion/acciones/types'
 import { commandEntries } from '@/components/command-palette/command-config'
 import { SECTION_TABS } from '@/components/shell/section-tabs-config'
+import { viewerAs } from './_permissions'
 
 // Lo que pidieron los socios de HUB el 12/10/2026 sobre la lista de
 // proveedores, «Pagar» y los nombres de la sección.
@@ -357,7 +358,8 @@ describe('nombres y accesos (12/10/2026)', () => {
     const entry = accounting.find((e) => e.id === 'acc-recurring')
     expect(entry?.label).toBe('Gastos fijos')
     expect(entry?.href('hub')).toBe('/hub/administracion/gastos-fijos')
-    expect(entry?.roles).toEqual(['owner', 'accountant'])
+    // Sin `need`: la ve quien abre Administración, y `read` deja afuera a quien entra solo a Compras y pagos.
+    expect(entry?.need).toBeUndefined()
     expect(entry?.accounting).toBe('read')
   })
 
@@ -388,11 +390,13 @@ describe('nombres y accesos (12/10/2026)', () => {
     )
     expect(compras?.label).toBe('Compras y pagos')
     expect(fijos?.path).toBe('administracion/gastos-fijos')
-    // El mismo flag; el acceso por persona, no: Gastos fijos es del nivel completo. Compras y pagos suma al
-    // encargado, que entra por su rol (01/12/2026); Gastos fijos sigue siendo de dueños y la contadora.
+    // El mismo flag; el acceso por persona, no: Gastos fijos es del nivel completo. Compras y pagos suma a quien lo tiene
+    // por su rol (el encargado, de fábrica); Gastos fijos sigue siendo de dueños y la contadora.
     expect(fijos?.feature).toBe(compras?.feature)
-    expect(fijos?.roles).toEqual(['owner', 'accountant'])
-    expect(compras?.roles).toEqual(['owner', 'accountant', 'cashier'])
+    for (const role of ['owner', 'accountant', 'cashier', 'waiter'] as const) {
+      expect(fijos?.when?.(viewerAs(role)), role).toBe(role === 'owner' || role === 'accountant')
+      expect(compras?.when?.(viewerAs(role)), role).toBe(role !== 'waiter')
+    }
     expect(fijos?.accounting).toBe('read')
     expect(compras?.accounting).toBe('buy')
   })

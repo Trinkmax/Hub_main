@@ -6,10 +6,9 @@ import { type z, uuid as zUuid } from 'zod'
 import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
-  MARKETING_GROUP_ROLES,
-  MARKETING_TASK_ROLES,
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
   type TenantRole,
@@ -64,14 +63,11 @@ type Auth = { tenantId: string; userId: string; role: TenantRole }
 const NO_PERMISSION = 'No tenés permiso para hacer esto.'
 const GONE = 'Esa tarea ya no existe. Recargá la página.'
 
-async function authorize(
-  slug: string,
-  roles: ReadonlyArray<TenantRole> = MARKETING_TASK_ROLES,
-): Promise<Auth | null> {
+async function authorize(slug: string, need: AccessNeed = 'tasks'): Promise<Auth | null> {
   try {
-    const { tenant, role, user } = await requireTenantAccess(slug)
-    requireRole(role, roles)
-    return { tenantId: tenant.id, userId: user.id, role }
+    const access = await requireTenantAccess(slug)
+    requireNeed(access, need)
+    return { tenantId: access.tenant.id, userId: access.user.id, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -526,7 +522,7 @@ export async function createGroup(
   slug: string,
   input: { name: string; color: GroupColor },
 ): Promise<MarketingResult<{ group: BoardGroup }>> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
 
   const parsed = createGroupSchema.safeParse(input)
@@ -569,7 +565,7 @@ export async function seedGroups(
   slug: string,
   groups: Array<{ name: string; color: GroupColor }>,
 ): Promise<MarketingActionState> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
 
   const valid = groups
@@ -619,7 +615,7 @@ export async function updateGroup(
   slug: string,
   input: { id: string; name?: string; color?: GroupColor },
 ): Promise<MarketingActionState> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
 
   const parsed = updateGroupSchema.safeParse(input)
@@ -648,7 +644,7 @@ export async function updateGroup(
 
 /** Borra el grupo y sus tareas (la pantalla lo confirma con la cantidad). */
 export async function deleteGroup(slug: string, rawId: string): Promise<MarketingActionState> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
   const id = parseId(rawId)
   if (!id) return { ok: false, message: 'Ese grupo ya no existe.' }
@@ -715,7 +711,7 @@ export async function reorderGroups(
   slug: string,
   input: { ids: string[] },
 ): Promise<MarketingActionState> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
 
   const parsed = reorderGroupsSchema.safeParse(input)
@@ -1182,7 +1178,7 @@ export async function saveRoutine(
   _prev: MarketingActionState,
   formData: FormData,
 ): Promise<MarketingActionState> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'La rutina la arma un socio.' }
 
   const parsed = routineUpsertSchema.safeParse({
@@ -1245,7 +1241,7 @@ export async function saveRoutine(
 }
 
 export async function deleteRoutine(slug: string, rawId: string): Promise<MarketingActionState> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'La rutina la arma un socio.' }
   const id = parseId(rawId)
   if (!id) return { ok: false, message: 'Esa rutina ya no está.' }
@@ -1272,7 +1268,7 @@ export async function deleteRoutine(slug: string, rawId: string): Promise<Market
  * nada si ya hay rutinas (un doble click no duplica todo).
  */
 export async function seedSuggestedRoutines(slug: string): Promise<MarketingActionState> {
-  const auth = await authorize(slug, MARKETING_GROUP_ROLES)
+  const auth = await authorize(slug, 'owner')
   if (!auth) return { ok: false, message: 'La rutina la arma un socio.' }
 
   const supabase = await createClient()

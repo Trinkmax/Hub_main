@@ -38,6 +38,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
       feature_flags: { purchasing: access.purchasing },
     },
     role: access.role,
+    permissions: factoryPermissions(access.role),
     isPlatformAdmin: false,
     user: { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
   })),
@@ -62,6 +63,7 @@ import {
 } from '@/lib/purchasing/sheet'
 import { applyItemsSheet, previewItemsSheet } from '@/lib/purchasing/sheet-actions'
 import { buildXlsx } from '@/lib/xlsx/write'
+import { factoryPermissions } from './_permissions'
 import { FakeDb, type FakeRow, fake } from './tex-mensajeria-kit'
 
 const TENANT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -937,13 +939,13 @@ describe('subir y guardar', () => {
     access.role = 'kitchen'
     expect(await previewItemsSheet('hub', form(await editedFile()))).toEqual({
       ok: false,
-      message: 'Solo los dueños editan los insumos.',
+      message: 'Tu rol no edita los insumos.',
     })
     access.role = 'owner'
     access.purchasing = false
     expect(await previewItemsSheet('hub', form(await editedFile()))).toEqual({
       ok: false,
-      message: 'Solo los dueños editan los insumos.',
+      message: 'Tu rol no edita los insumos.',
     })
   })
 

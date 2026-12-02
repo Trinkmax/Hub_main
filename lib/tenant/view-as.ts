@@ -1,13 +1,19 @@
+import {
+  DEFAULT_PERMISSIONS,
+  type Permission,
+  type PermissionViewer,
+  readPermissions,
+} from './permissions'
 import { type AccountingAccess, isTenantRole, TENANT_ROLES, type TenantRole } from './types'
 
 /**
- * «Ver como»: un superadmin que es dueño del bar mira el panel con el rol de otra persona del
- * equipo, para grabar tutoriales (pedido de Ignacio Baldovino del 13/11/2026). Ver
- * docs/features/ver-como.md.
+ * «Ver como»: un dueño mira el panel con el rol de otra persona del equipo. Nació para grabar tutoriales (pedido de
+ * Ignacio Baldovino del 13/11/2026) y desde el 02/12/2026 sirve también para probar un rol que se acaba de editar
+ * (Equipo › Roles › «Verlo como este rol»). Ver docs/features/ver-como.md.
  *
  * Vive en la app, no en la base, y SOLO BAJA permisos:
- *   · `requireTenantAccess` devuelve el rol elegido, así el menú, las pantallas y cada
- *     `requireRole` de las actions se comportan como para esa persona;
+ *   · `requireTenantAccess` devuelve el rol elegido con lo que puede, así el menú, las pantallas y cada
+ *     `requirePermission` de las actions se comportan como para esa persona;
  *   · el proxy rutea con ese rol (al salón, a la carta, a Reservas…);
  *   · la sesión de Supabase sigue siendo la del dueño, así que la RLS lo deja hacer todo lo
  *     que hace un dueño: lo que la app ya no le muestra, la base igual se lo permitiría.
@@ -15,11 +21,23 @@ import { type AccountingAccess, isTenantRole, TENANT_ROLES, type TenantRole } fr
  * Módulo PURO (sin `server-only`): lo usan el proxy, el server y los tests.
  */
 
-/** La cookie: `<id del usuario>:<rol>`. httpOnly; la escribe y la borra `setViewAs`. */
+/**
+ * La cookie: `<id del usuario>:<rol>:<nombre>:<permisos>:<clave>`. httpOnly; la escribe y la borra `setViewAs`. Lleva los permisos
+ * que tenía el rol al elegirlo: así el proxy rutea y las páginas deciden sin ir a la base. No hace falta confiar en ella:
+ * quien la usa es dueño, y lo que dice solo le saca cosas.
+ */
 export const VIEW_AS_COOKIE = 'hub_view_as'
 
 /** 12 horas: alcanza para una tarde de grabación y no queda prendida días. */
 export const VIEW_AS_MAX_AGE_SECONDS = 12 * 60 * 60
+
+/** El rol que se está mirando. */
+export type ViewAsTarget = PermissionViewer & {
+  /** Con qué se eligió: un rol de fábrica (`waiter`) o el id de uno del bar. */
+  key: string
+  /** Cómo se llama en este bar («Mozo», «Encargada de marketing»). */
+  name: string
+}
 
 /** Los roles que se pueden mirar. «Dueño» no está: volver a dueño es salir del modo. */
 export const VIEW_AS_ROLES: ReadonlyArray<TenantRole> = TENANT_ROLES.filter(
@@ -40,8 +58,14 @@ export const VIEW_AS_CHOICES: ReadonlyArray<{ role: TenantRole; lands: string }>
   { role: 'kitchen', lands: 'Cocina' },
 ]
 
-export function encodeViewAs(userId: string, role: TenantRole): string {
-  return `${userId}:${role}`
+export function encodeViewAs(userId: string, target: ViewAsTarget): string {
+  return [
+    userId,
+    target.role,
+    encodeURIComponent(target.name),
+    target.permissions.join('.'),
+    target.key,
+  ].join(':')
 }
 
 /**
@@ -52,65 +76,60 @@ export function encodeViewAs(userId: string, role: TenantRole): string {
 export function readViewAs(
   raw: string | null | undefined,
   userId: string | null | undefined,
-): TenantRole | null {
+): ViewAsTarget | null {
   if (!raw || !userId) return null
-  const separator = raw.lastIndexOf(':')
-  if (separator <= 0) return null
-  if (raw.slice(0, separator) !== userId) return null
-  const role = raw.slice(separator + 1)
-  if (!isTenantRole(role) || role === 'owner') return null
-  return role
+  const [owner, role, name, list, key] = raw.split(':')
+  if (owner !== userId || !isTenantRole(role) || role === 'owner') return null
+  let label = ''
+  try {
+    label = decodeURIComponent(name ?? '').slice(0, 40)
+  } catch {
+    // Un nombre roto no vale la pena: se muestra el del rol.
+  }
+  const permissions: ReadonlyArray<Permission> =
+    list === undefined ? DEFAULT_PERMISSIONS[role] : readPermissions(list.split('.'), role)
+  return { role, key: key || role, name: label, permissions }
 }
 
 /**
- * ¿Puede usar «Ver como» en este bar? Superadmin y dueño de ESE bar: así el rol que mira
- * siempre tiene menos permisos que el suyo.
+ * ¿Puede usar «Ver como» en este bar? El dueño de ESE bar: así el rol que mira siempre tiene menos permisos que el suyo.
  */
-export function canViewAs(realRole: TenantRole, isPlatformAdmin: boolean): boolean {
-  return isPlatformAdmin && realRole === 'owner'
+export function canViewAs(realRole: TenantRole): boolean {
+  return realRole === 'owner'
 }
 
 /**
  * Administración como la ve ese rol. La contadora lee (si el dueño lee) pero no carga, no
- * cierra meses ni da accesos; el encargado entra a Compras y pagos por su rol (como «solo compras y
- * pagos», si el dueño carga compras); el resto del equipo no la ve.
+ * cierra meses ni da accesos; quien tiene «Compras y pagos» por su rol entra ahí (si el dueño carga compras); el
+ * resto del equipo no la ve.
  */
-export function accountingAs(real: AccountingAccess, role: TenantRole): AccountingAccess {
-  if (role === 'owner') return real
-  if (role === 'cashier') {
-    const buys = real.enabled && real.setUp && (real.write || real.buyWrite === true)
-    return {
-      enabled: real.enabled,
-      setUp: real.setUp,
-      read: false,
-      write: false,
-      admin: false,
-      canSetUp: false,
-      buyRead: buys,
-      buyWrite: buys,
-      scope: buys ? 'purchases' : null,
-    }
-  }
-  return {
+export function accountingAs(real: AccountingAccess, viewer: PermissionViewer): AccountingAccess {
+  if (viewer.role === 'owner') return real
+  const none: AccountingAccess = {
     enabled: real.enabled,
     setUp: real.setUp,
-    read: role === 'accountant' && real.read,
+    read: false,
     write: false,
     admin: false,
     canSetUp: false,
-    buyRead: role === 'accountant' && real.read,
+    buyRead: false,
     buyWrite: false,
     scope: null,
   }
+  if (viewer.role === 'accountant') return { ...none, read: real.read, buyRead: real.read }
+  const buys =
+    viewer.permissions.includes('accounting_purchases') &&
+    real.enabled &&
+    real.setUp &&
+    (real.write || real.buyWrite === true)
+  return buys ? { ...none, buyRead: true, buyWrite: true, scope: 'purchases' } : none
 }
 
-export type ViewAsResolution = {
-  /** El rol con el que la app muestra y autoriza. */
-  role: TenantRole
+export type ViewAsResolution = PermissionViewer & {
   /** El rol de verdad en el bar. */
   realRole: TenantRole
-  /** El rol que se está mirando, o null. */
-  viewAs: TenantRole | null
+  /** «Ver como»: el rol que se está mirando, o null. */
+  viewAs: ViewAsTarget | null
   /** Puede usar el selector en este bar. */
   canViewAs: boolean
   /** Mirando otro rol no es superadmin: no se le abren los paneles ocultos del bar. */
@@ -121,16 +140,18 @@ export type ViewAsResolution = {
 /** Lo que devuelve la base + la cookie → con qué rol se ve el panel. */
 export function resolveViewAs(input: {
   realRole: TenantRole
+  permissions: ReadonlyArray<Permission>
   isPlatformAdmin: boolean
   accounting: AccountingAccess
   cookie: string | null | undefined
   userId: string
 }): ViewAsResolution {
-  const allowed = canViewAs(input.realRole, input.isPlatformAdmin)
+  const allowed = canViewAs(input.realRole)
   const viewAs = allowed ? readViewAs(input.cookie, input.userId) : null
   if (!viewAs) {
     return {
       role: input.realRole,
+      permissions: input.permissions,
       realRole: input.realRole,
       viewAs: null,
       canViewAs: allowed,
@@ -139,7 +160,8 @@ export function resolveViewAs(input: {
     }
   }
   return {
-    role: viewAs,
+    role: viewAs.role,
+    permissions: viewAs.permissions,
     realRole: input.realRole,
     viewAs,
     canViewAs: true,
@@ -149,16 +171,14 @@ export function resolveViewAs(input: {
 }
 
 /**
- * El rol con el que el PROXY rutea. No puede saber si es superadmin (eso está en la base), así
- * que acepta la cookie de cualquier dueño: como solo baja permisos, alguien que se la fabrique
- * solo se manda a sí mismo a una pantalla menor. Las páginas, con la base, la ignoran si no es
- * superadmin.
+ * Con quién rutea el PROXY. Acepta la cookie de cualquier dueño: como solo baja permisos, alguien que se la fabrique
+ * solo se manda a sí mismo a una pantalla menor.
  */
-export function routingRole(
-  claimRole: string | null,
+export function routingViewer<V extends PermissionViewer>(
+  claim: V | null,
   cookie: string | null | undefined,
   userId: string,
-): string | null {
-  if (claimRole !== 'owner') return claimRole
-  return readViewAs(cookie, userId) ?? claimRole
+): V | PermissionViewer | null {
+  if (claim?.role !== 'owner') return claim
+  return readViewAs(cookie, userId) ?? claim
 }

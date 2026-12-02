@@ -15,6 +15,8 @@ export type BranchSaleRow = {
   available: boolean
   /** El precio propio de esa sucursal. Vacío = el de la carta. */
   priceCents: number | null
+  /** Cuándo cambió la fila (ISO): para decir desde cuándo no hay algo. */
+  changedAt?: string | null
 }
 
 /** Lo que un producto tiene de distinto en una sucursal. */

@@ -15,7 +15,7 @@ import { privateEditionsNote } from '@/lib/salon/private-groups'
 import { getDayReport, getMonthMarketingReport, getTemplateReport } from '@/lib/salon/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -50,7 +50,7 @@ export async function GET(request: Request) {
 
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'event_results')
 
     const tenantId = access.tenant.id
     // Las sucursales que se estaban viendo (las manda el link), recortadas a las de la persona.

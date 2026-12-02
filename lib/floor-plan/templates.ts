@@ -6,9 +6,8 @@ import { z } from 'zod'
 import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
-  FLOOR_PLAN_EDIT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -36,7 +35,7 @@ const name = z.string().trim().min(1, 'Ponele un nombre a la plantilla.').max(TE
 async function authorize(slug: string): Promise<{ tenantId: string; userId: string } | null> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, FLOOR_PLAN_EDIT_ROLES)
+    requirePermission(access, 'floor_plan')
     if (!canUseFloorPlan(access.tenant, access.isPlatformAdmin)) return null
     return { tenantId: access.tenant.id, userId: access.user.id }
   } catch (error) {

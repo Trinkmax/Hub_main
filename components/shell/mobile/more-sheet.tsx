@@ -19,24 +19,15 @@ import {
   searchCommandEntries,
   visibleCommandEntries,
 } from '@/components/command-palette/command-entries'
-import type { TenantFeatures } from '@/lib/platform/features'
-import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
 import { cn } from '@/lib/utils'
 import { DOCK_PINNED, planDock } from '../dock/dock-items'
 import { hapticTick } from '../dock/haptics'
-import type { ResolvedNavGroup, ResolvedNavItem } from '../nav-config'
+import type { NavViewer, ResolvedNavGroup, ResolvedNavItem } from '../nav-config'
 import { NAV_ICONS } from '../nav-icons'
 import { AccountPanel } from './account-panel'
 import { AppSheet } from './app-sheet'
 
-export type MoreSheetViewer = {
-  role: TenantRole
-  roleLabel: string
-  features: TenantFeatures
-  isPlatformAdmin: boolean
-  accounting: AccountingAccess
-  email: string
-}
+export type MoreSheetViewer = NavViewer & { roleLabel: string; email: string }
 
 /**
  * «Más» en el celular: todo lo que no entra en la barra de abajo.
@@ -87,16 +78,7 @@ export function MoreSheet({
   const [nudge, setNudge] = useState(0)
   const asked = query.trim()
 
-  const entries = useMemo(
-    () =>
-      visibleCommandEntries({
-        role: viewer.role,
-        features: viewer.features,
-        isPlatformAdmin: viewer.isPlatformAdmin,
-        accounting: viewer.accounting,
-      }),
-    [viewer.role, viewer.features, viewer.isPlatformAdmin, viewer.accounting],
-  )
+  const entries = useMemo(() => visibleCommandEntries(viewer), [viewer])
   const results = useMemo(() => searchCommandEntries(entries, asked), [entries, asked])
 
   // Cada vez que se abre, arranca limpia (sin búsqueda y sin editar).

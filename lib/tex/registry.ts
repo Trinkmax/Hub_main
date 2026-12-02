@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { meetsNeed } from '@/lib/tenant/permissions'
 import { administracionArea } from './areas/administracion'
 import { agendaArea } from './areas/agenda'
 import { clientesArea } from './areas/clientes'
@@ -38,8 +39,9 @@ function allowed(tool: TexTool, ctx: TexToolContext): boolean {
   if (need === 'read') return ctx.access.read
   if (need === 'write') return ctx.access.write
   if (need === 'poster') return ctx.access.write || ctx.isAccountant
+  if (need === 'anyone') return true
   if (need.feature && !ctx.features[need.feature]) return false
-  return need.roles.includes(ctx.role)
+  return meetsNeed(ctx, need.can)
 }
 
 export function texAreasFor(ctx: TexToolContext): TexArea[] {
@@ -47,7 +49,12 @@ export function texAreasFor(ctx: TexToolContext): TexArea[] {
 }
 
 export function texScreensForContext(ctx: TexToolContext): TexScreenDef[] {
-  return texScreensFor({ role: ctx.role, features: ctx.features, accounting: ctx.access.read })
+  return texScreensFor({
+    role: ctx.role,
+    permissions: ctx.permissions,
+    features: ctx.features,
+    accounting: ctx.access.read,
+  })
 }
 
 /** El manual de un área: se lee cuando hace falta, para no cargarlo en cada mensaje. */
@@ -61,8 +68,8 @@ function manualTool(areas: readonly TexArea[]): TexTool {
         .enum(areas.map((area) => area.id) as [string, ...string[]])
         .describe('El área, de la lista «Áreas».'),
     }),
-    // Todos los de `TEX_ROLES`: cada uno lee el manual de las áreas que ve.
-    need: { roles: ['owner', 'editor', 'host', 'accountant', 'cashier', 'waiter'] },
+    // Cada uno lee el manual de las áreas que ve.
+    need: 'anyone',
     core: true,
     doing: () => 'Repasando cómo funciona',
     done: () => 'Repasé cómo funciona',
@@ -77,7 +84,7 @@ function manualTool(areas: readonly TexArea[]): TexTool {
   })
 }
 
-/** Lo que puede usar esta persona: las de pantalla y el manual siempre; el resto, según su rol. */
+/** Lo que puede usar esta persona: las de pantalla y el manual siempre; el resto, según lo que puede. */
 export function texToolsFor(ctx: TexToolContext): TexTool[] {
   const areas = texAreasFor(ctx)
   return [

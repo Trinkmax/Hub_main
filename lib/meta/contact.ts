@@ -5,7 +5,13 @@ import { MetaApiError, mapMetaErrorToStatus } from '@/lib/meta/errors'
 import { sendTemplate, sendText, type WhatsAppChannelLike } from '@/lib/meta/whatsapp'
 import { tryNormalizePhone } from '@/lib/phone'
 import { createServiceClient } from '@/lib/supabase/service'
-import { requireRole, requireTenantAccess } from '@/lib/tenant'
+import {
+  type AccessNeed,
+  RoleRequiredError,
+  requireNeed,
+  requireTenantAccess,
+  type TenantAccess,
+} from '@/lib/tenant'
 import { type ContactCustomerInput, contactCustomerInputSchema } from './contact-schemas'
 import { findOrCreateConversation, recordOutboundMessage } from './conversations'
 
@@ -15,9 +21,23 @@ export type ContactTemplateItem = {
   language: string
 }
 
-export async function getContactTemplates(slug: string): Promise<ContactTemplateItem[]> {
+/** «Contactar» está en las reservas y en la ficha del cliente: le escribe quien ve alguna de las dos. */
+const CONTACT: AccessNeed = ['messaging', 'reservations', 'customers']
+
+async function authorizeContact(slug: string): Promise<TenantAccess | null> {
   const access = await requireTenantAccess(slug)
-  requireRole(access.role, ['owner', 'cashier', 'waiter'])
+  try {
+    requireNeed(access, CONTACT)
+    return access
+  } catch (error) {
+    if (error instanceof RoleRequiredError) return null
+    throw error
+  }
+}
+
+export async function getContactTemplates(slug: string): Promise<ContactTemplateItem[]> {
+  const access = await authorizeContact(slug)
+  if (!access) return []
   const templates = await listApprovedTemplates(access.tenant.id)
   return templates.map((t) => ({ id: t.id, name: t.name, language: t.language }))
 }
@@ -37,8 +57,10 @@ export async function contactCustomer(
   input: ContactCustomerInput,
 ): Promise<ContactCustomerResult> {
   // 1. Autorización
-  const access = await requireTenantAccess(slug)
-  requireRole(access.role, ['owner', 'cashier', 'waiter'])
+  const access = await authorizeContact(slug)
+  if (!access) {
+    return { ok: false, code: 'error', message: 'Tu rol no manda mensajes desde el bar.' }
+  }
   const tenantId = access.tenant.id
 
   // 2. Validar input

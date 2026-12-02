@@ -5,9 +5,8 @@ import { revalidatePath } from 'next/cache'
 import { logAudit } from '@/lib/audit'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import {
-  MENU_EDIT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -78,7 +77,7 @@ async function authorize(slug: unknown): Promise<Authorized> {
   if (typeof slug !== 'string' || slug === '') return { ok: false, message: INVALID }
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, MENU_EDIT_ROLES)
+    requirePermission(access, 'menu')
     if (!isFeatureEnabled(access.tenant, 'pos') && !access.isPlatformAdmin) {
       return { ok: false, message: DISABLED }
     }

@@ -1,6 +1,7 @@
 import { actionHrefFrom } from '@/components/administracion/acciones/types'
-import type { TenantFeatures } from '@/lib/platform/features'
-import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
+import type { NavViewer } from '@/components/shell/nav-gate'
+import { canOpenPanelPath, meetsNeed } from '@/lib/tenant/permissions'
+import type { AccountingAccess } from '@/lib/tenant/types'
 import { type CommandEntry, commandEntries } from './command-config'
 
 /**
@@ -28,25 +29,26 @@ function accountingOk(entry: CommandEntry, accounting: AccountingAccess): boolea
   return accounting.read || accounting.canSetUp
 }
 
-export function visibleCommandEntries({
-  role,
-  features,
-  isPlatformAdmin,
-  accounting,
-}: {
-  role: TenantRole
-  features: TenantFeatures
-  isPlatformAdmin: boolean
-  accounting: AccountingAccess
-}): CommandEntry[] {
+/**
+ * ¿Puede abrirla? Por defecto, si puede abrir la pantalla a la que lleva (la misma regla que el proxy: una entrada nueva
+ * nunca le ofrece a alguien algo que después le rebota). `need` la aprieta cuando la pantalla la ven más personas que la
+ * acción, o cuando no es una pantalla del panel.
+ */
+function canOpenEntry(entry: CommandEntry, viewer: NavViewer): boolean {
+  if (entry.notOwner && viewer.role === 'owner') return false
+  if (entry.need !== undefined) return meetsNeed(viewer, entry.need)
+  const path = entry.href('_').split(/[?#]/)[0] ?? ''
+  return canOpenPanelPath(viewer, path.split('/').filter(Boolean).slice(1))
+}
+
+export function visibleCommandEntries(viewer: NavViewer): CommandEntry[] {
   return commandEntries.filter((entry) => {
-    const roleOk = (entry.roles ?? ['owner']).includes(role)
     // El flag de Administración no se saltea por ser superadmin (lo decide la base).
     const featureOk =
       !entry.feature ||
-      (entry.feature !== 'accounting' && isPlatformAdmin) ||
-      features[entry.feature]
-    return roleOk && featureOk && accountingOk(entry, accounting)
+      (entry.feature !== 'accounting' && viewer.isPlatformAdmin) ||
+      viewer.features[entry.feature]
+    return canOpenEntry(entry, viewer) && featureOk && accountingOk(entry, viewer.accounting)
   })
 }
 

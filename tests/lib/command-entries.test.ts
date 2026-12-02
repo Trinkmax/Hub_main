@@ -8,6 +8,7 @@ import {
 } from '@/components/command-palette/command-entries'
 import { getTenantFeatures } from '@/lib/platform/features'
 import type { AccountingAccess } from '@/lib/tenant/types'
+import { viewerAs } from './_permissions'
 
 const NONE: AccountingAccess = {
   enabled: false,
@@ -30,13 +31,13 @@ const HUB = getTenantFeatures({ feature_flags: { accounting: true, purchasing: t
 describe('las entradas de ⌘K y del buscador de «Más»', () => {
   it('el dueño ve las suyas; las de Administración, solo con acceso', () => {
     const withAccess = visibleCommandEntries({
-      role: 'owner',
+      ...viewerAs('owner'),
       features: HUB,
       isPlatformAdmin: false,
       accounting: OWNER_ACCESS,
     })
     const without = visibleCommandEntries({
-      role: 'owner',
+      ...viewerAs('owner'),
       features: HUB,
       isPlatformAdmin: false,
       accounting: NONE,
@@ -46,9 +47,9 @@ describe('las entradas de ⌘K y del buscador de «Más»', () => {
     expect(without.some((entry) => entry.id === 'new-reservation')).toBe(true)
   })
 
-  it('la anfitriona no ve las del dueño (fail-closed: sin roles, solo el dueño)', () => {
+  it('la reservista no ve las del dueño (cada una la ve quien abre la pantalla a la que lleva)', () => {
     const host = visibleCommandEntries({
-      role: 'host',
+      ...viewerAs('host'),
       features: HUB,
       isPlatformAdmin: false,
       accounting: NONE,

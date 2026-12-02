@@ -467,8 +467,7 @@ export function documentData(doc: DocumentDetail, facts: DocumentFacts) {
 function planLeftWords(budgetCents: number, paidCents: number) {
   const left = planLeft(budgetCents, paidCents)
   if (left.kind === 'left') return { falta: money(left.cents) }
-  if (left.kind === 'over') return { te_pasaste: money(left.cents) }
-  return left.kind === 'done' ? { listo: true } : {}
+  return left.kind === 'done' ? { listo: true, pagado_de_mas: moneyIf(left.extraCents) } : {}
 }
 
 export function weekPlanRow(row: WeekPlanRow) {
@@ -494,7 +493,7 @@ export function weekPlanData(monday: string, rows: readonly WeekPlanRow[]) {
     presupuesto: money(totals.budgetCents),
     pagado: money(totals.paidCents),
     falta: money(totals.remainingCents),
-    te_pasaste: moneyIf(totals.overCents),
+    pagado_de_mas: moneyIf(totals.extraCents),
     porcentaje: totals.budgetCents > 0 ? `${totals.percent} %` : null,
     comprado: money(totals.purchasedCents),
     deuda: money(totals.debtCents),

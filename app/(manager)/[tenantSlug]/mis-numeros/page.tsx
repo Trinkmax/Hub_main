@@ -32,7 +32,7 @@ import type { ReservationManagerRow } from '@/lib/salon/types'
 import {
   getCurrentUser,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -83,7 +83,7 @@ export default async function MisNumerosPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner', 'host'])
+    requirePermission(access, 'own_numbers')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()

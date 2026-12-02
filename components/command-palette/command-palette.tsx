@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { openTex, texAvailable } from '@/components/administracion/tex/open-tex'
 import { BranchCommandItems } from '@/components/branches/branch-command'
-import { NO_ACCOUNTING } from '@/components/shell/nav-config'
+import type { NavViewer } from '@/components/shell/nav-gate'
 import {
   CommandDialog,
   CommandEmpty,
@@ -16,28 +16,17 @@ import {
   CommandSeparator,
 } from '@/components/ui/command'
 import { Kbd } from '@/components/ui/kbd'
-import type { TenantFeatures } from '@/lib/platform/features'
-import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
 import type { CommandEntry, commandEntries } from './command-config'
 import { COMMAND_GROUPS_ORDER, commandEntryHref, visibleCommandEntries } from './command-entries'
 import { useCommandShortcuts } from './use-command-shortcuts'
 
 type CommandPaletteProps = {
   tenantSlug: string
-  role: TenantRole
-  features: TenantFeatures
-  isPlatformAdmin: boolean
-  /** Administración para esta persona (`access.accounting`). */
-  accounting?: AccountingAccess
+  /** Quién mira: decide qué encuentra. */
+  viewer: NavViewer
 }
 
-export function CommandPalette({
-  tenantSlug,
-  role,
-  features,
-  isPlatformAdmin,
-  accounting = NO_ACCOUNTING,
-}: CommandPaletteProps) {
+export function CommandPalette({ tenantSlug, viewer }: CommandPaletteProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const router = useRouter()
@@ -48,12 +37,12 @@ export function CommandPalette({
   useCommandShortcuts(toggle)
 
   const groupedEntries = useMemo(() => {
-    const visible = visibleCommandEntries({ role, features, isPlatformAdmin, accounting })
+    const visible = visibleCommandEntries(viewer)
     return COMMAND_GROUPS_ORDER.map((group) => ({
       group,
       items: visible.filter((entry) => entry.group === group),
     })).filter((g) => g.items.length > 0)
-  }, [accounting, features, isPlatformAdmin, role])
+  }, [viewer])
 
   const handleSelect = useCallback(
     (entry: CommandEntry) => {

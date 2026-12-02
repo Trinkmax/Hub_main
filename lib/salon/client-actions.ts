@@ -20,9 +20,8 @@ import { getBranchScope } from '@/lib/branches/scope'
 import { listRecentQrAwards, type RecentQrAward } from '@/lib/points/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
-  SALON_READ_ROLES,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
@@ -54,7 +53,7 @@ const INVALID_DATE = 'La fecha no es válida.'
 async function authorizeRead(slug: string) {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, SALON_READ_ROLES)
+    requirePermission(access, 'reservations')
     return access
   } catch (error) {
     if (

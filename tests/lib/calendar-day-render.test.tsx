@@ -17,6 +17,7 @@ import {
   type ZoneCaps,
 } from '@/lib/salon/segments'
 import type { ReservationWithJoins } from '@/lib/salon/types'
+import { viewerAs } from './_permissions'
 
 /**
  * Render (SSR) de las piezas de la vista del día que tienen lógica de cableado:
@@ -268,7 +269,7 @@ describe('CalendarTabs · un día pedido deja el Calendario a la vista', () => {
         monthSegments: MONTH,
         today: '2026-09-21',
         defaultTab,
-        role: 'owner',
+        viewer: viewerAs('owner'),
         initialOverview: null,
         capacityHidden: false,
         hasFloors: true,

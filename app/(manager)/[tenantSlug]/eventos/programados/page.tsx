@@ -12,11 +12,10 @@ import { listScheduledEventsForDateRange, listScheduledTemplates } from '@/lib/s
 import { type DayOverview, getDayOverview, getMonthSegments } from '@/lib/salon/segment-queries'
 import { calendarParamsSchema, firstParams } from '@/lib/salon/segment-schemas'
 import {
-  RESERVATION_STAFF_ROLES,
+  can,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
-  TEMPLATE_EDIT_ROLES,
   TenantNotFoundError,
 } from '@/lib/tenant'
 import { CalendarSearch } from './_components/calendar-search'
@@ -74,7 +73,7 @@ export default async function CalendarioPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, RESERVATION_STAFF_ROLES)
+    requirePermission(access, 'reservations')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()
@@ -127,7 +126,7 @@ export default async function CalendarioPage({
             <EventosTourButton role={access.role} />
             <CalendarSearch tenantSlug={tenantSlug} ym={ym} initialQuery={sp.buscar ?? null} />
             {/* Las fechas del mes desde un Excel: los que arman la agenda (owner y anfitrión). */}
-            {TEMPLATE_EDIT_ROLES.includes(access.role) ? (
+            {can(access, 'event_formats') ? (
               <Button asChild variant="outline" className="gap-2">
                 <Link href={`/${tenantSlug}/eventos/programados/importar`}>
                   <FileSpreadsheet className="size-4" />
@@ -154,7 +153,7 @@ export default async function CalendarioPage({
         monthSegments={monthSegments}
         today={today}
         defaultTab={defaultTab}
-        role={access.role}
+        viewer={{ role: access.role, permissions: access.permissions }}
         initialOverview={initialOverview}
         capacityHidden={branchScope.multi && segmentScope.capacity === null}
         hasFloors={segmentScope.floors !== null}

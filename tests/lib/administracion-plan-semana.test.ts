@@ -16,6 +16,7 @@ import {
   copyBudgetItems,
   initialPlanLayout,
   isMonday,
+  mergePlanRows,
   mondayOf,
   nextPlanLayout,
   overdueBudgetItems,
@@ -225,11 +226,46 @@ describe('lo que dice «Falta»', () => {
     expect(planLeft(0, 500)).toEqual({ kind: 'none' })
   })
 
-  it('lo que queda, «Listo» si llegó, «Te pasaste» si se pasó', () => {
+  it('lo que queda, y «Listo» si se pagó lo presupuestado o más', () => {
     expect(planLeft(1_000, 400)).toEqual({ kind: 'left', cents: 600 })
     expect(planLeft(1_000, 0)).toEqual({ kind: 'left', cents: 1_000 })
-    expect(planLeft(1_000, 1_000)).toEqual({ kind: 'done' })
-    expect(planLeft(1_000, 1_250)).toEqual({ kind: 'over', cents: 250 })
+    expect(planLeft(1_000, 1_000)).toEqual({ kind: 'done', extraCents: 0 })
+    expect(planLeft(1_000, 1_250)).toEqual({ kind: 'done', extraCents: 250 })
+  })
+
+  it('San José, 02/12: presupuesto $ 915.574 y pago de $ 915.575,29 → «Listo»', () => {
+    expect(planLeft(91_557_400, 91_557_529)).toEqual({ kind: 'done', extraCents: 129 })
+  })
+
+  it('una diferencia de centavos no es «falta»: la planilla muestra pesos enteros', () => {
+    expect(planLeft(91_557_429, 91_557_400)).toEqual({ kind: 'done', extraCents: 0 })
+    expect(planLeft(91_557_400, 91_557_429)).toEqual({ kind: 'done', extraCents: 0 })
+    expect(planLeft(91_557_500, 91_557_400)).toEqual({ kind: 'left', cents: 100 })
+  })
+})
+
+describe('mirando «Todas», un proveedor es una sola fila', () => {
+  it('la base manda una por sucursal con presupuesto: se juntan y el presupuesto se suma', () => {
+    const panz = { partyId: P1, partyName: 'Panz', debtCents: 152_975, paidCents: 425_710 }
+    const merged = mergePlanRows([
+      planRow({ partyId: P2, partyName: 'Coca Cola', budgetCents: 1_000_000 }),
+      planRow({ ...panz, budgetCents: 300_000 }),
+      planRow({ ...panz, budgetCents: 268_992 }),
+    ])
+    expect(merged.map((row) => [row.partyName, row.budgetCents])).toEqual([
+      ['Coca Cola', 1_000_000],
+      ['Panz', 568_992],
+    ])
+    // La deuda y lo pagado venían iguales en las dos: no se duplican en el total.
+    expect(weekPlanTotals(merged)).toMatchObject({ debtCents: 152_975, paidCents: 425_710 })
+  })
+
+  it('sin repetidos queda como vino, en su orden', () => {
+    const rows = [
+      planRow({ partyId: P1, budgetCents: 10 }),
+      planRow({ partyId: P2, budgetCents: 900 }),
+    ]
+    expect(mergePlanRows(rows)).toEqual(rows)
   })
 })
 
@@ -254,23 +290,43 @@ describe('la suma de la planilla', () => {
       purchasedCents: 910_000,
       budgetCents: 1_450_000,
       paidCents: 910_000,
-      remainingCents: 540_000,
-      overCents: 0,
-      percent: 63,
+      // 600.000 de la primera y 40.000 de la segunda: lo pagado sin presupuesto no lo tapa.
+      remainingCents: 640_000,
+      extraCents: 0,
+      percent: 56,
     })
   })
 
-  it('«Falta pagar» nunca es negativo y la barra no pasa de 100', () => {
+  it('lo pagado de más a uno no tapa lo que falta de otro', () => {
+    const totals = weekPlanTotals([
+      planRow({ partyId: P1, budgetCents: 100_000, paidCents: 150_000 }),
+      planRow({ partyId: P2, budgetCents: 100_000, paidCents: 50_000 }),
+    ])
+    expect(totals.remainingCents).toBe(50_000)
+    expect(totals.extraCents).toBe(50_000)
+    expect(totals.percent).toBe(75)
+  })
+
+  it('pagar de más es «Listo»: no falta nada y la barra llega a 100, no pasa', () => {
     const over = weekPlanTotals([planRow({ budgetCents: 1_000, paidCents: 1_500 })])
     expect(over.remainingCents).toBe(0)
-    expect(over.overCents).toBe(500)
+    expect(over.extraCents).toBe(500)
     expect(over.percent).toBe(100)
   })
 
-  it('sin presupuesto: la barra en cero, y pagar no es «pasarse»', () => {
+  it('la barra no dice 100 mientras falte algo', () => {
+    const almost = weekPlanTotals([
+      planRow({ partyId: P1, budgetCents: 100_000_000, paidCents: 100_000_000 }),
+      planRow({ partyId: P2, budgetCents: 10_000, paidCents: 0 }),
+    ])
+    expect(almost.remainingCents).toBe(10_000)
+    expect(almost.percent).toBe(99)
+  })
+
+  it('sin presupuesto: la barra en cero, y pagar no es «de más»', () => {
     const none = weekPlanTotals([planRow({ paidCents: 1_500 })])
     expect(none.percent).toBe(0)
-    expect(none.overCents).toBe(0)
+    expect(none.extraCents).toBe(0)
     expect(weekPlanTotals([])).toMatchObject({ budgetCents: 0, paidCents: 0, percent: 0 })
   })
 })
@@ -848,9 +904,10 @@ describe('la planilla dibujada', () => {
     // 1.000.000 + 450.000 + 10.000 presupuestados; 400.000 + 410.000 + 15.000 pagados.
     expect(read).toContain('$ 1.460.000')
     expect(read).toContain('$ 825.000')
-    expect(read).toContain('$ 635.000')
+    // Lo que falta es la suma de la columna: 600.000 + 40.000 (lo pagado de más al Hielo no descuenta).
+    expect(read).toContain('$ 640.000')
     expect(out).toContain('adm-double-rule')
-    expect(out).toContain('Pagaste el 57 % del presupuesto')
+    expect(out).toContain('Pagaste el 56 % del presupuesto')
     // Cada celda, en pesos y con su nombre para lectores.
     expect(out).toContain('aria-label="Presupuesto de Gaseosas Demo"')
     expect(out).toContain('value="450.000"')
@@ -858,11 +915,19 @@ describe('la planilla dibujada', () => {
     expect(out).toContain('text-destructive')
   })
 
-  it('«Falta» dice lo que queda, y «Te pasaste» si se pasó', () => {
+  it('«Falta» dice lo que queda; si se pagó de más, también es «Listo» (sin rojo)', () => {
     const read = text(sheet(true))
     expect(read).toContain('$ 600.000')
-    expect(read).toContain('Te pasaste $ 5.000')
     expect(read).toContain('$ 40.000')
+    expect(read).toContain('Listo $ 5.000 más que el presupuesto')
+    expect(read).not.toContain('Te pasaste')
+  })
+
+  it('un vuelto no se nombra: presupuesto $ 915.574 y pago de $ 915.575,29 es «Listo» y nada más', () => {
+    const read = text(sheet(true, [planRow({ budgetCents: 91_557_400, paidCents: 91_557_529 })]))
+    expect(read).toContain('Listo')
+    expect(read).not.toContain('más que el presupuesto')
+    expect(read).toContain('Pagaste todo lo presupuestado')
   })
 
   it('«Listo» si llegó, y los que no quedan debiendo dicen «Paga al recibir»', () => {

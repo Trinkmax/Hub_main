@@ -6,9 +6,8 @@ import { logAudit } from '@/lib/audit'
 import { setItemTags } from '@/lib/item-tags/actions'
 import { createClient } from '@/lib/supabase/server'
 import {
-  MENU_EDIT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   type TenantAccess,
   TenantNotFoundError,
@@ -73,9 +72,9 @@ export type MenuActionState = { ok: true; message?: string } | { ok: false; mess
 
 async function authorizeOwner(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, MENU_EDIT_ROLES)
-    return tenant
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'menu')
+    return access.tenant
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -195,7 +194,7 @@ export async function setCategoryAvailability(
   let userId: string
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, MENU_EDIT_ROLES)
+    requirePermission(access, 'menu')
     tenantId = access.tenant.id
     userId = access.user.id
   } catch (error) {
@@ -779,7 +778,7 @@ export async function forceCartaRefresh(slug: string): Promise<ForceCartaRefresh
   let access: TenantAccess
   try {
     access = await requireTenantAccess(slugParsed.data)
-    requireRole(access.role, MENU_EDIT_ROLES)
+    requirePermission(access, 'menu')
   } catch (error) {
     if (error instanceof UnauthenticatedError) {
       return { ok: false, message: FORCE_REFRESH_MESSAGES.session }

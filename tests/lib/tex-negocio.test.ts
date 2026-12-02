@@ -124,7 +124,8 @@ import {
 import { buildMonthBirthdayReport } from '@/lib/salon/birthdays-report'
 import { buildMonthMarketingReport, type EventMarketingRow } from '@/lib/salon/event-marketing'
 import { aggregateDayReport, aggregateTemplateReport } from '@/lib/salon/events-report'
-import { MENU_EDIT_ROLES } from '@/lib/tenant/roles'
+import { meetsNeed } from '@/lib/tenant/permissions'
+import { factoryRoles, type TeamRole } from '@/lib/tenant/team-roles'
 import type { TenantRole } from '@/lib/tenant/types'
 import { negocioScreens } from '@/lib/tex/area-screens/negocio'
 import { negocioArea } from '@/lib/tex/areas/negocio'
@@ -141,6 +142,7 @@ import {
   newItemFormData,
   newPriceCents,
 } from '@/lib/tex/tools/negocio/_carta-values'
+import { teamData } from '@/lib/tex/tools/negocio/_config-values'
 import { negocioManual } from '@/lib/tex/tools/negocio/_manual'
 import { withoutContact } from '@/lib/tex/tools/negocio/_numeros-values'
 import { texReadTools } from '@/lib/tex/tools/read'
@@ -152,6 +154,7 @@ import {
   toInputSchema,
 } from '@/lib/tex/tools/types'
 import { uiTools } from '@/lib/tex/tools/ui'
+import { factoryPermissions, viewerAs } from './_permissions'
 
 // ─── El bar de prueba ────────────────────────────────────────────────────────
 
@@ -161,13 +164,15 @@ const CTX: TexToolContext = {
   tenantName: 'Bar',
   userId: '00000000-0000-4000-8000-0000000000cc',
   role: 'owner',
+  roleLabel: 'Dueño',
+  permissions: factoryPermissions('owner'),
   features: { reviews: true } as never,
   isAccountant: false,
   access: { read: false, write: false, admin: false },
   today: '2026-11-05',
   branch: NO_BRANCHES,
 }
-const EDITOR: TexToolContext = { ...CTX, role: 'editor', features: {} as never }
+const EDITOR: TexToolContext = { ...CTX, ...viewerAs('editor'), features: {} as never }
 
 const BEBIDAS = '11111111-1111-4111-8111-111111111111'
 const VINOS = '22222222-2222-4222-8222-222222222222'
@@ -313,6 +318,7 @@ const access = (role: TenantRole) => ({
     feature_flags: {},
   },
   role,
+  permissions: factoryPermissions(role),
   user: { id: CTX.userId },
 })
 
@@ -513,12 +519,23 @@ describe('las pantallas', () => {
   describe('cada uno ve las suyas', () => {
     const ids = new Set(negocioScreens.map((screen) => screen.id))
     const seen = (role: TenantRole, features: Record<string, boolean> = {}) =>
-      texScreensFor({ role, features, accounting: false })
+      texScreensFor({ ...viewerAs(role), features, accounting: false })
         .filter((screen) => ids.has(screen.id))
         .map((screen) => screen.id)
 
-    it('Contenido solo la Carta', () => {
-      expect(seen('editor').sort()).toEqual(['carta.etiquetas', 'carta.items'])
+    it('Contenido, la Carta y lo que publica (02/12/2026: «que vea la parte de marketing»)', () => {
+      expect(seen('editor').sort()).toEqual([
+        'carta.etiquetas',
+        'carta.items',
+        'marketing.enlaces',
+        'marketing.pagina',
+        'marketing.paginas',
+      ])
+    })
+
+    it('el encargado, la Carta para prender y apagar', () => {
+      expect(seen('cashier')).toEqual(['carta.items'])
+      expect(seen('waiter')).toEqual([])
     })
 
     it('Anfitrión y Contabilidad, nada de esto', () => {
@@ -530,6 +547,7 @@ describe('las pantallas', () => {
       const owner = seen('owner')
       expect(owner).toContain('inicio')
       expect(owner).toContain('configuracion.equipo')
+      expect(owner).toContain('configuracion.roles')
       expect(owner).not.toContain('estadisticas.resenas')
       expect(owner).not.toContain('local.mesas')
       expect(owner).not.toContain('local.sucursales')
@@ -554,9 +572,9 @@ describe('las pantallas', () => {
     it('la portada es solo del dueño', () => {
       const home = texScreen('inicio')
       if (!home) throw new Error('falta inicio')
-      expect(texScreenAllowed(home, { role: 'editor', features: {}, accounting: false })).toBe(
-        false,
-      )
+      expect(
+        texScreenAllowed(home, { ...viewerAs('editor'), features: {}, accounting: false }),
+      ).toBe(false)
     })
   })
 })
@@ -610,13 +628,13 @@ describe('las herramientas', () => {
   const allowedFor = (role: TenantRole, features: Record<string, boolean> = {}) =>
     tools
       .filter((tool) => {
-        const need = tool.need as { roles: readonly TenantRole[]; feature?: string }
-        if (need.feature && !features[need.feature]) return false
-        return need.roles.includes(role)
+        if (typeof tool.need === 'string') return false
+        if (tool.need.feature && !features[tool.need.feature]) return false
+        return meetsNeed(viewerAs(role), tool.need.can)
       })
       .map((tool) => tool.name)
 
-  it('Contenido usa solo lo de la carta', () => {
+  it('Contenido usa lo de la carta y mira lo que publica', () => {
     expect(allowedFor('editor').sort()).toEqual(
       [
         'buscar_producto',
@@ -628,12 +646,17 @@ describe('las herramientas', () => {
         'preparar_producto',
         'ver_carta',
         'ver_etiquetas',
+        'ver_link_instagram',
+        'ver_paginas',
         'ver_productos_por_estado',
       ].sort(),
     )
-    for (const name of allowedFor('editor')) {
-      expect((toolNamed(name).need as { roles: unknown }).roles).toBe(MENU_EDIT_ROLES)
-    }
+  })
+
+  it('el encargado mira la carta (qué está apagado, cuánto sale): no la edita', () => {
+    expect(allowedFor('cashier').sort()).toEqual(
+      ['buscar_producto', 'ver_carta', 'ver_productos_por_estado'].sort(),
+    )
   })
 
   it('el dueño usa todo, y las reseñas solo si el bar las tiene', () => {
@@ -641,11 +664,12 @@ describe('las herramientas', () => {
     expect(allowedFor('owner')).not.toContain('ver_resenas')
   })
 
-  it('el área la ven el dueño y Contenido', () => {
+  it('el área la ven el dueño, Contenido y el encargado', () => {
     expect(negocioArea.visible(CTX)).toBe(true)
     expect(negocioArea.visible(EDITOR)).toBe(true)
-    expect(negocioArea.visible({ ...CTX, role: 'host' })).toBe(false)
-    expect(negocioArea.visible({ ...CTX, role: 'accountant' })).toBe(false)
+    expect(negocioArea.visible({ ...CTX, ...viewerAs('cashier') })).toBe(true)
+    expect(negocioArea.visible({ ...CTX, ...viewerAs('host') })).toBe(false)
+    expect(negocioArea.visible({ ...CTX, ...viewerAs('accountant') })).toBe(false)
     expect(allowedFor('host')).toEqual([])
     expect(allowedFor('accountant')).toEqual([])
   })
@@ -2094,18 +2118,61 @@ describe('ver_configuracion', () => {
     expect(mocks.getSegmentEditorData).not.toHaveBeenCalled()
   })
 
-  it('el equipo: nombre y rol, nunca el mail', async () => {
-    const out = await data('ver_configuracion', { seccion: 'equipo' })
-    expect(out).toEqual({
-      equipo: {
-        cuantos: 2,
-        filas: [
-          { nombre: 'Luz Soria', rol: 'Reservista' },
-          { nombre: 'Sin nombre cargado', rol: 'Contenido' },
-        ],
-      },
+  it('el equipo: nombre y rol, nunca el mail; y qué ve cada rol', async () => {
+    const out = (await data('ver_configuracion', { seccion: 'equipo' })) as {
+      equipo: { filas: unknown; que_ve_cada_rol: Array<{ rol: string; ve: string }> }
+    }
+    expect(out.equipo).toMatchObject({
+      cuantos: 2,
+      filas: [
+        { nombre: 'Luz Soria', rol: 'Reservista' },
+        { nombre: 'Sin nombre cargado', rol: 'Contenido' },
+      ],
     })
+    const sees = Object.fromEntries(out.equipo.que_ve_cada_rol.map((row) => [row.rol, row.ve]))
+    expect(Object.keys(sees)).toEqual([
+      'Encargado',
+      'Mozo',
+      'Cocina',
+      'Reservista',
+      'Contenido',
+      'Dueño',
+      'Contabilidad',
+    ])
+    expect(sees.Encargado).toContain('Carta: prende y apaga productos')
+    expect(sees.Contenido).toContain('Carta: la edita entera')
     expectClean(out)
+  })
+
+  it('quien tiene dos roles figura con los dos, y los propios del bar también se cuentan', () => {
+    const roles = [
+      ...factoryRoles(),
+      {
+        ...(factoryRoles()[1] as TeamRole),
+        id: 'r-barista',
+        builtin: false,
+        name: 'Barista',
+        permissions: ['stock', 'menu_availability'] as const,
+      },
+    ]
+    const byName = (name: string) => roles.find((role) => role.name === name)?.id ?? ''
+    const out = teamData({
+      members: [
+        {
+          fullName: 'Persona Uno',
+          role: 'cashier',
+          roleIds: [byName('Encargado'), byName('Contenido')],
+        },
+        { fullName: 'Persona Dos', role: 'waiter', roleIds: ['r-barista'] },
+        { fullName: 'Persona Tres', role: 'owner', roleIds: null },
+      ],
+      roles,
+      features: { purchasing: true } as never,
+    })
+    expect(out.filas.map((row) => row.rol)).toEqual(['Encargado y Contenido', 'Barista', 'Dueño'])
+    expect(out.que_ve_cada_rol.find((row) => row.rol === 'Barista')?.ve).toBe(
+      'Salón: stock. Carta: prende y apaga productos',
+    )
   })
 })
 
@@ -2210,8 +2277,8 @@ describe('el manual', () => {
   it('es lo que dice el área y entra en lo que se pidió', () => {
     expect(negocioArea.manual).toBe(negocioManual)
     // 6250 hasta el 06/11/2026: Ventas online y Compras sumaron su lugar en el menú lateral. 6600 desde el
-    // 01/12/2026: el encargado entra a Compras y pagos (una línea en los roles).
-    expect(negocioManual.length).toBeLessThanOrEqual(6600)
+    // 01/12/2026: el encargado entra a Compras y pagos. 6700 desde el 02/12/2026: cómo se cambian los roles.
+    expect(negocioManual.length).toBeLessThanOrEqual(6700)
   })
 
   it('orienta por todo el menú lateral', () => {

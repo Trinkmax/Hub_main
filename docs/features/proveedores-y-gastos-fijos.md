@@ -193,3 +193,20 @@ arranca en «Alquiler del local · nuevo», CUIT y N.º figuran como opcionales,
 queda habilitado sin escribir nada. Debajo dice «Sin el número, la factura no entra al Libro IVA ni se
 toma su IVA…» y «Alquiler del local queda como proveedor…». El desplegable trae los 14 proveedores del
 bar de ejemplo, con «"Alquiler del local" como proveedor nuevo» primero.
+
+## Addendum 02/12/2026 — Lo pagado esta semana, y «Listo» también si se pagó de más
+
+> Pedido de Tomás: una columna «Pagado esta semana» y que «Esta semana» diga «Vence esta semana». Y en el plan, «si yo pagué
+> más de lo presupuestado, que me lo ponga listo también»; si pagó menos, lo que falta.
+
+**Proveedores** (Compras y pagos). «Esta semana» pasó a llamarse **«Vence esta semana»** y hay una columna nueva,
+**«Pagado esta semana»**: lo pagado a cada uno de lunes a domingo, con los pagos y lo que se pagó en el momento de comprar.
+Es la misma cuenta que «Pagó» en el Plan de la semana (`lib/accounting/queries/paid-week.ts`), de la sucursal que se mira, y
+la ve también quien tiene solo compras y pagos (el Encargado). En el celular va abajo del nombre.
+
+**Plan de la semana.** Cada fila dice **«Listo»** si se pagó lo presupuestado o más (con cuánto fue de más, si fue), y si no,
+**cuánto falta**. Una diferencia de centavos no cuenta: la planilla muestra pesos enteros (San José: presupuesto $ 915.574,
+pagado $ 915.575,29, decía «Te pasaste $ 1»). «Falta pagar» es la suma de esa columna: lo pagado de más a uno no tapa lo que
+le falta a otro. Mirando «Todas», un proveedor con presupuesto en las dos sucursales salía repetido: ahora es una fila.
+
+Pruebas: `tests/lib/administracion-plan-semana.test.ts` y `tests/lib/administracion-libreta.test.ts`.

@@ -5,9 +5,8 @@ import { logAudit } from '@/lib/audit'
 import { canonicalPhone, formatPhoneForDisplay } from '@/lib/phone'
 import { createClient } from '@/lib/supabase/server'
 import {
-  PURCHASING_MANAGE_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -28,21 +27,21 @@ import {
 
 /**
  * Lo que antes se editaba en la planilla (INSUMOS, PROVEEDORES, RECETAS, SECTORES, CONFIG) y ahora se edita
- * en el panel. Solo el dueño (policies `pur_*_owner_write`).
+ * en el panel. Es de quien maneja Compras (permiso `purchasing`; policies `pur_*_owner_write`).
  */
 
 export type CatalogResult<T = Record<never, never>> =
   | ({ ok: true } & T)
   | { ok: false; message: string }
 
-const NO_ACCESS = 'Solo los dueños editan Compras.'
+const NO_ACCESS = 'Tu rol no edita Compras.'
 const GENERIC = 'No se pudo guardar. Probá de nuevo en un momento.'
 
 async function authorize(slug: string) {
   try {
-    const { tenant, role, user } = await requireTenantAccess(slug)
-    requireRole(role, PURCHASING_MANAGE_ROLES)
-    return { tenantId: tenant.id, userId: user.id }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'purchasing')
+    return { tenantId: access.tenant.id, userId: access.user.id }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

@@ -20,7 +20,6 @@ import {
   taskTitleSchema,
 } from '@/lib/marketing/schemas'
 import { isIsoDay, weekStartOf } from '@/lib/marketing/week'
-import { MARKETING_TASK_ROLES } from '@/lib/tenant/roles'
 import { simpleExecutor } from '../../simple-action'
 import { matchByName, noMatchText } from '../actions/_gastos-values'
 import {
@@ -191,7 +190,7 @@ export const tareasTools = [
       texto: z.string().trim().min(1).max(60).optional().describe('En el título o las notas.'),
       con_terminadas: z.boolean().optional(),
     }),
-    need: { roles: MARKETING_TASK_ROLES },
+    need: { can: 'tasks' },
     doing: () => 'Mirando las tareas',
     done: () => 'Miré las tareas',
     run: async (input, ctx) => {
@@ -233,7 +232,7 @@ export const tareasTools = [
     input: z.object({
       semana: dayField('Cualquier día de esa semana, yyyy-MM-dd.').optional(),
     }),
-    need: { roles: MARKETING_TASK_ROLES },
+    need: { can: 'tasks' },
     doing: () => 'Mirando la rutina',
     done: () => 'Miré la rutina',
     run: async (input, ctx) => {
@@ -274,7 +273,7 @@ export const tareasTools = [
           'Reemplazan las que tiene; vacío las borra. Un comentario va con preparar_actualizacion_tarea.',
         ),
     }),
-    need: { roles: MARKETING_TASK_ROLES },
+    need: { can: 'tasks' },
     mood: 'working',
     doing: () => 'Preparando la tarea',
     done: () => 'Preparé la tarea',
@@ -379,7 +378,7 @@ export const tareasTools = [
       tarea: taskRef.describe('Su título o id.'),
       estado: z.enum(STATUS_WORDS),
     }),
-    need: { roles: MARKETING_TASK_ROLES },
+    need: { can: 'tasks' },
     mood: 'working',
     doing: () => 'Preparando el cambio de estado',
     done: () => 'Preparé el cambio de estado',
@@ -414,7 +413,7 @@ export const tareasTools = [
       tarea: taskRef.describe('Su título o id.'),
       texto: z.string().trim().min(1).max(4000).describe('Lo que queda escrito, tal cual.'),
     }),
-    need: { roles: MARKETING_TASK_ROLES },
+    need: { can: 'tasks' },
     mood: 'working',
     doing: () => 'Preparando la actualización',
     done: () => 'Preparé la actualización',
@@ -454,7 +453,7 @@ export const tareasTools = [
       hecho: z.boolean().optional().describe('false: destildar. Por defecto, tildar.'),
       semana: dayField('Cualquier día de esa semana, yyyy-MM-dd. Sin esto, esta.').optional(),
     }),
-    need: { roles: MARKETING_TASK_ROLES },
+    need: { can: 'tasks' },
     mood: 'working',
     doing: () => 'Preparando el tilde',
     done: () => 'Preparé el tilde',

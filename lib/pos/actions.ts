@@ -13,11 +13,9 @@ import {
 import { isFeatureEnabled } from '@/lib/platform/features'
 import { createClient } from '@/lib/supabase/server'
 import {
-  POS_FLOOR_ROLES,
-  POS_KITCHEN_ROLES,
-  POS_VIEW_ROLES,
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
   type TenantRole,
@@ -50,13 +48,20 @@ export type ActionResult<T = undefined> = Ok<T> | { ok: false; message: string; 
 
 type Access = { tenantId: string; role: TenantRole; userId: string; supabase: SupabaseClient }
 
+/**
+ * Lo que pide cada cosa, igual que las RPC `pos_*` (`private.pos_require_role`): mirar el salón es de quien atiende y de la
+ * cocina; avanzar comandas también (el mozo, en el bar sin pantalla de cocina).
+ */
+const VIEW: AccessNeed = ['floor', 'kitchen']
+const KITCHEN: AccessNeed = ['kitchen', 'floor']
+
 async function authorize(
   slug: string,
-  roles: ReadonlyArray<TenantRole>,
+  need: AccessNeed,
 ): Promise<Access | { ok: false; message: string; code: string }> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, roles)
+    requireNeed(access, need)
     if (!isFeatureEnabled(access.tenant, 'pos') && !access.isPlatformAdmin) {
       return {
         ok: false,
@@ -116,7 +121,7 @@ export async function sendBillToComandera(
   sessionId: string,
   doc: unknown,
 ): Promise<ActionResult> {
-  const access = await authorize(slug, POS_VIEW_ROLES)
+  const access = await authorize(slug, VIEW)
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success) return invalid
   const parsed = parsePrintDoc(doc)
@@ -154,7 +159,7 @@ const partySize = z.number().int().min(1).max(100)
 
 /** «¿Dónde trabajás hoy?»: queda guardado en este dispositivo por un año. */
 export async function setActiveBranch(slug: string, branchId: string): Promise<ActionResult> {
-  const access = await authorize(slug, POS_VIEW_ROLES)
+  const access = await authorize(slug, VIEW)
   if (isDenied(access)) return access
   if (!id.safeParse(branchId).success) return invalid
   const { data } = await access.supabase
@@ -185,7 +190,7 @@ export async function refreshFloor(
   slug: string,
   branchId: string,
 ): Promise<ActionResult<FloorSnapshot>> {
-  const access = await authorize(slug, POS_VIEW_ROLES)
+  const access = await authorize(slug, VIEW)
   if (isDenied(access)) return access
   if (!id.safeParse(branchId).success) return invalid
   const result = await getFloorSnapshot(branchId)
@@ -197,7 +202,7 @@ export async function refreshSession(
   slug: string,
   sessionId: string,
 ): Promise<ActionResult<SessionDetail>> {
-  const access = await authorize(slug, POS_VIEW_ROLES)
+  const access = await authorize(slug, VIEW)
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success) return invalid
   const result = await getSessionDetail(sessionId)
@@ -206,7 +211,7 @@ export async function refreshSession(
 }
 
 export async function refreshMenu(slug: string, branchId: string): Promise<ActionResult<PosMenu>> {
-  const access = await authorize(slug, POS_VIEW_ROLES)
+  const access = await authorize(slug, VIEW)
   if (isDenied(access)) return access
   if (!id.safeParse(branchId).success) return invalid
   const result = await getPosMenu(branchId)
@@ -218,7 +223,7 @@ export async function refreshKitchen(
   slug: string,
   branchId: string,
 ): Promise<ActionResult<KitchenQueue>> {
-  const access = await authorize(slug, POS_VIEW_ROLES)
+  const access = await authorize(slug, VIEW)
   if (isDenied(access)) return access
   if (!id.safeParse(branchId).success) return invalid
   const result = await getKitchenQueue(branchId)
@@ -241,7 +246,7 @@ export async function openTable(
   slug: string,
   input: OpenTableInput,
 ): Promise<ActionResult<{ sessionId: string; alreadyOpen: boolean }>> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = openTableSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -294,7 +299,7 @@ export async function updateTable(
   slug: string,
   input: z.input<typeof updateTableSchema>,
 ): Promise<ActionResult> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = updateTableSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -328,7 +333,7 @@ export async function moveTable(
   sessionId: string,
   tableId: string,
 ): Promise<ActionResult<{ moved: boolean }>> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success || !id.safeParse(tableId).success) return invalid
   const result = await call<{ moved: boolean }>(access, 'pos_move_table', {
@@ -354,7 +359,7 @@ export async function requestBill(
   sessionId: string,
   on = true,
 ): Promise<ActionResult> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   // `on` llega del navegador: un texto «false» sería verdadero para la base.
   if (!id.safeParse(sessionId).success || typeof on !== 'boolean') return invalid
@@ -369,7 +374,7 @@ export async function floorTeam(
   slug: string,
   branchId: string,
 ): Promise<ActionResult<FloorTeamMember[]>> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(branchId).success) return invalid
   const result = await call<FloorTeamMember[]>(access, 'pos_floor_team', { p_branch_id: branchId })
@@ -387,7 +392,7 @@ export async function assignWaiter(
   sessionId: string,
   userId: string | null,
 ): Promise<ActionResult<{ waiterId: string | null; waiter: string | null }>> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success || (userId !== null && !id.safeParse(userId).success)) {
     return invalid
@@ -421,7 +426,7 @@ export async function mergeTables(
   fromSessionId: string,
   intoSessionId: string,
 ): Promise<ActionResult<{ duplicate: boolean }>> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (
     !id.safeParse(fromSessionId).success ||
@@ -456,7 +461,7 @@ export async function releaseTable(
   slug: string,
   sessionId: string,
 ): Promise<ActionResult<{ duplicate: boolean }>> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success) return invalid
   const result = await call<{ released: boolean; duplicate: boolean }>(
@@ -486,7 +491,7 @@ export async function setPractice(
   branchId: string,
   on: boolean,
 ): Promise<ActionResult<{ practiceUntil: string | null; cleared: number }>> {
-  const access = await authorize(slug, ['owner'])
+  const access = await authorize(slug, 'owner')
   if (isDenied(access)) return access
   // `on` llega del navegador: un texto «false» sería verdadero para la base.
   if (!id.safeParse(branchId).success || typeof on !== 'boolean') return invalid
@@ -539,7 +544,7 @@ export async function sendOrder(
 ): Promise<
   ActionResult<{ ticketId: string; totalCents: number; fired: boolean; duplicate: boolean }>
 > {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = orderSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -575,7 +580,7 @@ export async function sendOrder(
 
 /** Marchar una tanda que estaba esperando. */
 export async function fireTicket(slug: string, ticketId: string): Promise<ActionResult> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(ticketId).success) return invalid
   const result = await call(access, 'pos_fire_ticket', { p_ticket_id: ticketId })
@@ -594,7 +599,7 @@ export async function markServed(
   slug: string,
   input: z.input<typeof servedSchema>,
 ): Promise<ActionResult<{ served: number }>> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = servedSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -612,7 +617,7 @@ export async function cancelItem(
   itemId: string,
   reason: string | null,
 ): Promise<ActionResult> {
-  const access = await authorize(slug, POS_FLOOR_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const cleaned = (reason ?? '').trim().slice(0, 200)
   if (!id.safeParse(itemId).success) return invalid
@@ -656,7 +661,7 @@ export async function kitchenMove(
   slug: string,
   input: z.input<typeof moveSchema>,
 ): Promise<ActionResult<{ moved: number }>> {
-  const access = await authorize(slug, POS_KITCHEN_ROLES)
+  const access = await authorize(slug, KITCHEN)
   if (isDenied(access)) return access
   const parsed = moveSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -699,7 +704,7 @@ export async function kitchenCall(
   slug: string,
   input: z.input<typeof callSchema>,
 ): Promise<ActionResult<{ called: number; parts: number }>> {
-  const access = await authorize(slug, POS_KITCHEN_ROLES)
+  const access = await authorize(slug, KITCHEN)
   if (isDenied(access)) return access
   const parsed = callSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -725,7 +730,7 @@ export async function kitchenCompanionMove(
   slug: string,
   input: z.input<typeof companionMoveSchema>,
 ): Promise<ActionResult<{ moved: number }>> {
-  const access = await authorize(slug, POS_KITCHEN_ROLES)
+  const access = await authorize(slug, KITCHEN)
   if (isDenied(access)) return access
   const parsed = companionMoveSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -739,7 +744,7 @@ export async function kitchenCompanionMove(
 
 /** «Cocina lo vio»: una pantalla mostró estas tandas por primera vez. */
 export async function kitchenSeen(slug: string, ticketIds: string[]): Promise<ActionResult> {
-  const access = await authorize(slug, POS_KITCHEN_ROLES)
+  const access = await authorize(slug, KITCHEN)
   if (isDenied(access)) return access
   const parsed = z.array(id).min(1).max(200).safeParse(ticketIds)
   if (!parsed.success) return invalid
@@ -756,7 +761,7 @@ export async function setStockout(
   menuItemId: string,
   on: boolean,
 ): Promise<ActionResult> {
-  const access = await authorize(slug, POS_VIEW_ROLES)
+  const access = await authorize(slug, VIEW)
   if (isDenied(access)) return access
   if (
     !id.safeParse(branchId).success ||

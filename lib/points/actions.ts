@@ -7,7 +7,7 @@ import type { CustomerByQr } from '@/lib/customers/queries'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -59,9 +59,9 @@ const awardSchema = z.object({
 
 async function authorizeAnyStaff(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner', 'cashier', 'waiter'])
-    return tenant
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'loyalty')
+    return access.tenant
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -188,9 +188,9 @@ export async function loadEarnRate(slug: string): Promise<EarnRate | null> {
 
 async function authorizeOwner(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner'])
-    return tenant
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'club')
+    return access.tenant
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -587,8 +587,11 @@ export async function updatePointsRedemptionConfigAction(
   slug: string,
   input: UpdatePointsRedemptionConfigInput,
 ): Promise<LoyaltyActionState> {
+  // Está en la fila del bar (`tenants`), que solo escribe el dueño: quien maneja el Club por su rol no llega acá.
   const tenant = await authorizeOwner(slug)
-  if (!tenant) return { ok: false, message: 'No tenés permiso.' }
+  if (!tenant || (await requireTenantAccess(slug)).role !== 'owner') {
+    return { ok: false, message: 'Esto lo cambia un dueño.' }
+  }
 
   const parsed = updatePointsRedemptionConfigSchema.safeParse(input)
   if (!parsed.success) {

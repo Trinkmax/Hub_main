@@ -47,6 +47,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
   requireTenantAccess: vi.fn(async () => ({
     tenant: { id: TENANT, name: 'Bar', slug: 'bar', feature_flags: {} },
     role: 'waiter',
+    permissions: factoryPermissions('waiter'),
     isPlatformAdmin: false,
     user: { id: 'u1' },
   })),
@@ -122,6 +123,7 @@ import {
   otherBranchNote,
 } from '@/lib/ticketing/door'
 import { admitDoorTicket, lookupDoorTicket } from '@/lib/ticketing/door-actions'
+import { factoryPermissions } from './_permissions'
 
 const ticket = (over: Partial<DoorTicket> = {}): DoorTicket =>
   ({ ...doorTicketRow(), ...over }) as DoorTicket

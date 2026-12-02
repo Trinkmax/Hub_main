@@ -1,8 +1,10 @@
 'use client'
 
-import { Crown, KeyRound, MoreHorizontal, Trash2 } from 'lucide-react'
-import { type ReactNode, useState, useTransition } from 'react'
+import { Crown, KeyRound, Loader2, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { type ReactNode, useId, useState, useTransition } from 'react'
 import { toast } from 'sonner'
+import { RoleChip } from '@/components/team/role-chip'
+import { RolePicker } from '@/components/team/role-picker'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,29 +36,15 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { ROLE_LABELS } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import type { Permission } from '@/lib/tenant/permissions'
+import { ROLE_COLORS, ROLE_LABELS } from '@/lib/tenant/roles'
+import { joinRoleNames, rolesOf, type TeamRole } from '@/lib/tenant/team-roles'
+import type { TeamMember } from '@/lib/tenant/team-roles-queries'
 import { cn } from '@/lib/utils'
-import { removeMember, setMemberPassword, updateMemberRole } from './actions'
+import { removeMember, setMemberPassword, setMemberRoles } from './actions'
 
-export type Member = {
-  id: string
-  user_id: string
-  email: string
-  full_name: string | null
-  role: TenantRole
-  created_at: string
-}
-
-function initials(member: Member): string {
-  const source = (member.full_name || member.email || '?').trim()
+function initials(member: TeamMember): string {
+  const source = (member.fullName || member.email || '?').trim()
   if (!source) return '?'
   const parts = source
     .replace(/[^\w\sÀ-ÿ]/gu, '')
@@ -70,32 +58,31 @@ export function MemberRow({
   member,
   tenantSlug,
   isCurrentUser,
+  roles,
+  available,
+  canAddAccountant,
+  canGrantPurchases,
   branches,
 }: {
-  member: Member
+  member: TeamMember
   tenantSlug: string
   isCurrentUser: boolean
+  /** Los roles del bar, para elegir y para mostrar los suyos. */
+  roles: ReadonlyArray<TeamRole>
+  available: ReadonlyArray<Permission>
+  canAddAccountant: boolean
+  canGrantPurchases: boolean
   /** Dónde trabaja (las fichas de sucursal), cuando el bar tiene más de una. */
   branches?: ReactNode
 }) {
   const [isPending, startTransition] = useTransition()
-  const [role, setRole] = useState<TenantRole>(member.role)
+  const [rolesOpen, setRolesOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
 
-  const handleRoleChange = (next: string) => {
-    const nextRole = next as TenantRole
-    setRole(nextRole)
-    startTransition(async () => {
-      const r = await updateMemberRole(tenantSlug, member.id, nextRole)
-      if (!r.ok) {
-        toast.error(r.message)
-        setRole(member.role)
-      } else {
-        toast.success('Rol actualizado.')
-      }
-    })
-  }
+  const mine = rolesOf(member, roles)
+  const alone = member.role === 'owner' || member.role === 'accountant' ? member.role : null
+  const label = alone ? ROLE_LABELS[alone] : joinRoleNames(mine.map((role) => role.name))
 
   const handleRemove = () => {
     startTransition(async () => {
@@ -109,7 +96,7 @@ export function MemberRow({
   }
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30">
+    <div className="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30">
       <Avatar className="size-9 ring-1 ring-border/60">
         <AvatarFallback
           className={cn(
@@ -124,9 +111,7 @@ export function MemberRow({
       </Avatar>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <p className="truncate text-sm font-medium">
-            {member.full_name?.trim() || member.email.split('@')[0]}
-          </p>
+          <p className="truncate text-sm font-medium">{member.name}</p>
           {isCurrentUser ? (
             <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
               vos
@@ -135,25 +120,24 @@ export function MemberRow({
           {member.role === 'owner' ? <Crown aria-hidden className="size-3 text-primary" /> : null}
         </div>
         <p className="truncate text-xs text-muted-foreground font-mono">{member.email}</p>
+        <button
+          type="button"
+          onClick={() => setRolesOpen(true)}
+          aria-label={`Cambiar el rol de ${member.name}: ahora ${label}`}
+          className="group/roles -mx-1 mt-1.5 flex max-w-full flex-wrap items-center gap-1 rounded-lg px-1 py-0.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          {alone ? (
+            <RoleChip name={ROLE_LABELS[alone]} color={ROLE_COLORS[alone]} />
+          ) : (
+            mine.map((role) => <RoleChip key={role.id} name={role.name} color={role.color} />)
+          )}
+          <span className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-xs text-muted-foreground transition-colors group-hover/roles:text-foreground">
+            <Pencil className="size-3" aria-hidden />
+            Cambiar
+          </span>
+        </button>
         {branches}
       </div>
-      <Select value={role} onValueChange={handleRoleChange} disabled={isPending}>
-        <SelectTrigger
-          className="h-8 w-[120px] text-sm transition-shadow data-[state=open]:ring-2 data-[state=open]:ring-ring/40"
-          aria-label={`Rol de ${member.email}`}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="owner">Dueño</SelectItem>
-          <SelectItem value="cashier">Encargado</SelectItem>
-          <SelectItem value="waiter">Mozo</SelectItem>
-          <SelectItem value="kitchen">Cocina</SelectItem>
-          <SelectItem value="editor">Contenido</SelectItem>
-          <SelectItem value="host">Reservista</SelectItem>
-        </SelectContent>
-      </Select>
-
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -197,8 +181,22 @@ export function MemberRow({
         onOpenChange={setResetOpen}
         member={member}
         tenantSlug={tenantSlug}
-        roleLabel={ROLE_LABELS[member.role]}
+        roleLabel={label}
       />
+
+      {rolesOpen ? (
+        <RolesDialog
+          member={member}
+          tenantSlug={tenantSlug}
+          isCurrentUser={isCurrentUser}
+          current={alone ? [alone] : mine.map((role) => role.id)}
+          roles={roles}
+          available={available}
+          canAddAccountant={canAddAccountant}
+          canGrantPurchases={canGrantPurchases}
+          onClose={() => setRolesOpen(false)}
+        />
+      ) : null}
 
       <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>
         <AlertDialogTrigger className="hidden" />
@@ -226,6 +224,83 @@ export function MemberRow({
   )
 }
 
+function RolesDialog({
+  member,
+  tenantSlug,
+  isCurrentUser,
+  current,
+  roles,
+  available,
+  canAddAccountant,
+  canGrantPurchases,
+  onClose,
+}: {
+  member: TeamMember
+  tenantSlug: string
+  isCurrentUser: boolean
+  /** Lo que tiene hoy: `owner`, `accountant` o los ids de sus roles. */
+  current: string[]
+  roles: ReadonlyArray<TeamRole>
+  available: ReadonlyArray<Permission>
+  canAddAccountant: boolean
+  canGrantPurchases: boolean
+  onClose: () => void
+}) {
+  const titleId = useId()
+  const [picked, setPicked] = useState<string[]>(current)
+  const [isPending, startTransition] = useTransition()
+  const same = picked.length === current.length && picked.every((id) => current.includes(id))
+
+  const save = () =>
+    startTransition(async () => {
+      const result = await setMemberRoles(tenantSlug, member.id, picked)
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      toast.success(`${member.name}: ${result.message}.`)
+      onClose()
+    })
+
+  return (
+    <Dialog open onOpenChange={(open) => (open || isPending ? undefined : onClose())}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          {/* El id va adentro: el del título lo pone Radix para nombrar el diálogo. */}
+          <DialogTitle>
+            <span id={titleId}>Qué rol tiene {member.name}</span>
+          </DialogTitle>
+          <DialogDescription>Con más de uno, ve lo de todos.</DialogDescription>
+        </DialogHeader>
+        <RolePicker
+          roles={roles}
+          value={picked}
+          onChange={setPicked}
+          available={available}
+          canAddAccountant={canAddAccountant}
+          canGrantPurchases={canGrantPurchases}
+          labelledBy={titleId}
+          disabled={isPending}
+        />
+        {isCurrentUser && !picked.includes('owner') && current.includes('owner') ? (
+          <p className="text-sm text-warning-text text-pretty">
+            Sos vos: si dejás de ser dueño, te lo tiene que devolver otro socio.
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={isPending}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={save} disabled={isPending || same || picked.length === 0}>
+            {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            Guardar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function ResetPasswordDialog({
   open,
   onOpenChange,
@@ -235,7 +310,7 @@ function ResetPasswordDialog({
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
-  member: Member
+  member: TeamMember
   tenantSlug: string
   roleLabel: string
 }) {

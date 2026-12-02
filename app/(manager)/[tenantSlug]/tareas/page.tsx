@@ -3,10 +3,8 @@ import { isTaskView, type TaskView } from '@/lib/marketing/constants'
 import { listMarketingTeam, listRoutinesForWeek, loadTaskBoard } from '@/lib/marketing/queries'
 import { currentWeekStart, isIsoDay, todayIso, weekLabel, weekStartOf } from '@/lib/marketing/week'
 import {
-  MARKETING_GROUP_ROLES,
-  MARKETING_TASK_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -52,7 +50,7 @@ export default async function TareasPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, MARKETING_TASK_ROLES)
+    requirePermission(access, 'tasks')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()
@@ -83,7 +81,8 @@ export default async function TareasPage({
         doneTotal={board.doneTotal}
         team={team}
         currentUserId={access.user.id}
-        canManage={MARKETING_GROUP_ROLES.includes(access.role)}
+        // Los grupos y las rutinas los arma el dueño.
+        canManage={access.role === 'owner'}
         today={todayIso()}
         initialView={view}
         initialPerson={person}

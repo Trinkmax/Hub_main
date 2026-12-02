@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -21,7 +21,7 @@ export default async function SimularPage({
   // Owner-only: 404 si no es owner para no revelar la ruta.
   try {
     const access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'club')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

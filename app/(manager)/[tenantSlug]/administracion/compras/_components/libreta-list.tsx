@@ -14,6 +14,7 @@ import {
 import { ActionButton } from '@/components/administracion/quick-actions'
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
 import { PARTY_KIND_LABELS } from '@/lib/accounting/queries/labels'
+import { formatDayMonth } from '@/lib/dates'
 import { formatCentsShort } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import {
@@ -102,9 +103,13 @@ function Money({ cents, className }: { cents: number; className?: string }) {
 }
 
 /**
- * La planilla de proveedores: Proveedor · Vencido · Esta semana · Saldo y, al pasar, [Pagar] y el ⋯.
- * Toda la fila lleva a su cuenta corriente. Saldo es lo que se le debe (la misma suma que «Le debés»
+ * La planilla de proveedores: Proveedor · Vencido · Vence esta semana · Pagado esta semana · Saldo y, al pasar,
+ * [Pagar] y el ⋯. Toda la fila lleva a su cuenta corriente. Saldo es lo que se le debe (la misma suma que «Le debés»
  * de arriba); lo que hay a favor no se resta hasta que se usa en un pago: se dice en su fila.
+ *
+ * «Pagado esta semana» lo pidió Tomás el 02/12/2026 para ver de un vistazo a quién ya le pagó. Es de lunes a domingo,
+ * la misma semana y la misma cuenta que el Plan de la semana. En el celular no entra la columna: se dice abajo del
+ * nombre.
  *
  * La contadora ve las mismas filas, sin [Pagar] y sin ⋯. Sin filas no dibuja nada: el vacío lo decide
  * quien la monta.
@@ -115,6 +120,7 @@ export function LibretaList({
   canWrite,
   pickable,
   backHref,
+  week = null,
 }: {
   tenantSlug: string
   view: LibretaView
@@ -123,11 +129,18 @@ export function LibretaList({
   pickable: ReadonlySet<string>
   /** A dónde vuelve «Compra» al guardar: a esta lista, como estaba. */
   backHref: string
+  /** La semana de «Pagado esta semana» (para decir de qué días es). */
+  week?: { from: string; to: string } | null
 }) {
   if (view.shown.length === 0) return null
+  const showPaid = view.paidWeekCents !== null
+  const weekTitle = week
+    ? `Del lunes ${formatDayMonth(week.from)} al domingo ${formatDayMonth(week.to)}`
+    : undefined
 
   const row = (entry: LibretaEntry) => {
     const { row: party, state } = entry
+    const paid = entry.paidWeekCents ?? 0
     const name = supplierShortName(party)
     const full = supplierDisplayName(party)
     const owes = party.debtCents > 0
@@ -157,6 +170,12 @@ export function LibretaList({
               </StatusPill>
             )}
           </span>
+          {/* En el celular no está la columna: lo pagado se dice acá. */}
+          {showPaid && paid > 0 ? (
+            <span className="block whitespace-normal text-xs leading-snug text-success text-pretty sm:hidden">
+              Pagado esta semana {formatCentsShort(paid)}
+            </span>
+          ) : null}
         </PTd>
         <PTd align="right" className={PHONE_HIDDEN}>
           <Money cents={party.overdueCents} className="text-destructive" />
@@ -164,6 +183,11 @@ export function LibretaList({
         <PTd align="right" className={PHONE_HIDDEN}>
           <Money cents={party.dueSoonCents} />
         </PTd>
+        {showPaid ? (
+          <PTd align="right" className={PHONE_HIDDEN}>
+            <Money cents={paid} className="text-success" />
+          </PTd>
+        ) : null}
         {/* En el celular no está la columna Vencido: el saldo vencido se dice con el color. */}
         <PTd
           align="right"
@@ -235,7 +259,11 @@ export function LibretaList({
   }
 
   return (
-    <PTable label="Proveedores" minWidth={canWrite ? 620 : 520} className={PHONE_FIT}>
+    <PTable
+      label="Proveedores"
+      minWidth={(canWrite ? 620 : 520) + (showPaid ? 120 : 0)}
+      className={PHONE_FIT}
+    >
       <thead>
         <tr>
           <PTh>Proveedor</PTh>
@@ -243,8 +271,13 @@ export function LibretaList({
             Vencido
           </PTh>
           <PTh align="right" className={PHONE_HIDDEN}>
-            Esta semana
+            Vence esta semana
           </PTh>
+          {showPaid ? (
+            <PTh align="right" className={PHONE_HIDDEN}>
+              <span title={weekTitle}>Pagado esta semana</span>
+            </PTh>
+          ) : null}
           <PTh align="right">Saldo</PTh>
           {canWrite ? (
             <PTh>
@@ -270,6 +303,11 @@ export function LibretaList({
           <PTd align="right" className={PHONE_HIDDEN}>
             {formatCentsShort(view.totals.dueSoonCents)}
           </PTd>
+          {showPaid ? (
+            <PTd align="right" className={PHONE_HIDDEN}>
+              {formatCentsShort(view.paidWeekCents ?? 0)}
+            </PTd>
+          ) : null}
           <PTd align="right">{formatCentsShort(view.totals.debtCents)}</PTd>
           {canWrite ? <PTd /> : null}
         </PTotalRow>

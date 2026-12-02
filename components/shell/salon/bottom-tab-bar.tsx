@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react'
 import { type DockItem, LiquidDock } from '@/components/shell/dock/liquid-dock'
 import { AppSheet } from '@/components/shell/mobile/app-sheet'
 import type { TenantFeatures } from '@/lib/platform/features'
-import type { TenantRole } from '@/lib/tenant/types'
+import type { PermissionViewer } from '@/lib/tenant/permissions'
 import { BARE, NO_TABBAR } from './salon-main'
 import { type SalonTab, splitSalonTabs, visibleSalonTabs } from './salon-nav'
 
@@ -27,13 +27,14 @@ const MORE = 'more'
  */
 export function BottomTabBar({
   tenantSlug,
-  role,
+  viewer,
   features,
   isPlatformAdmin,
   canBuy = false,
 }: {
   tenantSlug: string
-  role: TenantRole
+  /** Quién mira y qué puede: decide las pestañas. */
+  viewer: PermissionViewer
   features: TenantFeatures
   isPlatformAdmin: boolean
   /** Entra a Compras y pagos de Administración (el encargado): suma la pestaña «Proveedores». */
@@ -42,8 +43,8 @@ export function BottomTabBar({
   const pathname = usePathname()
   const [moreOpen, setMoreOpen] = useState(false)
   const tabs = useMemo(
-    () => visibleSalonTabs({ role, features, isPlatformAdmin, canBuy }),
-    [role, features, isPlatformAdmin, canBuy],
+    () => visibleSalonTabs({ viewer, features, isPlatformAdmin, canBuy }),
+    [viewer, features, isPlatformAdmin, canBuy],
   )
   const { bar, more } = useMemo(() => splitSalonTabs(tabs), [tabs])
 

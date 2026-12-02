@@ -290,6 +290,26 @@ describeIfRls('Tex en todo el panel', () => {
     expect(await chat(kitchen)).toEqual(['42501'])
   })
 
+  it('y si le prenden algo del panel, sí (antes le aparecía y la primera charla fallaba)', async () => {
+    const { data: role } = await owner.client
+      .from('tenant_roles')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .eq('base', 'kitchen')
+      .eq('is_builtin', true)
+      .single()
+    const save = (permissions: string[] | null) =>
+      owner.client.rpc('save_tenant_role', {
+        p_tenant_id: tenantId,
+        p_role_id: role?.id,
+        p_payload: permissions ? { permissions } : {},
+      })
+    expect((await save(['kitchen', 'stock', 'menu_availability'])).error).toBeNull()
+    expect(await chat(kitchen)).toEqual([])
+    expect((await save(null)).error).toBeNull()
+    expect(await chat(kitchen)).toEqual(['42501'])
+  })
+
   it('la contadora no ve lo que otro hizo con Tex, salvo que sea un comprobante', async () => {
     const ids = [customerActionId, documentActionId]
     const { data } = await accountant.client.from('acc_tex_actions').select('id').in('id', ids)

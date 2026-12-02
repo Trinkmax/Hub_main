@@ -3,9 +3,8 @@
 import type { ServiceAlert } from '@/lib/salon/alerts'
 import { createClient } from '@/lib/supabase/server'
 import {
-  RESERVATION_OPERATOR_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -36,7 +35,7 @@ export async function searchCustomers(
     access = await requireTenantAccess(slug)
     // Devuelve PII de clientes: solo staff que vincula clientes (reserva/visita).
     // `editor` queda afuera a propósito — su mundo es la carta, no el CRM.
-    requireRole(access.role, RESERVATION_OPERATOR_ROLES)
+    requirePermission(access, 'reservations')
   } catch (error) {
     if (error instanceof TenantNotFoundError) return []
     if (error instanceof RoleRequiredError) return []

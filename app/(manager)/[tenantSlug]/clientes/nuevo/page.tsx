@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/page-header'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -21,7 +21,7 @@ export default async function NuevoClientePage({
 
   try {
     const access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'customers')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

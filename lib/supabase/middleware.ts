@@ -5,21 +5,21 @@ import { firstPasswordRedirect } from '@/lib/auth/first-password'
 import { getSupabaseClientEnv } from '@/lib/env'
 import { isLandingsHost } from '@/lib/landings/security'
 import {
+  claimForSlug,
   claimForTenantId,
   readActiveTenantId,
   readTenantClaims,
-  roleForSlug,
 } from '@/lib/tenant/claims'
 import {
-  canAccessManagerPath,
-  canAccessSalonPath,
-  canStaffAccessManagerPath,
-  homePathForRole,
-  SALON_ROLES,
-} from '@/lib/tenant/roles'
+  canOpenPanelPath,
+  canOpenSalonPath,
+  homePathFor,
+  type PermissionViewer,
+  readPermissions,
+} from '@/lib/tenant/permissions'
 // Fuente ÚNICA de slugs reservados (evitamos el set duplicado/divergente de antes).
-import { RESERVED_SLUGS } from '@/lib/tenant/types'
-import { routingRole, VIEW_AS_COOKIE } from '@/lib/tenant/view-as'
+import { isTenantRole, RESERVED_SLUGS, type TenantRole } from '@/lib/tenant/types'
+import { routingViewer, VIEW_AS_COOKIE } from '@/lib/tenant/view-as'
 import {
   BRANCH_PARAM_HEADER,
   PATH_HEADER,
@@ -76,8 +76,6 @@ const MACHINE_PREFIXES = [
   '/icons/',
 ]
 
-const STAFF_ROLES = new Set<string>(SALON_ROLES)
-
 export function isPublicPath(pathname: string) {
   if (PUBLIC_PATHS.has(pathname)) return true
   if (PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return true
@@ -95,37 +93,48 @@ export function isMachinePath(pathname: string) {
   return MACHINE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
 }
 
-type RoleLookup = {
-  role: string
-  slug: string
-}
+type ViewerLookup = PermissionViewer & { slug: string }
 
 // ── Fallbacks a la DB ───────────────────────────────────────────────────────
 // Sólo se usan cuando el JWT todavía no trae `app_metadata.tenants` (token
 // emitido antes del deploy del hook; expira en ≤1 h). Después de eso el proxy
 // no toca la DB nunca.
 
-async function getRoleForSlug(
+/** Con lo que puede de verdad (su rol pudo haber cambiado); si no se puede leer, lo de fábrica. */
+async function withPermissions(
+  supabase: SupabaseClient,
+  tenantId: unknown,
+  role: TenantRole,
+): Promise<PermissionViewer> {
+  const { data } =
+    typeof tenantId === 'string'
+      ? await supabase.rpc('my_permissions', { p_tenant: tenantId })
+      : { data: null }
+  return { role, permissions: readPermissions(data, role) }
+}
+
+async function getViewerForSlug(
   supabase: SupabaseClient,
   userId: string,
   slug: string,
-): Promise<string | null> {
+): Promise<PermissionViewer | null> {
   const { data, error } = await supabase
     .from('memberships')
-    .select('role, tenants!inner(slug)')
+    .select('role, tenant_id, tenants!inner(slug)')
     .eq('user_id', userId)
     .eq('tenants.slug', slug)
     .maybeSingle()
 
-  if (error || !data) return null
-  return (data as { role: string }).role
+  const row = data as { role?: unknown; tenant_id?: unknown } | null
+  if (error || !isTenantRole(row?.role)) return null
+  return withPermissions(supabase, row.tenant_id, row.role)
 }
 
-async function getActiveRoleAndSlug(
+async function getActiveViewer(
   supabase: SupabaseClient,
   userId: string,
   activeTenantId: string,
-): Promise<RoleLookup | null> {
+): Promise<ViewerLookup | null> {
   const { data, error } = await supabase
     .from('memberships')
     .select('role, tenants!inner(slug)')
@@ -139,8 +148,8 @@ async function getActiveRoleAndSlug(
     tenants: { slug: string } | { slug: string }[]
   }
   const slug = Array.isArray(row.tenants) ? row.tenants[0]?.slug : row.tenants.slug
-  if (!slug) return null
-  return { role: row.role, slug }
+  if (!slug || !isTenantRole(row.role)) return null
+  return { ...(await withPermissions(supabase, activeTenantId, row.role)), slug }
 }
 
 /** `/{slug}/salon…` — el workspace mobile del staff, que es light-only. */
@@ -310,53 +319,43 @@ export async function updateSession(request: NextRequest) {
     if (request.nextUrl.searchParams.get('reason') === 'session') return response
     const activeTenantId = readActiveTenantId(claims.app_metadata)
     if (activeTenantId) {
-      let lookup: RoleLookup | null = null
-      if (tenantClaims) {
-        const claim = claimForTenantId(tenantClaims, activeTenantId)
-        lookup = claim ? { role: claim.role, slug: claim.slug } : null
-      } else {
-        lookup = await getActiveRoleAndSlug(supabase, userId, activeTenantId)
-      }
+      const lookup: ViewerLookup | null = tenantClaims
+        ? claimForTenantId(tenantClaims, activeTenantId)
+        : await getActiveViewer(supabase, userId, activeTenantId)
       if (lookup) {
-        const role = routingRole(lookup.role, request.cookies.get(VIEW_AS_COOKIE)?.value, userId)
+        const viewer = routingViewer(lookup, request.cookies.get(VIEW_AS_COOKIE)?.value, userId)
         return NextResponse.redirect(
-          new URL(homePathForRole(role ?? lookup.role, lookup.slug), request.url),
+          new URL(homePathFor(viewer ?? lookup, lookup.slug), request.url),
         )
       }
     }
     return NextResponse.redirect(new URL('/', request.url))
   }
 
-  // Ruteo por rol dentro del tenant:
-  //  - staff de salón (cashier/waiter/kitchen) → siempre /salon, salvo lo del panel que su rol puede abrir
-  //    (el encargado, Compras y pagos de Administración: `canStaffAccessManagerPath`)
-  //  - roles acotados del manager (editor/host) → solo sus prefijos permitidos
-  //  - owner navega libre (peek mode en /salon permitido), salvo con «Ver como»
+  // Ruteo por permisos dentro del tenant: cada uno abre las pantallas que su rol (como lo editó el dueño) le da, en el
+  // panel y en el salón; cualquier otra lo lleva a su inicio. El dueño navega libre, salvo con «Ver como».
   // Es SOLO ruteo: la autorización real la hace cada layout/page contra la DB
-  // (get_tenant_access bajo RLS) y cada Server Action con requireRole.
+  // (get_tenant_access bajo RLS) y cada Server Action con requirePermission.
   const segments = pathname.split('/').filter(Boolean)
   const slug = segments[0]
   const rest = segments.slice(1)
 
   if (slug && !RESERVED_SLUGS.has(slug)) {
-    const claimRole = tenantClaims
-      ? roleForSlug(tenantClaims, slug)
-      : await getRoleForSlug(supabase, userId, slug)
+    const claim = tenantClaims
+      ? claimForSlug(tenantClaims, slug)
+      : await getViewerForSlug(supabase, userId, slug)
     // «Ver como» (lib/tenant/view-as.ts): el dueño que mira el panel con otro rol se rutea como
     // ese rol. Solo baja permisos; las páginas vuelven a decidir con la base.
-    const role = routingRole(claimRole, request.cookies.get(VIEW_AS_COOKIE)?.value, userId)
-    if (role) {
-      const inSalon = rest[0] === 'salon'
-      if (inSalon) {
-        if (!STAFF_ROLES.has(role) && role !== 'owner' && !canAccessSalonPath(role, rest)) {
-          return NextResponse.redirect(new URL(homePathForRole(role, slug), request.url))
-        }
-      } else if (STAFF_ROLES.has(role)) {
-        if (!canStaffAccessManagerPath(role, rest)) {
-          return NextResponse.redirect(new URL(`/${slug}/salon`, request.url))
-        }
-      } else if (!canAccessManagerPath(role, rest)) {
-        return NextResponse.redirect(new URL(homePathForRole(role, slug), request.url))
+    const viewer = routingViewer(claim, request.cookies.get(VIEW_AS_COOKIE)?.value, userId)
+    if (viewer) {
+      const allowed =
+        rest[0] === 'salon'
+          ? canOpenSalonPath(viewer, rest.slice(1))
+          : canOpenPanelPath(viewer, rest)
+      const home = homePathFor(viewer, slug)
+      // Nunca a la misma dirección: alguien sin nada prendido se queda en su inicio, que se lo dice.
+      if (!allowed && home !== pathname) {
+        return NextResponse.redirect(new URL(home, request.url))
       }
     }
   }

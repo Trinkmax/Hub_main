@@ -11,6 +11,8 @@ import { activeSectionTab, type ResolvedSection, type SectionKey } from '../sect
  * - Si tiene una o dos secciones y alguna tiene pestañas (la anfitriona: Reservas y Mis números), esas
  *   pestañas van sueltas en la barra. Es lo que necesita: Reservas · Operativo · Calendario · Ventas ·
  *   Números, cada una a un toque.
+ * - Quien trabaja en el salón y pasa por el panel (el encargado) va de sección en sección: Reservas, Carta,
+ *   Administración y la vuelta al Salón.
  * - Si le entran todas (hasta cinco), van todas y no hay «Más».
  * - Si no, cuatro y «Más». Cada socio elige sus cuatro (la cookie); si no eligió, van las del rol.
  *
@@ -117,10 +119,12 @@ export function planDock(
 
   // Una sola sección con pestañas y además cosas sueltas que ya no entran (la anfitriona desde que
   // tiene Tareas, 15/11/2026): las pestañas de su sección siguen sueltas en la barra —es donde
-  // trabaja el día— y lo suelto va a «Más».
+  // trabaja el día— y lo suelto va a «Más». No para quien vive en el salón (tiene la vuelta en el
+  // menú): está de paso por el panel y lo que necesita a mano son las secciones («le dejo con esas
+  // pestañitas», reunión del 02/12/2026).
   const withTabs = tabs.filter((item) => flatten(item, sections).length >= 2)
   const only = withTabs.length === 1 ? withTabs[0] : undefined
-  if (only && all.length === tabs.length) {
+  if (only && all.length === tabs.length && !all.some((item) => item.key === 'salon')) {
     const flat = flatten(only, sections)
     const rest = tabs.filter((item) => item !== only)
     if (flat.length <= DOCK_PINNED && flat.length + rest.length > DOCK_SLOTS) {

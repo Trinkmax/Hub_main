@@ -5,9 +5,8 @@ import type { z } from 'zod'
 import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
-  FLOOR_PLAN_EDIT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -20,11 +19,11 @@ export type TableActionState =
 
 async function authorize(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    // Número y lugares de una mesa: lo cambian los que editan el plano (dueño y caja). Nacho, 28/11: «que Mili
-    // y Simón, que son los encargados (cajeros), puedan sumar lugares a las mesas y cambiarles los números».
-    requireRole(role, FLOOR_PLAN_EDIT_ROLES)
-    return { tenant, role }
+    const access = await requireTenantAccess(slug)
+    // Número y lugares de una mesa: lo cambian los que editan el plano (el encargado, de fábrica). Nacho, 28/11: «que
+    // Mili y Simón, que son los encargados, puedan sumar lugares a las mesas y cambiarles los números».
+    requirePermission(access, 'floor_plan')
+    return { tenant: access.tenant, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

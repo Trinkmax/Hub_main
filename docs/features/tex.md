@@ -19,11 +19,11 @@ marketing y anfitriona en todas las secciones. Los mozos, la caja y la cocina us
 Cada herramienta y cada pantalla declara a quién le corresponde (`need`, `roles`, `feature`). Lo que no le corresponde a esa
 persona ni le llega al modelo. Si una función está apagada para el bar, Tex tampoco la ofrece.
 
-Quién llega a Tex lo dice `TEX_ROLES` (`lib/tex/enabled.ts`), y la base lo repite en las políticas «panel» de las tres
-tablas de las charlas (`acc_tex_threads`, `acc_tex_messages`, `acc_tex_actions`). **Para sumar un rol hay que tocar las
-dos**: el 01/12/2026 el encargado tenía a Tex en pantalla y la primera charla daba «Se me trabó algo» (42501 al crear la
-charla) hasta la migración `20261201233142_tex_encargado`; el mozo, con `mozo_reservas`. La cocina no lo tiene. Las pantallas a las que Tex puede
-llevar a un rol del salón son las del proxy (`canStaffAccessManagerPath`), no todo el panel.
+Desde el 02/12/2026 eso son **permisos** (`roles-y-permisos.md`): la tabla de arriba es lo de fábrica. Llega a Tex quien
+abre algo del panel de gestión (`usesTex` en `lib/tex/enabled.ts`; de fábrica, la cocina no), y la base lo repite en
+las políticas «panel» de las tres tablas de las charlas (`acc_tex_threads`, `acc_tex_messages`, `acc_tex_actions`). Cada
+herramienta pide los suyos (`need: { can: 'purchasing', feature: 'purchasing' }`), y las pantallas a las que puede llevar a
+alguien son las que esa persona abre (`canOpenPanelPath`), no todo el panel.
 
 El conocimiento va por áreas (`lib/tex/areas/*`): Administración, Clientes y Club, Mensajería y Marketing, Agenda (reservas,
 eventos, entradas), Negocio (carta, estadísticas, configuración) y Compras (los pedidos a proveedores, solo si el bar la

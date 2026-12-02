@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -18,7 +18,7 @@ export type FlowGraphActionState =
 async function authorizeOwner(slug: string) {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'messaging')
     return access
   } catch (error) {
     if (
@@ -55,7 +55,7 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
 
   if (parsed.id) {
     // Update existing flow — verify it belongs to this tenant first
-    const { error: updateErr } = await service
+    const { data: updated, error: updateErr } = await service
       .from('flows')
       .update({
         name: parsed.name,
@@ -65,8 +65,11 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
       })
       .eq('id', parsed.id)
       .eq('tenant_id', access.tenant.id)
+      .select('id')
 
     if (updateErr) return { ok: false, message: updateErr.message }
+    // Los nodos no llevan el bar: sin esto, con el id de una automatización ajena se los reescribía.
+    if (updated.length === 0) return { ok: false, message: 'Esa automatización ya no existe.' }
     flowId = parsed.id
   } else {
     // Insert new flow

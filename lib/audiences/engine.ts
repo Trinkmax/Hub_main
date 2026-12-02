@@ -29,12 +29,14 @@ export async function evaluateAudience(
   }
 }
 
-export async function refreshAudienceCount(audienceId: string): Promise<number> {
+/** Vuelve a contar una audiencia de ese bar. */
+export async function refreshAudienceCount(tenantId: string, audienceId: string): Promise<number> {
   const service = createServiceClient()
   const { data: aud, error: audErr } = await service
     .from('audiences')
     .select('tenant_id, filters')
     .eq('id', audienceId)
+    .eq('tenant_id', tenantId)
     .maybeSingle()
   if (audErr || !aud) throw new Error(audErr?.message ?? 'audience not found')
   const filters = aud.filters as unknown as AudienceFilter

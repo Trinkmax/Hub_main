@@ -13,7 +13,7 @@ import type { FlowTriggerType } from '@/types/database'
 import { simpleExecutor } from '../../simple-action'
 import { matchByName, noMatchText } from '../actions/_gastos-values'
 import { defineTool, type TexExecutor, type TexToolContext } from '../types'
-import { actionState, fail, formDataOf, OWNER_ROLES, placeOf } from './_common'
+import { actionState, fail, formDataOf, placeOf } from './_common'
 import {
   type FlowEventLite,
   type FlowGraphRows,
@@ -181,7 +181,7 @@ export const flowsTools = [
     description:
       'Las automatizaciones o flows (mensajes que salen solos: cumpleaños, clientes que no vienen): si están prendidas, qué las dispara y sus números de los últimos 30 días.',
     input: z.object({}),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando las automatizaciones',
     done: () => 'Miré las automatizaciones',
     run: async (_input, ctx) => {
@@ -226,7 +226,7 @@ export const flowsTools = [
     input: z.object({
       flow: z.string().min(1).max(80).describe('Su nombre o id.'),
     }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando la automatización',
     done: () => 'Miré la automatización',
     run: async (input, ctx) => {
@@ -271,7 +271,7 @@ export const flowsTools = [
       flow: z.string().min(1).max(80).describe('Su nombre o id.'),
       accion: z.enum(['prender', 'apagar']),
     }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: (input) =>
       input.accion === 'apagar' ? 'Preparando el apagado' : 'Preparando el prendido',

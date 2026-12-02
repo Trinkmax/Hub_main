@@ -11,10 +11,11 @@ import { resolveNavGroups } from '@/components/shell/nav-config'
 import { visibleSalonTabs } from '@/components/shell/salon/salon-nav'
 import { resolveSection } from '@/components/shell/section-tabs-config'
 import { getTenantFeatures, type TenantFeatures } from '@/lib/platform/features'
-import { ROLE_DESCRIPTIONS } from '@/lib/tenant/roles'
+import { roleSummary } from '@/lib/tenant/permissions'
 import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
-import { TEX_ROLES } from '@/lib/tex/enabled'
+import { usesTex } from '@/lib/tex/enabled'
 import { whoIsTalking } from '@/lib/tex/system-prompt'
+import { viewerAs } from './_permissions'
 
 const SLUG = 'hub'
 
@@ -45,18 +46,19 @@ const HUB: TenantFeatures = {
 }
 
 const viewer = (role: TenantRole, accounting: AccountingAccess = NONE) => ({
-  role,
+  ...viewerAs(role),
   features: HUB,
   isPlatformAdmin: false,
   accounting,
 })
 
 describe('el menú del panel: Reservas para el encargado', () => {
-  it('Reservas, Administración (si la base le da compras y pagos) y la vuelta al Salón', () => {
+  it('Reservas, la Carta, Administración (si la base le da compras y pagos) y la vuelta al Salón', () => {
     const items = resolveNavGroups('cashier', SLUG, HUB, false, ENCARGADO).flatMap((g) => g.items)
     expect(items.map((item) => [item.key, item.href])).toEqual([
       ['reservas', '/hub/reservas'],
-      ['administracion', '/hub/administracion'],
+      ['carta', '/hub/menu'],
+      ['administracion', '/hub/administracion/compras'],
       ['salon', '/hub/salon'],
     ])
   })
@@ -65,7 +67,7 @@ describe('el menú del panel: Reservas para el encargado', () => {
     const keys = resolveNavGroups('cashier', SLUG, HUB, false, ENCARGADO)
       .flatMap((g) => g.items)
       .map((item) => item.key)
-    for (const key of ['resumen', 'clientes', 'mensajeria', 'mis-numeros', 'tareas', 'carta']) {
+    for (const key of ['resumen', 'clientes', 'mensajeria', 'mis-numeros', 'tareas', 'marketing']) {
       expect(keys, key).not.toContain(key)
     }
   })
@@ -100,7 +102,7 @@ describe('las pestañas de Reservas', () => {
 describe('⌘K', () => {
   const ids = (role: TenantRole) =>
     visibleCommandEntries({
-      role,
+      ...viewerAs(role),
       features: HUB,
       isPlatformAdmin: false,
       accounting: role === 'cashier' ? ENCARGADO : NONE,
@@ -132,7 +134,7 @@ describe('⌘K', () => {
 describe('el salón: la pestaña «Reservas» del encargado abre el Operativo del panel', () => {
   const tabs = (role: TenantRole, pos = true) =>
     visibleSalonTabs({
-      role,
+      viewer: viewerAs(role),
       features: { ...HUB, pos },
       isPlatformAdmin: false,
       canBuy: role === 'cashier',
@@ -167,18 +169,19 @@ describe('el salón: la pestaña «Reservas» del encargado abre el Operativo de
 
 describe('Tex', () => {
   it('el encargado y el mozo lo tienen; la cocina, no', () => {
-    expect(TEX_ROLES).toContain('cashier')
-    expect(TEX_ROLES).toContain('waiter')
-    expect(TEX_ROLES).not.toContain('kitchen')
+    expect(usesTex(viewerAs('cashier'))).toBe(true)
+    expect(usesTex(viewerAs('waiter'))).toBe(true)
+    expect(usesTex(viewerAs('kitchen'))).toBe(false)
   })
 
   it('sabe con quién habla: las reservas son del encargado, Administración no', () => {
     const who = whoIsTalking('cashier', false)
-    expect(who).toContain('reservas')
+    expect(who).toContain('Reservas (la lista, el operativo, el calendario')
     expect(who).toContain('no ves ni cargás nada de Administración')
   })
 
-  it('Equipo lo cuenta en la descripción del rol', () => {
-    expect(ROLE_DESCRIPTIONS.cashier).toContain('Operativo')
+  it('Equipo y Roles lo cuentan en lo que ve', () => {
+    const line = roleSummary(viewerAs('cashier').permissions).find((l) => l.label === 'Reservas')
+    expect(line?.detail).toContain('el operativo')
   })
 })

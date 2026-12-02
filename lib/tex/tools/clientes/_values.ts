@@ -4,7 +4,6 @@ import { computeExpiry, wouldDropTier } from '@/lib/points/category'
 import type { LedgerEntry, RedemptionListEntry } from '@/lib/points/queries'
 import { type LoyaltyTier, progressToNext } from '@/lib/points/tiers'
 import { parseServiceAlerts, type ServiceAlert } from '@/lib/salon/alerts'
-import type { TenantRole } from '@/lib/tenant/types'
 import { compact } from '../read/common'
 import { dayText, money } from '../types'
 
@@ -25,11 +24,6 @@ export {
  * `qr_token` (es su credencial). `customerRow` y `customerCardData` son listas blancas por eso: un campo
  * nuevo de la tabla no sale solo.
  */
-
-/** Las pantallas de Clientes y del Club y las acciones del programa: `requireRole(['owner'])`. */
-export const OWNER_ONLY: readonly TenantRole[] = ['owner']
-/** `updateCustomer`, las etiquetas, `closeTable` y `redeemReward`: dueño o caja. */
-export const OWNER_OR_CASHIER: readonly TenantRole[] = ['owner', 'cashier']
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

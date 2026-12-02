@@ -2,10 +2,9 @@ import { BranchMobileButton } from '@/components/branches/branch-mobile'
 import { BranchFringe, BranchSwitcher } from '@/components/branches/branch-switcher'
 import { CommandPalette } from '@/components/command-palette/command-palette'
 import { ThemeToggle } from '@/components/theme/theme-toggle'
-import type { TenantFeatures } from '@/lib/platform/features'
-import { homePathForRole, ROLE_LABELS } from '@/lib/tenant/roles'
-import type { AccountingAccess, Tenant, TenantRole } from '@/lib/tenant/types'
+import type { Tenant } from '@/lib/tenant/types'
 import { MobileAccountButton, MobileTopbarTitle } from './mobile/mobile-topbar'
+import type { NavViewer } from './nav-gate'
 import { SidebarToggle } from './sidebar-state'
 import { UserMenu } from './user-menu'
 
@@ -19,54 +18,45 @@ import { UserMenu } from './user-menu'
 
 export function Topbar({
   tenant,
-  role,
-  features,
-  isPlatformAdmin,
+  viewer,
+  homeHref,
+  roleLabel,
   email,
-  accounting,
 }: {
   tenant: Pick<Tenant, 'id' | 'name' | 'slug' | 'logo_url'>
-  role: TenantRole
-  features: TenantFeatures
-  isPlatformAdmin: boolean
+  viewer: NavViewer
+  /** El inicio de esta persona. */
+  homeHref: string
+  /** Sus roles, para mostrar: «Encargado», «Encargado · Contenido». */
+  roleLabel: string
   email: string
-  accounting?: AccountingAccess
 }) {
+  const canManageBranches = viewer.role === 'owner'
   return (
     <header
       data-app-topbar
       className="sticky top-0 z-20 flex h-14 items-center gap-3 px-4 sm:px-6 lg:border-b lg:border-border/60 lg:bg-background/85 lg:backdrop-blur-xl lg:supports-[backdrop-filter]:bg-background/65"
     >
-      <MobileTopbarTitle
-        homeHref={homePathForRole(role, tenant.slug)}
-        tenantName={tenant.name}
-        logoUrl={tenant.logo_url}
-      />
+      <MobileTopbarTitle homeHref={homeHref} tenantName={tenant.name} logoUrl={tenant.logo_url} />
 
       <SidebarToggle />
 
       {/* La sucursal que se mira: siempre a la vista en la compu, también con el menú lateral plegado. */}
       <div className="hidden lg:block">
-        <BranchSwitcher canManage={role === 'owner'} />
+        <BranchSwitcher canManage={canManageBranches} />
       </div>
 
       <div className="hidden flex-1 items-center md:flex">
-        <CommandPalette
-          tenantSlug={tenant.slug}
-          role={role}
-          features={features}
-          isPlatformAdmin={isPlatformAdmin}
-          accounting={accounting}
-        />
+        <CommandPalette tenantSlug={tenant.slug} viewer={viewer} />
       </div>
 
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden items-center gap-2 lg:flex">
           <ThemeToggle />
-          <UserMenu email={email} role={ROLE_LABELS[role]} />
+          <UserMenu email={email} role={roleLabel} />
         </div>
-        <BranchMobileButton canManage={role === 'owner'} />
-        <MobileAccountButton email={email} roleLabel={ROLE_LABELS[role]} tenantName={tenant.name} />
+        <BranchMobileButton canManage={canManageBranches} />
+        <MobileAccountButton email={email} roleLabel={roleLabel} tenantName={tenant.name} />
       </div>
 
       {/* El fleco del toldo: el color de la sucursal que se mira, colgando del borde de la barra. */}

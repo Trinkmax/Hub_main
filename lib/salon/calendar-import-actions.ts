@@ -10,9 +10,8 @@ import type { Cell } from '@/lib/imports/types'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
-  TEMPLATE_EDIT_ROLES,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
@@ -35,7 +34,7 @@ import type { MealType } from './types'
  * MISMO archivo (el navegador lo vuelve a mandar) y arman el plan contra el
  * calendario de ese momento: lo que se aplica nunca es un plan viejo.
  *
- * Owner y anfitrión (`TEMPLATE_EDIT_ROLES`): los que arman la agenda. Las
+ * Quien arma los formatos (permiso `event_formats`): los que arman la agenda. Las
  * escrituras van con su sesión (RLS) y cada fecha queda en `audit_log` con
  * `source: 'excel'`.
  *
@@ -99,7 +98,7 @@ const NO_ACCESS = 'No tenés permiso para cargar fechas en este bar.'
 async function authorize(slug: string) {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, TEMPLATE_EDIT_ROLES)
+    requirePermission(access, 'event_formats')
     return access
   } catch (error) {
     if (

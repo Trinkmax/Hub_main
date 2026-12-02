@@ -2,7 +2,7 @@ import { cookies } from 'next/headers'
 import { BranchScopeProvider } from '@/components/branches/branch-scope-provider'
 import type { BranchScopeClient } from '@/lib/branches/types'
 import { getEffectiveFeatures } from '@/lib/platform/features'
-import { ROLE_LABELS } from '@/lib/tenant/roles'
+import { homePathFor, type Permission } from '@/lib/tenant/permissions'
 import type { AccountingAccess, MembershipWithTenant, Tenant, TenantRole } from '@/lib/tenant/types'
 import { DockFlatProvider } from './dock/dock-flat-context'
 import {
@@ -13,7 +13,7 @@ import {
   planDock,
 } from './dock/dock-items'
 import { ManagerDock } from './mobile/manager-dock'
-import { NO_ACCOUNTING, resolveNavGroups } from './nav-config'
+import { type NavViewer, NO_ACCOUNTING, resolveNavGroups } from './nav-config'
 import { resolveSection } from './section-tabs-config'
 import { ShellFrame } from './shell-frame'
 import { SidebarContent } from './sidebar-content'
@@ -30,9 +30,11 @@ import { ViewAsProvider, type ViewAsState } from './view-as'
 export async function AppShell({
   tenant,
   role,
+  permissions,
+  roleLabel,
   isPlatformAdmin,
   email,
-  accounting,
+  accounting = NO_ACCOUNTING,
   viewAs = null,
   tex = false,
   branchScope,
@@ -40,6 +42,10 @@ export async function AppShell({
 }: {
   tenant: Pick<Tenant, 'id' | 'name' | 'slug' | 'logo_url' | 'feature_flags'>
   role: TenantRole
+  /** Lo que puede en este bar (`access.permissions`): decide el menú, las pestañas y ⌘K. */
+  permissions: ReadonlyArray<Permission>
+  /** Sus roles, para mostrar: «Encargado», «Encargado · Contenido». */
+  roleLabel: string
   /** Los bares de esta persona (hoy no se muestran: queda para cambiar de bar desde la cuenta). */
   memberships?: MembershipWithTenant[]
   isPlatformAdmin: boolean
@@ -58,10 +64,18 @@ export async function AppShell({
   const cookieStore = await cookies()
   const sidebarCollapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === 'collapsed'
   // La barra de abajo del celular: las pestañas que eligió esta persona (o las de su rol) y el resto en «Más».
-  const groups = resolveNavGroups(role, tenant.slug, features, isPlatformAdmin, accounting)
+  const groups = resolveNavGroups(
+    role,
+    tenant.slug,
+    features,
+    isPlatformAdmin,
+    accounting,
+    permissions,
+  )
   // Las pestañas de adentro de cada sección, con las mismas puertas que las de arriba de la página: quien
   // tiene una o dos secciones (la anfitriona) las lleva sueltas en la barra.
-  const viewer = { role, features, isPlatformAdmin, accounting: accounting ?? NO_ACCOUNTING }
+  const viewer: NavViewer = { role, permissions, features, isPlatformAdmin, accounting }
+  const homeHref = homePathFor(viewer, tenant.slug)
   const sections: DockSections = {}
   for (const item of groups.flatMap((group) => group.items)) {
     if (item.section) sections[item.section] = resolveSection(item.section, tenant.slug, viewer)
@@ -84,20 +98,18 @@ export async function AppShell({
               sidebar={
                 <SidebarContent
                   tenant={tenant}
-                  role={role}
-                  features={features}
-                  isPlatformAdmin={isPlatformAdmin}
-                  accounting={accounting}
+                  groups={groups}
+                  homeHref={homeHref}
+                  roleLabel={roleLabel}
                 />
               }
             >
               <Topbar
                 tenant={tenant}
-                role={role}
-                features={features}
-                isPlatformAdmin={isPlatformAdmin}
+                viewer={viewer}
+                homeHref={homeHref}
+                roleLabel={roleLabel}
                 email={email}
-                accounting={accounting}
               />
               {/* En el celular deja lugar abajo para la barra flotante (en la compu --dock-space vale 0). */}
               <main className="flex-1 pb-(--dock-space)">
@@ -112,14 +124,7 @@ export async function AppShell({
                 sections={sections}
                 plan={dock}
                 tex={tex}
-                viewer={{
-                  role,
-                  roleLabel: ROLE_LABELS[role],
-                  features,
-                  isPlatformAdmin,
-                  accounting: accounting ?? NO_ACCOUNTING,
-                  email,
-                }}
+                viewer={{ ...viewer, roleLabel, email }}
               />
             ) : null}
           </div>

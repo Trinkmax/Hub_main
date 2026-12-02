@@ -39,8 +39,6 @@ import {
   eventDisplayName,
   eventLoadsById,
 } from '@/lib/salon/segments'
-import { RESERVATION_STAFF_ROLES } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
 import { nowLocalIn } from '@/lib/ticketing/dates'
 import { getTicketingSettings, listRecentOrders } from '@/lib/ticketing/queries'
 import { cappedBySize, periodFields, texPeriod } from '../read/common'
@@ -79,7 +77,6 @@ import { findEvent, findManagerIn, findReservation, searchReservations } from '.
 import {
   KIND_OF_WORD,
   KIND_WORDS,
-  OWNER_ONLY,
   realDay,
   SEGMENT_OF_WORD,
   SERVICE_WORDS,
@@ -93,9 +90,6 @@ import {
  * Lo que Tex puede mirar de Reservas, Calendario y Entradas. Todo con la sesión de la persona y con las
  * mismas consultas de las pantallas; los permisos son los de cada página.
  */
-
-/** `/mis-numeros`: cada gestor ve lo suyo (`cl_manager_self_select`). */
-const MY_NUMBERS_ROLES: readonly TenantRole[] = ['owner', 'host']
 
 /** El cálculo por servicio es de a meses. Los 60 días que se miran por defecto pueden tocar cuatro. */
 const MAX_SEGMENT_MONTHS = 4
@@ -151,7 +145,7 @@ export const agendaReadTools = [
       gestor: z.string().trim().min(1).optional().describe('Quién la tomó: nombre o id.'),
       buscar: z.string().trim().min(2).max(60).optional().describe('Parte del nombre.'),
     }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando las reservas',
     done: () => 'Miré las reservas',
     run: async (input, ctx) => {
@@ -232,7 +226,7 @@ export const agendaReadTools = [
         .max(60)
         .describe('Parte del nombre, del teléfono o del Instagram.'),
     }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Buscando la reserva',
     done: () => 'Busqué la reserva',
     run: async (input, ctx) => {
@@ -249,7 +243,7 @@ export const agendaReadTools = [
       reserva: z.string().trim().min(2).describe('Nombre o id.'),
       de_la_fecha: realDay('Su fecha, si hay más de una con ese nombre.').optional(),
     }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando la reserva',
     done: () => 'Miré la reserva',
     run: async (input, ctx) => {
@@ -266,7 +260,7 @@ export const agendaReadTools = [
     description:
       'El cupo de un día: cuánta gente hay y cuántos lugares quedan en el almuerzo, la merienda y la cena, con lo que aparta cada evento. Usala para «¿hay lugar para 8 el sábado?», «¿cómo viene la cena?». `libres` es lo que queda para reservas normales.',
     input: z.object({ fecha: realDay('Un día, yyyy-MM-dd. Sin nada, hoy.').optional() }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando el cupo',
     done: () => 'Miré el cupo',
     run: async (input, ctx) => {
@@ -295,7 +289,7 @@ export const agendaReadTools = [
       buscar: z.string().trim().min(1).max(60).optional().describe('Nombre, mesa o teléfono.'),
       fecha: realDay('Otro día, yyyy-MM-dd. Sin nada, la noche de hoy.').optional(),
     }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando el tablero',
     done: () => 'Miré el tablero',
     run: async (input, ctx) => {
@@ -333,7 +327,7 @@ export const agendaReadTools = [
       ...periodFields,
       formato: z.string().trim().min(1).optional().describe('Solo los de un formato: su nombre.'),
     }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando los eventos',
     done: () => 'Miré los eventos',
     run: async (input, ctx) => {
@@ -373,7 +367,7 @@ export const agendaReadTools = [
       evento: z.string().trim().min(1).describe('Nombre o id.'),
       de_la_fecha: realDay('Su fecha, si hay más de uno con ese nombre.').optional(),
     }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando el evento',
     done: () => 'Miré el evento',
     run: async (input, ctx) => {
@@ -411,7 +405,7 @@ export const agendaReadTools = [
         .optional()
         .describe('Solo los primeros N eventos del período («los próximos 3»).'),
     }),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Contando cuándo se cargaron las reservas',
     done: () => 'Conté cuándo se cargaron las reservas',
     run: async (input, ctx) => {
@@ -466,7 +460,7 @@ export const agendaReadTools = [
     description:
       'Los formatos de evento: el catálogo que se programa en el calendario, con su cupo y su servicio. Usala antes de programar un evento si no sabés cómo se llama el formato.',
     input: z.object({}),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando los formatos',
     done: () => 'Miré los formatos',
     run: async (_input, ctx) => {
@@ -480,7 +474,7 @@ export const agendaReadTools = [
     description:
       'El menú de tortas de cumpleaños: qué opciones hay, con su masa y sus rellenos. Usala para «¿qué tortas tienen?» o antes de anotar una torta en una reserva.',
     input: z.object({}),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando las tortas',
     done: () => 'Miré las tortas',
     run: async (_input, ctx) => {
@@ -494,7 +488,7 @@ export const agendaReadTools = [
     description:
       'Quiénes pueden figurar como gestor de una reserva y quiénes cobran comisión. Usala si no sabés a nombre de quién poner una reserva.',
     input: z.object({}),
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     doing: () => 'Mirando los gestores',
     done: () => 'Miré los gestores',
     run: async (_input, ctx) => {
@@ -519,7 +513,7 @@ export const agendaReadTools = [
       ...periodFields,
       gestor: z.string().trim().min(1).optional().describe('Para ver el detalle: nombre o id.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'stats' },
     doing: () => 'Mirando las comisiones',
     done: () => 'Miré las comisiones',
     run: async (input, ctx) => {
@@ -564,7 +558,7 @@ export const agendaReadTools = [
     name: 'ver_mis_numeros',
     description: `Lo que va ganando quien habla con las reservas que gestiona: a cobrar, cobrado y el detalle. Usala para «¿cuánto llevo?», «mis comisiones», «¿me pagaron?». ${COMMISSION_PERIOD_HINT}`,
     input: z.object(periodFields),
-    need: { roles: MY_NUMBERS_ROLES },
+    need: { can: 'own_numbers' },
     doing: () => 'Mirando tus números',
     done: () => 'Miré tus números',
     run: async (input, ctx) => {
@@ -606,7 +600,7 @@ export const agendaReadTools = [
     description:
       'Cuánto se paga de comisión por persona, según el servicio y el tamaño de la mesa, y el bonus de evento lleno. Usala para «¿cuánto se paga por una cena de 10?».',
     input: z.object({}),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'stats' },
     doing: () => 'Mirando las tarifas',
     done: () => 'Miré las tarifas',
     run: async (_input, ctx) => {
@@ -631,7 +625,7 @@ export const agendaReadTools = [
           'reserva: el día que viene la gente. carga: el día que entró. Sin esto, reserva.',
         ),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'stats' },
     doing: () => 'Mirando las señas',
     done: () => 'Miré las señas',
     run: async (input, ctx) => {
@@ -655,7 +649,7 @@ export const agendaReadTools = [
     input: z.object({
       pelicula: z.string().trim().min(1).optional().describe('Solo una: parte del título.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'owner' },
     doing: () => 'Mirando las entradas',
     done: () => 'Miré las entradas',
     run: async (input, ctx) => {
@@ -689,7 +683,7 @@ export const agendaReadTools = [
       estado: z.enum(ORDER_FILTERS).optional(),
       pelicula: z.string().trim().min(1).optional().describe('Parte del título.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'owner' },
     doing: () => 'Mirando las ventas',
     done: () => 'Miré las ventas',
     run: async (input, ctx) => {

@@ -3,8 +3,7 @@ import { ScanScreen } from '@/components/loyalty/scan-screen'
 import { HoldReload } from '@/components/shell/hold-reload'
 import { resolveEarnRate } from '@/lib/points/earn-rate'
 import { listRules } from '@/lib/points/queries'
-import { requireRole, requireTenantAccess } from '@/lib/tenant'
-import { REDEMPTION_STAFF_ROLES } from '@/lib/tenant/roles'
+import { requirePermission, requireTenantAccess } from '@/lib/tenant'
 
 export const metadata = { title: 'Salón · Sumar puntos' }
 export const dynamic = 'force-dynamic'
@@ -32,9 +31,9 @@ export default async function EscanearPage({
 
   let tenantId: string
   try {
-    const { tenant, role } = await requireTenantAccess(tenantSlug)
-    requireRole(role, REDEMPTION_STAFF_ROLES)
-    tenantId = tenant.id
+    const access = await requireTenantAccess(tenantSlug)
+    requirePermission(access, 'loyalty')
+    tenantId = access.tenant.id
   } catch {
     notFound()
   }

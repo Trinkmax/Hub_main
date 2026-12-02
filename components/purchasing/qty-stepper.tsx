@@ -17,6 +17,7 @@ export function QtyStepper({
   suffix,
   placeholder,
   size = 'md',
+  missing = false,
   className,
 }: {
   value: number | null
@@ -26,7 +27,10 @@ export function QtyStepper({
   label: string
   suffix?: string
   placeholder?: string
-  size?: 'sm' | 'md'
+  /** `xs`: en la planilla, con el mouse (con el dedo crece sola). */
+  size?: 'xs' | 'sm' | 'md'
+  /** Falta el número: se marca el campo. */
+  missing?: boolean
   className?: string
 }) {
   const id = useId()
@@ -48,12 +52,15 @@ export function QtyStepper({
     onChange(n)
   }
   const bump = (delta: number) => onChange(Math.max(0, roundQty((value ?? 0) + delta)))
-  const h = size === 'sm' ? 'h-10' : 'h-12'
+  const h = size === 'xs' ? 'h-9 pointer-coarse:h-11' : size === 'sm' ? 'h-10' : 'h-12'
+  const side = size === 'xs' ? 'w-8 pointer-coarse:w-11' : 'w-11'
 
   return (
     <div
       className={cn(
-        'inline-flex items-stretch overflow-hidden rounded-xl border border-input bg-background',
+        'inline-flex items-stretch overflow-hidden border bg-background',
+        size === 'xs' ? 'rounded-lg' : 'rounded-xl',
+        missing ? 'border-warning' : 'border-input',
         className,
       )}
     >
@@ -64,7 +71,8 @@ export function QtyStepper({
         aria-label={`Restar ${formatQty(step)}`}
         className={cn(
           h,
-          'grid w-11 place-items-center text-foreground transition-colors active:bg-muted disabled:opacity-35',
+          side,
+          'grid place-items-center text-foreground transition-colors hover:bg-muted/60 active:bg-muted disabled:opacity-35',
         )}
       >
         <Minus className="size-4" aria-hidden />
@@ -90,7 +98,8 @@ export function QtyStepper({
         }}
         className={cn(
           h,
-          'w-16 min-w-0 border-x border-input bg-transparent text-center text-base font-semibold tabular-nums outline-none placeholder:font-normal placeholder:text-muted-foreground focus-visible:bg-accent/40',
+          size === 'xs' ? 'w-13 text-[0.95rem] pointer-coarse:text-base' : 'w-16 text-base',
+          'min-w-0 border-x border-input bg-transparent text-center font-semibold tabular-nums outline-none placeholder:font-normal placeholder:text-muted-foreground focus-visible:bg-accent/40',
         )}
       />
       {suffix ? (
@@ -109,7 +118,8 @@ export function QtyStepper({
         aria-label={`Sumar ${formatQty(step)}`}
         className={cn(
           h,
-          'grid w-11 place-items-center text-foreground transition-colors active:bg-muted',
+          side,
+          'grid place-items-center text-foreground transition-colors hover:bg-muted/60 active:bg-muted',
         )}
       >
         <Plus className="size-4" aria-hidden />

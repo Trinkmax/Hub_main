@@ -64,15 +64,7 @@ function Money({ cents }: { cents: number }) {
  * La barra fina de debajo del totalizador: cuánto del presupuesto ya se pagó. Crece al llegar y cada
  * vez que el número cambia; con «reducir movimiento», se queda quieta en su lugar.
  */
-export function WeekProgress({
-  percent,
-  over,
-  hasBudget,
-}: {
-  percent: number
-  over: boolean
-  hasBudget: boolean
-}) {
+export function WeekProgress({ percent, hasBudget }: { percent: number; hasBudget: boolean }) {
   const reduce = useReducedMotion() ?? false
   return (
     <div
@@ -81,7 +73,7 @@ export function WeekProgress({
       className="h-1.5 overflow-hidden rounded-full bg-adm-track"
     >
       <motion.div
-        className={cn('h-full rounded-full', over ? 'bg-destructive' : 'bg-primary')}
+        className={cn('h-full rounded-full', percent >= 100 ? 'bg-success' : 'bg-primary')}
         initial={reduce ? false : { width: 0 }}
         animate={{ width: `${percent}%` }}
         transition={reduce ? { duration: 0 } : { duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
@@ -164,15 +156,30 @@ function BudgetCell({
   )
 }
 
-/** La columna «Falta»: lo que queda, «Listo» si llegó o «Te pasaste $ X». */
+/** Desde cuánto vale la pena decir que se pagó de más. Un vuelto no: la fila está lista y nada más. */
+const EXTRA_WORTH_SAYING_CENTS = 1_000_00
+
+/** Lo que se pagó por encima de lo presupuestado, dicho sin alarma: es un dato, no un error. */
+function extraText(extraCents: number): string | null {
+  return extraCents >= EXTRA_WORTH_SAYING_CENTS
+    ? `${formatCentsShort(extraCents)} más que el presupuesto`
+    : null
+}
+
+/** La columna «Falta»: lo que queda o «Listo», también si se pagó más de lo presupuestado. */
 function LeftCell({ row, thud }: { row: WeekPlanRow; thud: boolean }) {
   const left = planLeft(row.budgetCents, row.paidCents)
   if (left.kind === 'none') return <NoAmount />
-  if (left.kind === 'done') return <Stamp thud={thud}>Listo</Stamp>
-  if (left.kind === 'over') {
-    return <span className="text-destructive">Te pasaste {formatCentsShort(left.cents)}</span>
-  }
-  return <>{formatCentsShort(left.cents)}</>
+  if (left.kind === 'left') return <>{formatCentsShort(left.cents)}</>
+  const extra = extraText(left.extraCents)
+  return (
+    <>
+      <Stamp thud={thud}>Listo</Stamp>
+      {extra ? (
+        <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{extra}</span>
+      ) : null}
+    </>
+  )
 }
 
 /**
@@ -361,15 +368,13 @@ export function WeekSheet({
             label: 'Falta pagar',
             cents: totals.remainingCents,
             hint:
-              totals.overCents > 0 ? `Te pasaste ${formatCentsShort(totals.overCents)}` : undefined,
+              totals.budgetCents > 0 && totals.remainingCents === 0
+                ? 'Pagaste todo lo presupuestado'
+                : undefined,
           },
         ]}
       />
-      <WeekProgress
-        percent={totals.percent}
-        over={totals.overCents > 0}
-        hasBudget={totals.budgetCents > 0}
-      />
+      <WeekProgress percent={totals.percent} hasBudget={totals.budgetCents > 0} />
       <Planilla>
         {visible.length === 0 ? (
           <SheetEmpty>Esta semana no hay deudas, presupuesto ni movimientos.</SheetEmpty>

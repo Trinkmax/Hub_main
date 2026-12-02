@@ -75,6 +75,7 @@ import {
 } from '@/lib/tex/tools/actions/_compras-values'
 import { comprasActionTools, comprasExecutors } from '@/lib/tex/tools/actions/compras'
 import { type TexPrepared, type TexToolContext, toInputSchema } from '@/lib/tex/tools/types'
+import { factoryPermissions } from './_permissions'
 import type { CoreFixture, PartyFixtureKey } from './accounting-core-context'
 import { makeCuit } from './accounting-core-context'
 import {
@@ -1457,6 +1458,8 @@ function toolCtx(today: string): TexToolContext {
     tenantName: 'HUB',
     userId: '00000000-0000-4000-8000-0000000000cc',
     role: 'owner',
+    roleLabel: 'Dueño',
+    permissions: factoryPermissions('owner'),
     features: {} as never,
     isAccountant: false,
     access: { read: true, write: true, admin: false },

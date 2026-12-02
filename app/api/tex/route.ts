@@ -232,6 +232,7 @@ export async function POST(request: Request) {
           ctx.access.write,
           ctx.access.read,
           ctx.access.purchasesOnly === true,
+          ctx,
         ),
         screen: body.screen,
         sameScreen: hash !== null && hash === thread.lastScreenHash,

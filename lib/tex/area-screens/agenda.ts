@@ -1,4 +1,3 @@
-import { TEMPLATE_EDIT_ROLES } from '@/lib/tenant/roles'
 import type { TexScreenDef } from '../screen-types'
 
 /**
@@ -77,7 +76,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     what: 'Subir el Excel con las fechas del mes: antes de guardar muestra qué se agrega, qué cambia y qué se quita.',
     path: '/eventos/programados/importar',
     root: true,
-    roles: TEMPLATE_EDIT_ROLES,
   },
   {
     id: 'eventos.formatos',
@@ -95,7 +93,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     root: true,
     params: ['mes', 'desde', 'hasta'],
     urlNames: { mes: 'month', desde: 'from', hasta: 'to' },
-    roles: ['owner', 'host'],
   },
   {
     id: 'entradas.lista',
@@ -103,7 +100,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     what: 'La venta online: el link de la cartelera, Mercado Pago, las películas y la configuración. Las compras están en Ventas online.',
     path: '/entradas',
     root: true,
-    roles: ['owner'],
   },
   {
     id: 'entradas.pelicula',
@@ -112,7 +108,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     path: '/entradas/:id',
     root: true,
     params: ['id'],
-    roles: ['owner'],
   },
   {
     id: 'ventas.lista',
@@ -123,7 +118,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     params: ['hasta', 'q', 'tab'],
     urlNames: { hasta: 'hasta', tab: 'ver' },
     tabs: ['por-confirmar'],
-    roles: ['owner', 'host'],
   },
   {
     id: 'ventas.funciones',
@@ -131,7 +125,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     what: 'Las funciones que vienen de cada película: cuántos entran, cuántos reservaron y cuánto queda a la venta. El cupo de cada una se cambia ahí, nunca por debajo de lo reservado, y cada fecha tiene su interruptor de venta: frenada, en la cartelera dice «Agotado» (aunque tenga lugar) y no se puede comprar. Con «Avisar» prendido, la cartelera dice cuántos lugares quedan (el número real) aunque no sean los últimos 10. La cartelera se actualiza sola.',
     path: '/ventas-online/funciones',
     root: true,
-    roles: ['owner', 'host'],
   },
   {
     id: 'comisiones.liquidacion',
@@ -141,7 +134,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     root: true,
     params: ['mes', 'desde', 'hasta'],
     urlNames: { mes: 'month', desde: 'from', hasta: 'to' },
-    roles: ['owner'],
   },
   {
     id: 'comisiones.gestor',
@@ -151,7 +143,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     root: true,
     params: ['id', 'mes', 'desde', 'hasta'],
     urlNames: { mes: 'month', desde: 'from', hasta: 'to' },
-    roles: ['owner'],
   },
   {
     id: 'senas.reporte',
@@ -161,7 +152,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     root: true,
     params: ['mes'],
     urlNames: { mes: 'month' },
-    roles: ['owner'],
   },
   {
     id: 'comisiones.config',
@@ -171,7 +161,6 @@ export const agendaScreens: readonly TexScreenDef[] = [
     root: true,
     params: ['tab'],
     tabs: ['tarifas', 'bonus', 'gestores'],
-    roles: ['owner'],
   },
   {
     id: 'tortas.config',
@@ -179,6 +168,5 @@ export const agendaScreens: readonly TexScreenDef[] = [
     what: 'El menú de tortas de cumpleaños que hace el bar.',
     path: '/configuracion/tortas',
     root: true,
-    roles: ['owner'],
   },
 ]

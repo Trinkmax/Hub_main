@@ -6,7 +6,7 @@ import { logAudit } from '@/lib/audit'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -21,7 +21,7 @@ export type AudienceActionState =
 async function authorizeOwner(slug: string) {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'messaging')
     return access
   } catch (error) {
     if (
@@ -200,7 +200,7 @@ export async function recalcAudience(
   const parsed = idSchema.safeParse({ id: formData.get('id') })
   if (!parsed.success) return { ok: false, message: 'id requerido.' }
   try {
-    const total = await refreshAudienceCount(parsed.data.id)
+    const total = await refreshAudienceCount(access.tenant.id, parsed.data.id)
     revalidatePath(`/${slug}/mensajeria/audiencias`)
     return { ok: true, message: `Audiencia recalculada: ${total} clientes.` }
   } catch (e) {

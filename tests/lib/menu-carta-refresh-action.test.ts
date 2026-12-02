@@ -32,6 +32,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
     return {
       tenant: { id: state.TENANT, name: 'HUB', slug: 'hub' },
       role: state.role,
+      permissions: factoryPermissions(state.role),
       user: { id: state.USER },
     }
   }),
@@ -40,6 +41,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
 import { logAudit } from '@/lib/audit'
 import { forceCartaRefresh } from '@/lib/menu/actions'
 import { RoleRequiredError, TenantNotFoundError, UnauthenticatedError } from '@/lib/tenant'
+import { factoryPermissions } from './_permissions'
 
 const CHANGED_AT = '2026-11-15T23:10:00.123456+00:00'
 

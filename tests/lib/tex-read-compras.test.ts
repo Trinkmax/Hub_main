@@ -811,7 +811,7 @@ describe('ver_plan_semana', () => {
     )
     expect(
       weekPlanRow(plan({ budgetCents: 100_00, paidCents: 120_00, debtCents: 1 })),
-    ).toMatchObject({ te_pasaste: '$ 20' })
+    ).toMatchObject({ listo: true, pagado_de_mas: '$ 20' })
     expect(
       weekPlanRow(plan({ budgetCents: 100_00, paidCents: 100_00, debtCents: 1 })),
     ).toMatchObject({ listo: true })

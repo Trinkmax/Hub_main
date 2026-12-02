@@ -14,7 +14,7 @@ import { getSegmentEditorData } from '@/lib/salon/segment-queries'
 import { createClient } from '@/lib/supabase/server'
 import { requireTenantAccess } from '@/lib/tenant'
 import { updateTotalSeatsAction } from '@/lib/tenant/actions'
-import type { TenantRole } from '@/lib/tenant/types'
+import { listTeamMembers, listTeamRoles } from '@/lib/tenant/team-roles-queries'
 import { updateWelcomeRewardConfig } from '@/lib/welcome-reward/actions'
 import { getWelcomeRewardConfig } from '@/lib/welcome-reward/queries'
 import { updateWelcomeRewardConfigSchema } from '@/lib/welcome-reward/schemas'
@@ -44,7 +44,7 @@ import {
 } from './_config-values'
 
 /** La configuración y el marketing son del dueño: sus páginas y sus acciones piden `['owner']`. */
-const OWNER: TexToolNeed = { roles: ['owner'] as readonly TenantRole[] }
+const OWNER: TexToolNeed = { can: 'owner' }
 
 const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 
@@ -58,11 +58,13 @@ async function totalSeats(ctx: TexToolContext): Promise<number | null> {
   return (data as { total_seats?: number | null } | null)?.total_seats ?? null
 }
 
-async function teamRows(ctx: TexToolContext) {
-  const supabase = await createClient()
-  const { data, error } = await supabase.rpc('get_tenant_members', { p_tenant: ctx.tenantId })
-  if (error) throw new Error('get_tenant_members')
-  return (data ?? []) as Array<{ full_name: string | null; role: string }>
+async function teamSection(ctx: TexToolContext) {
+  const [team, { roles }] = await Promise.all([
+    listTeamMembers(ctx.tenantId),
+    listTeamRoles(ctx.tenantId),
+  ])
+  if (team.members.length === 0) throw new Error('get_tenant_members')
+  return teamData({ members: team.members, roles, features: ctx.features })
 }
 
 const SECTIONS = ['bar', 'apariencia', 'bienvenida', 'salon', 'resenas', 'equipo'] as const
@@ -84,7 +86,7 @@ export const configuracionTools = [
   defineTool({
     name: 'ver_configuracion',
     description:
-      'La configuración del bar: datos del local, carta pública, funciones prendidas, apariencia (logo, color), regalo de bienvenida, capacidad del salón y cupos, reseñas, y el equipo con sus roles.',
+      'La configuración del bar: datos del local, carta pública, funciones prendidas, apariencia (logo, color), regalo de bienvenida, capacidad del salón y cupos, reseñas, y el equipo: quién tiene cada rol y qué ve cada rol.',
     input: z.object({
       seccion: z.enum(SECTIONS).optional().describe('Sin esto, todo menos el equipo.'),
     }),
@@ -96,7 +98,7 @@ export const configuracionTools = [
       const wants = (name: (typeof SECTIONS)[number]) =>
         section === name || (section === undefined && name !== 'equipo')
       if (section === 'equipo') {
-        return { kind: 'data', data: { equipo: teamData(await teamRows(ctx)) } }
+        return { kind: 'data', data: { equipo: await teamSection(ctx) } }
       }
       const access =
         wants('bar') || wants('apariencia') ? await requireTenantAccess(ctx.slug) : null
@@ -148,7 +150,7 @@ export const configuracionTools = [
     input: z.object({
       pagina: z.string().trim().min(1).optional().describe('Una página: título o id.'),
     }),
-    need: OWNER,
+    need: { can: 'publishing' },
     doing: () => 'Mirando las páginas',
     done: () => 'Miré las páginas',
     run: async (input, ctx) => {
@@ -170,7 +172,7 @@ export const configuracionTools = [
     description:
       'El link de la bio de Instagram del bar: su dirección, su título y los botones que tiene adentro. Cambiarlo se hace en su pantalla.',
     input: noInput,
-    need: OWNER,
+    need: { can: 'publishing' },
     doing: () => 'Mirando el link de Instagram',
     done: () => 'Miré el link de Instagram',
     run: async (_input, ctx) => {
@@ -193,7 +195,7 @@ export const configuracionTools = [
       puntos_de_regalo: z.number().int().min(0).max(1_000_000).optional(),
       activa: z.boolean().optional().describe('true: lo activa. false: lo apaga.'),
     }),
-    need: OWNER,
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando la bienvenida',
     done: () => 'Preparé la bienvenida',

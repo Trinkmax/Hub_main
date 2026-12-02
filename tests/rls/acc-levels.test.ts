@@ -292,4 +292,69 @@ describeIfRls('Administración: accesos por nivel', () => {
     expect(down.error).toBeNull()
     expect(await kindsOfParties(employee.client, tenant)).toEqual(['supplier'])
   })
+
+  // ── El equipo: nadie se abre Administración por un costado (docs/features/roles-y-permisos.md) ──
+
+  it('el lugar de una persona en el equipo no se pasa a otra cuenta', async () => {
+    const moved = await outsider.client
+      .from('memberships')
+      .update({ user_id: partner.userId })
+      .eq('tenant_id', tenant)
+      .eq('user_id', employee.userId)
+    expect(moved.error?.message).toContain('membership_identity')
+  })
+
+  it('una invitación con un rol que trae Compras y pagos la hace quien da accesos', async () => {
+    const invite = (who: UserCtx, role: string) =>
+      who.client
+        .from('invitations')
+        .insert({
+          tenant_id: tenant,
+          email: uniqueEmail('lvlInvitada'),
+          role,
+          invited_by: who.userId,
+          expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+        })
+        .select('id')
+        .single()
+    // Un rol sin Administración lo invita cualquier dueño.
+    expect((await invite(outsider, 'waiter')).error).toBeNull()
+    expect((await invite(outsider, 'cashier')).error?.message).toContain(
+      'encargado_requires_acc_admin',
+    )
+
+    // Con «Compras y pagos» prendido en Mozo, ya no.
+    const { data: role } = await partner.client
+      .from('tenant_roles')
+      .select('id')
+      .eq('tenant_id', tenant)
+      .eq('base', 'waiter')
+      .eq('is_builtin', true)
+      .single()
+    const edit = (who: UserCtx, permissions: string[]) =>
+      who.client.rpc('save_tenant_role', {
+        p_tenant_id: tenant,
+        p_role_id: role?.id,
+        p_payload: { permissions },
+      })
+    expect((await edit(outsider, ['floor', 'accounting_purchases'])).error?.message).toContain(
+      'encargado_requires_acc_admin',
+    )
+    expect((await edit(partner, ['floor', 'accounting_purchases'])).error).toBeNull()
+    expect((await invite(outsider, 'waiter')).error?.message).toContain(
+      'encargado_requires_acc_admin',
+    )
+    const good = await invite(partner, 'waiter')
+    expect(good.error).toBeNull()
+
+    // Ni revivir una que ya estaba: otro mail, o más tiempo.
+    const id = (good.data as { id: string }).id
+    for (const change of [
+      { email: uniqueEmail('lvlOtra') },
+      { expires_at: new Date(Date.now() + 9 * 86_400_000).toISOString() },
+    ]) {
+      const revived = await outsider.client.from('invitations').update(change).eq('id', id)
+      expect(revived.error?.message).toContain('encargado_requires_acc_admin')
+    }
+  })
 })

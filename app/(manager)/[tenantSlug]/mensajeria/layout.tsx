@@ -3,7 +3,7 @@ import { type ReactNode, Suspense } from 'react'
 import { getUnreadTotal } from '@/lib/bandeja/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -24,7 +24,7 @@ export default async function MensajeriaLayout({
     access = await requireTenantAccess(tenantSlug)
     // Unión de los roles que usa alguna page del árbol (inbox llega a waiter).
     // Cada page conserva su gate fino; esto solo corta a editor/host un nivel antes.
-    requireRole(access.role, ['owner', 'cashier', 'waiter'])
+    requirePermission(access, 'messaging')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

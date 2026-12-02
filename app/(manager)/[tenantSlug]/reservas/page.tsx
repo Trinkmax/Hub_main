@@ -56,11 +56,9 @@ import { isoDaySchema } from '@/lib/salon/segment-schemas'
 import { computeDaySegments, type DaySegments, type SegmentEventInput } from '@/lib/salon/segments'
 import { groupByService } from '@/lib/salon/services'
 import {
-  RESERVATION_EXPORT_ROLES,
-  RESERVATION_OPERATOR_ROLES,
-  RESERVATION_STAFF_ROLES,
+  can,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -157,7 +155,7 @@ export default async function ReservasPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, RESERVATION_STAFF_ROLES)
+    requirePermission(access, 'reservations')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()
@@ -411,9 +409,7 @@ export default async function ReservasPage({
 
   // Registrar asistencia es una operación de servicio: mismo conjunto que
   // enforcean `updateActualGuests` y `transitionStatus` (incluye al mozo).
-  const canRecordAttendance = (RESERVATION_OPERATOR_ROLES as ReadonlyArray<string>).includes(
-    access.role,
-  )
+  const canRecordAttendance = can(access, 'reservations')
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const hasFilters = Boolean(q || status || zone || area || managerId || mealType || partySize)
@@ -512,8 +508,8 @@ export default async function ReservasPage({
             {day && canRecordAttendance ? (
               <RollCallDialog tenantSlug={tenantSlug} day={day} dayLabel={formatDayLabel(day)} />
             ) : null}
-            {/* La planilla lleva teléfono y mail: el mozo no se la lleva (RESERVATION_EXPORT_ROLES). */}
-            {(RESERVATION_EXPORT_ROLES as ReadonlyArray<string>).includes(access.role) ? (
+            {/* La planilla lleva teléfono y mail: el mozo, de fábrica, no se la lleva. */}
+            {can(access, 'reservations_export') ? (
               <Button asChild variant="outline" className="gap-2">
                 {/* <a> pelado y no <Link>: es una descarga, no una navegación. */}
                 <a href={exportHref} download title="Descargar planilla (Excel / Sheets)">

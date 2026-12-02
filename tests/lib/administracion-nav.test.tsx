@@ -20,6 +20,7 @@ import {
 import { resolveSection, type SectionViewer } from '@/components/shell/section-tabs-config'
 import { getTenantFeatures } from '@/lib/platform/features'
 import type { AccountingAccess } from '@/lib/tenant/types'
+import { viewerAs } from './_permissions'
 
 /**
  * La navegación de Administración (reunión del 29/10/2026, prototipo aprobado el 04/11): seis
@@ -66,13 +67,13 @@ const FULL: AccountingAccess = {
   canSetUp: false,
 }
 const owner: SectionViewer = {
-  role: 'owner',
+  ...viewerAs('owner'),
   features,
   isPlatformAdmin: false,
   accounting: FULL,
 }
 const accountant: SectionViewer = {
-  role: 'accountant',
+  ...viewerAs('accountant'),
   features,
   isPlatformAdmin: false,
   accounting: { ...FULL, write: false, admin: false },
@@ -80,7 +81,7 @@ const accountant: SectionViewer = {
 
 /** Un dueño con el nivel «solo compras y pagos»: entra a Compras y a nada más. */
 const buyer: SectionViewer = {
-  role: 'owner',
+  ...viewerAs('owner'),
   features,
   isPlatformAdmin: false,
   accounting: {

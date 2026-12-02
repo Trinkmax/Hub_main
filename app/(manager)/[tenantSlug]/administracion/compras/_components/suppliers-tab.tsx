@@ -16,6 +16,7 @@ import {
   type QueryOutcome,
   settleQuery,
 } from '@/lib/accounting/queries'
+import { getPaidWeek, type PaidWeek } from '@/lib/accounting/queries/paid-week'
 import { matchesPartyFilter, matchesPartyQuery } from '@/lib/accounting/queries/parties'
 import {
   listPartyClassifications,
@@ -59,23 +60,33 @@ export type LibretaData = {
   plan: QueryOutcome<AccountRow[]> | null
   /** Para saber si faltan los saldos iniciales (el totalizador no dice «$ 0»). */
   settings: QueryOutcome<AccountingSettings | null>
+  /** Lo pagado a cada uno de lunes a domingo. Si falla, la planilla sale sin esa columna. */
+  paidWeek: QueryOutcome<PaidWeek>
 }
 
 /**
  * Arranca las lecturas sin esperarlas: cada bloque espera la suya detrás de su `Suspense`. Los saldos son
- * los de la sucursal que se mira (`branchId`; `null` = todas).
+ * los de la sucursal que se mira (`branchId`; `null` = todas), y lo pagado es de la semana de `today`.
  */
 export function loadLibreta(
   tenantId: string,
   canWrite: boolean,
-  branchId: string | null = null,
+  branchId: string | null,
+  today: string,
 ): Promise<LibretaData> {
   return Promise.all([
     settleQuery(listParties(tenantId, { group: 'payables', branchId })),
     settleQuery(listPartyClassifications(tenantId, 'payables')),
     canWrite ? settleQuery(listAccounts(tenantId)) : null,
     settleQuery(getAccountingSettings(tenantId)),
-  ]).then(([list, classes, plan, settings]) => ({ list, classes, plan, settings }))
+    settleQuery(getPaidWeek(tenantId, { day: today, branchId })),
+  ]).then(([list, classes, plan, settings, paidWeek]) => ({
+    list,
+    classes,
+    plan,
+    settings,
+    paidWeek,
+  }))
 }
 
 /** Las categorías como botones y el plan completo, armados del plan de cuentas. */
@@ -119,14 +130,21 @@ export async function SuppliersBody({
   /** El nivel «solo compras y pagos»: sin «Pegar la lista» (el alta masiva es del nivel completo). */
   purchasesOnly?: boolean
 }) {
-  const { list, classes, plan, settings } = await data
+  const { list, classes, plan, settings, paidWeek } = await data
   if (!list.ok) return <PanelError title="Proveedores" message={list.message} />
 
   const q = firstParam(sp.q).slice(0, 80)
   const { value: filter } = supplierFilterOf(firstParam(sp.filtro))
   const classMap = classes.ok ? classes.data : null
   const searching = q !== '' || filter !== 'todos'
-  const view = libretaView({ rows: list.data.rows, classes: classMap, filter, q, match: MATCH })
+  const view = libretaView({
+    rows: list.data.rows,
+    classes: classMap,
+    paidWeek: paidWeek.ok ? paidWeek.data.byParty : null,
+    filter,
+    q,
+    match: MATCH,
+  })
   // Un impuesto con deuda también cuenta: su filtro tiene que estar a mano aunque no haya proveedores.
   const hasAnyone = list.data.rows.some((r) => isVisibleSupplier(r, 'all'))
   const existingNames = list.data.rows.map((row) => row.partyName)
@@ -218,6 +236,7 @@ export async function SuppliersBody({
         canWrite={canWrite}
         pickable={pickable}
         backHref={backHref}
+        week={paidWeek.ok ? paidWeek.data : null}
       />
     )
 

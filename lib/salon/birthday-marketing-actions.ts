@@ -5,7 +5,7 @@ import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -62,9 +62,9 @@ async function authorizeOwner(slug: unknown, op: string): Promise<OwnerAuth> {
     return { ok: false, state: fail('forbidden', FORBIDDEN) }
   }
   try {
-    const { tenant, role, user } = await requireTenantAccess(slug)
-    requireRole(role, ['owner'])
-    return { ok: true, tenantId: tenant.id, userId: user.id }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'event_results')
+    return { ok: true, tenantId: access.tenant.id, userId: access.user.id }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

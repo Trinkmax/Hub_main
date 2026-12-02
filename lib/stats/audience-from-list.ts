@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -21,7 +21,7 @@ export async function createAudienceFromList(
 ): Promise<AudienceFromListState> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'messaging')
 
     const name = String(formData.get('name') ?? '').trim()
     if (!name) return { ok: false, message: 'Nombre requerido.' }

@@ -39,7 +39,7 @@ Subir el mismo Excel dos veces no cambia nada la segunda vez.
 
 ## Reglas
 
-- Owner y anfitrión (`TEMPLATE_EDIT_ROLES`): los que arman la agenda. Escribe con la sesión
+- Quien arma la agenda (permiso `event_formats`: de fábrica, dueño y reservista). Escribe con la sesión
   de quien sube (RLS), igual que el calendario.
 - Quitar sigue la regla de borrar una fecha a mano: no se quita una con reservas activas
   (ni una con pauta cargada en «Cómo nos fue»). La hora de una fecha con reservas tampoco

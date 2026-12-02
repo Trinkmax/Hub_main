@@ -3,6 +3,7 @@
 import { AnimatePresence } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { Permission } from '@/lib/tenant/permissions'
 import type { TenantRole } from '@/lib/tenant/types'
 import { TexDock } from './tex-dock'
 import { TexGuide } from './tex-guide'
@@ -33,11 +34,14 @@ function TexStage() {
 export function Tex({
   slug,
   role,
+  permissions,
   canAttach,
   accounting = true,
 }: {
   slug: string
   role: TenantRole
+  /** Lo que puede: con eso se le sugiere qué preguntar. */
+  permissions: ReadonlyArray<Permission>
   canAttach: boolean
   /** Tex ve Administración para esta persona: si no, no le ofrece lo de Administración. */
   accounting?: boolean
@@ -46,7 +50,13 @@ export function Tex({
   useEffect(() => setMounted(true), [])
   if (!mounted) return null
   return createPortal(
-    <TexProvider slug={slug} role={role} canAttach={canAttach} accounting={accounting}>
+    <TexProvider
+      slug={slug}
+      role={role}
+      permissions={permissions}
+      canAttach={canAttach}
+      accounting={accounting}
+    >
       <TexStage />
     </TexProvider>,
     document.body,

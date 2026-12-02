@@ -26,7 +26,6 @@ import { listCustomerPunchCards, listPunchCardTemplates } from '@/lib/punch-card
 import { stampSchema } from '@/lib/punch-cards/schemas'
 import { formatRequiredTiers } from '@/lib/punch-cards/tier-gate'
 import { SERVICE_ALERT_META, SERVICE_ALERTS, type ServiceAlert } from '@/lib/salon/alerts'
-import { REDEMPTION_STAFF_ROLES } from '@/lib/tenant/roles'
 import { closeTable, redeemReward } from '@/lib/visits/actions'
 import { simpleExecutor } from '../../simple-action'
 import {
@@ -63,7 +62,6 @@ import {
   isRealBirthdate,
   isUuid,
   nameKey,
-  OWNER_OR_CASHIER,
   phoneTail,
   pickByName,
   pointsWord,
@@ -227,7 +225,7 @@ export const clientesActionTools = [
       sumar_avisos: z.array(z.enum(ALERT_WORD_KEYS)).max(5).optional(),
       sacar_avisos: z.array(z.enum(ALERT_WORD_KEYS)).max(5).optional(),
     }),
-    need: { roles: OWNER_OR_CASHIER },
+    need: { can: 'customers' },
     mood: 'working',
     doing: () => 'Preparando el cliente',
     done: () => 'Preparé el cliente',
@@ -406,7 +404,7 @@ export const clientesActionTools = [
         .optional()
         .describe('true: crearla aunque se parezca a otra que ya existe.'),
     }),
-    need: { roles: OWNER_OR_CASHIER },
+    need: { can: 'customers' },
     mood: 'working',
     doing: () => 'Preparando la etiqueta',
     done: () => 'Preparé la etiqueta',
@@ -507,7 +505,7 @@ export const clientesActionTools = [
       cliente: clienteField,
       monto: pesosField('Lo que consumió, en pesos.'),
     }),
-    need: { roles: REDEMPTION_STAFF_ROLES },
+    need: { can: 'loyalty' },
     mood: 'working',
     doing: () => 'Preparando los puntos',
     done: () => 'Preparé los puntos',
@@ -576,7 +574,7 @@ export const clientesActionTools = [
       cliente: clienteField,
       recompensa: z.string().trim().min(1).max(80).describe('La recompensa: su nombre o su id.'),
     }),
-    need: { roles: OWNER_OR_CASHIER },
+    need: { can: 'customers' },
     mood: 'working',
     doing: () => 'Preparando el canje',
     done: () => 'Preparé el canje',
@@ -641,7 +639,7 @@ export const clientesActionTools = [
         .max(40),
       nota: z.string().trim().max(300).optional(),
     }),
-    need: { roles: OWNER_OR_CASHIER },
+    need: { can: 'customers' },
     mood: 'working',
     doing: () => 'Preparando la visita',
     done: () => 'Preparé la visita',
@@ -720,7 +718,7 @@ export const clientesActionTools = [
         .describe('La tarjeta: nombre o id. Si hay una sola, no hace falta.'),
       sacar: z.boolean().optional().describe('true: saca un sello mal puesto.'),
     }),
-    need: { roles: REDEMPTION_STAFF_ROLES },
+    need: { can: 'loyalty' },
     mood: 'working',
     doing: () => 'Preparando el sello',
     done: () => 'Preparé el sello',

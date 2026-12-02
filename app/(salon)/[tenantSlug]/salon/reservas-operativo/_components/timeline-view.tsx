@@ -18,8 +18,7 @@ import { nowMinutesInCordoba } from '@/lib/salon/operativo'
 import type { ScheduledEventWithTemplate } from '@/lib/salon/queries'
 import { computeDaySegments, type DaySegmentCaps, focusSegment } from '@/lib/salon/segments'
 import type { ReservationWithJoins } from '@/lib/salon/types'
-import { RESERVATION_OPERATOR_ROLES, RESERVATION_STAFF_ROLES } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import { can, type PermissionViewer } from '@/lib/tenant/permissions'
 import { cn } from '@/lib/utils'
 import { CapacityHeader } from './capacity-header'
 import { ReservationCard } from './reservation-card'
@@ -84,7 +83,7 @@ function shiftDate(date: string, days: number): string {
 export function TimelineView({
   tenantSlug,
   tenantId,
-  role,
+  viewer,
   date,
   isToday,
   branchFilter,
@@ -94,7 +93,7 @@ export function TimelineView({
 }: {
   tenantSlug: string
   tenantId: string
-  role: TenantRole
+  viewer: PermissionViewer
   date: string
   isToday: boolean
   /**
@@ -116,11 +115,10 @@ export function TimelineView({
   // hidratación (mientras tanto el foco es la cena).
   const [nowMinutes, setNowMinutes] = useState<number | null>(null)
 
-  const canOperate = RESERVATION_OPERATOR_ROLES.includes(role)
-  // Cargar una reserva vive en el workspace manager, del que el proxy rebota a
-  // cualquier mozo: mostrarle el link era un callejón sin salida. El link lleva
-  // la fecha que se está mirando: el alta abre en ese día, no en hoy.
-  const canCreate = RESERVATION_STAFF_ROLES.includes(role)
+  // Cargar una reserva (en el panel) y marcar lo que pasa con ella van con el mismo permiso: el que abre esta pantalla.
+  // El link del alta lleva la fecha que se está mirando: abre en ese día, no en hoy.
+  const canOperate = can(viewer, 'reservations')
+  const canCreate = canOperate
 
   // El filtro por ref: lo que se pide de nuevo va con la sucursal con la que se
   // dibujó la pantalla (el servidor lo recorta). Cambiar de sucursal la remonta.

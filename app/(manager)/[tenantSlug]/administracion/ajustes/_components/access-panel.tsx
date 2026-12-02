@@ -657,16 +657,19 @@ export function AccessPanel({
         )}
       </Panel>
 
-      {/* Los encargados (01/12/2026): entran a Compras y pagos por su rol, sin acceso que dar. */}
-      <Panel title="Los encargados">
-        {showMembers && view.encargados.length > 0 ? (
+      {/* Quien tiene «Compras y pagos» en su rol (el Encargado, de fábrica): entra ahí sin acceso que dar. */}
+      <Panel title="Por su rol">
+        {showMembers && view.byRole.length > 0 ? (
           <ul className="divide-y divide-border/60">
-            {view.encargados.map((e) => (
+            {view.byRole.map((e) => (
               <li
                 key={e.userId}
                 className="flex min-w-0 items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
               >
-                <PersonChip name={e.name} />
+                <span className="flex min-w-0 items-center gap-2">
+                  <PersonChip name={e.name} />
+                  <span className="truncate text-xs text-muted-foreground">{e.roleLabel}</span>
+                </span>
                 <StatusPill tone="muted" icon={Truck}>
                   Compras y pagos
                 </StatusPill>
@@ -677,20 +680,21 @@ export function AccessPanel({
         <p
           className={cn(
             'text-xs text-muted-foreground text-pretty',
-            showMembers && view.encargados.length > 0 && 'mt-3',
+            showMembers && view.byRole.length > 0 && 'mt-3',
           )}
         >
-          Quien tiene el rol Encargado entra a Compras y pagos por su rol: ve los proveedores con su
-          cuenta corriente y los comprobantes, y carga compras y pagos. Nada más de Administración.
+          Un rol con «Compras y pagos» (el Encargado lo trae de fábrica) entra solo ahí: ve los
+          proveedores con su cuenta corriente y los comprobantes, y carga compras y pagos. Nada más
+          de Administración.
           {isAdmin ? (
             <>
               {' '}
-              Se suma desde{' '}
+              Se elige en{' '}
               <Link
-                href={`/${tenantSlug}/configuracion/equipo`}
+                href={`/${tenantSlug}/configuracion/roles`}
                 className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Configuración › Equipo
+                Configuración › Roles
               </Link>
               .
             </>

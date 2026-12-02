@@ -167,6 +167,8 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
         session_id: session.id,
         status: 'accepted',
         fired_at: new Date().toISOString(),
+        // Una tanda tiene autor: alguien del equipo o un invitado (`tickets_check`).
+        created_by_user_id: owner.userId,
       })
       .select('id')
       .single()
@@ -191,6 +193,8 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
   })
 
   afterAll(async () => {
+    // Primero el bar (cascada): su tanda tiene autor y no dejaría borrar a la persona.
+    if (tenant) await getServiceClient().from('tenants').delete().eq('id', tenant.id)
     for (const user of [owner, other]) {
       if (user) await deleteUser(user.userId)
     }

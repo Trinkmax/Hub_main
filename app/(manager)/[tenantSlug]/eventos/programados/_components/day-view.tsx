@@ -49,8 +49,7 @@ import {
   ZONE_CLEAR_LABEL,
   zoneViewingLabel,
 } from '@/lib/salon/segments-copy'
-import { RESERVATION_OPERATOR_ROLES, RESERVATION_STAFF_ROLES } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import { can, type PermissionViewer } from '@/lib/tenant/permissions'
 import { cn } from '@/lib/utils'
 import {
   DayCapacityEditor,
@@ -64,7 +63,7 @@ export type DayViewProps = {
   tenantSlug: string
   date: string | null // null = cerrado
   today: string
-  role: TenantRole
+  viewer: PermissionViewer
   anchorSegment: SegmentKey | null
   focusReservationId: string | null
   initialOverview: DayOverview | null
@@ -198,7 +197,7 @@ export function DayView({
   tenantSlug,
   date,
   today,
-  role,
+  viewer,
   anchorSegment,
   focusReservationId,
   initialOverview,
@@ -536,15 +535,14 @@ export function DayView({
     shift(e.key === 'ArrowLeft' ? -1 : 1)
   }
 
-  const canBook = RESERVATION_STAFF_ROLES.includes(role)
+  const canBook = can(viewer, 'reservations')
   // El cupo es de una sucursal: mirando «Todas» no se edita (no hay cuál).
-  const isOwner = role === 'owner'
+  const isOwner = viewer.role === 'owner'
   const canEditCapacity = isOwner && !capacityHidden
   // "Subir a N" crea el cupo especial de ESTE día: en un día que ya pasó no
   // tiene nada que resolver.
   const canRaise = canEditCapacity && shownDate !== null && shownDate >= today
-  const canRollCall =
-    shownDate !== null && shownDate <= today && RESERVATION_OPERATOR_ROLES.includes(role)
+  const canRollCall = canBook && shownDate !== null && shownDate <= today
   const longLabel = shownDate ? longDayLabel(shownDate) : 'Día'
   const shortLabel = shownDate ? shortDayLabel(shownDate) : ''
   const isoDow = shownDate ? isoDowOf(shownDate) : null

@@ -8,11 +8,10 @@ import { branchFilterOf } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
-import { TICKET_SALES_ROLES } from '@/lib/tenant/roles'
 import {
   hasTransferAlias,
   listOrdersBetween,
@@ -79,7 +78,7 @@ export default async function VentasOnlinePage({
   try {
     access = await requireTenantAccess(tenantSlug)
     // El dueño y la anfitriona (la RLS dice lo mismo).
-    requireRole(access.role, TICKET_SALES_ROLES)
+    requirePermission(access, 'online_sales')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

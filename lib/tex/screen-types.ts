@@ -1,5 +1,5 @@
 import type { FeatureKey } from '@/lib/platform/features'
-import type { TenantRole } from '@/lib/tenant/types'
+import type { AccessNeed } from '@/lib/tenant/permissions'
 
 /** Una pantalla a la que Tex puede llevar. Puro: lo usan el servidor, los tests y las áreas. */
 
@@ -40,8 +40,8 @@ export type TexScreenDef = {
   urlNames?: Partial<Record<Exclude<TexScreenParam, 'id'>, string>>
   /** Los valores que esta pantalla acepta en `?tab=`. Sin esto, no se manda ninguno. */
   tabs?: readonly string[]
-  /** Quién la ve, si es menos que quienes llegan a esa ruta. */
-  roles?: readonly TenantRole[]
+  /** Qué hay que poder, si es más que lo que abre esa ruta (las etiquetas son una parte de la Carta). */
+  can?: AccessNeed
   /** Solo si el bar tiene prendida esta función. */
   feature?: FeatureKey
 }

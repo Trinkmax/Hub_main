@@ -6,6 +6,7 @@ import { friendlyApiError, runTexLoop, toolResultContent, unansweredToolUses } f
 import type { TexEvent } from '@/lib/tex/protocol'
 import type { TexPending, TexThread } from '@/lib/tex/store'
 import { defineTool, type TexToolContext, texApiTools } from '@/lib/tex/tools/types'
+import { factoryPermissions } from './_permissions'
 import { NO_BRANCHES } from './tex-branch-kit'
 
 const CTX: TexToolContext = {
@@ -14,6 +15,8 @@ const CTX: TexToolContext = {
   tenantName: 'HUB',
   userId: 'u',
   role: 'owner',
+  roleLabel: 'Dueño',
+  permissions: factoryPermissions('owner'),
   features: {} as never,
   isAccountant: false,
   access: { read: true, write: true, admin: false },

@@ -8,8 +8,9 @@ import { isFeatureEnabled } from '@/lib/platform/features'
 import type { ActionResult } from '@/lib/pos/actions'
 import { createClient } from '@/lib/supabase/server'
 import {
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
   type TenantRole,
@@ -27,7 +28,6 @@ import {
 import { toCashError } from './errors'
 import { SHIFT_CLOSED_JOB } from './notice-job'
 import { getApprovalsInbox, getBill, getShiftSnapshot } from './queries'
-import { POS_CASH_ROLES, POS_CHARGE_ROLES } from './roles'
 import { countTotal } from './shift'
 import { CASH_PURPOSES, type CashTargets, isIsoDay, moveProblem, parseCashTargets } from './targets'
 import type {
@@ -69,10 +69,22 @@ type Access = {
   numbers: boolean
 }
 
-async function authorize(slug: string, roles: ReadonlyArray<TenantRole>): Promise<Access | Denied> {
+/**
+ * Lo que pide cada cosa, igual que las RPC `pos_*` (`private.pos_require_role`), que son las que mandan: acá solo se corta
+ * antes para no hacer el viaje.
+ *
+ *   · `floor` (cobrar): ver la cuenta, cobrar una parte, cerrar la mesa, pedir un descuento o una baja y seguir su
+ *     pedido. Es todo el salón.
+ *   · `cash` (la caja): abrir y cerrar el turno, anotar retiros e ingresos, ver los números y la lista de cobros, anular y
+ *     corregir un cobro.
+ *
+ * Quién aplica un descuento directo o da el OK a un pedido NO sale de acá: lo decide el bar en
+ * `pos_settings.approver_roles` y lo resuelve la base (la cuenta lo informa en `can`).
+ */
+async function authorize(slug: string, need: AccessNeed): Promise<Access | Denied> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, roles)
+    requireNeed(access, need)
     if (!isFeatureEnabled(access.tenant, 'pos') && !access.isPlatformAdmin) {
       return {
         ok: false,
@@ -130,7 +142,7 @@ const idempotencyKey = z.string().trim().min(8).max(80)
 // ─── Lecturas que las pantallas vuelven a pedir en vivo ─────────────────────
 
 export async function refreshBill(slug: string, sessionId: string): Promise<ActionResult<Bill>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success) return invalid
   const result = await getBill(sessionId)
@@ -151,7 +163,7 @@ export async function refreshShift(
   branchId: string,
   options: { shiftId?: string | null; practice?: boolean } = {},
 ): Promise<ActionResult<ShiftSnapshot>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = shiftViewSchema.safeParse({ branchId, ...(options ?? {}) })
   if (!parsed.success) return invalid
@@ -175,7 +187,7 @@ export async function checkShiftCount(
   slug: string,
   input: z.input<typeof countCheckSchema>,
 ): Promise<ActionResult<{ matches: boolean }>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = countCheckSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -203,7 +215,7 @@ export async function checkOpeningCount(
   slug: string,
   input: z.input<typeof openingCheckSchema>,
 ): Promise<ActionResult<{ matches: boolean }>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = openingCheckSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -231,7 +243,7 @@ export async function refreshApprovals(
   slug: string,
   branchId: string,
 ): Promise<ActionResult<ApprovalsInbox>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(branchId).success) return invalid
   const result = await getApprovalsInbox(branchId)
@@ -263,7 +275,7 @@ const paySchema = z.object({
 export type PayInput = z.input<typeof paySchema>
 
 export async function pay(slug: string, input: PayInput): Promise<ActionResult<PayResult>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = paySchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -333,7 +345,7 @@ export async function closeTable(
   slug: string,
   sessionId: string,
 ): Promise<ActionResult<CloseTableResult>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success) return invalid
   const result = await call<CloseTableResult>(access, 'pos_close_table', {
@@ -366,7 +378,7 @@ export async function voidPayment(
   paymentId: string,
   why: string,
 ): Promise<ActionResult<VoidPaymentResult>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = z.object({ paymentId: id, why: reason }).safeParse({ paymentId, why })
   if (!parsed.success) {
@@ -426,7 +438,7 @@ export async function editPayment(
   slug: string,
   input: EditPaymentInput,
 ): Promise<ActionResult<EditPaymentResult>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = editPaymentSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -485,7 +497,7 @@ export async function addDiscount(
   slug: string,
   input: AddDiscountInput,
 ): Promise<ActionResult<DiscountResult>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = discountSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -545,7 +557,7 @@ export async function addItemDiscount(
   slug: string,
   input: AddItemDiscountInput,
 ): Promise<ActionResult<DiscountResult>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = itemDiscountSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -587,7 +599,7 @@ export async function removeDiscount(
   slug: string,
   discountId: string,
 ): Promise<ActionResult<RemoveDiscountResult>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(discountId).success) return invalid
   const result = await call<RemoveDiscountResult>(access, 'pos_remove_discount', {
@@ -616,7 +628,7 @@ export async function requestVoid(
   itemId: string,
   why: string | null,
 ): Promise<ActionResult<RequestVoidResult>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(itemId).success) return invalid
   const cleaned = (typeof why === 'string' ? why : '').trim().slice(0, 200)
@@ -652,7 +664,7 @@ export async function decideApproval(
   slug: string,
   input: z.input<typeof decideSchema>,
 ): Promise<ActionResult<DecideApprovalResult>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = decideSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -694,7 +706,7 @@ export async function openShift(
   slug: string,
   input: OpenShiftInput,
 ): Promise<ActionResult<OpenShiftResult>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = openShiftSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -764,7 +776,7 @@ export async function cashMovement(
   slug: string,
   input: CashMovementInput,
 ): Promise<ActionResult<CashMovementResult>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = cashMovementSchema.safeParse(input)
   if (!parsed.success) return invalid
@@ -827,7 +839,7 @@ export async function cashTargets(
   slug: string,
   branchId: string,
 ): Promise<ActionResult<CashTargets>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = id.safeParse(branchId)
   if (!parsed.success) return invalid
@@ -841,7 +853,7 @@ export async function voidCashMovement(
   movementId: string,
   why: string,
 ): Promise<ActionResult<CashMovementResult>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = z.object({ movementId: id, why: reason }).safeParse({ movementId, why })
   if (!parsed.success) {
@@ -899,7 +911,7 @@ export async function closeShift(
   slug: string,
   input: CloseShiftInput,
 ): Promise<ActionResult<CloseShiftResult | BlindCloseResult>> {
-  const access = await authorize(slug, POS_CASH_ROLES)
+  const access = await authorize(slug, 'cash')
   if (isDenied(access)) return access
   const parsed = closeShiftSchema.safeParse(input)
   if (!parsed.success) return invalid

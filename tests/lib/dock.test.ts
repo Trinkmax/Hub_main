@@ -26,6 +26,7 @@ import { NO_ACCOUNTING as NO_ACC, resolveNavGroups } from '@/components/shell/na
 import { resolveSection } from '@/components/shell/section-tabs-config'
 import { getTenantFeatures, type TenantFeatures } from '@/lib/platform/features'
 import type { AccountingAccess } from '@/lib/tenant/types'
+import { viewerAs } from './_permissions'
 
 const SLUG = 'hub'
 /** Lo que tiene prendido HUB hoy (reviews, administración, compras, puerta). */
@@ -215,7 +216,7 @@ describe('qué va en la barra del panel', () => {
   it('la anfitriona: las pestañas de Reservas van sueltas; sus números y Tareas, en «Más»', () => {
     const host = resolveNavGroups('host', SLUG, HUB, false)
     const viewer = {
-      role: 'host' as const,
+      ...viewerAs('host'),
       features: HUB,
       isPlatformAdmin: false,
       accounting: NO_ACC,
@@ -251,9 +252,49 @@ describe('qué va en la barra del panel', () => {
     expect(flattenedSections(plan)).toEqual([])
   })
 
-  it('Contenido: Carta y Tareas sueltas; la contadora, con una sola sección, sin barra', () => {
-    const editor = planDock(resolveNavGroups('editor', SLUG, HUB, false), 'editor', null)
-    expect(editor?.bar.map((item) => item.label)).toEqual(['Carta', 'Tareas'])
+  it('el encargado va de sección en sección: Reservas, Carta, Administración y la vuelta al Salón', () => {
+    const buyer = { ...NO_ACC, enabled: true, setUp: true, buyRead: true, buyWrite: true }
+    const features = { ...HUB, accounting: true, pos: true }
+    const groups = resolveNavGroups('cashier', SLUG, features, false, buyer)
+    const viewer = {
+      ...viewerAs('cashier'),
+      features,
+      isPlatformAdmin: false,
+      accounting: buyer,
+    }
+    const plan = planDock(groups, 'cashier', null, {
+      reservas: resolveSection('reservas', SLUG, viewer),
+      administracion: resolveSection('administracion', SLUG, viewer),
+    })
+    expect(plan?.bar.map((item) => item.label)).toEqual([
+      'Reservas',
+      'Carta',
+      'Administración',
+      'Salón',
+    ])
+    expect(plan?.more).toEqual([])
+    // Cada una lleva directo a lo suyo: Administración, a Compras y pagos.
+    expect(plan?.bar.find((item) => item.label === 'Administración')?.href).toBe(
+      '/hub/administracion/compras',
+    )
+  })
+
+  it('Contenido: la Carta y lo de Marketing, suelto; la contadora, con una sola sección, sin barra', () => {
+    const viewer = {
+      ...viewerAs('editor'),
+      features: HUB,
+      isPlatformAdmin: false,
+      accounting: NO_ACC,
+    }
+    const editor = planDock(resolveNavGroups('editor', SLUG, HUB, false), 'editor', null, {
+      marketing: resolveSection('marketing', SLUG, viewer),
+    })
+    expect(editor?.bar.map((item) => item.short ?? item.label)).toEqual([
+      'Carta',
+      'Tareas',
+      'Instagram',
+      'Páginas',
+    ])
     expect(editor?.more).toEqual([])
     expect(
       planDock(

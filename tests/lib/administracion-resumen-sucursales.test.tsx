@@ -883,7 +883,7 @@ function homeData(splits: HomeData['splits'] = Promise.resolve(null)): HomeData 
       budgetCents: 0,
       paidCents: 0,
       remainingCents: 0,
-      overCents: 0,
+      extraCents: 0,
       percent: 0,
     }),
     onboarding: ok(null),

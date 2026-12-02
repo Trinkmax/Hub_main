@@ -13,7 +13,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   canManageAccountant,
-  canManageEncargado,
+  canManagePurchasesAccess,
   RoleRequiredError,
   requireRole,
   requireTenantAccess,
@@ -21,16 +21,21 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
-import { TENANT_ROLES, type TenantRole } from '@/lib/tenant/types'
+import { ROLE_LABELS } from '@/lib/tenant/roles'
+import { joinRoleNames, mainBase, roleIdsToStore, sumPermissions } from '@/lib/tenant/team-roles'
+import { listTeamRoles } from '@/lib/tenant/team-roles-queries'
+import type { TenantRole } from '@/lib/tenant/types'
 
 const idSchema = z.object({ id: z.string().uuid() })
-const updateRoleSchema = idSchema.extend({
-  role: z.enum(TENANT_ROLES as [TenantRole, ...TenantRole[]]),
-})
+/** Lo que se elige para una persona: «owner» o «accountant» solos, o uno o varios roles del bar (sus ids). */
+const pickedRolesSchema = z
+  .array(z.string().trim().min(1).max(64))
+  .min(1, 'Elegí al menos un rol.')
+  .max(6, 'Hasta 6 roles por persona.')
 const createMemberSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
-  role: z.enum(TENANT_ROLES as [TenantRole, ...TenantRole[]]),
+  role: pickedRolesSchema,
   full_name: z
     .string()
     .trim()
@@ -44,7 +49,8 @@ export type CreateMemberState =
       ok: true
       created: 'new' | 'existing'
       email: string
-      role: TenantRole
+      /** Con qué quedó, para leer: «Encargado y Contenido». */
+      roleLabel: string
       emailSent?: boolean
     }
   | { ok: false; message: string; field?: 'email' | 'password' | 'role' | 'full_name' }
@@ -61,16 +67,25 @@ const PROTECTED_MEMBER =
   'Esta persona tiene acceso a Administración: solo quien administra los accesos puede cambiarle el rol o sacarla del equipo.'
 const PROTECTED_PASSWORD =
   'Esta persona tiene acceso a Administración: solo quien administra los accesos puede cambiarle la contraseña.'
-// El encargado entra a Compras y pagos por su rol (01/12/2026): con Administración prendida, sumarlo o sacarlo de
-// encargado es dar o quitar ese acceso (la base lo exige con `encargado_requires_acc_admin`).
-const ENCARGADO_ADMIN_ONLY =
-  'Los encargados entran a Compras y pagos de Administración: solo quien administra los accesos puede sumarlos o cambiarlos.'
+const USED_ELSEWHERE =
+  'Esa cuenta también se usa fuera de este bar: la contraseña la cambia esa persona, desde «¿Olvidaste tu contraseña?».'
+// Un rol con «Compras y pagos» entra a esa parte de Administración: con el módulo prendido, darlo o sacarlo es dar o
+// quitar ese acceso (la base lo exige con `encargado_requires_acc_admin`).
+const PURCHASES_ADMIN_ONLY =
+  'Ese rol entra a Compras y pagos de Administración: solo quien administra los accesos puede darlo o sacarlo.'
+const LAST_OWNER = 'No podés dejar al bar sin dueños.'
 
 /** Errores de los triggers de gobierno de Administración → texto para el dueño. */
 function accountingGuardMessage(error: { message?: string } | null): string | null {
   const message = error?.message ?? ''
   if (message.includes('accountant_requires_acc_admin')) return ACCOUNTANT_ADMIN_ONLY
-  if (message.includes('encargado_requires_acc_admin')) return ENCARGADO_ADMIN_ONLY
+  if (message.includes('encargado_requires_acc_admin')) return PURCHASES_ADMIN_ONLY
+  if (message.includes('last_owner')) return LAST_OWNER
+  if (message.includes('role_not_found'))
+    return 'Alguno de esos roles ya no existe. Recargá la página.'
+  if (message.includes('member_not_found')) {
+    return 'Esa persona ya no está en el equipo. Recargá la página.'
+  }
   if (message.includes('protected_accounting_member')) return PROTECTED_MEMBER
   return null
 }
@@ -92,6 +107,48 @@ async function authorizeOwner(slug: string): Promise<TenantAccess | null> {
   }
 }
 
+type PickedRoles = {
+  /** Quién es (`memberships.role`): el de más peso. */
+  role: TenantRole
+  /** Los ids elegidos (vacío en «Dueño»). */
+  ids: string[]
+  /** Lo que va a `memberships.role_ids`. */
+  roleIds: string[] | null
+  names: string[]
+  label: string
+  /** Alguno entra a Compras y pagos de Administración. */
+  purchases: boolean
+}
+
+/** Lo que se eligió en el formulario → los roles de este bar. `null`: alguno no es de acá o se borró. */
+async function resolveRoles(
+  tenantId: string,
+  asked: ReadonlyArray<string>,
+): Promise<PickedRoles | null> {
+  // Dueño y Contabilidad no se combinan con nada: uno ve todo y la otra, solo Administración.
+  const alone = asked.find((item) => item === 'owner' || item === 'accountant')
+  if (alone === 'owner' || alone === 'accountant') {
+    const label = ROLE_LABELS[alone]
+    return asked.length === 1
+      ? { role: alone, ids: [], roleIds: null, names: [label], label, purchases: false }
+      : null
+  }
+  const wanted = new Set(asked)
+  const { roles } = await listTeamRoles(tenantId)
+  const picked = roles.filter((role) => wanted.has(role.id))
+  const role = mainBase(picked)
+  if (!role || picked.length !== wanted.size) return null
+  const names = picked.map((item) => item.name)
+  return {
+    role,
+    ids: picked.map((item) => item.id),
+    roleIds: roleIdsToStore(picked),
+    names,
+    label: joinRoleNames(names),
+    purchases: sumPermissions(picked).includes('accounting_purchases'),
+  }
+}
+
 // ──────────────────────────────────────────────────────────
 // Crear miembro con contraseña directa
 //   - Si el email ya tiene cuenta: reusa y solo crea la membership
@@ -110,7 +167,7 @@ export async function createMemberWithPassword(
   const parsed = createMemberSchema.safeParse({
     email: formData.get('email'),
     password: formData.get('password'),
-    role: formData.get('role'),
+    role: formData.getAll('role'),
     full_name: formData.get('full_name'),
   })
   if (!parsed.success) {
@@ -119,14 +176,17 @@ export async function createMemberWithPassword(
     return { ok: false, message: issue?.message ?? 'Datos inválidos', field }
   }
 
-  // La contadora solo la suma quien administra los accesos (B.5.4): el alta usa
-  // el cliente de servicio, que el trigger de la base no frena.
-  if (parsed.data.role === 'accountant' && !canManageAccountant(access.accounting)) {
+  const picked = await resolveRoles(tenant.id, parsed.data.role)
+  if (!picked) {
+    return { ok: false, field: 'role', message: 'Ese rol ya no existe. Recargá la página.' }
+  }
+  // La contadora y un rol con «Compras y pagos» solo los da quien administra los accesos: el alta usa el cliente de
+  // servicio, que los disparadores de la base no frenan (B.5.4).
+  if (picked.role === 'accountant' && !canManageAccountant(access.accounting)) {
     return { ok: false, field: 'role', message: ACCOUNTANT_ADMIN_ONLY }
   }
-  // Lo mismo el encargado con Administración prendida: su rol entra a Compras y pagos.
-  if (parsed.data.role === 'cashier' && !canManageEncargado(access.accounting)) {
-    return { ok: false, field: 'role', message: ENCARGADO_ADMIN_ONLY }
+  if (picked.purchases && !canManagePurchasesAccess(access.accounting)) {
+    return { ok: false, field: 'role', message: PURCHASES_ADMIN_ONLY }
   }
 
   const service = createServiceClient()
@@ -177,9 +237,12 @@ export async function createMemberWithPassword(
   // 3. Insertar membership. Nunca upsert: si la persona ya es parte del equipo
   //    no se le pisa el rol en silencio (y con el cliente de servicio ningún
   //    trigger frenaría bajar de rol a quien tiene acceso a Administración).
-  const { error: memErr } = await service
-    .from('memberships')
-    .insert({ tenant_id: tenant.id, user_id: userId, role: parsed.data.role })
+  const { error: memErr } = await service.from('memberships').insert({
+    tenant_id: tenant.id,
+    user_id: userId,
+    role: picked.role,
+    role_ids: picked.roleIds,
+  })
   if (memErr?.code === '23505') {
     return {
       ok: false,
@@ -196,7 +259,7 @@ export async function createMemberWithPassword(
   // de la cocina no: es de una pantalla, no de una persona.) Si la persona ya tenía cuenta, no se le
   // tocó la contraseña y tampoco se la marca.
   let mustChoose = false
-  if (createdNew && roleMustChoosePassword(parsed.data.role)) {
+  if (createdNew && roleMustChoosePassword(picked.role)) {
     mustChoose = await markMustChangePassword(userId)
   }
 
@@ -210,7 +273,7 @@ export async function createMemberWithPassword(
       fullName: parsed.data.full_name ?? null,
       email: parsed.data.email,
       password: parsed.data.password,
-      role: parsed.data.role,
+      roleLabel: picked.label,
       loginUrl: `${appUrl}/login`,
     })
     const emailResult = await sendEmail({
@@ -233,7 +296,8 @@ export async function createMemberWithPassword(
     entity: 'membership',
     payload: {
       target_user_id: userId,
-      role: parsed.data.role,
+      role: picked.role,
+      roles: picked.names,
       email_sent: emailSent,
       must_change_password: mustChoose,
     },
@@ -244,87 +308,93 @@ export async function createMemberWithPassword(
     ok: true,
     created: createdNew ? 'new' : 'existing',
     email: parsed.data.email,
-    role: parsed.data.role,
+    roleLabel: picked.label,
     emailSent,
   }
 }
 
 // ──────────────────────────────────────────────────────────
-// Actualizar rol de un miembro (sin permitir dejar al bar sin owners)
+// Los roles de una persona: «Dueño», o uno o varios del bar (la Encargada que además hace Contenido)
+//   - Con varios, puede lo de todos. Lo valida y lo audita la base (set_member_roles).
 // ──────────────────────────────────────────────────────────
-export async function updateMemberRole(
+export async function setMemberRoles(
   slug: string,
   membershipId: string,
-  role: TenantRole,
+  roles: string[],
 ): Promise<ActionState> {
   const access = await authorizeOwner(slug)
   if (!access) return { ok: false, message: 'No tenés permiso.' }
   const tenant = access.tenant
 
-  const parsed = updateRoleSchema.safeParse({ id: membershipId, role })
-  if (!parsed.success) return { ok: false, message: 'Datos inválidos.' }
+  const id = idSchema.safeParse({ id: membershipId })
+  const asked = pickedRolesSchema.safeParse(roles)
+  if (!id.success) return { ok: false, message: 'Datos inválidos.' }
+  if (!asked.success) {
+    return { ok: false, message: asked.error.issues[0]?.message ?? 'Datos inválidos.' }
+  }
+  const picked = await resolveRoles(tenant.id, asked.data)
+  if (!picked) return { ok: false, message: 'Ese rol ya no existe. Recargá la página.' }
 
   const supabase = await createClient()
-
   const { data: target } = await supabase
     .from('memberships')
     .select('user_id, role')
-    .eq('id', parsed.data.id)
+    .eq('id', id.data.id)
     .eq('tenant_id', tenant.id)
     .maybeSingle()
-  if (!target) return { ok: false, message: 'No existe.' }
+  if (!target) return { ok: false, message: 'Esa persona ya no está en el equipo.' }
 
-  // Contabilidad: pasar a alguien a ese rol exige el módulo prendido y ser
-  // administrador; sacarlo de ese rol, ser administrador (gobierno, B.5.3).
-  if (parsed.data.role === 'accountant' && !canManageAccountant(access.accounting)) {
+  // La contadora es gobierno de los accesos (B.5.3): pasar a alguien a ese rol pide el módulo prendido y administrar;
+  // sacarla, administrar. El resto de las reglas (quién da «Compras y pagos», no quedarse sin dueños, quién tiene
+  // acceso por persona) las pone la base y se traducen abajo.
+  if (picked.role === 'accountant' && !canManageAccountant(access.accounting)) {
     return { ok: false, message: ACCOUNTANT_ADMIN_ONLY }
   }
   if (target.role === 'accountant' && !access.accounting.admin) {
     return { ok: false, message: ACCOUNTANT_ADMIN_ONLY }
   }
-  // Encargado (con Administración prendida): pasar a alguien a ese rol o sacarlo de él lo hace quien da accesos.
-  if (
-    (parsed.data.role === 'cashier' || target.role === 'cashier') &&
-    parsed.data.role !== target.role &&
-    !canManageEncargado(access.accounting)
-  ) {
-    return { ok: false, message: ENCARGADO_ADMIN_ONLY }
-  }
-
-  if (parsed.data.role !== 'owner' && target.role === 'owner') {
+  if (target.role === 'owner' && picked.role === 'accountant') {
     const { count } = await supabase
       .from('memberships')
       .select('*', { count: 'exact', head: true })
       .eq('tenant_id', tenant.id)
       .eq('role', 'owner')
-    if ((count ?? 0) <= 1) {
-      return { ok: false, message: 'No podés dejar al bar sin owners.' }
-    }
+    if ((count ?? 0) <= 1) return { ok: false, message: LAST_OWNER }
   }
 
-  const { error } = await supabase
-    .from('memberships')
-    .update({ role: parsed.data.role })
-    .eq('id', parsed.data.id)
-    .eq('tenant_id', tenant.id)
-
+  const { error } =
+    picked.ids.length === 0
+      ? await supabase
+          .from('memberships')
+          .update({ role: picked.role })
+          .eq('id', id.data.id)
+          .eq('tenant_id', tenant.id)
+      : await supabase.rpc('set_member_roles', {
+          p_tenant_id: tenant.id,
+          p_user_id: target.user_id,
+          p_role_ids: picked.ids,
+        })
   if (error) {
     const guard = accountingGuardMessage(error)
     if (guard) return { ok: false, message: guard }
-    return { ok: false, message: 'No pudimos actualizar.' }
+    console.error('[equipo.setMemberRoles]', error.code, error.message)
+    return { ok: false, message: 'No pudimos cambiar el rol. Probá de nuevo.' }
   }
 
-  await logAudit({
-    tenantId: tenant.id,
-    userId: access.user.id,
-    action: 'membership.role_updated',
-    entity: 'membership',
-    entityId: parsed.data.id,
-    payload: { role: parsed.data.role, target_user_id: target.user_id },
-  })
+  // Los demás los audita la base; pasar a dueño o a Contabilidad va por el camino de siempre.
+  if (picked.ids.length === 0) {
+    await logAudit({
+      tenantId: tenant.id,
+      userId: access.user.id,
+      action: 'membership.role_updated',
+      entity: 'membership',
+      entityId: id.data.id,
+      payload: { role: picked.role, target_user_id: target.user_id },
+    })
+  }
 
-  revalidatePath(`/${slug}/configuracion/equipo`)
-  return { ok: true }
+  revalidatePath(`/${slug}/configuracion`, 'layout')
+  return { ok: true, message: picked.label }
 }
 
 // ──────────────────────────────────────────────────────────
@@ -358,7 +428,7 @@ export async function removeMember(slug: string, membershipId: string): Promise<
       .eq('tenant_id', tenant.id)
       .eq('role', 'owner')
     if ((count ?? 0) <= 1) {
-      return { ok: false, message: 'No podés dejar al bar sin owners.' }
+      return { ok: false, message: LAST_OWNER }
     }
   }
 
@@ -385,6 +455,34 @@ export async function removeMember(slug: string, membershipId: string): Promise<
 
   revalidatePath(`/${slug}/configuracion/equipo`)
   return { ok: true }
+}
+
+/**
+ * ¿Esa cuenta se usa fuera de este bar? La cuenta es de la persona, no del bar: ponerle otra contraseña es poder entrar a todo
+ * lo suyo. Y a un equipo se lo puede sumar con solo saber su mail: alcanzaba con abrir un bar propio, sumar a alguien de otro
+ * y «cambiarle» la contraseña para entrar como esa persona. `null` = no se pudo saber.
+ */
+async function usedElsewhere(userId: string, tenantId: string): Promise<boolean | null> {
+  const service = createServiceClient()
+  const [others, account] = await Promise.all([
+    service
+      .from('memberships')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .neq('tenant_id', tenantId),
+    service.auth.admin.getUserById(userId),
+  ])
+  if (others.error || account.error) return null
+  if ((others.count ?? 0) > 0) return true
+  const email = account.data.user?.email
+  if (!email) return false
+  const { data: admin, error } = await service
+    .from('platform_admins')
+    .select('id')
+    .eq('email', email)
+    .maybeSingle()
+  if (error) return null
+  return admin !== null
 }
 
 // ──────────────────────────────────────────────────────────
@@ -430,6 +528,13 @@ export async function setMemberPassword(
   }
   if (isProtected === true && !access.accounting.admin && target.user_id !== access.user.id) {
     return { ok: false, message: PROTECTED_PASSWORD }
+  }
+  if (target.user_id !== access.user.id && !access.isPlatformAdmin) {
+    const elsewhere = await usedElsewhere(target.user_id, tenant.id)
+    if (elsewhere === null) {
+      return { ok: false, message: 'No pudimos verificar los permisos. Probá de nuevo.' }
+    }
+    if (elsewhere) return { ok: false, message: USED_ELSEWHERE }
   }
 
   const service = createServiceClient()

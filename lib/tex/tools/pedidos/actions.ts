@@ -12,6 +12,7 @@ import {
   weekdaysText,
 } from '@/lib/purchasing/dates'
 import { draftOutcome } from '@/lib/purchasing/draft'
+import { moveDraftLine } from '@/lib/purchasing/draft-actions'
 import {
   approveOrder,
   backToDraft,
@@ -31,7 +32,12 @@ import {
   getOrders,
 } from '@/lib/purchasing/queries'
 import { supplierSchema } from '@/lib/purchasing/schemas'
-import { expectedPacks, type PurOrder, type PurSupplier } from '@/lib/purchasing/types'
+import {
+  expectedPacks,
+  type PurOrder,
+  type PurOrderLine,
+  type PurSupplier,
+} from '@/lib/purchasing/types'
 import { packsText } from '@/lib/purchasing/units'
 import { claimMessage, whatsappLink } from '@/lib/purchasing/whatsapp'
 import { branchName, branchToWrite, isMultiBranch, saidBranch, sucursalField } from '../../branch'
@@ -53,6 +59,7 @@ import {
   otherSupplierWarning,
   packsLabel,
   parseWeekdays,
+  pickDraftLine,
   pickSupplier,
   resolveInOrder,
   resolveProducts,
@@ -317,6 +324,13 @@ const statePayload = z.object({
   orderId: z.uuid(),
   supplierName: z.string(),
   accion: z.enum(STATE_ACTIONS),
+})
+
+const movePayload = z.object({
+  lines: z.array(z.object({ id: z.uuid(), name: z.string() })).min(1),
+  supplierId: z.uuid(),
+  supplierName: z.string(),
+  remember: z.boolean(),
 })
 
 const supplierPayload = supplierSchema.omit({ slug: true }).extend({ id: z.uuid() })
@@ -919,6 +933,112 @@ export const pedidosActionTools = [
   }),
 
   defineTool({
+    name: 'preparar_cambio_proveedor',
+    description:
+      'Prepara pedirle a otro proveedor productos que están en los pedidos para revisar («mejillones no tiene Barracuda: pedíselos a Facio»). Cada uno pasa al pedido de ese proveedor, con lo que ya se iba a pedir; si no tiene uno, se le arma. No guarda nada: muestra un tique para confirmar.',
+    input: z.object({
+      productos: z
+        .array(z.string().trim().min(1).max(80))
+        .min(1)
+        .max(30)
+        .describe('Como salen en ver_pedidos, o el id del renglón.'),
+      proveedor: z.string().trim().min(1).max(80).describe('A quién se le piden ahora.'),
+      para_siempre: z
+        .boolean()
+        .optional()
+        .describe(
+          'true solo si dice que se le compra siempre a ese: los próximos conteos también.',
+        ),
+      sucursal: sucursalField,
+    }),
+    need: PEDIDOS_NEED,
+    mood: 'working',
+    doing: () => 'Preparando el cambio de proveedor',
+    done: () => 'Preparé el cambio de proveedor',
+    run: async (input, ctx) => {
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return fail(said.message)
+      const [catalog, drafts] = await Promise.all([
+        getCatalog(ctx.tenantId),
+        getOrders(ctx.tenantId, ['draft'], said.id ? { ids: [said.id] } : ctx.branch.filter),
+      ])
+      const picked = pickSupplier(
+        catalog.suppliers.filter((s) => s.active),
+        input.proveedor,
+      )
+      if (!picked.ok) return fail(picked.message)
+      const to = picked.value
+      const orderOf = new Map(drafts.flatMap((o) => o.lines.map((l) => [l.id, o] as const)))
+      const nameOf = (supplierId: string | null) =>
+        catalog.suppliers.find((s) => s.id === supplierId)?.name ?? 'Sin proveedor'
+
+      const moving: Array<{ line: PurOrderLine; order: PurOrder }> = []
+      for (const wanted of input.productos) {
+        const found = pickDraftLine(drafts, wanted, (order) => {
+          const where = branchBit(ctx, order.branchId)
+          return `${nameOf(order.supplierId)}${where}`
+        })
+        if (!found.ok) return fail(found.message)
+        const line = found.value
+        const order = orderOf.get(line.id)
+        if (!order) return fail(`«${line.name}» ya no está en los pedidos para revisar.`)
+        if (moving.some((m) => m.line.id === line.id)) {
+          return fail(`«${line.name}» está dos veces.`)
+        }
+        if (order.supplierId === to.id) return fail(`«${line.name}» ya se le pide a ${to.name}.`)
+        moving.push({ line, order })
+      }
+      const places = [...new Set(moving.map((m) => m.order.branchId))]
+      if (places.length > 1) {
+        return fail('Son de dos sucursales distintas: preparalos por separado, con sucursal.')
+      }
+      const target = drafts.find((o) => o.supplierId === to.id && o.branchId === places[0])
+      const remember = input.para_siempre === true
+      const payload = movePayload.parse({
+        lines: moving.map((m) => ({ id: m.line.id, name: m.line.name })),
+        supplierId: to.id,
+        supplierName: to.name,
+        remember,
+      })
+      return {
+        kind: 'prepared',
+        prepared: {
+          executor: 'pedidos.mover',
+          payload,
+          ticket: {
+            kind: 'pedido_proveedor',
+            title: `Pedirle a ${to.name}`,
+            subtitle: target
+              ? `Se suma a su pedido${branchBit(ctx, target.branchId)}`
+              : `Se le arma un pedido${branchBit(ctx, places[0])}`,
+            rows: moving.map((m) => ({
+              label: m.line.name,
+              value: `${packsLabel({ ...m.line, packs: m.line.orderedPacks })} · antes ${nameOf(m.order.supplierId)}`,
+            })),
+            total: null,
+            entry: [],
+            warnings: [
+              remember
+                ? {
+                    key: 'recordar',
+                    title: `Quedan con ${to.name} también para los próximos pedidos.`,
+                    body: null,
+                  }
+                : {
+                    key: 'esta_vez',
+                    title:
+                      'Es solo por esta vez: el próximo conteo vuelve al proveedor de siempre.',
+                    body: null,
+                  },
+            ],
+            confirmLabel: `Pedirle a ${to.name}`,
+          },
+        },
+      }
+    },
+  }),
+
+  defineTool({
     name: 'preparar_proveedor_compras',
     description:
       'Prepara cargar o cambiar los datos de un proveedor de Compras: su WhatsApp (sin él, el pedido se copia a mano), con quién se habla, qué días entrega y con cuántos días de anticipación hay que pedirle. No guarda nada: muestra un tique para confirmar.',
@@ -1202,6 +1322,33 @@ export const pedidosExecutors: Readonly<Record<string, TexExecutor>> = {
             'Cerrado. Lo que faltó vuelve solo en el próximo pedido sugerido.',
             data,
           )
+      }
+    },
+    (_data, payload, ctx) => toPanel(ctx, payload.supplierName),
+  ),
+
+  'pedidos.mover': simpleExecutor(
+    movePayload,
+    async (payload, ctx): Promise<AccSimpleState<{ proveedor: string }>> => {
+      const moved: string[] = []
+      for (const line of payload.lines) {
+        const res = await moveDraftLine({
+          slug: ctx.slug,
+          lineId: line.id,
+          supplierId: payload.supplierId,
+          remember: payload.remember,
+        })
+        if (!res.ok) {
+          // Lo que ya pasó, pasó: se dice, para no repetirlo.
+          const before = moved.length ? `Pasé ${moved.join(', ')}. ` : ''
+          return failed(`${before}${line.name} no pasó: ${res.message}`)
+        }
+        moved.push(line.name)
+      }
+      return {
+        ok: true,
+        data: { proveedor: payload.supplierName },
+        message: `${moved.join(', ')}: ahora ${moved.length === 1 ? 'va' : 'van'} en el pedido de ${payload.supplierName}, para revisar y mandar.`,
       }
     },
     (_data, payload, ctx) => toPanel(ctx, payload.supplierName),

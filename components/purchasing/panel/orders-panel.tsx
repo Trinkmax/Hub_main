@@ -1,8 +1,10 @@
 import { ExternalLink } from 'lucide-react'
 import Link from 'next/link'
+import { BranchAwning } from '@/components/branches/awning'
 import { BranchTag } from '@/components/branches/branch-tag'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
+import type { BranchRef } from '@/lib/branches/types'
 import {
   capitalizeFirst,
   formatDayMonth,
@@ -16,7 +18,8 @@ import { COUNT_KIND_LABELS, expectedPacks, type PurOrder } from '@/lib/purchasin
 import { cn } from '@/lib/utils'
 import { DataIssues } from './data-issues'
 import { DifferencesCard } from './differences-card'
-import { DraftCard } from './draft-card'
+import { DraftsSheet } from './drafts-sheet'
+import type { EventRow } from './order-ok-dialog'
 import { PanelActions } from './panel-actions'
 import { SentCard } from './sent-card'
 import { WeekEvents } from './upcoming-events'
@@ -88,12 +91,12 @@ function SectionTitle({
   return (
     <div
       id={id}
-      className="flex scroll-mt-24 flex-col gap-1 pt-2 md:flex-row md:items-end md:justify-between"
+      className="flex scroll-mt-24 flex-col gap-1 pt-2 md:flex-row md:items-end md:justify-between md:gap-8"
     >
-      <h2 className="font-serif text-2xl font-semibold leading-tight">
+      <h2 className="font-serif text-2xl font-semibold leading-tight md:shrink-0">
         <span className="text-muted-foreground">{n} ·</span> {title}
       </h2>
-      <p className="text-sm text-muted-foreground">{hint}</p>
+      <p className="text-sm text-muted-foreground text-pretty md:text-right">{hint}</p>
     </div>
   )
 }
@@ -111,10 +114,16 @@ export function OrdersPanel({
   slug,
   tenantName,
   data,
+  branches,
 }: {
   slug: string
   tenantName: string
   data: PanelData
+  /**
+   * Las sucursales que se miran. Con más de una («Todas»), cada una va con su calendario y su planilla: lo del Cerro no se
+   * mezcla con lo de Alta Córdoba (reunión del 02/12/2026).
+   */
+  branches: ReadonlyArray<BranchRef>
 }) {
   const { catalog, today } = data
   const suppliers = new Map(catalog.suppliers.map((s) => [s.id, s]))
@@ -129,7 +138,7 @@ export function OrdersPanel({
     if (!bn) return -1
     return an.localeCompare(bn, 'es')
   }
-  const drafts = [...data.drafts].sort(byName)
+  const { drafts } = data
   const draftProducts = drafts.reduce(
     (n, o) => n + o.lines.filter((l) => (l.orderedPacks ?? 1) > 0).length,
     0,
@@ -139,9 +148,75 @@ export function OrdersPanel({
   const openCountDates = Object.fromEntries(counts.map((c) => [c.branchId, c.countDate]))
   const arrive = catalog.settings.arriveDaysBefore
   // Lo de cada pedido para revisar que lleva algo para un evento: si llega tarde o hay que mandarlo hoy.
-  const eventRowsOf = (o: PurOrder) =>
-    data.deadlines.flatMap((e) =>
-      e.suppliers.filter((r) => r.orderId === o.id).map((row) => ({ event: e.planned, row })),
+  const eventRows: Record<string, EventRow[]> = {}
+  for (const deadline of data.deadlines) {
+    for (const row of deadline.suppliers) {
+      if (!row.orderId) continue
+      eventRows[row.orderId] = [...(eventRows[row.orderId] ?? []), { event: deadline.planned, row }]
+    }
+  }
+  const several = branches.length > 1
+  // Cada sucursal con lo suyo. Lo que no es de ninguna a la vista (una apagada) no se pierde: va al final.
+  const known = new Set(branches.map((branch) => branch.id))
+  const blocks: Array<{
+    branch: BranchRef | null
+    orders: PurOrder[]
+    deadlines: PanelData['deadlines']
+  }> = several
+    ? [
+        ...branches.map((branch) => ({
+          branch,
+          orders: drafts.filter((o) => o.branchId === branch.id),
+          deadlines: data.deadlines.filter((e) => e.planned.event.branchId === branch.id),
+        })),
+        {
+          branch: null,
+          orders: drafts.filter((o) => !known.has(o.branchId)),
+          deadlines: data.deadlines.filter((e) => !known.has(e.planned.event.branchId ?? '')),
+        },
+      ].filter((block) => block.branch || block.orders.length || block.deadlines.length)
+    : [{ branch: branches[0] ?? null, orders: drafts, deadlines: data.deadlines }]
+
+  const eventsOf = (block: (typeof blocks)[number]) => (
+    <div className="space-y-3">
+      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between">
+        <h3 className="text-sm font-semibold">
+          Eventos de la semana{several && block.branch ? ` en ${block.branch.name}` : ''}
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          La mercadería tiene que llegar {arrive === 1 ? '1 día' : `${arrive} días`} antes.
+        </p>
+      </div>
+      <WeekEvents
+        slug={slug}
+        today={today}
+        deadlines={block.deadlines}
+        arriveDaysBefore={arrive}
+        openCountDates={openCountDates}
+      />
+    </div>
+  )
+  const sheetOf = (block: (typeof blocks)[number]) =>
+    block.orders.length ? (
+      <DraftsSheet
+        key={block.branch?.id ?? 'bar'}
+        slug={slug}
+        today={today}
+        branchId={block.branch?.id ?? block.orders[0]?.branchId ?? null}
+        label={`Pedidos para revisar${block.branch ? ` de ${block.branch.name}` : ''}`}
+        orders={block.orders}
+        suppliers={activeSuppliers}
+        items={activeItems}
+        zones={catalog.zones}
+        senderName={senderName}
+        deliverTo={data.places[block.orders[0]?.branchId ?? ''] ?? null}
+        eventRows={eventRows}
+      />
+    ) : (
+      <Empty>
+        Nada para revisar{several && block.branch ? ` en ${block.branch.name}` : ''}. Cuando la
+        cocina mande un conteo, acá aparece cada producto con su proveedor.
+      </Empty>
     )
 
   return (
@@ -204,23 +279,13 @@ export function OrdersPanel({
         </p>
       ))}
 
-      <section id="pur-upcoming" className="scroll-mt-24 space-y-3">
-        <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Eventos de la semana
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            La mercadería tiene que llegar {arrive === 1 ? '1 día' : `${arrive} días`} antes.
-          </p>
-        </div>
-        <WeekEvents
-          slug={slug}
-          today={today}
-          deadlines={data.deadlines}
-          arriveDaysBefore={arrive}
-          openCountDates={openCountDates}
-        />
-      </section>
+      {several ? null : (
+        <section id="pur-upcoming" className="scroll-mt-24">
+          {blocks.map((block) => (
+            <div key={block.branch?.id ?? 'bar'}>{eventsOf(block)}</div>
+          ))}
+        </section>
+      )}
 
       <DataIssues slug={slug} issues={data.issues} />
 
@@ -229,30 +294,25 @@ export function OrdersPanel({
           id="pur-drafts"
           n={1}
           title="Para revisar y mandar"
-          hint="El sistema calculó cuánto pedir. Cambiá solo lo que no te cierre."
+          hint="Corregí cuánto pedir y a quién. Después, dale el OK a cada proveedor."
         />
-        {drafts.length ? (
-          drafts.map((o, i) => (
-            <DraftCard
-              key={o.id}
-              slug={slug}
-              today={today}
-              order={o}
-              supplier={supplierOf(o)}
-              suppliers={activeSuppliers}
-              items={activeItems}
-              zones={catalog.zones}
-              senderName={senderName}
-              deliverTo={data.places[o.branchId] ?? null}
-              defaultOpen={i === 0}
-              eventRows={eventRowsOf(o)}
-            />
-          ))
+        {several ? (
+          <div className="space-y-9">
+            {blocks.map((block) => (
+              <div key={block.branch?.id ?? 'otras'} className="space-y-4">
+                <h3 className="flex items-center gap-2.5 font-serif text-xl font-semibold tracking-tight">
+                  {block.branch ? (
+                    <BranchAwning colors={[block.branch.color]} className="h-4 w-6" />
+                  ) : null}
+                  {block.branch?.name ?? 'Otras sucursales'}
+                </h3>
+                {eventsOf(block)}
+                {sheetOf(block)}
+              </div>
+            ))}
+          </div>
         ) : (
-          <Empty>
-            Nada para revisar. Cuando la cocina mande un conteo, cada proveedor aparece acá con su
-            pedido.
-          </Empty>
+          blocks.map(sheetOf)
         )}
       </section>
 

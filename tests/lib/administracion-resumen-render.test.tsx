@@ -281,7 +281,7 @@ const PLAN = (over: Partial<WeekPlanTotals> = {}): WeekPlanTotals => ({
   budgetCents: 0,
   paidCents: 0,
   remainingCents: 0,
-  overCents: 0,
+  extraCents: 0,
   percent: 0,
   ...over,
 })

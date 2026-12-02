@@ -86,6 +86,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
   requireTenantAccess: vi.fn(async () => ({
     tenant: { id: TENANT, name: 'Bar', slug: 'bar', feature_flags: {} },
     role: state.role,
+    permissions: factoryPermissions(state.role),
     isPlatformAdmin: false,
     user: { id: USER },
   })),
@@ -94,6 +95,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
 import { logAudit } from '@/lib/audit'
 import { setFunctionCapacity, setFunctionSales, setFunctionShowLeft } from '@/lib/ticketing/actions'
 import { getCapacityFunction } from '@/lib/ticketing/queries'
+import { factoryPermissions } from './_permissions'
 
 beforeEach(() => {
   state.role = 'host'

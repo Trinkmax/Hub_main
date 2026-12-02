@@ -2075,3 +2075,25 @@ Detalle en `docs/features/impresoras-wifi.md`.
   se resuelve recargando las pantallas antes de prenderlo; hacerlo tolerante si vuelve a pasar.
 - `menu_items` tiene ahora dos relaciones con `kitchen_stations` (`station_id` y `kitchen_companion_station_id`):
   cualquier embebido entre esas dos tablas tiene que nombrar la relación (PGRST201).
+
+## Roles y permisos, y la planilla de Compras (02/12/2026)
+
+Detalle en `docs/features/roles-y-permisos.md` y `docs/features/compras.md`.
+
+- **«Pagar con puntos» y «Captura de datos»** siguen siendo solo del dueño aunque el rol tenga el Club: se guardan en la
+  fila `tenants`, que solo escribe el dueño. Sacarlos a su propia tabla, o una función que escriba solo eso.
+- **Los canales de Mensajería, los resultados de los exámenes y los grupos de las tareas** tampoco se delegan: sus tablas
+  miran al dueño.
+- **Prender y apagar productos desde Tex** («se terminó el pastrami»): hoy el Encargado lo hace en la Carta. Tex lee la carta
+  del bar, no la de cada sucursal: primero tiene que saber qué se vende en cada una.
+- **Zonas y stock deseado por sucursal** (entrega 2 de Compras por sucursal): el objetivo de la planilla es el mismo en las
+  dos.
+- **En el celular, la etiqueta de la sucursal tapa un título largo** en la barra de arriba («Miércoles 02…» en Compras).
+- **[MEDIA] La lectura de clientes, reservas, charlas y Estadísticas no mira permisos en la base** (viene de antes): la RLS
+  deja leer a cualquiera del equipo (`customers`, `salon_reservations`, `conversations`, `messages`, las vistas `v_*`) y
+  también escribir clientes y mensajes. Apagar «Clientes» o «Estadísticas» en un rol saca la pantalla y sus acciones, no el
+  dato. Pasarlas a `my_tenants_with(…)` pide revisar qué lee el salón de cada una.
+- **Compras no mira la sucursal de cada persona** al mandar, guardar o descartar un pedido (`approveOrder`, `saveDraft`,
+  `skipOrder`, políticas `pur_orders`): importa recién si se le da «Compras» a alguien de una sola sucursal. La planilla sí.
+- **Funciones del servicio de mesa retirado** (`accept_ticket`, `activate_table_session`, `merge_sessions`,
+  `update_ticket_status`, …): siguen en la base con su lista de roles y ninguna pantalla las llama. Sacarles el permiso.

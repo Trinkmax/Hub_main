@@ -13,10 +13,11 @@ Se prende por bar con la función `purchasing` (panel de superadmin). Migracione
 
 | Quién | Dónde | Qué hace |
 |---|---|---|
-| Cocina (rol `kitchen`), caja y dueños | Salón › **Stock** (`/[bar]/salon/stock`), en el celular | Contar el stock por zona y recibir lo que llega. La cocina entra directo acá. |
-| Dueños | Panel › **Compras** (`/[bar]/compras`) | Pedidos (revisar, mandar, confirmar, diferencias), Insumos (también con una planilla de Excel), Recetas y Proveedores. |
+| Cocina, encargado y dueños (quien tenga «Stock y mercadería») | Salón › **Stock** (`/[bar]/salon/stock`), en el celular | Contar el stock por zona y recibir lo que llega. La cocina entra directo acá. |
+| Dueños (o un rol con «Compras») | Panel › **Compras** (`/[bar]/compras`) | Pedidos (revisar, mandar, confirmar, diferencias), Insumos (también con una planilla de Excel), Recetas y Proveedores. |
 
-Mozos, anfitriona, contenido y la contadora no ven nada (RLS `pur_*` y `PURCHASING_*_ROLES` en `lib/tenant/roles.ts`).
+De fábrica, mozos, reservista, contenido y la contadora no ven nada. Son dos permisos, `stock` y `purchasing`
+(`roles-y-permisos.md`), y los mira también la base (RLS `pur_*`).
 
 ## La cuenta
 
@@ -173,9 +174,10 @@ Pedido de Nacho («hazlo en compras también», después de la Carta y Ventas po
 - **Mandar un conteo** (`pur_submit_count`) arma, junta, reemplaza y descarta los borradores de **su** sucursal: un
   conteo del Cerro nunca pisa los de Alta Córdoba. Lo que está en camino y «cuándo se contó por última vez» también
   son de la sucursal del conteo.
-- **El panel** (Compras › Pedidos) sigue al selector de arriba. En «Todas», cada pedido, cada fecha y cada conteo
-  abierto llevan la etiqueta de su sucursal, y los plazos de cada fecha se calculan con los conteos y los pedidos
-  de su sucursal. Insumos, recetas y proveedores son del bar (el selector dice «… es de todo el bar»).
+- **El panel** (Compras › Pedidos) sigue al selector de arriba. En «Todas», cada sucursal va en su bloque, con **su
+  calendario y su planilla** (02/12: «que el panel de compras de Alta Córdoba se vincule con el calendario de Alta Córdoba»); lo
+  enviado y lo que llega lleva la etiqueta de su sucursal. Los plazos de cada fecha se calculan con los conteos y los
+  pedidos de su sucursal. Insumos, recetas y proveedores son del bar (el selector dice «… es de todo el bar»).
 - **El WhatsApp al proveedor** dice a dónde va cuando el bar tiene dos o más sucursales: «Te paso el pedido para
   el miércoles 2/12 (entrega en Cerro):» (con la dirección si la sucursal la tiene; `deliveryPlaces`). El reclamo
   también. Es la misma cuenta en el panel, al mandar y en Tex (`getDeliveryPlaces`), así el mensaje que se abre es
@@ -199,8 +201,10 @@ sucursales, `tests/rls/purchasing-branches.test.ts` (la base, en CI).
 `draft` (Para revisar) → `sent` (Enviado) → `confirmed` (Confirmado) → `completed`, o → `with_differences` →
 `completed`. Desde el borrador, «Hoy no pido» lo descarta.
 
-- **Aprobar y abrir WhatsApp** abre el chat del proveedor (wa.me) con el mensaje armado: productos con su presentación,
-  la fecha de entrega (el próximo día de entrega del proveedor) y la nota. Sin WhatsApp cargado, copia el mensaje.
+- **Dar el OK** a un proveedor (en la planilla, ver abajo) muestra su pedido entero, como lo va a leer: productos con su
+  presentación, la fecha de entrega (el próximo día de entrega del proveedor), a qué sucursal va y la nota. De ahí,
+  **Copiar el mensaje** o **Abrir su WhatsApp** (wa.me): cualquiera de las dos lo deja como enviado, con «No lo mandé»
+  para volver atrás.
 - Cuando el proveedor contesta: **Confirmado, va todo como se pidió** o **Hubo cambios** (lo que viene, con 0 = no lo
   tiene, la fecha y una nota para la cocina).
 - La cocina ve los pedidos mandados (con el aviso de que no se confirmaron) y los confirmados. Recibe con «Llegó todo
@@ -210,9 +214,41 @@ sucursales, `tests/rls/purchasing-branches.test.ts` (la base, en CI).
 Cada paso es un update condicional sobre el estado: si dos socios tocan el mismo pedido, el segundo ve «Este pedido
 cambió mientras lo mirabas». Contar, mandar, confirmar y recibir quedan en `audit_log` (`purchasing.*`).
 
+## La planilla de pedidos (02/12/2026)
+
+> Tomás: «me gustaría ver una planilla como la que vemos en la cuenta corriente», «una tabla producto por producto», con el
+> proveedor «con un desplegable de los proveedores que ya tengo registrados»; que si lo cambia «se me ordene con todo lo de
+> Barracuda», y «le doy okay al proveedor Dulcar y me aparece todo el pedido». Hasta acá, si Barracuda no tenía mejillones,
+> copiaba el mensaje, lo pegaba y los borraba a mano.
+
+«Para revisar y mandar» es una planilla: un producto por renglón, ordenada por proveedor, con las columnas siempre en el
+mismo lugar. En el celular, las del medio se juntan en una línea.
+
+| Producto | Hay | Objetivo | Eventos | En camino | A pedir | Proveedor |
+|---|---|---|---|---|---|---|
+| con su zona y sus eventos | lo que contó la cocina | el de Insumos | lo que suman | lo que ya viene | se escribe | se elige |
+
+- **Lo que no tiene proveedor va arriba de todo**: es lo que hay que resolver. Después, cada proveedor por nombre, con
+  cuántos productos lleva, cuándo entrega y, si hace falta, «Mandalo hoy» o «Llega tarde para…».
+- **Se guarda sola** (0,7 segundos después del último toque): `saveDraftPacks` → `pur_set_draft_packs`. Si otro socio ya
+  mandó ese pedido, avisa y no lo pisa.
+- **Cambiarle el proveedor a un producto** lo manda con los de ese, en la misma sucursal: `moveDraftLine` →
+  `pur_move_draft_line`. Si ese proveedor no tenía pedido para revisar, se le arma; si ya llevaba ese producto, se suman; el
+  pedido que se queda vacío se va. Es **por esta vez** (abajo dice «Siempre: Barracuda»), con **«Que quede siempre»** y
+  **«Deshacer»** en el aviso. A uno sin proveedor, el que se elige le queda.
+- **El desplegable** muestra primero el de siempre, después a los que ya se les está pidiendo y después los demás, con el día
+  que entrega cada uno. Se busca escribiendo.
+- **«×»** deja de pedirlo (0) y **«Hoy no pido»** descarta todo lo de un proveedor.
+- **Agregar un producto**, al pie: va al pedido de su proveedor (`addDraftLine`).
+
+El modelo es puro (`lib/purchasing/draft-groups.ts`): lo que se toca se ve en el momento y la base lo confirma. La pantalla,
+`components/purchasing/panel/{drafts-sheet,supplier-select,order-ok-dialog}.tsx`. Pruebas:
+`tests/lib/purchasing-draft-groups.test.ts` y `tests/rls/purchasing-draft-sheet.test.ts` (en CI). Migración:
+`compras_planilla`.
+
 ## Con Tex (07/11/2026)
 
-Tex tiene el área **Compras: pedidos a proveedores** (`lib/tex/areas/pedidos.ts`), solo para el dueño y solo si el bar
+Tex tiene el área **Compras: pedidos a proveedores** (`lib/tex/areas/pedidos.ts`), para quien maneja Compras y solo si el bar
 tiene `purchasing`. Mira los pedidos, los insumos y los proveedores (`ver_pedidos`, `buscar_insumos`,
 `ver_proveedores_compras`) y hace, siempre con un tique que corre la misma acción del panel:
 
@@ -220,6 +256,7 @@ tiene `purchasing`. Mira los pedidos, los insumos y los proveedores (`ver_pedido
 |---|---|
 | `preparar_pedido`: corregir cantidades (0 saca), sumar insumos, la nota, el proveedor de uno «Sin proveedor» | `saveDraft` |
 | `preparar_pedido` a un proveedor sin pedido para revisar: lo arma nuevo | `createDraft` |
+| `preparar_cambio_proveedor`: «pedile los mejillones a Facio», por esta vez o para siempre | `moveDraftLine` |
 | `preparar_envio_pedido`: mandarlo por WhatsApp | `approveOrder` |
 | `preparar_confirmacion_pedido`: tal cual o «Hubo cambios» | `confirmOrder` / `confirmWithChanges` |
 | `preparar_reclamo_pedido`: el reclamo por WhatsApp (no cambia el pedido) | — |

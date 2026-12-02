@@ -4,7 +4,7 @@ import { PageShell } from '@/components/ui/page-shell'
 import { listConversationTags } from '@/lib/conversation-tags/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -21,9 +21,9 @@ export default async function EtiquetasPage({
 
   let tenantId: string
   try {
-    const { tenant, role } = await requireTenantAccess(tenantSlug)
-    requireRole(role, ['owner', 'cashier'])
-    tenantId = tenant.id
+    const access = await requireTenantAccess(tenantSlug)
+    requirePermission(access, 'messaging')
+    tenantId = access.tenant.id
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

@@ -4,7 +4,6 @@ import { ReceiveScreen } from '@/components/purchasing/kitchen/receive-screen'
 import { todayInCordoba } from '@/lib/dates'
 import { requirePurchasingPage, viewerFirstName } from '@/lib/purchasing/access'
 import { getCatalog, getOrder } from '@/lib/purchasing/queries'
-import { PURCHASING_KITCHEN_ROLES } from '@/lib/tenant/roles'
 
 export const metadata = { title: 'Salón · Recibir' }
 export const dynamic = 'force-dynamic'
@@ -18,7 +17,7 @@ export default async function ReceivePage({
 }) {
   const { tenantSlug, orderId } = await params
   if (!UUID.test(orderId)) notFound()
-  const { tenant } = await requirePurchasingPage(tenantSlug, PURCHASING_KITCHEN_ROLES)
+  const { tenant } = await requirePurchasingPage(tenantSlug, 'stock')
   const [order, catalog, firstName] = await Promise.all([
     getOrder(tenant.id, orderId),
     getCatalog(tenant.id),

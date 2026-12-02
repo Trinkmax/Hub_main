@@ -15,15 +15,15 @@ import { uniqueSlugFrom } from '@/lib/salon/slug-dedupe'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
 import type { CurrentUser } from '@/lib/tenant/current'
-import { TICKET_SALES_ROLES } from '@/lib/tenant/roles'
-import type { Tenant, TenantRole } from '@/lib/tenant/types'
+import type { Tenant } from '@/lib/tenant/types'
 import { seatsLeft } from './availability'
 import { branchVisible } from './branches'
 import {
@@ -67,7 +67,7 @@ import {
  * Acciones del panel (Marketing → Entradas y Ventas online). Casi todo es del
  * dueño: es la vidriera pública del bar y es plata. Las excepciones son
  * «Confirmar transferencia» y el cupo de cada función, que también hace la
- * anfitriona (TICKET_SALES_ROLES).
+ * anfitriona (permiso `online_sales`).
  *
  * Las películas y la configuración se escriben con la sesión del dueño (RLS
  * owner + GRANTs por columna). La conexión con Mercado Pago va con
@@ -84,16 +84,16 @@ export type TicketingActionState =
   | { ok: false; message: string; field?: string }
 
 async function authorizeOwner(slug: string): Promise<{ tenant: Tenant; user: CurrentUser } | null> {
-  return authorizeRoles(slug, ['owner'])
+  return authorizeNeed(slug, 'owner')
 }
 
-async function authorizeRoles(
+async function authorizeNeed(
   slug: string,
-  roles: ReadonlyArray<TenantRole>,
+  need: AccessNeed,
 ): Promise<{ tenant: Tenant; user: CurrentUser } | null> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, roles)
+    requireNeed(access, need)
     return { tenant: access.tenant, user: access.user }
   } catch (error) {
     if (
@@ -984,7 +984,7 @@ export async function confirmTicketTransfer(
   slug: string,
   orderId: string,
 ): Promise<TicketingActionState> {
-  const access = await authorizeRoles(slug, TICKET_SALES_ROLES)
+  const access = await authorizeNeed(slug, 'online_sales')
   if (!access) return NO_TRANSFER_ACCESS
   if (!orderIdSchema.safeParse(orderId).success) return { ok: false, message: 'Compra inválida.' }
   const tenantId = access.tenant.id
@@ -1169,7 +1169,7 @@ export async function markTicketOrder(
   slug: string,
   input: OrderMarkInput,
 ): Promise<TicketingActionState> {
-  const access = await authorizeRoles(slug, TICKET_SALES_ROLES)
+  const access = await authorizeNeed(slug, 'online_sales')
   if (!access) {
     return { ok: false, message: 'Tu usuario no puede marcar compras. Pedíselo a un dueño.' }
   }
@@ -1261,7 +1261,7 @@ export async function setFunctionCapacity(
   slug: string,
   input: FunctionCapacityInput,
 ): Promise<TicketingActionState> {
-  const access = await authorizeRoles(slug, TICKET_SALES_ROLES)
+  const access = await authorizeNeed(slug, 'online_sales')
   if (!access) return NO_CAPACITY_ACCESS
   const parsed = functionCapacitySchema.safeParse(input)
   if (!parsed.success) {
@@ -1333,7 +1333,7 @@ export async function setFunctionSales(
   slug: string,
   input: FunctionSalesInput,
 ): Promise<TicketingActionState> {
-  const access = await authorizeRoles(slug, TICKET_SALES_ROLES)
+  const access = await authorizeNeed(slug, 'online_sales')
   if (!access) {
     return { ok: false, message: 'Tu usuario no puede frenar la venta. Pedíselo a un dueño.' }
   }
@@ -1406,7 +1406,7 @@ export async function setFunctionShowLeft(
   slug: string,
   input: FunctionShowLeftInput,
 ): Promise<TicketingActionState> {
-  const access = await authorizeRoles(slug, TICKET_SALES_ROLES)
+  const access = await authorizeNeed(slug, 'online_sales')
   if (!access) {
     return { ok: false, message: 'Tu usuario no puede cambiar la cartelera. Pedíselo a un dueño.' }
   }

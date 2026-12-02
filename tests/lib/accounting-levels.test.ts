@@ -35,6 +35,7 @@ import type { PostingContext } from '@/lib/accounting/types'
 import { getTenantFeatures } from '@/lib/platform/features'
 import type { AccountingAccess } from '@/lib/tenant/types'
 import { whoIsTalking } from '@/lib/tex/system-prompt'
+import { viewerAs } from './_permissions'
 import { E5, prepare } from './accounting-fixtures'
 
 const FULL: AccountingAccess = {
@@ -132,7 +133,7 @@ describe('las hojas de carga', () => {
 describe('el menú, las pestañas y ⌘K', () => {
   const features = { ...getTenantFeatures({ feature_flags: {} }), accounting: true }
   const viewer = (accounting: AccountingAccess): NavViewer => ({
-    role: 'owner',
+    ...viewerAs('owner'),
     features,
     isPlatformAdmin: false,
     accounting,
@@ -140,13 +141,15 @@ describe('el menú, las pestañas y ⌘K', () => {
 
   it('la puerta `buy` abre con ese nivel; `read` sigue siendo del nivel completo', () => {
     expect(gateAllows({ accounting: 'buy' }, viewer(BUYER))).toBe(true)
-    expect(gateAllows({ accounting: 'buy_or_setup' }, viewer(BUYER))).toBe(true)
     expect(gateAllows({ accounting: 'read' }, viewer(BUYER))).toBe(false)
     expect(gateAllows({ accounting: 'read_or_setup' }, viewer(BUYER))).toBe(false)
     expect(gateAllows({ accounting: 'buy' }, viewer(NONE))).toBe(false)
-    // Quien todavía no configuró y puede hacerlo sigue viendo la entrada del menú.
+    // Quien todavía no configuró y puede hacerlo sigue viendo la entrada del menú (por el Resumen de la sección).
     expect(
-      gateAllows({ accounting: 'buy_or_setup' }, viewer({ ...NONE, setUp: false, canSetUp: true })),
+      gateAllows(
+        { accounting: 'read_or_setup' },
+        viewer({ ...NONE, setUp: false, canSetUp: true }),
+      ),
     ).toBe(true)
     expect(gateAllows({ accounting: 'buy' }, viewer({ ...BUYER, enabled: false }))).toBe(false)
   })
@@ -176,12 +179,7 @@ describe('el menú, las pestañas y ⌘K', () => {
   })
 
   it('⌘K: de Administración, solo lo de compras', () => {
-    const ids = visibleCommandEntries({
-      role: 'owner',
-      features,
-      isPlatformAdmin: false,
-      accounting: BUYER,
-    })
+    const ids = visibleCommandEntries(viewer(BUYER))
       .filter((entry) => entry.id.startsWith('acc-'))
       .map((entry) => entry.id)
     expect(ids.sort()).toEqual(
@@ -191,9 +189,8 @@ describe('el menú, las pestañas y ⌘K', () => {
 
   it('⌘K: a quien carga todo no le cambia nada', () => {
     const count = (accounting: AccountingAccess) =>
-      visibleCommandEntries({ role: 'owner', features, isPlatformAdmin: false, accounting }).filter(
-        (entry) => entry.id.startsWith('acc-'),
-      ).length
+      visibleCommandEntries(viewer(accounting)).filter((entry) => entry.id.startsWith('acc-'))
+        .length
     const legacy: AccountingAccess = {
       enabled: true,
       setUp: true,

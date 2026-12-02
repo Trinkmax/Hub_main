@@ -20,6 +20,7 @@ import type { BranchCookie, BranchRef } from '@/lib/branches/types'
 import { requireTenantAccess, type TenantRole, UnauthenticatedError } from '@/lib/tenant'
 import { texBranchView } from '@/lib/tex/branch'
 import { texContext } from '@/lib/tex/context'
+import { factoryPermissions } from './_permissions'
 
 function ref(
   id: string,
@@ -51,6 +52,8 @@ function stubAccess(role: TenantRole, branches: BranchRef[], cookie: BranchCooki
   vi.mocked(requireTenantAccess).mockResolvedValue({
     tenant: { id: 'tenant-hub', name: 'HUB' },
     role,
+    permissions: factoryPermissions(role),
+    roleNames: null,
     realRole: role,
     user: { id: 'user-1' },
     accounting: { enabled: true, read: true, write: role === 'owner', admin: false },

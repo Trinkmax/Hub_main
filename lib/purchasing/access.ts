@@ -5,23 +5,23 @@ import type { BranchRef } from '@/lib/branches/types'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import { createClient } from '@/lib/supabase/server'
 import {
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
-  type TenantRole,
 } from '@/lib/tenant'
 
 /**
- * La puerta de cada página de Compras: el rol (cocina o dueño, según la pantalla) y la función prendida
+ * La puerta de cada página de Compras: el permiso (`stock` en el salón, `purchasing` en el panel) y la función prendida
  * en el bar. Si falta algo, 404: no se muestra que la sección existe. El superadmin la ve aunque el bar la
  * tenga apagada (para probarla), como el resto de las funciones.
  */
-export async function requirePurchasingPage(tenantSlug: string, roles: ReadonlyArray<TenantRole>) {
+export async function requirePurchasingPage(tenantSlug: string, need: AccessNeed) {
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, roles)
+    requireNeed(access, need)
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error

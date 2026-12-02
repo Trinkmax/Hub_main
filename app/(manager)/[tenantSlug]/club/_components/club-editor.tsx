@@ -70,9 +70,11 @@ export type ClubEditorProps = {
   partners: Awaited<ReturnType<typeof listPartners>>
   /** Beneficios de cada marca aliada con los niveles a los que llega cada uno. */
   partnerBenefits: PartnerBenefit[]
-  redemptionConfig: Awaited<ReturnType<typeof getPointsRedemptionConfig>>
+  /** `null`: quien mira maneja el Club por su rol. Está en la fila del bar, que solo escribe un dueño: no se le muestra. */
+  redemptionConfig: Awaited<ReturnType<typeof getPointsRedemptionConfig>> | null
   welcomeConfig: Awaited<ReturnType<typeof getWelcomeRewardConfig>>
-  capturePrompt: Awaited<ReturnType<typeof getCapturePromptConfig>>
+  /** `null`: lo mismo que `redemptionConfig`. */
+  capturePrompt: Awaited<ReturnType<typeof getCapturePromptConfig>> | null
   punchTemplates: Awaited<ReturnType<typeof listPunchCardTemplates>>
   /** Estado inicial del tab por deep-link (?tab=). Default: programa. */
   initialTab?: ClubTab
@@ -310,7 +312,9 @@ export function ClubEditor(props: ClubEditorProps): React.JSX.Element {
               title="Cómo canjean sus puntos"
               hint="Lo que ve el cliente en la carta. Cargá una foto en cada recompensa para que se vea rica."
             >
-              <RedemptionConfigForm tenantSlug={tenantSlug} initial={redemptionConfig} />
+              {redemptionConfig ? (
+                <RedemptionConfigForm tenantSlug={tenantSlug} initial={redemptionConfig} />
+              ) : null}
               <NewRewardForm tenantSlug={tenantSlug} tenantId={tenantId} tiers={tiers} />
               <RewardsList
                 tenantSlug={tenantSlug}
@@ -350,10 +354,14 @@ export function ClubEditor(props: ClubEditorProps): React.JSX.Element {
                 availableRewards={activeRewards}
               />
             )}
-            <section className="space-y-3">
-              <h2 className="font-serif text-xl font-semibold tracking-tight">Captura de datos</h2>
-              <CapturePromptForm tenantSlug={tenantSlug} config={capturePrompt} />
-            </section>
+            {capturePrompt ? (
+              <section className="space-y-3">
+                <h2 className="font-serif text-xl font-semibold tracking-tight">
+                  Captura de datos
+                </h2>
+                <CapturePromptForm tenantSlug={tenantSlug} config={capturePrompt} />
+              </section>
+            ) : null}
           </div>
         ) : (
           <PunchCardsManager

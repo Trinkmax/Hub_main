@@ -36,7 +36,7 @@ los días, no solo los últimos. Antes la lista eran las últimas 60 compras: en
 - **Una semana por página** (`?hasta=AAAA-MM-DD`, la semana que termina ese día). «Ver días
   anteriores» salta a la semana de la venta anterior más nueva, así que nunca abre una página
   vacía. Una semana entra en una consulta (la API corta en 1.000 filas).
-- **Quién puede qué** (`TICKET_SALES_ROLES`): el dueño y la anfitriona ven todo y confirman
+- **Quién puede qué** (permiso `online_sales`, ver `roles-y-permisos.md`): de fábrica, el dueño y la anfitriona ven todo y confirman
   transferencias; «Devolver» y «Anular» siguen siendo del dueño, igual que la cartelera, Mercado
   Pago y la configuración. Ella lee con su sesión (policy `ticket_orders_host_select`, migración
   `20261106190000`); el «¿hay alias?» se lee con service_role porque la configuración es del dueño

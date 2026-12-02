@@ -1,15 +1,8 @@
 import 'server-only'
 import { type AccountingScope, compareAccessRows, scopeOf } from '@/lib/accounting/access-levels'
-import {
-  bool,
-  callRpcRows,
-  isRecord,
-  queryError,
-  readerClient,
-  str,
-  strOrNull,
-  type UnknownRecord,
-} from './shared'
+import { joinRoleNames, rolesOf, sumPermissions } from '@/lib/tenant/team-roles'
+import { listTeamMembers, listTeamRoles } from '@/lib/tenant/team-roles-queries'
+import { bool, callRpcRows, isRecord, queryError, readerClient, str, strOrNull } from './shared'
 
 /**
  * Accesos a Administración (H.17 «Accesos», H.18 «Administración es
@@ -53,10 +46,10 @@ export type AccessOverview = {
   /** Personas con el rol Contabilidad (solo si lo pide un dueño). */
   accountants: MemberName[]
   /**
-   * Personas con el rol Encargado (`cashier`), que entran a Compras y pagos por su rol desde el 01/12/2026 (solo si
-   * lo pide un dueño). No tienen fila en `acc_access`: el rol es la llave.
+   * Quienes entran a Compras y pagos porque su rol lo tiene (el Encargado, de fábrica; Equipo › Roles), con el nombre de
+   * ese rol (solo si lo pide un dueño). No tienen fila en `acc_access`: el rol es la llave.
    */
-  encargados: MemberName[]
+  byRole: Array<MemberName & { roleLabel: string }>
   adminCount: number
 }
 
@@ -87,14 +80,6 @@ export async function listAdminNames(tenantId: string): Promise<string[]> {
   return names
 }
 
-function memberName(row: UnknownRecord): string {
-  const full = strOrNull(row.full_name)?.trim()
-  if (full) return full
-  const email = str(row.email)
-  const local = email.split('@')[0]?.trim()
-  return local || 'Sin nombre'
-}
-
 /**
  * La pestaña «Accesos» de Ajustes: quién ve Administración, quién da accesos,
  * el historial y (para un dueño) los dueños sin acceso y las contadoras.
@@ -105,7 +90,7 @@ export async function getAccessOverview(
   opts: { includeMembers: boolean },
 ): Promise<AccessOverview> {
   const supabase = await readerClient()
-  const [accessResult, labels, members] = await Promise.all([
+  const [accessResult, labels, team, teamRoles] = await Promise.all([
     // Todas las columnas a propósito: `scope` (el nivel) llega con la migración de los accesos por
     // nivel, y pedirla por nombre rompería esta lectura si la app sale un rato antes que la base.
     supabase
@@ -115,9 +100,8 @@ export async function getAccessOverview(
       .order('granted_at', { ascending: true })
       .limit(500),
     getMemberLabels(tenantId),
-    opts.includeMembers
-      ? supabase.rpc('get_tenant_members', { p_tenant: tenantId })
-      : Promise.resolve(null),
+    opts.includeMembers ? listTeamMembers(tenantId) : Promise.resolve(null),
+    opts.includeMembers ? listTeamRoles(tenantId) : Promise.resolve(null),
   ])
   if (accessResult.error) throw queryError('acc_access', accessResult.error)
 
@@ -148,25 +132,29 @@ export async function getAccessOverview(
 
   const ownersWithoutAccess: MemberName[] = []
   const accountants: MemberName[] = []
-  const encargados: MemberName[] = []
-  if (members) {
-    if (members.error) throw queryError('get_tenant_members', members.error)
+  const byRole: AccessOverview['byRole'] = []
+  if (team && teamRoles) {
+    if (!team.ok) throw new Error('get_tenant_members')
     const withAccess = new Set(active.map((r) => r.userId))
-    for (const raw of (Array.isArray(members.data) ? members.data : []) as unknown[]) {
-      if (!isRecord(raw)) continue
-      const userId = str(raw.user_id)
-      if (!userId) continue
-      if (raw.role === 'owner' && !withAccess.has(userId)) {
-        ownersWithoutAccess.push({ userId, name: memberName(raw) })
-      } else if (raw.role === 'accountant') {
-        accountants.push({ userId, name: memberName(raw) })
-      } else if (raw.role === 'cashier') {
-        encargados.push({ userId, name: memberName(raw) })
+    for (const member of team.members) {
+      const person: MemberName = { userId: member.userId, name: member.name || 'Sin nombre' }
+      if (member.role === 'owner') {
+        if (!withAccess.has(member.userId)) ownersWithoutAccess.push(person)
+      } else if (member.role === 'accountant') {
+        accountants.push(person)
+      } else {
+        // De sus roles, los que abren Compras y pagos.
+        const doors = rolesOf(member, teamRoles.roles).filter((role) =>
+          sumPermissions([role]).includes('accounting_purchases'),
+        )
+        if (doors.length > 0) {
+          byRole.push({ ...person, roleLabel: joinRoleNames(doors.map((role) => role.name)) })
+        }
       }
     }
-    ownersWithoutAccess.sort((a, b) => a.name.localeCompare(b.name, 'es'))
-    accountants.sort((a, b) => a.name.localeCompare(b.name, 'es'))
-    encargados.sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    for (const list of [ownersWithoutAccess, accountants, byRole]) {
+      list.sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    }
   }
 
   return {
@@ -174,7 +162,7 @@ export async function getAccessOverview(
     revoked,
     ownersWithoutAccess,
     accountants,
-    encargados,
+    byRole,
     adminCount: active.filter((r) => r.isAdmin).length,
   }
 }

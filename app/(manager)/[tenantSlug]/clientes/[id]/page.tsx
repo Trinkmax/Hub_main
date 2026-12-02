@@ -26,7 +26,7 @@ import { parseServiceAlerts, type ServiceAlert } from '@/lib/salon/alerts'
 import { getCustomerInsights } from '@/lib/stats/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -56,7 +56,7 @@ export default async function CustomerDetailPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'customers')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()
@@ -181,9 +181,7 @@ export default async function CustomerDetailPage({
               customerId={c.id}
               name={`${c.first_name} ${c.last_name}`.trim()}
             />
-            {access.role === 'owner' ? (
-              <DeleteButton tenantSlug={tenantSlug} customerId={c.id} />
-            ) : null}
+            <DeleteButton tenantSlug={tenantSlug} customerId={c.id} />
           </div>
         </div>
       </div>
@@ -222,7 +220,6 @@ export default async function CustomerDetailPage({
         customerId={c.id}
         initialQrToken={c.qr_token}
         appUrl={appUrl}
-        isOwner={access.role === 'owner'}
       />
 
       {lunchSnapshot ? (

@@ -3,8 +3,8 @@ import 'server-only'
 /**
  * Única puerta de Administración para páginas, acciones y exportes (G.1).
  *
- * CLAUDE.md §4.5: `requireTenantAccess` + `requireRole` siempre. El ROL es el
- * prerrequisito (dueño o contadora); el acceso por persona viene en
+ * CLAUDE.md §4.5: `requireTenantAccess` + quién es, siempre. El ROL es el
+ * prerrequisito (dueño, contadora, o un rol con «Compras y pagos»); el acceso por persona viene en
  * `access.accounting` (lo arma `get_tenant_access` → `acc_my_access` en el
  * mismo round-trip, cacheado por request) y la base lo vuelve a decidir en
  * cada RPC y en cada RLS. Esto solo decide qué se muestra y corta temprano.
@@ -14,13 +14,12 @@ import { cache } from 'react'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import { createClient } from '@/lib/supabase/server'
 import {
-  ACCOUNTING_BUY_READ_ROLES,
-  ACCOUNTING_BUY_WRITE_ROLES,
   ACCOUNTING_READ_ROLES,
   ACCOUNTING_WRITE_ROLES,
   type AccountingAccess,
+  can,
+  type PermissionViewer,
   RoleRequiredError,
-  requireRole,
   requireTenantAccess,
   type TenantAccess,
   TenantNotFoundError,
@@ -77,28 +76,30 @@ export function isPurchasesOnly(acc: AccountingAccess): boolean {
 }
 
 /**
- * El prerrequisito de ROL de cada necesidad: ver todo es de dueños y la contadora; cargar, de dueños; Compras y
- * pagos suma al encargado (`cashier`, 01/12/2026), que entra ahí por su rol. Puro.
+ * El prerrequisito de ROL de cada necesidad: ver todo es de dueños y la contadora; cargar, de dueños. Compras y pagos
+ * suma a quien lo tiene por su rol (`accounting_purchases`): el encargado, de fábrica, o el que haya elegido el bar. Puro.
  */
-export function accountingRolesFor(need: AccountingNeed): ReadonlyArray<TenantRole> {
-  if (need === 'read') return ACCOUNTING_READ_ROLES
-  if (need === 'buy_read') return ACCOUNTING_BUY_READ_ROLES
-  if (need === 'buy_write') return ACCOUNTING_BUY_WRITE_ROLES
-  return ACCOUNTING_WRITE_ROLES
+export function accountingRoleAllows(viewer: PermissionViewer, need: AccountingNeed): boolean {
+  if (need === 'read') return ACCOUNTING_READ_ROLES.includes(viewer.role)
+  if (need === 'buy_read') {
+    return ACCOUNTING_READ_ROLES.includes(viewer.role) || can(viewer, 'accounting_purchases')
+  }
+  if (need === 'buy_write') return can(viewer, 'accounting_purchases')
+  return ACCOUNTING_WRITE_ROLES.includes(viewer.role)
 }
 
 /** ¿Este rol y este acceso alcanzan para lo que se pide? Rol + acceso por persona (o por rol). Puro. */
 export function accountingCan(
-  access: { role: TenantRole; accounting: AccountingAccess },
+  access: PermissionViewer & { accounting: AccountingAccess },
   need: AccountingNeed,
 ): boolean {
-  return accountingRolesFor(need).includes(access.role) && accountingAllows(access.accounting, need)
+  return accountingRoleAllows(access, need) && accountingAllows(access.accounting, need)
 }
 
 /**
  * Para páginas y route handlers: devuelve el acceso o tira.
  * - Sin sesión / no miembro: los errores de `requireTenantAccess`.
- * - Rol que no es dueño (ni contadora, para leer; ni encargado, en Compras y pagos): `RoleRequiredError`.
+ * - Ni dueño, ni contadora (para leer), ni alguien con «Compras y pagos» en su rol: `RoleRequiredError`.
  * - Flag apagado: `AccountingDisabledError`.
  * - Sin el acceso pedido: `AccountingForbiddenError`.
  */
@@ -107,7 +108,7 @@ export async function requireAccountingAccess(
   need: AccountingNeed,
 ): Promise<TenantAccess> {
   const access = await requireTenantAccess(slug)
-  requireRole(access.role, accountingRolesFor(need))
+  if (!accountingRoleAllows(access, need)) throw new RoleRequiredError()
   if (!access.accounting.enabled) throw new AccountingDisabledError()
   if (!accountingAllows(access.accounting, need)) throw new AccountingForbiddenError()
   return access
@@ -198,7 +199,7 @@ export async function authorizeAccounting(
 
 export type AccountingState = {
   role: TenantRole
-  /** Dueño, contadora o encargado: los únicos roles que pueden llegar a ver Administración (el encargado, solo Compras y pagos). */
+  /** Dueño, contadora o alguien con «Compras y pagos» en su rol: los únicos que pueden llegar a ver Administración. */
   eligible: boolean
   isOwner: boolean
   isAccountant: boolean
@@ -260,7 +261,7 @@ export const getAccountingState = cache(async (slug: string): Promise<Accounting
   const acc = access.accounting
   const isOwner = access.role === 'owner'
   const isAccountant = access.role === 'accountant'
-  const eligible = ACCOUNTING_BUY_READ_ROLES.includes(access.role)
+  const eligible = accountingRoleAllows(access, 'buy_read')
   const read = accountingCan(access, 'read')
   const write = accountingCan(access, 'write')
   const buyRead = accountingCan(access, 'buy_read')

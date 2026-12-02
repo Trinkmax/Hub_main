@@ -39,7 +39,6 @@ import {
   customerRow,
   dayOf,
   newCustomerRow,
-  OWNER_ONLY,
   parseCustomerQuery,
   pickByName,
   rankVisits,
@@ -108,7 +107,7 @@ export const clientesReadTools = [
         .optional()
         .describe('Solo los que tienen esta etiqueta: nombre o id.'),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Buscando al cliente',
     done: () => 'Busqué al cliente',
     run: async (input, ctx) => {
@@ -162,7 +161,7 @@ export const clientesReadTools = [
     description:
       'La ficha de un cliente: sus puntos canjeables y de categoría, su nivel y cuánto le falta para el próximo, qué le vence, visitas, cuánto gastó, última visita, etiquetas, canjes, movimientos de puntos y tarjetas de sellos. El teléfono completo, las notas y los avisos no salen de la pantalla: para verlos, llevalo a su ficha.',
     input: z.object({ cliente: clienteField }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Mirando la ficha del cliente',
     done: () => 'Miré la ficha del cliente',
     run: async (input, ctx) => {
@@ -215,7 +214,7 @@ export const clientesReadTools = [
       desde: dayField('Desde, yyyy-MM-dd.').optional(),
       hasta: dayField('Hasta, yyyy-MM-dd.').optional(),
     }),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Mirando los mejores clientes',
     done: () => 'Miré los mejores clientes',
     run: async (input, ctx) => {
@@ -297,7 +296,7 @@ export const clientesReadTools = [
     description:
       'Quién cumple años en un período, en orden, con su id. Para hoy o un solo día, mandá desde y hasta iguales. Sin período, el mes en curso. Usala para «quién cumple hoy», «los cumples de esta semana».',
     input: z.object(periodFields),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Mirando los cumpleaños',
     done: () => 'Miré los cumpleaños',
     run: async (input, ctx) => {
@@ -333,7 +332,7 @@ export const clientesReadTools = [
     description:
       'Cuántos clientes nuevos se sumaron en un período, de dónde vinieron (reservas o walk-in), cuántos ya consumieron, contra el período anterior y los últimos que entraron. Sin período, el mes en curso.',
     input: z.object(periodFields),
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Contando los clientes nuevos',
     done: () => 'Conté los clientes nuevos',
     run: async (input, ctx) => {
@@ -373,7 +372,7 @@ export const clientesReadTools = [
     description:
       'Cuántos clientes tiene el bar: en total, cuántos con puntos (ya consumieron) y cuántos solo contacto, de dónde vinieron y cuántos aceptan promos. Son los mismos números de la lista de Personas.',
     input: noInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Contando los clientes',
     done: () => 'Conté los clientes',
     run: async (_input, ctx) => {
@@ -403,7 +402,7 @@ export const clientesReadTools = [
     description:
       'Los buenos clientes que dejaron de venir: venían seguido y ya pasó el doble de lo que tardaban en volver. Ordenados por lo que gastaron. Es la misma lista de Estadísticas.',
     input: noInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Mirando quién dejó de venir',
     done: () => 'Miré quién dejó de venir',
     run: async (_input, ctx) => {
@@ -436,7 +435,7 @@ export const clientesReadTools = [
     description:
       'Las etiquetas de clientes del bar y cuántos clientes tiene cada una. Para ver quiénes son, buscar_cliente con la etiqueta.',
     input: noInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'customers' },
     doing: () => 'Mirando las etiquetas',
     done: () => 'Miré las etiquetas',
     run: async (_input, ctx) => {
@@ -456,7 +455,7 @@ export const clientesReadTools = [
     description:
       'El club de un vistazo: los niveles con sus socios y beneficios, cuánto duran los puntos de categoría, las reglas de puntos con su id, pagar con puntos, el regalo de bienvenida y cuántas recompensas, aliados y punch cards hay. Usala para «cuántos socios hay en cada nivel», «qué beneficios tiene cada nivel», «cómo se ganan los puntos».',
     input: noInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     doing: () => 'Mirando el club',
     done: () => 'Miré el club',
     run: async (_input, ctx) => {
@@ -526,7 +525,7 @@ export const clientesReadTools = [
     description:
       'El catálogo de recompensas del club: cuántos puntos cuesta cada una, su stock, desde qué nivel y si está pausada, con su id.',
     input: noInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     doing: () => 'Mirando las recompensas',
     done: () => 'Miré las recompensas',
     run: async (_input, ctx) => {
@@ -550,7 +549,7 @@ export const clientesReadTools = [
     description:
       'Las marcas aliadas del club con sus beneficios, a qué niveles llega cada uno y qué niveles no reciben nada, con sus ids.',
     input: noInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     doing: () => 'Mirando los aliados',
     done: () => 'Miré los aliados',
     run: async (_input, ctx) => {
@@ -574,7 +573,7 @@ export const clientesReadTools = [
     description:
       'Las punch cards o tarjetas de sellos: cuántos sellos pide cada una, qué premio da, cómo se sella, para qué niveles, cuántas van en curso y cuántas se completaron, con su id.',
     input: noInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'club' },
     doing: () => 'Mirando las punch cards',
     done: () => 'Miré las punch cards',
     run: async (_input, ctx) => {

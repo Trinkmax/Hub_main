@@ -129,30 +129,3 @@ export function applyErrorKind(error: {
   if (message.includes('invalid_changes')) return 'invalid'
   return 'failed'
 }
-
-/** Parte una lista en tandas de a lo sumo `size`. */
-export function chunk<T>(items: ReadonlyArray<T>, size: number): T[][] {
-  const out: T[][] = []
-  for (let start = 0; start < items.length; start += size)
-    out.push(items.slice(start, start + size))
-  return out
-}
-
-/** Corre tareas de a `limit` por vez y devuelve los resultados en el orden de entrada. */
-export async function runLimited<T, R>(
-  items: ReadonlyArray<T>,
-  limit: number,
-  task: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length)
-  let next = 0
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next
-      next += 1
-      results[index] = await task(items[index] as T)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return results
-}

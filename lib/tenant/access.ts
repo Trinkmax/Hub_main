@@ -6,13 +6,21 @@ import { createClient } from '@/lib/supabase/server'
 import { type CurrentUser, getCurrentUser } from './current'
 import { RoleRequiredError, TenantNotFoundError, UnauthenticatedError } from './errors'
 import {
+  type AccessNeed,
+  can,
+  meetsNeed,
+  type Permission,
+  type PermissionViewer,
+  readPermissions,
+} from './permissions'
+import {
   type AccountingAccess,
   isTenantRole,
   type MembershipWithTenant,
   type Tenant,
   type TenantRole,
 } from './types'
-import { resolveViewAs, VIEW_AS_COOKIE } from './view-as'
+import { resolveViewAs, VIEW_AS_COOKIE, type ViewAsTarget } from './view-as'
 
 /**
  * Todo lo que el layout, el shell y la page necesitan para un tenant, resuelto
@@ -22,21 +30,31 @@ import { resolveViewAs, VIEW_AS_COOKIE } from './view-as'
 export type TenantAccess = {
   tenant: Tenant
   /**
-   * El rol con el que la app muestra y autoriza. Es el de la base, salvo que un superadmin
-   * esté usando «Ver como» (lib/tenant/view-as.ts): entonces es el rol que está mirando.
+   * Quién es: el rol de la base, salvo que un dueño esté usando «Ver como» (lib/tenant/view-as.ts): entonces, el rol que
+   * está mirando. Con más de un rol es el de más peso. Dice la identidad (dueño, contadora, dónde arranca, la mesa del
+   * mozo); lo que PUEDE hacer está en `permissions`.
    */
   role: TenantRole
+  /**
+   * Lo que puede hacer en este bar: la suma de sus roles, como los haya editado el dueño (lib/tenant/permissions.ts). El
+   * dueño, todo; la contadora, nada de esto. Se pregunta con `can(access, 'menu')` y se exige con `requirePermission`.
+   */
+  permissions: ReadonlyArray<Permission>
+  /** Cómo se llaman sus roles, si no es el de fábrica solo («Encargado», «Contenido»). Para mostrar. */
+  roleNames: ReadonlyArray<string> | null
   /** El rol de verdad en este bar, el de la base. Solo difiere de `role` con «Ver como». */
   realRole: TenantRole
   /** «Ver como»: el rol que se está mirando, o null. */
-  viewAs: TenantRole | null
-  /** Puede usar «Ver como» en este bar: superadmin y dueño. */
+  viewAs: ViewAsTarget | null
+  /** Puede usar «Ver como» en este bar: es dueño. */
   canViewAs: boolean
   /**
    * Superadmin de la plataforma (platform_admins por email). Mirando otro rol es `false`, así
    * no se le abren los paneles que el bar tiene apagados.
    */
   isPlatformAdmin: boolean
+  /** Superadmin de verdad, aunque esté mirando otro rol (para el menú de «Ver como»). No abre nada del bar. */
+  isSuperAdmin: boolean
   /** Memberships del usuario, en orden de alta (para el switcher de bares). */
   memberships: MembershipWithTenant[]
   /** Administración para este usuario en este bar. Todo en `false` si la base no lo manda. */
@@ -52,6 +70,8 @@ export type TenantAccess = {
 type RpcPayload = {
   tenant: Tenant
   role: TenantRole
+  permissions: ReadonlyArray<Permission>
+  role_names: ReadonlyArray<string> | null
   is_platform_admin: boolean
   memberships: MembershipWithTenant[]
   accounting: AccountingAccess
@@ -128,6 +148,12 @@ function parseMemberships(raw: unknown): MembershipWithTenant[] {
   return out
 }
 
+function parseNames(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null
+  const names = raw.filter((name): name is string => typeof name === 'string' && name !== '')
+  return names.length > 0 ? names : null
+}
+
 function parseAccess(raw: unknown): RpcPayload | null {
   if (!isRecord(raw) || !isRecord(raw.tenant)) return null
   const { role } = raw
@@ -136,6 +162,9 @@ function parseAccess(raw: unknown): RpcPayload | null {
   return {
     tenant: raw.tenant as unknown as Tenant,
     role,
+    // Sin la clave (el código puede salir antes que la migración), lo de fábrica del rol.
+    permissions: readPermissions(raw.permissions, role),
+    role_names: parseNames(raw.role_names),
     is_platform_admin: raw.is_platform_admin === true,
     memberships: parseMemberships(raw.memberships),
     accounting: parseAccountingAccess(raw.accounting),
@@ -163,9 +192,10 @@ export const requireTenantAccess = cache(async (slug: string): Promise<TenantAcc
   const parsed = parseAccess(data)
   if (!parsed) throw new TenantNotFoundError()
 
-  // «Ver como»: la cookie solo cuenta para un superadmin que es dueño de este bar.
+  // «Ver como»: la cookie solo cuenta para un dueño de este bar.
   const view = resolveViewAs({
     realRole: parsed.role,
+    permissions: parsed.permissions,
     isPlatformAdmin: parsed.is_platform_admin,
     accounting: parsed.accounting,
     cookie: (await cookies()).get(VIEW_AS_COOKIE)?.value,
@@ -175,10 +205,13 @@ export const requireTenantAccess = cache(async (slug: string): Promise<TenantAcc
   return {
     tenant: parsed.tenant,
     role: view.role,
+    permissions: view.permissions,
+    roleNames: view.viewAs ? (view.viewAs.name ? [view.viewAs.name] : null) : parsed.role_names,
     realRole: view.realRole,
     viewAs: view.viewAs,
     canViewAs: view.canViewAs,
     isPlatformAdmin: view.isPlatformAdmin,
+    isSuperAdmin: parsed.is_platform_admin,
     memberships: parsed.memberships,
     accounting: view.accounting,
     branches: parsed.branches,
@@ -186,8 +219,24 @@ export const requireTenantAccess = cache(async (slug: string): Promise<TenantAcc
   }
 })
 
+/**
+ * Identidad: solo el dueño, solo la contadora. Para lo que se le puede dar a un rol va `requirePermission`.
+ */
 export function requireRole(currentRole: TenantRole, allowed: ReadonlyArray<TenantRole>): void {
   if (!allowed.includes(currentRole)) {
     throw new RoleRequiredError()
   }
+}
+
+/** ¿Puede alguno de estos? Si no, `RoleRequiredError`, igual que `requireRole`. El dueño siempre puede. */
+export function requirePermission(
+  viewer: PermissionViewer,
+  ...anyOf: [Permission, ...Permission[]]
+): void {
+  if (!can(viewer, ...anyOf)) throw new RoleRequiredError()
+}
+
+/** Lo mismo para los `authorize` que reciben lo que piden: un permiso, alguno de varios, o «dueño». */
+export function requireNeed(viewer: PermissionViewer, need: AccessNeed): void {
+  if (!meetsNeed(viewer, need)) throw new RoleRequiredError()
 }

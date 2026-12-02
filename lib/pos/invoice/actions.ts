@@ -5,14 +5,14 @@ import { z } from 'zod'
 import { isValidCuit, normalizeCuit } from '@/lib/fiscal'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import type { ActionResult } from '@/lib/pos/actions'
-import { POS_CHARGE_ROLES } from '@/lib/pos/cash/roles'
 import { broadcastToBranch } from '@/lib/pos/print/broadcast'
 import { type PrintDoc, parsePrintDoc } from '@/lib/pos/print/doc'
 import { RateLimitedError, rateLimit } from '@/lib/rate-limit'
 import { createClient } from '@/lib/supabase/server'
 import {
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
   type TenantRole,
@@ -33,10 +33,10 @@ import { parseSessionInvoices, type SessionInvoices } from './model'
 type Denied = { ok: false; message: string; code: string }
 type Access = { tenantId: string; role: TenantRole; supabase: SupabaseClient }
 
-async function authorize(slug: string, roles: ReadonlyArray<TenantRole>): Promise<Access | Denied> {
+async function authorize(slug: string, need: AccessNeed): Promise<Access | Denied> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, roles)
+    requireNeed(access, need)
     if (!isFeatureEnabled(access.tenant, 'pos') && !access.isPlatformAdmin) {
       return {
         ok: false,
@@ -114,7 +114,7 @@ export async function readSessionInvoices(
   slug: string,
   sessionId: string,
 ): Promise<ActionResult<SessionInvoices>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success) return invalid
   const result = await call<unknown>(access, 'pos_session_invoices', { p_session_id: sessionId })
@@ -132,7 +132,7 @@ export async function rememberInvoiceReceiver(
   slug: string,
   input: { branchId: string; key: string; receiver: unknown },
 ): Promise<ActionResult> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = z
     .object({ branchId: id, key: z.string().min(8).max(100), receiver: receiverSchema })
@@ -156,7 +156,7 @@ export async function changeInvoiceReceiver(
   slug: string,
   input: { branchId: string; paymentId: string; receiver: unknown },
 ): Promise<ActionResult<{ created: number }>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const parsed = z
     .object({ branchId: id, paymentId: id, receiver: receiverSchema })
@@ -178,7 +178,7 @@ export async function lookupInvoiceCuit(
   slug: string,
   rawCuit: string,
 ): Promise<ActionResult<{ lookup: SalonCuitLookup }>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   const cuit = normalizeCuit(typeof rawCuit === 'string' ? rawCuit : '')
   if (!isValidCuit(cuit)) {
@@ -207,7 +207,7 @@ export async function lookupInvoiceCuit(
 
 /** Volver a pedir una factura que ARCA rechazó (después de arreglar lo que faltaba). */
 export async function retryInvoice(slug: string, invoiceId: string): Promise<ActionResult> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(invoiceId).success) return invalid
   const result = await call(access, 'pos_invoice_retry', { p_id: invoiceId })
@@ -223,7 +223,7 @@ export async function printInvoice(
   slug: string,
   invoiceId: string,
 ): Promise<ActionResult<{ doc: PrintDoc; sent: boolean }>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(invoiceId).success) return invalid
   const result = await call<{ branch_id?: unknown; doc?: unknown; key?: unknown }>(
@@ -257,7 +257,7 @@ export async function invoiceDoc(
   slug: string,
   invoiceId: string,
 ): Promise<ActionResult<{ doc: PrintDoc }>> {
-  const access = await authorize(slug, POS_CHARGE_ROLES)
+  const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(invoiceId).success) return invalid
   const { data, error } = await access.supabase

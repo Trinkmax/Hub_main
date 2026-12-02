@@ -1,10 +1,4 @@
-import type { TenantRole } from '@/lib/tenant/types'
 import type { TexScreenDef } from '../screen-types'
-
-/** Lo que exige la página: `requireRole(access.role, ['owner'])`. */
-const OWNER: readonly TenantRole[] = ['owner']
-/** `requireRole(access.role, ['owner', 'cashier'])`: el canje. */
-const OWNER_OR_CASHIER: readonly TenantRole[] = ['owner', 'cashier']
 
 /** Las solapas de `/club` (`CLUB_TABS` de su página). */
 export const TEX_CLUB_TABS = ['programa', 'aliados', 'bienvenida', 'punch'] as const
@@ -20,7 +14,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes',
     root: true,
     params: ['q', 'etiqueta'],
-    roles: OWNER,
   },
   {
     id: 'clientes.con_puntos',
@@ -29,7 +22,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes',
     root: true,
     query: 'programa=with_points',
-    roles: OWNER,
   },
   {
     id: 'clientes.solo_contacto',
@@ -38,7 +30,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes',
     root: true,
     query: 'programa=contact_only',
-    roles: OWNER,
   },
   {
     id: 'clientes.reservas',
@@ -47,7 +38,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes',
     root: true,
     query: 'segment=reserva',
-    roles: OWNER,
   },
   {
     id: 'clientes.walkin',
@@ -56,7 +46,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes',
     root: true,
     query: 'segment=walkin',
-    roles: OWNER,
   },
   {
     id: 'clientes.ficha',
@@ -65,7 +54,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes/:id',
     root: true,
     params: ['id'],
-    roles: OWNER,
   },
   {
     id: 'clientes.canjear',
@@ -74,7 +62,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes/:id/canjear',
     root: true,
     params: ['id'],
-    roles: OWNER_OR_CASHIER,
   },
   {
     id: 'clientes.nuevo',
@@ -82,7 +69,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     what: 'El formulario para dar de alta un cliente a mano.',
     path: '/clientes/nuevo',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'clientes.acreditar',
@@ -91,7 +77,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/clientes',
     root: true,
     query: 'sumar=1',
-    roles: OWNER,
   },
   {
     id: 'clientes.qr',
@@ -100,7 +85,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/club',
     root: true,
     query: 'qr=1',
-    roles: OWNER,
   },
   {
     id: 'club.inicio',
@@ -110,7 +94,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     root: true,
     params: ['tab'],
     tabs: TEX_CLUB_TABS,
-    roles: OWNER,
   },
   {
     id: 'club.puntos',
@@ -119,7 +102,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/club',
     root: true,
     query: 'tab=programa',
-    roles: OWNER,
   },
   {
     id: 'club.niveles',
@@ -128,7 +110,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/club',
     root: true,
     query: 'tab=programa',
-    roles: OWNER,
   },
   {
     id: 'club.aliados',
@@ -137,7 +118,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/club',
     root: true,
     query: 'tab=aliados',
-    roles: OWNER,
   },
   {
     id: 'club.bienvenida',
@@ -146,7 +126,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/club',
     root: true,
     query: 'tab=bienvenida',
-    roles: OWNER,
   },
   {
     id: 'club.punch_cards',
@@ -155,7 +134,6 @@ export const clientesScreens: readonly TexScreenDef[] = [
     path: '/club',
     root: true,
     query: 'tab=punch',
-    roles: OWNER,
   },
   {
     id: 'club.simular',
@@ -163,6 +141,5 @@ export const clientesScreens: readonly TexScreenDef[] = [
     what: 'Probar la tarjeta del socio en todos sus estados, sin tocar datos reales.',
     path: '/club/simular',
     root: true,
-    roles: OWNER,
   },
 ]
