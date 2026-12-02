@@ -16,7 +16,8 @@ import 'server-only'
  *    guardado). La RPC vuelve a validar todo y audita adentro (G.5).
  * 7. Avisos que solo ve la base (`warning_requires_ack`) → `needs_confirmation`
  *    con los nombres completados; el formulario los acepta y reenvía igual.
- * 8. `revalidatePath` de toda la sección y el toast («Factura cargada · …»).
+ * 8. Lo que un proveedor del comprobante tenga a favor se imputa solo contra lo que se le debe
+ *    (`settleSupplierCredits`), `revalidatePath` de toda la sección y el toast («Factura cargada · …»).
  *
  * **El primer día abierto.** Un gasto o una compra con fecha de un mes cerrado
  * se contabiliza el primer día abierto (`accountingDateFor`, H.5). Si el
@@ -71,6 +72,7 @@ import {
 import type { DocumentForm, PreviewBundleState } from './document-types'
 import { parsePostBundleResult } from './rpc-results'
 import { savedMessage } from './saved-message'
+import { settleSupplierCredits, supplierPartiesOf } from './settle-credits'
 
 // ─── Piezas comunes ──────────────────────────────────────────────────────────
 
@@ -407,6 +409,8 @@ export async function postBuiltBundle(
   if (result.error) return postFailure(op, result.error, ctx)
 
   // Ya está guardado (la base confirmó): nada de acá en adelante puede volverlo un error.
+  // Lo que un proveedor tenga a favor se imputa solo contra lo que se le debe (nunca tira).
+  await settleSupplierCredits(op, tenantId, supplierPartiesOf([built.bundle], ctx.parties), ctx)
   afterCommit(op, () => revalidateAdministracion(slug))
   const message = form ? afterCommit(op, () => savedMessage(form, built.bundle, ctx)) : null
   return {

@@ -8,9 +8,15 @@
  * cancelada, `A` = lo aplicado a las facturas. Siempre `C ≤ A ≤ M + W + C` y lo
  * que sobra (`M + W + C − A`) queda a cuenta.
  *
- * Las facturas se cancelan por vencimiento (la más vieja primero, las sin
- * vencimiento al final) y los saldos a favor se consumen del más viejo al más
- * nuevo: si el monto no alcanza, la que queda con saldo es la que vence última.
+ * Las facturas se cancelan de la más vieja a la más nueva: por vencimiento, y la
+ * que no tiene vencimiento (un saldo inicial, una compra de contado) por su
+ * fecha. Los saldos a favor se consumen del más viejo al más nuevo: si el monto
+ * no alcanza, la que queda con saldo es la que vence última.
+ *
+ * **Un pago a un proveedor nunca queda a favor mientras se le deba algo**
+ * (pedido de Tomás del 01/12/2026): lo que se paga de más sobre lo tildado va
+ * a las otras deudas (`others`), de la más vieja a la más nueva. Solo queda a
+ * cuenta lo que pasa de TODO lo que se le debe.
  */
 
 import { addDays } from '@/lib/dates'
@@ -48,6 +54,12 @@ export type PaymentPlanInput = {
   amountCents: number | null
   /** «Dar por cancelado el resto» tildado. */
   writeOff: boolean
+  /**
+   * Las otras deudas de la misma cuenta, las que no se tildaron. Lo que el monto pasa de lo tildado
+   * va a estas (y a lo que quedó sin tildar de una factura pagada en parte), de la más vieja a la más
+   * nueva. Sin `others`, lo que sobra queda a cuenta.
+   */
+  others?: readonly PlanDebt[]
 }
 
 export type PlannedItem = { lineId: string; amountCents: number }
@@ -62,6 +74,10 @@ export type PaymentPlan = {
   /** `M`: lo que sale de las cajas. */
   amountCents: number
   applications: PlannedItem[]
+  /** De `applications`, lo que fue a deudas que no se tildaron (lo que pasaba de lo tildado). */
+  spilled: PlannedItem[]
+  /** Σ `spilled`. */
+  spilledCents: number
   creditsUsed: PlannedItem[]
   appliedCents: number
   creditUsedCents: number
@@ -72,7 +88,10 @@ export type PaymentPlan = {
   restCents: number
   /** Hay una diferencia chica que se puede dar por cancelada. */
   canWriteOff: boolean
-  /** Las facturas tildadas que quedan con algo pendiente después del pago. */
+  /**
+   * Las facturas tildadas que quedan con algo pendiente después del pago, y las no tildadas que el
+   * pago tocó sin terminar de pagar.
+   */
   partials: Array<{ lineId: string; label: string; pendingCents: number }>
 }
 
@@ -80,10 +99,18 @@ function nonNegative(n: number): number {
   return Number.isSafeInteger(n) && n > 0 ? n : 0
 }
 
-/** Vencimiento (las sin vencimiento al final) → fecha → etiqueta. */
+/**
+ * Cuándo se debe pagar una deuda: su vencimiento, o su fecha si no tiene (un saldo inicial es lo
+ * más viejo que hay; una compra sin vencimiento se paga al recibirla).
+ */
+export function debtAgeDate(d: { dueDate: string | null; entryDate: string }): string {
+  return d.dueDate ?? d.entryDate
+}
+
+/** De la más vieja a la más nueva (`debtAgeDate`) → fecha → etiqueta. */
 export function compareDebts(a: PlanDebt, b: PlanDebt): number {
-  const da = a.dueDate ?? '9999-12-31'
-  const db = b.dueDate ?? '9999-12-31'
+  const da = debtAgeDate(a)
+  const db = debtAgeDate(b)
   if (da !== db) return da < db ? -1 : 1
   if (a.entryDate !== b.entryDate) return a.entryDate < b.entryDate ? -1 : 1
   return a.label.localeCompare(b.label, 'es')
@@ -136,12 +163,33 @@ export function planPayment(input: PaymentPlanInput): PaymentPlan {
   const canWriteOff = rest > 0 && rest <= WRITE_OFF_LIMIT_CENTS && M > 0
   const W = input.writeOff && canWriteOff ? rest : 0
   const A = appliedWithoutWriteOff + W
-  const C = Math.min(Cr, A)
+  const ticked = fill(debts, (d) => d.targetCents, A)
 
-  const applications = fill(debts, (d) => d.targetCents, A)
+  // Lo que pasa de lo tildado: a las otras deudas, de la más vieja a la más nueva (lo que no se tildó
+  // de una factura pagada en parte también cuenta). Solo lo que pasa de todo queda a cuenta.
+  const tickedIds = new Set(debts.map((d) => d.lineId))
+  const pool = [
+    ...debts.map((d) => ({ ...d, capCents: d.openCents - d.targetCents })),
+    ...(input.others ?? [])
+      .filter((d) => !tickedIds.has(d.lineId))
+      .map((d) => ({
+        ...d,
+        openCents: nonNegative(d.openCents),
+        capCents: nonNegative(d.openCents),
+      })),
+  ]
+    .filter((d) => d.capCents > 0)
+    .sort(compareDebts)
+  const spilled = fill(pool, (d) => d.capCents, Math.max(0, M + Cr - D))
+  const S = spilled.reduce((sum, s) => sum + s.amountCents, 0)
+
+  const applied = A + S
+  const C = Math.min(Cr, applied)
+  const applications = mergeItems([...ticked, ...spilled])
   const creditsUsed = fill(credits, (c) => c.openCents, C)
   const appliedByLine = new Map(applications.map((a) => [a.lineId, a.amountCents]))
-  const partials = debts
+  const touchedOthers = pool.filter((d) => !tickedIds.has(d.lineId) && appliedByLine.has(d.lineId))
+  const partials = [...debts, ...touchedOthers]
     .map((d) => ({
       lineId: d.lineId,
       label: d.label,
@@ -155,32 +203,54 @@ export function planPayment(input: PaymentPlanInput): PaymentPlan {
     suggestedCents: suggested,
     amountCents: M,
     applications,
+    spilled,
+    spilledCents: S,
     creditsUsed,
-    appliedCents: A,
+    appliedCents: applied,
     creditUsedCents: C,
     writeOffCents: W,
-    onAccountCents: M + W + C - A,
+    onAccountCents: M + W + C - applied,
     restCents: rest,
     canWriteOff,
     partials,
   }
 }
 
+/** Una partida por renglón: si una factura recibe lo tildado y además lo que sobra, se suman. */
+function mergeItems(items: readonly PlannedItem[]): PlannedItem[] {
+  const out = new Map<string, number>()
+  for (const item of items) out.set(item.lineId, (out.get(item.lineId) ?? 0) + item.amountCents)
+  return [...out.entries()].map(([lineId, amountCents]) => ({ lineId, amountCents }))
+}
+
 /**
  * «Aplicar el saldo a favor» sin pagar nada (`allocateItems`): cada saldo a
- * favor, del más viejo al más nuevo, contra las facturas por vencimiento.
- * En proveedores la factura es la partida del Haber y el saldo a favor la del
- * Debe.
+ * favor, del más viejo al más nuevo, contra las facturas tildadas de la más
+ * vieja a la más nueva y, si sobra, contra las otras (`others`), igual que un
+ * pago. En proveedores la factura es la partida del Haber y el saldo a favor la
+ * del Debe.
  */
 export function creditPairs(
   debts: readonly PlanDebt[],
   credits: readonly PlanCredit[],
+  others: readonly PlanDebt[] = [],
 ): Array<{ debitLineId: string; creditLineId: string; amountCents: number }> {
-  const debtLeft = [...debts].sort(compareDebts).map((d) => ({
-    lineId: d.lineId,
-    accountId: d.accountId ?? null,
-    left: Math.min(nonNegative(d.targetCents), nonNegative(d.openCents)),
-  }))
+  const tickedIds = new Set(debts.map((d) => d.lineId))
+  const debtLeft = [
+    ...[...debts].sort(compareDebts).map((d) => ({
+      lineId: d.lineId,
+      accountId: d.accountId ?? null,
+      left: Math.min(nonNegative(d.targetCents), nonNegative(d.openCents)),
+    })),
+    ...[...others]
+      .filter((d) => !tickedIds.has(d.lineId))
+      .sort(compareDebts)
+      .map((d) => ({
+        lineId: d.lineId,
+        accountId: d.accountId ?? null,
+        left: nonNegative(d.openCents),
+      })),
+  ]
   const pairs: Array<{ debitLineId: string; creditLineId: string; amountCents: number }> = []
   for (const credit of [...credits].sort(compareCredits)) {
     let available = nonNegative(credit.openCents)
@@ -196,6 +266,61 @@ export function creditPairs(
     }
   }
   return pairs
+}
+
+/**
+ * Lo que se imputa solo después de guardar un comprobante de un proveedor: lo que tenga a favor
+ * (pagos a cuenta, notas de crédito sueltas, saldos iniciales a favor) contra lo que se le debe, en
+ * la misma cuenta, el saldo a favor más viejo contra la deuda más vieja. Cada par va con la fecha
+ * del más nuevo de los dos (nunca después de `today`). Puro: lo usa `settleSupplierCredits`.
+ */
+export function settlementPairs(
+  items: ReadonlyArray<{
+    lineId: string
+    accountId: string
+    side: 'debit' | 'credit'
+    openCents: number
+    entryDate: string
+    dueDate: string | null
+    label: string
+  }>,
+  today: string,
+): Array<{ debitLineId: string; creditLineId: string; amountCents: number; date: string }> {
+  const out: Array<{
+    debitLineId: string
+    creditLineId: string
+    amountCents: number
+    date: string
+  }> = []
+  const accounts = [...new Set(items.map((i) => i.accountId))]
+  for (const accountId of accounts) {
+    const open = items.filter((i) => i.accountId === accountId && nonNegative(i.openCents) > 0)
+    const debts = open
+      .filter((i) => i.side === 'credit')
+      .map((d) => ({ ...d, targetCents: d.openCents, left: nonNegative(d.openCents) }))
+      .sort(compareDebts)
+    const credits = open
+      .filter((i) => i.side === 'debit')
+      .map((c) => ({ ...c, left: nonNegative(c.openCents) }))
+      .sort(compareCredits)
+    for (const credit of credits) {
+      for (const debt of debts) {
+        if (credit.left <= 0) break
+        if (debt.left <= 0) continue
+        const take = Math.min(credit.left, debt.left)
+        const newer = credit.entryDate > debt.entryDate ? credit.entryDate : debt.entryDate
+        out.push({
+          debitLineId: credit.lineId,
+          creditLineId: debt.lineId,
+          amountCents: take,
+          date: newer > today ? today : newer,
+        })
+        credit.left -= take
+        debt.left -= take
+      }
+    }
+  }
+  return out
 }
 
 /** Σ de los importes de los medios (las filas sin importe no suman). */

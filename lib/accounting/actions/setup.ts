@@ -22,6 +22,7 @@ import { ACC_ERRORS, engineErrorsState, warningCopy } from '@/lib/accounting/err
 import { buildOpening, toRpcPayload } from '@/lib/accounting/posting'
 import { bootstrapSchemaAt, openingSchema } from '@/lib/accounting/schemas'
 import { checkFormBranch } from '@/lib/accounting/server/post-document'
+import { settleSupplierCredits, supplierPartiesOf } from '@/lib/accounting/server/settle-credits'
 import { todayInCordoba } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -196,6 +197,14 @@ export async function postOpening(slug: string, raw: unknown): Promise<AccAction
     })
     if (error) return rpcFailure('setup.postOpening', error)
 
+    // Un saldo inicial a favor de un proveedor (o un pago a cuenta de antes) se imputa solo contra lo
+    // que se le debe: a un proveedor no le queda plata a favor mientras se le deba algo.
+    await settleSupplierCredits(
+      'setup.postOpening',
+      auth.tenantId,
+      supplierPartiesOf([built.bundle], loaded.ctx.parties),
+      loaded.ctx,
+    )
     revalidateAccounting(slug)
     return { ok: true, result: parsePostBundleResult(data), message: 'Saldos iniciales guardados.' }
   } catch (error) {

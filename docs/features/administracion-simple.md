@@ -324,6 +324,41 @@ bar, contra «Resultados no asignados») que quedó en los libros pero no en Com
 - Pruebas: `tests/lib/administracion-opening-branches.test.ts` (lo puro), `tests/lib/tex-saldos-iniciales.test.ts`
   (Tex de punta a punta con el motor) y `tests/lib/branches-engine.test.ts` (la sección por sucursal).
 
+## Un pago a un proveedor siempre se imputa a la deuda (02/12/2026)
+
+Pedido de Tomás (01/12): «hoy cargué un pago sobre un saldo que no está vencido en teoría, porque es el saldo inicial.
+Necesito que todos los pagos se imputen a las deudas, nunca vamos a tener saldo a favor con ningún proveedor». La hoja
+«Pagar» tildaba solo lo vencido y lo de la semana; el saldo inicial no tiene vencimiento, así que no quedaba tildado y
+el pago a San José ($ 915.574,29) se guardó a cuenta: Compras y pagos mostraba «$ 915.574 a favor» al lado de la deuda.
+
+- **La regla:** mientras se le deba algo a un proveedor, lo que se le paga va a sus deudas. Solo queda a cuenta lo que
+  pasa de TODO lo que se le debe (un pago que llega antes que la factura), y eso se imputa solo cuando entra la compra.
+- **El orden:** de la deuda más vieja a la más nueva. Una deuda sin vencimiento (el saldo inicial, una compra de
+  contado) cuenta desde su fecha (`debtAgeDate` en `compras/_lib/payment-plan.ts`): el saldo inicial es lo más viejo.
+  La hoja lista las deudas en ese orden. El cobro de las ventas (Tex `byDue`) no cambió.
+- **«Pagar» y Tex** (`planPayment` con `others`): lo que el importe pasa de lo tildado va a las otras deudas, de la más
+  vieja a la más nueva (también lo que no se tildó de una factura pagada en parte). La fila que recibe algo sin estar
+  tildada dice «Este pago la cancela» o «Este pago cubre $ X», y el tique la nombra. Se fue el link «Nada: le dejo
+  plata a cuenta». En Tex, `que_paga: a_cuenta` solo deja plata a cuenta si no se le debe nada. «Usar lo que tenés a
+  favor» también sigue con las que no se tildaron (`creditPairs` con `others`). Lo tildado por defecto no cambió (lo
+  vencido y lo de la semana): el saldo inicial no se tilda solo, pero recibe primero lo que se paga de más.
+- **Después de guardar** cualquier comprobante de un proveedor (compra, pago, nota de crédito, saldos iniciales, lo
+  que entra por un importador): lo que tenga a favor se imputa solo contra lo que se le debe, en la misma cuenta, el
+  saldo a favor más viejo contra la deuda más vieja, con la fecha del más nuevo de los dos (`settleSupplierCredits` en
+  `lib/accounting/server/settle-credits.ts`, desde `postBuiltBundle`, `postOpening` y `postImportProposalsFor`). Usa
+  `acc_allocate` con la sesión de quien guardó (la base valida y audita); si un mes está cerrado, imputa con la fecha
+  de hoy; si falla, se loguea y el comprobante igual queda guardado. Solo proveedores (`kind = 'supplier'`); el IVA
+  que espera la factura (`vat_credit_pending`) no se toca. Sin migración.
+- **HUB (02/12, como Ignacio Baldovino, con `acc_allocate` y ensayo antes):** el pago #98 a San José ($ 915.574,29)
+  quedó imputado a su saldo inicial (Alta Córdoba queda en $ 4.389.823,79), el #135 a La Selecta ($ 769.867, del
+  mismo día) también a su saldo inicial, y los $ 2 a favor de Duo Late (de la lista de saldos iniciales) a su factura
+  del 25/11 en el Cerro. No quedó ningún proveedor con saldo a favor.
+- **Lo que no hace:** no prefiere las deudas de la sucursal del pago (un pago de Alta Córdoba puede cancelar una
+  factura vieja del Cerro: es la misma empresa y un solo libro). Si hiciera falta, `OpenItemRef` tendría que traer la
+  sucursal.
+- Pruebas: `tests/lib/administracion-pago-imputa-siempre.test.ts` (el caso de San José, el orden, lo que sobra, la
+  imputación después de guardar) y las de siempre de la hoja y de Tex.
+
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 
 Pedido de los socios (Piojo y Tomás): «en sueldos, opción en blanco y en negro», «una opción de hora extra […] se
@@ -412,6 +447,19 @@ blanco o negro (se dice al pasarlo a los libros).
 7. Con la contadora: Sueldos sin bandeja, sin «en negro» en ningún lado, sin botones.
 
 ## Smoke manual
+
+**Un pago a un proveedor siempre se imputa a la deuda (02/12/2026, `demo-administracion`, con clics por CDP y mirando
+la base)**
+1. Compras y pagos › Pagar a Verdulería Los Álamos SRL (3 facturas vencidas): destildar las tres → «Tildá lo que le
+   pagás o escribí cuánto.». Ya no está «Nada: le dejo plata a cuenta».
+2. Importe $ 100.000 → la factura más vieja (0004-00009120, vence 04/09) dice «Este pago cubre $ 100.000» y la hoja,
+   «Le quedás debiendo $ 217.135. Factura A 0004-00009120 queda con $ 6.633 sin pagar.».
+3. Cargar pago → «Guardar igual» (la caja del bar de ejemplo queda en negativo) → pago #174 imputado entero a esa
+   factura (`acc_allocations`, kind `payment`). Nada quedó a cuenta.
+4. Pagar a Distribuidora de Bebidas Demo SA (con una nota de crédito de $ 60.500 a favor): destildar todo, también
+   la nota de crédito; importe $ 10.000 → Cargar. Al guardar, el pago va a la compra más vieja y, un segundo después,
+   la nota de crédito se imputa sola a esa compra (`settleSupplierCredits`, kind `credit_note`, con fecha 03/10: la
+   de la nota). Quedaron los dos pagos y esa imputación en el bar de ejemplo.
 
 **Sueldos: cuándo vencen y el día de cada uno (01/12/2026, `demo-administracion`, con clics por CDP)**
 1. Gastos fijos de diciembre, sin regla: «Sueldos del personal» con fecha 31/12. Tocar la fecha → «¿Cuándo vencen los
