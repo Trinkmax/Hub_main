@@ -123,7 +123,8 @@ type Props = {
 }
 
 type OpenSheet =
-  | { kind: 'discount' }
+  /** `twoForOne`: se abrió desde un producto («2x1»), con ese producto ya elegido. */
+  | { kind: 'discount'; twoForOne?: string }
   | { kind: 'comp' }
   | { kind: 'discount-info'; discount: BillDiscount }
   | { kind: 'line'; group: LineGroup }
@@ -1091,7 +1092,7 @@ export function PayScreen({
               ) : null}
               {open && !picking && groups.length > 0 ? (
                 <p className="pay-foot-hint">
-                  Tocá un producto de la cuenta para darlo de baja
+                  Tocá un producto de la cuenta para ponerle el 2x1 o darlo de baja
                   {bill.can.void_direct ? '.' : ': lo aprueba el encargado.'}
                 </p>
               ) : null}
@@ -1181,6 +1182,7 @@ export function PayScreen({
       <DiscountSheet
         open={sheet?.kind === 'discount'}
         bill={bill}
+        twoForOneFrom={sheet?.kind === 'discount' ? (sheet.twoForOne ?? null) : null}
         onClose={() => setSheet(null)}
         onSubmit={submitDiscount}
       />
@@ -1200,6 +1202,9 @@ export function PayScreen({
         bill={bill}
         onClose={() => setSheet(null)}
         onRequest={requestVoid}
+        onTwoForOne={
+          canDiscount ? (group) => setSheet({ kind: 'discount', twoForOne: group.key }) : undefined
+        }
       />
       <PaymentSheet
         payment={sheet?.kind === 'payment' ? sheet.payment : null}
