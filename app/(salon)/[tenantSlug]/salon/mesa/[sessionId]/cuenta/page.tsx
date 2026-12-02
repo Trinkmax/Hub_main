@@ -8,6 +8,7 @@ import { requireFeature } from '@/lib/platform/guards'
 import { releaseTable, requestBill } from '@/lib/pos/actions'
 import {
   addDiscount,
+  addItemDiscount,
   closeTable,
   pay,
   refreshBill,
@@ -88,6 +89,7 @@ export default async function PosBillPage({
           closeTable: closeTable.bind(null, tenantSlug, sessionId),
           voidPayment: voidPayment.bind(null, tenantSlug),
           addDiscount: addDiscount.bind(null, tenantSlug),
+          addItemDiscount: addItemDiscount.bind(null, tenantSlug),
           removeDiscount: removeDiscount.bind(null, tenantSlug),
           requestVoid: requestVoid.bind(null, tenantSlug),
           unrequestBill: requestBill.bind(null, tenantSlug, sessionId, false),

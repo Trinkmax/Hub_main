@@ -29,7 +29,8 @@ export type Split =
 
 export type SplitKind = Split['kind']
 
-type BillLike = Pick<Bill, 'bill' | 'payments' | 'lines'>
+/** Con los descuentos de producto, cada producto lleva el suyo al dividir (01/12/2026). */
+type BillLike = Pick<Bill, 'bill' | 'payments' | 'lines'> & { discounts?: Bill['discounts'] }
 
 export type Portion = {
   /** Lo que este cobro baja de la cuenta. 0 = todavía no hay nada elegido. */
@@ -65,7 +66,7 @@ export function portionOf(split: Split, bill: BillLike, groups: ReadonlyArray<Li
     const title = units === 0 ? 'por producto' : units === 1 ? '1 producto' : `${units} productos`
     if (units === 0) return done(0, null, title, [])
     return done(
-      byProductAmount(bill.lines, picks, bill.bill),
+      byProductAmount(bill.lines, picks, bill.bill, bill.discounts ?? []),
       chosenLabel(groups, split.chosen),
       title,
       picksToItemIds(picks),

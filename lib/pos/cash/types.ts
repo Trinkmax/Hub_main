@@ -127,6 +127,13 @@ export type BillDiscount = {
   reason: string
   /** Cuánto baja hoy de la cuenta (el porcentaje sigue al consumo). */
   amount_cents: number
+  /**
+   * Descuento a productos de la cuenta (01/12/2026): los renglones a los que va. `null` (o ausente) = a toda
+   * la mesa. Se guarda como monto (`kind: 'amount'`) y nunca baja más de lo que hoy suman esos renglones.
+   */
+  item_ids?: string[] | null
+  /** El porcentaje elegido para esos productos (puntos básicos). `null` con `item_ids` = 2x1. */
+  item_bp?: number | null
   by_name: string
   approved_by_name: string | null
   at: string
@@ -136,7 +143,15 @@ export type BillDiscount = {
 export type ApprovalKind = 'discount' | 'void_item'
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
 
-export type DiscountPayload = { kind: DiscountKind; value: number; reason: string }
+export type DiscountPayload = {
+  kind: DiscountKind
+  value: number
+  reason: string
+  /** Descuento a productos: a qué renglones va, el porcentaje (null = 2x1) y cómo se leen («2 × Bacon»). */
+  item_ids?: string[]
+  item_bp?: number | null
+  items?: string | null
+}
 export type VoidItemPayload = {
   item_id: string
   reason: string

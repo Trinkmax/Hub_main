@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import { formatCentsShort } from '@/lib/money'
 import type { ActionResult } from '@/lib/pos/actions'
-import type { AddDiscountInput } from '@/lib/pos/cash/actions'
+import type { AddDiscountInput, AddItemDiscountInput } from '@/lib/pos/cash/actions'
 import type {
   Bill,
   CloseTableResult,
@@ -36,6 +36,7 @@ export type PayActions = {
   closeTable: () => Promise<ActionResult<CloseTableResult>>
   voidPayment: (paymentId: string, why: string) => Promise<ActionResult<VoidPaymentResult>>
   addDiscount: (input: AddDiscountInput) => Promise<ActionResult<DiscountResult>>
+  addItemDiscount: (input: AddItemDiscountInput) => Promise<ActionResult<DiscountResult>>
   removeDiscount: (discountId: string) => Promise<ActionResult<RemoveDiscountResult>>
   /** Dar de baja un renglón, o pedir la baja si hace falta el OK. */
   requestVoid: (itemId: string, why: string | null) => Promise<ActionResult<RequestVoidResult>>

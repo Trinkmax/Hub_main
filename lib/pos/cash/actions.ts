@@ -520,6 +520,68 @@ export async function addDiscount(
   return { ok: true, data: result.data }
 }
 
+const itemDiscountSchema = z
+  .object({
+    sessionId: id,
+    /** Los renglones del producto (todos los de ese producto en la cuenta). */
+    itemIds: z.array(id).min(1).max(400),
+    rule: z.enum(['percent', '2x1']),
+    /** En por ciento, como se escribe: 10, 12.5. Solo con `percent`. */
+    percent: z.number().gt(0).max(100).optional(),
+    /** Con `2x1` puede faltar: queda «Promo 2x1». */
+    reason: z.string().trim().max(200).optional(),
+  })
+  .refine(
+    (data) => data.rule === '2x1' || (data.percent !== undefined && (data.reason ?? '').length > 0),
+  )
+export type AddItemDiscountInput = z.input<typeof itemDiscountSchema>
+
+/**
+ * Un descuento a un producto de la cuenta (01/12/2026): un porcentaje o el 2x1. Los de productos distintos se
+ * suman; uno nuevo sobre el mismo producto reemplaza al que tenía. Como el de la mesa, quien puede dar el OK
+ * lo aplica directo y el resto lo pide.
+ */
+export async function addItemDiscount(
+  slug: string,
+  input: AddItemDiscountInput,
+): Promise<ActionResult<DiscountResult>> {
+  const access = await authorize(slug, POS_CHARGE_ROLES)
+  if (isDenied(access)) return access
+  const parsed = itemDiscountSchema.safeParse(input)
+  if (!parsed.success) return invalid
+  const data = parsed.data
+  const bp =
+    data.rule === 'percent' && data.percent !== undefined ? percentToBp(data.percent) : null
+  if (data.rule === 'percent' && (bp === null || bp < 1)) return invalid
+
+  const result = await call<DiscountResult>(access, 'pos_add_item_discount', {
+    p_session_id: data.sessionId,
+    p_item_ids: data.itemIds,
+    p_rule: data.rule,
+    p_bp: bp,
+    p_reason: data.reason && data.reason.length > 0 ? data.reason : null,
+  })
+  if (!result.ok) return result
+  if (!result.data.duplicate) {
+    await logAudit({
+      tenantId: access.tenantId,
+      userId: access.userId,
+      action: result.data.applied ? 'pos.discount_applied' : 'pos.discount_requested',
+      entity: result.data.applied ? 'pos_discount' : 'pos_approval',
+      entityId: result.data.discount_id ?? result.data.approval_id,
+      payload: {
+        session_id: data.sessionId,
+        item_ids: data.itemIds,
+        rule: data.rule,
+        bp,
+        reason: data.reason ?? null,
+        replaced: (result.data.replaced ?? []).map((item) => item.id),
+      },
+    })
+  }
+  return { ok: true, data: result.data }
+}
+
 export async function removeDiscount(
   slug: string,
   discountId: string,

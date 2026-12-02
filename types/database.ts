@@ -7792,6 +7792,8 @@ export type Database = {
           created_by: string | null
           created_by_name: string
           id: string
+          item_bp: number | null
+          item_ids: string[] | null
           kind: string
           reason: string
           removed_at: string | null
@@ -7810,6 +7812,8 @@ export type Database = {
           created_by?: string | null
           created_by_name: string
           id?: string
+          item_bp?: number | null
+          item_ids?: string[] | null
           kind: string
           reason: string
           removed_at?: string | null
@@ -7828,6 +7832,8 @@ export type Database = {
           created_by?: string | null
           created_by_name?: string
           id?: string
+          item_bp?: number | null
+          item_ids?: string[] | null
           kind?: string
           reason?: string
           removed_at?: string | null
@@ -13598,6 +13604,16 @@ export type Database = {
           p_reason: string
           p_session_id: string
           p_value: number
+        }
+        Returns: Json
+      }
+      pos_add_item_discount: {
+        Args: {
+          p_bp: number | null
+          p_item_ids: string[]
+          p_reason: string | null
+          p_rule: string
+          p_session_id: string
         }
         Returns: Json
       }

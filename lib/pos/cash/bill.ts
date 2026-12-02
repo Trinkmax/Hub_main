@@ -75,6 +75,66 @@ export function picksToItemIds(picks: ReadonlyArray<ProductPick>): string[] {
   )
 }
 
+/** Un descuento como lo necesita la cuenta: el de la mesa (`item_ids` vacío) o el de unos productos. */
+export type BillDiscountLike = {
+  kind: DiscountKind
+  value: number
+  item_ids?: ReadonlyArray<string> | null
+}
+
+/** Es de unos productos, no de toda la mesa. */
+export function isItemDiscount(discount: Pick<BillDiscountLike, 'item_ids'>): boolean {
+  return Array.isArray(discount.item_ids) && discount.item_ids.length > 0
+}
+
+/**
+ * Lo que baja cada renglón por los descuentos de producto, igual que `private.pos_item_discounts_cents`:
+ * cada descuento es un monto que nunca pasa de lo que suman sus renglones, repartido entre ellos según lo
+ * que vale cada uno (para dividir por producto).
+ */
+export function itemDiscountByLine(
+  lines: ReadonlyArray<{ id: string; line_total_cents: number }>,
+  discounts: ReadonlyArray<BillDiscountLike>,
+): Map<string, number> {
+  const off = new Map<string, number>()
+  for (const discount of discounts) {
+    if (!isItemDiscount(discount)) continue
+    const ids = new Set(discount.item_ids)
+    const scope = lines.filter((line) => ids.has(line.id))
+    const total = scope.reduce((sum, line) => sum + line.line_total_cents, 0)
+    if (total <= 0) continue
+    const amount =
+      discount.kind === 'percent'
+        ? discountAmount(total, 'percent', Math.min(discount.value, 10_000))
+        : Math.min(discount.value, total)
+    for (const line of scope) {
+      off.set(line.id, (off.get(line.id) ?? 0) + (amount * line.line_total_cents) / total)
+    }
+  }
+  return off
+}
+
+/** Lo que bajan en total los descuentos de producto (sin pasarse de lo que suman sus renglones). */
+export function itemDiscountsCents(
+  lines: ReadonlyArray<{ id: string; line_total_cents: number }>,
+  discounts: ReadonlyArray<BillDiscountLike>,
+): number {
+  let total = 0
+  for (const discount of discounts) {
+    if (!isItemDiscount(discount)) continue
+    const ids = new Set(discount.item_ids)
+    const scope = lines
+      .filter((line) => ids.has(line.id))
+      .reduce((sum, line) => sum + line.line_total_cents, 0)
+    if (scope <= 0) continue
+    total +=
+      discount.kind === 'percent'
+        ? discountAmount(scope, 'percent', Math.min(discount.value, 10_000))
+        : Math.min(discount.value, scope)
+  }
+  return total
+}
+
 /**
  * Cuánto paga quien se hace cargo de esos productos.
  *
@@ -88,7 +148,12 @@ export function byProductAmount(
   lines: ReadonlyArray<SplitLine>,
   picks: ReadonlyArray<ProductPick>,
   bill: Pick<BillNumbers, 'subtotal_cents' | 'due_cents' | 'remaining_cents'>,
+  discounts: ReadonlyArray<BillDiscountLike> = [],
 ): number {
+  // Un producto con su propio descuento (el 2x1 de las hamburguesas) lo lleva con él: cada renglón vale lo
+  // que queda después de su descuento, y lo demás (el de la mesa, la seña) se reparte como siempre.
+  const off = itemDiscountByLine(lines, discounts)
+  const net = (line: SplitLine) => Math.max(0, line.line_total_cents - (off.get(line.id) ?? 0))
   const byId = new Map(lines.map((line) => [line.id, line]))
   let picked = 0
   for (const pick of picks) {
@@ -96,22 +161,22 @@ export function byProductAmount(
     if (!line || line.quantity < 1) continue
     const free = Math.max(0, line.quantity - line.paid_units)
     const units = Math.min(Math.max(0, Math.floor(pick.units)), free)
-    picked += (line.line_total_cents * units) / line.quantity
+    picked += (net(line) * units) / line.quantity
   }
   if (picked <= 0 || bill.remaining_cents <= 0) return 0
 
   let unpaid = 0
   for (const line of lines) {
     if (line.quantity < 1) continue
-    unpaid += (line.line_total_cents * Math.max(0, line.quantity - line.paid_units)) / line.quantity
+    unpaid += (net(line) * Math.max(0, line.quantity - line.paid_units)) / line.quantity
   }
   // Se lleva todo lo que quedaba sin cobrar: paga justo lo que falta.
   if (picked >= unpaid) return bill.remaining_cents
 
-  const share =
-    bill.subtotal_cents > 0 && bill.due_cents !== bill.subtotal_cents
-      ? (picked * bill.due_cents) / bill.subtotal_cents
-      : picked
+  let itemOff = 0
+  for (const cents of off.values()) itemOff += cents
+  const base = bill.subtotal_cents - itemOff
+  const share = base > 0 && bill.due_cents !== base ? (picked * bill.due_cents) / base : picked
   return Math.min(roundToPeso(share), bill.remaining_cents)
 }
 
@@ -212,7 +277,9 @@ export function discountAmount(subtotalCents: number, kind: DiscountKind, value:
  */
 export function computeBill(input: {
   subtotalCents: number
-  discounts: ReadonlyArray<{ kind: DiscountKind; value: number }>
+  /** El de la mesa y los de producto (`item_ids`); los de producto necesitan `lines`. */
+  discounts: ReadonlyArray<BillDiscountLike>
+  lines?: ReadonlyArray<{ id: string; line_total_cents: number }>
   depositAvailableCents: number
   payments: ReadonlyArray<{
     amount_cents: number
@@ -222,15 +289,19 @@ export function computeBill(input: {
   }>
 }): BillNumbers {
   const subtotal = Math.max(0, input.subtotalCents)
+  // Primero los de producto; el de la mesa va sobre lo que queda (igual que `private.pos_bill`).
+  const itemOff = itemDiscountsCents(input.lines ?? [], input.discounts)
   let percentBp = 0
   let amountOff = 0
   for (const discount of input.discounts) {
+    if (isItemDiscount(discount)) continue
     if (discount.kind === 'percent') percentBp += discount.value
     else amountOff += discount.value
   }
+  const base = Math.max(subtotal - itemOff, 0)
   const discount = Math.min(
     subtotal,
-    discountAmount(subtotal, 'percent', Math.min(percentBp, 10_000)) + amountOff,
+    itemOff + discountAmount(base, 'percent', Math.min(percentBp, 10_000)) + amountOff,
   )
   const net = subtotal - discount
   const deposit = Math.min(Math.max(0, input.depositAvailableCents), net)
