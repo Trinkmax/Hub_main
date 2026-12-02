@@ -76,9 +76,6 @@ export function RolesBoard({
           )}
           Copiar el resumen
         </Button>
-        <p className="w-full text-sm text-muted-foreground text-pretty sm:ml-auto sm:w-auto">
-          Una persona puede tener más de uno: ve lo de todos.
-        </p>
       </div>
 
       <ul className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">

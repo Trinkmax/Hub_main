@@ -178,7 +178,7 @@ Nacho, después de la primera noche con el salón completo: «Mapa editable para
 esa noche, «que sea todo editable». Eligió que los cajeros editen YA, guardando al instante como el dueño
 (el modo «Editar → Confirmar» con borrador queda para después: `BACKLOG.md`).
 
-- **Quién:** `FLOOR_PLAN_EDIT_ROLES` (`lib/tenant/roles.ts`) = dueño y caja. Lo usan las acciones del editor
+- **Quién:** permiso `floor_plan` (de fábrica, dueño y encargado; `features/roles-y-permisos.md`). Lo usan las acciones del editor
   (`lib/floor-plan/actions.ts`, `live-actions.ts`) y el mapa (`canEditPlan`). La base lo espeja: migración
   `20261128234046_plano_editable_caja` (políticas `fpa_*`, `fpe_*`, `pt_*` y las funciones `fp_create_table`,
   `fp_delete_area`, `fp_delete_table`, `fp_merge_tables`, `fp_set_table_active`).

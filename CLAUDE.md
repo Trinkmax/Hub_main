@@ -74,7 +74,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /tareas /enlaces /paginas /entradas   ← Marketing
     /estadisticas /reviews         ← Estadísticas (/mis-numeros para los roles acotados)
     /compras /administracion       ← por interruptor (`purchasing`, `accounting`)
-    /configuracion                 ← Ajustes: Equipo, Reservas, Salón, Reseñas, Apariencia
+    /configuracion                 ← Ajustes: Equipo (Miembros · Roles), Reservas, Salón, Reseñas, Apariencia
     /local/{sucursales,mesas,hoy}  ← del punto de venta (`pos`): sucursales, plano, el día cobro por cobro
   /(salon)/[tenantSlug]/salon      ← staff (bottom-tab, PWA)
     /reservas-operativo /escanear /qr-club /puerta /stock
@@ -104,7 +104,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
   /<dominio>                       ← componentes de negocio
 /lib
   /supabase   server | browser | service | middleware (helper SSR)
-  /tenant     access (requireTenantAccess, requireRole) | roles | actions | slugify
+  /tenant     access (requireTenantAccess, requirePermission, requireRole) | permissions | team-roles | roles | actions | slugify
   /platform   features (interruptores por bar) | guards
   /auth       actions + recovery-cookie + schemas
   /meta       whatsapp instagram templates webhook-parser signature crypto oauth …
@@ -150,9 +150,13 @@ Estas reglas se aplican **siempre**. Romperlas es bloqueante para mergear.
 4. **`service_role` solo en**: webhooks (`/api/webhooks/*`), cron (`/api/cron/*`), y scripts admin. Siempre con `tenant_id` explícito en cada query.
 5. **Cada Server Action y Route Handler valida**: usuario autenticado + membership con role suficiente para esa acción. Helpers obligatorios:
    ```ts
-   const { tenant, role } = await requireTenantAccess(tenantSlug)
-   await requireRole(role, ['owner', 'cashier'])
+   const access = await requireTenantAccess(tenantSlug)
+   requirePermission(access, 'reservations')   // lo que se puede delegar: un permiso (lib/tenant/permissions.ts)
+   requireRole(access.role, ['owner'])         // lo que es solo del dueño
    ```
+   Cada bar edita qué puede cada rol y arma los suyos (Configuración › Equipo › Roles): **no preguntar por una lista de
+   roles** para decidir qué ve o hace alguien. En la base, `user_can(tenant_id, 'permiso')` y
+   `my_tenants_with('permiso')`. Cómo sumar uno: `docs/features/roles-y-permisos.md`.
 6. **Las URLs scopean al tenant**: `/{tenantSlug}/clientes`. El `proxy.ts` (Next 16; ex `middleware.ts`) valida sesión y redirige según rol — `owner` → `/[slug]`, staff (`cashier`/`waiter`/`kitchen`) → `/[slug]/salon`. Si el usuario no tiene membership en el slug pedido, no se sirve la página. Slugs reservados (`login`, `auth`, `capture`, `accept-invite`, `onboarding`, `api`, `m`, `print`) nunca se tratan como tenant.
 7. **El JWT lleva el `tenant_id` activo** como custom claim para que las RLS puedan leerlo sin hop a la DB. Función `set_active_tenant(uuid)` que actualiza el claim.
 8. **Auditoría**: toda mutación sensible (crear cliente, enviar broadcast, canjear puntos) escribe en `audit_log`.

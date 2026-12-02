@@ -174,7 +174,15 @@ export function RoleEditor({
   return (
     <>
       <Sheet open onOpenChange={(open) => (open ? undefined : close())}>
-        <SheetContent className="w-full gap-0 border-l-0 p-0 sm:max-w-none lg:w-[min(64rem,calc(100vw-6rem))] [&>button:last-child]:text-white/85 [&>button:last-child]:hover:bg-white/15 [&>button:last-child]:hover:text-white">
+        <SheetContent
+          className="w-full gap-0 border-l-0 p-0 sm:max-w-none lg:w-[min(64rem,calc(100vw-6rem))] [&>button:last-child]:text-white/85 [&>button:last-child]:hover:bg-white/15 [&>button:last-child]:hover:text-white"
+          // Uno que ya existe se abre para mirar: sin el cursor en el nombre (en el celular saltaría el teclado).
+          onOpenAutoFocus={(event) => {
+            if (role === null) return
+            event.preventDefault()
+            if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+          }}
+        >
           <header
             className="shrink-0 space-y-3 px-5 pt-3 pb-4 text-white transition-colors duration-(--duration-base) sm:px-7"
             style={{ backgroundColor: color }}
@@ -239,7 +247,7 @@ export function RoleEditor({
               {own ? (
                 <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
                   <div className="space-y-1.5">
-                    <label htmlFor={descriptionId} className="text-sm font-medium">
+                    <label htmlFor={descriptionId} className="block text-sm font-medium">
                       Para qué es{' '}
                       <span className="font-normal text-muted-foreground">(si querés)</span>
                     </label>

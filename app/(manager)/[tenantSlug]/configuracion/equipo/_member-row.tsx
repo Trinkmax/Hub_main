@@ -266,7 +266,10 @@ function RolesDialog({
     <Dialog open onOpenChange={(open) => (open || isPending ? undefined : onClose())}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle id={titleId}>Qué rol tiene {member.name}</DialogTitle>
+          {/* El id va adentro: el del título lo pone Radix para nombrar el diálogo. */}
+          <DialogTitle>
+            <span id={titleId}>Qué rol tiene {member.name}</span>
+          </DialogTitle>
           <DialogDescription>Con más de uno, ve lo de todos.</DialogDescription>
         </DialogHeader>
         <RolePicker

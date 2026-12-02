@@ -104,9 +104,8 @@ Contenido y la anfitriona tildan.
 | Grupos y rutinas (crear, cambiar, borrar) | ✓ | — | — |
 
 Enforceado en cuatro capas: el menú (dueño entra por **Marketing**; Contenido y
-la anfitriona tienen su entrada **Tareas**), el proxy (`tareas` en
-`MANAGER_SCOPED_PREFIXES`), la página y las actions (`MARKETING_TASK_ROLES` /
-`MARKETING_GROUP_ROLES` de `lib/tenant/roles.ts`) y la base
+la anfitriona tienen su entrada **Tareas**), el proxy, la página y las actions (permiso
+`tasks`, ver `roles-y-permisos.md`; los grupos y las rutinas, solo el dueño) y la base
 (`marketing_member_tenant_ids()` / `marketing_manager_tenant_ids()`). A una tarea
 solo se puede sumar gente que trabaja el tablero de ese bar (política de
 `marketing_task_people`). La contadora no ve nada (RESTRICTIVE `_no_accountant`

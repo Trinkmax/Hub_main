@@ -4,38 +4,34 @@ Pedido de Ignacio Baldovino del 13/11/2026: «que yo pueda tener acceso a los di
 
 ## Qué hace
 
-Un **superadmin que es dueño del bar** elige, desde su menú de usuario («Ver el panel como») o desde la hoja «Tu cuenta» del salón, un rol del equipo:
+Hay dos formas de entrar:
 
-- Anfitrión
-- Contenido
-- Contabilidad
-- Cajero
-- Mozo
-- Cocina
+- **Un dueño**, para probar un rol: Configuración › Equipo › **Roles** → un rol → «Verlo como este rol» (desde el 02/12/2026, con los roles que edita cada bar: `roles-y-permisos.md`). Le queda a la vista una píldora «Así lo ve: Encargado · **Volver**».
+- **Un superadmin que es dueño del bar**, para grabar tutoriales: elige el rol desde su menú de usuario («Ver el panel como») o desde la hoja «Tu cuenta» del salón. A él el panel se le ve limpio, sin la píldora.
 
-Desde ese momento ve el panel **como lo ve esa persona**:
+Se puede mirar como Encargado, Mozo, Cocina, Reservista, Contenido, Contabilidad o un rol propio del bar. Desde ese momento ve el panel **como lo ve esa persona**:
 
 - el menú, el inicio de ese rol (Reservas, Carta, Administración, el salón…);
 - las pantallas a las que entra y los botones que tiene;
-- las acciones, que pasan por el mismo `requireRole`.
+- las acciones, que pasan por los mismos `requirePermission` y `requireRole`.
 
 Los paneles que el bar tiene apagados no se le abren, aunque sea superadmin. «Dueño (vos)» vuelve a todo.
 
-Para que el panel se vea limpio en un tutorial no hay ninguna franja. La única marca es un puntito en el avatar, y el rol figura en el menú de usuario.
+En los dos casos hay un puntito en el avatar, y el rol figura en el menú de usuario.
 
 ## Cómo está hecho
 
 Vive en la app, no en la base, y **solo baja permisos**:
 
-- **La cookie.** `hub_view_as = <id del usuario>:<rol>` es httpOnly y dura 12 horas.
-  - La escribe `setViewAs` (`lib/tenant/view-as-actions.ts`), que exige `access.canViewAs`: superadmin y dueño de ese bar.
+- **La cookie.** `hub_view_as = <id del usuario>:<rol>` es httpOnly y dura 12 horas. `<rol>` es uno de fábrica o el id de un rol del bar.
+  - La escribe `setViewAs` (`lib/tenant/view-as-actions.ts`), que exige `access.canViewAs`: dueño de ese bar.
   - Se borra al volver a dueño o al cerrar sesión.
   - Lleva el id del usuario para que no la herede otra persona que entre en la misma compu.
 - **`requireTenantAccess`** (`lib/tenant/access.ts` → `resolveViewAs` en `lib/tenant/view-as.ts`):
-  - devuelve `role` = el rol elegido y `realRole` = el de la base;
+  - devuelve `role` = la identidad del rol elegido, `permissions` = lo que ese rol puede y `realRole` = el de la base;
   - `isPlatformAdmin: false`;
   - Administración como la vería ese rol: la contadora lee; el resto, nada.
-- **El proxy** (`routingRole`) rutea con ese rol. No puede saber si es superadmin, así que acepta la cookie de cualquier dueño. Como solo baja permisos, quien se la fabrique se manda a sí mismo a una pantalla menor, y las páginas, con la base, la ignoran si no es superadmin.
+- **El proxy** (`routingRole`) rutea con ese rol. Acepta la cookie de cualquier dueño: solo baja permisos, así que quien se la fabrique se manda a sí mismo a una pantalla menor.
 - **`actsAsPlatformAdmin`** (`lib/platform/is-admin.ts`) es la pregunta de `requireFeature`. `/admin` y sus actions siguen con `isPlatformAdmin`, que no cambia.
 - **El refresco de claims** (`ClaimsRefresher`) compara el JWT con `realRole`, no con el rol que se mira.
 

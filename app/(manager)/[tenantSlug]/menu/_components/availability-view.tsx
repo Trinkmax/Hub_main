@@ -4,7 +4,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { ChevronDown, Eye, Search, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Switch as SwitchPrimitive } from 'radix-ui'
-import { type CSSProperties, useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { BranchAwning } from '@/components/branches/awning'
 import '@/components/branches/branches.css'
 import { StorageImage } from '@/components/media/storage-image'
@@ -176,7 +176,7 @@ function AvailabilityBody({
                 placeholder="¿Qué se terminó? Buscalo acá"
                 autoComplete="off"
                 enterKeyHint="search"
-                className="h-12 rounded-xl bg-card pr-11 pl-10 text-base"
+                className="h-12 rounded-xl bg-card pr-11 pl-10 text-base [&::-webkit-search-cancel-button]:hidden"
               />
               {query ? (
                 <button
@@ -503,7 +503,10 @@ function ProductRow({
   )
 }
 
-/** El interruptor: grande, para el pulgar, con la palabra al lado. Lo que se toca es solo esto, no el renglón. */
+/**
+ * El interruptor: grande, para el pulgar, con la palabra al lado. Lo que se toca es solo esto, no el renglón. Verde es que hay,
+ * en cualquier sucursal: el color del Cerro es un rojo y prendido parecía apagado.
+ */
 function HaySwitch({
   branch,
   named,
@@ -522,7 +525,6 @@ function HaySwitch({
     <label
       htmlFor={id}
       className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium pointer-coarse:min-h-11"
-      style={{ '--suc': branch.color } as CSSProperties}
     >
       {named ? (
         <BranchAwning colors={[branch.color]} muted={!on} className="h-3 w-[1.15rem]" />
@@ -535,7 +537,7 @@ function HaySwitch({
         checked={on}
         onCheckedChange={onChange}
         aria-label={named ? `${itemName}: hay en ${branch.name}` : `${itemName}: hay`}
-        className="inline-flex h-8 w-13 shrink-0 items-center rounded-full border-2 border-transparent bg-input shadow-xs outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=checked]:bg-(--suc)"
+        className="inline-flex h-8 w-13 shrink-0 items-center rounded-full border-2 border-transparent bg-input shadow-xs outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=checked]:bg-success"
       >
         <SwitchPrimitive.Thumb className="pointer-events-none block size-7 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0" />
       </SwitchPrimitive.Root>

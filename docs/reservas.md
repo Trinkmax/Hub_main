@@ -892,8 +892,8 @@ un tablero que late con el salón.
   vivo cuántos suma y al confirmar el saldo cuenta hasta el nuevo. Si no tiene
   socio pero sí teléfono: "Vincular al club" (busca por teléfono o crea la ficha
   con `acquisition_channel = 'reservation'`). El anfitrión ve todo en lectura
-  ("los puntos los suma caja"): `REDEMPTION_STAFF_ROLES` lo excluye y la RPC
-  también.
+  ("los puntos los suma caja"): le falta el permiso `loyalty`, y la RPC también
+  lo mira.
 - **Optimista + Deshacer**: llegó, no vino, cerrar mesa y los reversos cambian
   la fila al toque y dejan un toast de 6 s con "Deshacer". La única que confirma
   es "me equivoqué, no llegó" desde adentro (recalcula comisión). Si la action
@@ -985,8 +985,8 @@ directo en Excel/Sheets: separador `;`, BOM UTF-8 (tildes bien), fechas
 `dd/MM/yyyy`, seña en pesos, avisos y estados con las palabras del bar.
 
 - Ruta: `GET /api/reservas/export?slug=&day=|from=&to=&q=&status=&zone=&servicio=&manager=`
-  (`app/api/reservas/export/route.ts`). Solo owner/cashier/host
-  (`RESERVATION_STAFF_ROLES`); cada descarga queda en `audit_log`
+  (`app/api/reservas/export/route.ts`). Permiso `reservations_export`: de fábrica,
+  dueño, encargado y reservista; cada descarga queda en `audit_log`
   (`salon_reservations.exported`, con período y cantidad, sin PII).
 - Lógica pura en `lib/salon/export.ts` (`sortForExport`, `reservationToExportRow`,
   `reservationsToCsv`, `exportFilename`); query `listSalonReservationsForExport`

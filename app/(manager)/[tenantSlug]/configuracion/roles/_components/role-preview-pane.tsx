@@ -100,7 +100,7 @@ export function RolePreviewPane({ preview }: { preview: RolePreview }) {
                       className="flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1"
                     >
                       <Icon className="size-4 text-primary" aria-hidden />
-                      <span className="max-w-full truncate text-[9px] font-medium">
+                      <span className="whitespace-nowrap text-[9px] font-medium tracking-tight">
                         {tab.label}
                       </span>
                     </motion.li>

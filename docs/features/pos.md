@@ -162,9 +162,9 @@ cocina, el QR del cliente) va a necesitar su propio camino cuando se haga: hoy n
 
 ## Quién puede
 
-`lib/tenant/roles.ts`: `POS_FLOOR_ROLES` (dueño, caja, mozo, anfitriona: abrir, pedir, servir, cuenta),
-`POS_KITCHEN_ROLES` (dueño, cocina, caja, mozo: avanzar comandas), `POS_VIEW_ROLES` (ver el salón) y
-`POS_KITCHEN_SCREEN_ROLES` (dueño y cocina: quién tiene la pantalla de cocina entre sus pestañas).
+Desde el 02/12/2026, por permisos (`roles-y-permisos.md`): `floor` (Mesas: abrir, pedir, servir, la cuenta y cobrar; de
+fábrica, encargado, mozo y reservista), `cash` (Caja: el turno y corregir un cobro; encargado), `kitchen` (la pantalla de las
+comandas; cocina) y `floor_plan` (Editar el plano; encargado). El dueño, todo. Cada `pos_*` lo vuelve a mirar en la base.
 
 ## El mapa
 

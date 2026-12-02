@@ -57,7 +57,7 @@ export default async function RolesPage({
       <PageHeader
         eyebrow="Equipo"
         title="Roles"
-        description="Qué ve cada uno. Tocá un rol para cambiarle lo que puede, o armá uno nuevo."
+        description="Qué ve cada uno. Tocá un rol para cambiarle lo que puede, o armá uno nuevo. Quien tiene dos ve lo de los dos."
       />
       <RolesBoard
         tenantSlug={tenantSlug}

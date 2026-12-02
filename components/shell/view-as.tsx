@@ -1,6 +1,7 @@
 'use client'
 
 import { Check, Eye, Loader2, Undo2 } from 'lucide-react'
+import { usePathname } from 'next/navigation'
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { ROLE_LABELS } from '@/lib/tenant/roles'
@@ -81,14 +82,23 @@ export function ViewAsDot({ className }: { className?: string }) {
 
 /**
  * Para el dueño que entró a probar un rol: dónde está parado y cómo se vuelve, sin tener que saber que está en el menú.
- * Flota abajo, en el medio, arriba de la barra del celular. Al superadmin no se le muestra (graba tutoriales).
+ * Flota abajo, en el medio, arriba de la barra del celular (en el mapa del salón, arriba de todo). Al superadmin no se le muestra (graba tutoriales).
  */
 function ViewAsPill() {
   const state = useViewAs()
   const { pending, switchTo } = useSwitchViewAs(state?.slug ?? '')
+  // Abajo del mapa están sus botones: ahí va arriba.
+  const onMap = usePathname().endsWith('/salon/mapa')
   if (!state?.viewAs || state.canPick) return null
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(var(--dock-space,0px),var(--salon-tabbar-h,0px))+1rem)] z-50 flex justify-center px-4 print:hidden">
+    <div
+      className={cn(
+        'pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4 print:hidden',
+        onMap
+          ? 'top-[calc(env(safe-area-inset-top)+6.25rem)] sm:top-[calc(env(safe-area-inset-top)+4.25rem)]'
+          : 'bottom-[calc(max(var(--dock-space,0px),var(--salon-tabbar-h,0px))+1rem)]',
+      )}
+    >
       <div
         role="status"
         className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full bg-foreground py-1.5 pr-1.5 pl-4 text-background text-sm shadow-lg"
