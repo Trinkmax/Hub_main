@@ -1058,14 +1058,19 @@ describe('preparar_pago: la cuenta de la hoja', () => {
     expect(plan.ticket.rows.some((r) => r.value.includes('quedan a tu favor'))).toBe(true)
   })
 
-  it('A cuenta: no aplica nada, aunque le deba', () => {
+  it('A cuenta, pero le debe: igual va a lo más viejo (nunca queda a favor con deuda)', () => {
     const fixture = open('E7.F1')
     const plan = ok(
       pagoPlan(pago(fixture, 'cocacola', { amountCents: 10_000_000, scope: 'a_cuenta' })),
     )
-    expect(plan.values).toMatchObject({ applications: [], creditsUsed: [] })
+    expect(plan.values).toMatchObject({
+      creditsUsed: [],
+      applications: [{ amountCents: 10_000_000 }],
+    })
     entry('payment', plan.values, fixture.ctx)
-    expect(plan.ticket.rows.find((r) => r.label === 'Cómo queda')?.value).toContain('a cuenta')
+    expect(plan.ticket.rows.find((r) => r.label === 'Cómo queda')?.value).toContain(
+      'Le quedás debiendo',
+    )
     expect(failure(pagoPlan(pago(fixture, 'cocacola', { scope: 'a_cuenta' })))).toContain('cuánto')
   })
 

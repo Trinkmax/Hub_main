@@ -62,6 +62,7 @@ import {
   revalidateAdministracion,
 } from '@/lib/accounting/server/post-document'
 import { parsePostBundleResult } from '@/lib/accounting/server/rpc-results'
+import { settleSupplierCredits, supplierPartiesOf } from '@/lib/accounting/server/settle-credits'
 import type { PostingResult, WarningKey } from '@/lib/accounting/types'
 import { rpcBranchId } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
@@ -268,6 +269,8 @@ export async function postImportProposalsFor(
   let counts: ImportBatchCounts | null = batch.counts
   let batchStatus: ImportBatchStatus | null = batch.status
   let postedCount = 0
+  /** Los proveedores de lo que se cargó: lo que les quede a favor se imputa al final. */
+  const settleParties = new Set<string>()
 
   const markPosted = async (p: ExistingProposal, documentId: string): Promise<string | null> => {
     const { data, error } = await supabase.rpc('acc_import_mark_posted', {
@@ -597,6 +600,7 @@ export async function postImportProposalsFor(
       }
       const failed = await markPosted(p, documentId)
       postedCount += 1
+      for (const id of supplierPartiesOf([built.bundle], ctx.parties)) settleParties.add(id)
       results.set(p.key, {
         key: p.key,
         outcome: saved.replayed ? 'replayed' : 'posted',
@@ -605,6 +609,8 @@ export async function postImportProposalsFor(
         ...(failed ? { message: 'Quedó cargado. Recargá la página si no lo ves marcado.' } : {}),
       })
     }
+    // Lo que un proveedor quedó teniendo a favor se imputa solo contra lo que se le debe.
+    await settleSupplierCredits(op, tenantId, [...settleParties], ctx)
   }
 
   // ── 4. Lo que no se cargó, con su motivo ──

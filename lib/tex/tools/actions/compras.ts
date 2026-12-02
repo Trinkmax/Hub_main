@@ -750,7 +750,7 @@ export const comprasActionTools = [
   defineTool({
     name: 'preparar_pago',
     description:
-      'Prepara un pago a un proveedor, organismo, socio o sueldos. Con monto, cancela sus comprobantes más viejos hasta cubrirlo y lo que sobra queda a cuenta; sin monto, lo vencido y lo de esta semana. No guarda nada: muestra un tique para confirmar.',
+      'Prepara un pago a un proveedor, organismo, socio o sueldos. Con monto, cancela sus comprobantes más viejos hasta cubrirlo (el saldo inicial es el más viejo); solo queda a cuenta lo que pasa de todo lo que se le debe. Sin monto, lo vencido y lo de esta semana. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       proveedor: z.string().min(1).describe('Nombre, CUIT o id.'),
       monto: pesosField('En pesos. Si no lo dijo, lo que se le vence.').optional(),
@@ -758,7 +758,9 @@ export const comprasActionTools = [
       que_paga: z
         .enum(PAGO_SCOPES)
         .optional()
-        .describe('Si lo dijo: lo_vencido, todo, o a_cuenta (sin aplicarlo a nada).'),
+        .describe(
+          'Si lo dijo: lo_vencido, todo, o a_cuenta (solo cuando no se le debe nada: si se le debe, lo que paga va igual a lo más viejo).',
+        ),
       comprobantes: z
         .array(z.string().min(1))
         .max(30)

@@ -593,8 +593,9 @@ describe('la hoja «Pago» dibujada', () => {
     expect(read).toContain('Pagar con dos medios')
     expect(read).toContain('Agregar una nota')
     expect(read).toContain('Ver el asiento')
-    expect(read).toContain('Nada: le dejo plata a cuenta')
     expect(read).toContain('Pagar solo una parte')
+    // Mientras se le deba algo, la plata no queda a cuenta (pedido de Tomás del 01/12/2026).
+    expect(read).not.toContain('Nada: le dejo plata a cuenta')
   })
 
   it('suma la foto del comprobante', () => {

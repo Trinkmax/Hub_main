@@ -48,6 +48,7 @@ import {
 } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/pay-target'
 import {
   creditPairs,
+  debtAgeDate,
   defaultDebtSelection,
   type MethodRow,
   type PlanCredit,
@@ -592,13 +593,14 @@ export function PaymentForm({
     : undefined
   const [accountId, setAccountId] = useState<string | null>(focusAccount ?? accounts[0]?.id ?? null)
 
+  // De la más vieja a la más nueva: el saldo inicial (sin vencimiento) va arriba, por su fecha.
   const debts = useMemo(
     () =>
       partyItems.items
         .filter((i) => i.side === 'credit' && (accountId === null || i.accountId === accountId))
         .sort((a, b) => {
-          const da = a.dueDate ?? '9999-12-31'
-          const db = b.dueDate ?? '9999-12-31'
+          const da = debtAgeDate(a)
+          const db = debtAgeDate(b)
           return da < db ? -1 : da > db ? 1 : a.entryDate < b.entryDate ? -1 : 1
         }),
     [partyItems.items, accountId],
@@ -692,7 +694,9 @@ export function PaymentForm({
   }, [tenantSlug, party.id, branchTreasuries, posCash])
   rowsTouchedRef.current = rowsTouched
 
-  // ── La cuenta del pago (FIFO por vencimiento, saldos a favor primero) ──
+  // ── La cuenta del pago (de la más vieja a la más nueva, saldos a favor primero) ──
+  // Lo que se paga de más sobre lo tildado va a las otras deudas: a un proveedor no se le deja plata a
+  // favor mientras se le deba algo.
   const planDebts: PlanDebt[] = debts
     .filter((d) => selected.has(d.lineId))
     .map((d) => ({
@@ -701,6 +705,17 @@ export function PaymentForm({
       accountId: d.accountId,
       openCents: d.openCents,
       targetCents: targets.get(d.lineId) ?? d.openCents,
+      dueDate: d.dueDate,
+      entryDate: d.entryDate,
+    }))
+  const otherDebts: PlanDebt[] = debts
+    .filter((d) => !selected.has(d.lineId))
+    .map((d) => ({
+      lineId: d.lineId,
+      label: d.label,
+      accountId: d.accountId,
+      openCents: d.openCents,
+      targetCents: d.openCents,
       dueDate: d.dueDate,
       entryDate: d.entryDate,
     }))
@@ -718,7 +733,12 @@ export function PaymentForm({
     credits: planCredits,
     amountCents: amountTouched ? amount : null,
     writeOff,
+    others: otherDebts,
   })
+  /** Lo que sobró de lo tildado y fue a cada deuda sin tildar. */
+  const spilledTo = new Map(
+    plan.spilled.filter((s) => !selected.has(s.lineId)).map((s) => [s.lineId, s.amountCents]),
+  )
   const shownAmount = amountTouched ? amount : plan.suggestedCents > 0 ? plan.suggestedCents : null
   const resolved = resolveMethods(rows, plan.amountCents)
   const coveredByCredit =
@@ -852,7 +872,7 @@ export function PaymentForm({
   // «Usar lo que tenés a favor» sin pagar nada (lo tildado ya está cubierto).
   const applyCredit = () =>
     startApplying(async () => {
-      const pairs = creditPairs(planDebts, planCredits)
+      const pairs = creditPairs(planDebts, planCredits, otherDebts)
       if (pairs.length === 0) return
       try {
         const result = await allocateItems(tenantSlug, { pairs, date: date ?? data.today })
@@ -1070,9 +1090,10 @@ export function PaymentForm({
 
               {debts.length > 0 ? (
                 <>
-                  {/* En el celular las dos píldoras van lado a lado y el link, en su renglón: nada
-                      queda escondido detrás del borde. Con importes muy largos bajan de renglón en
-                      vez de cortarse. */}
+                  {/* En el celular las dos píldoras van lado a lado: nada queda escondido detrás
+                      del borde. Con importes muy largos bajan de renglón en vez de cortarse. Ya no
+                      hay «Nada: le dejo plata a cuenta»: mientras se le deba algo, lo que se paga
+                      va a las deudas (pedido de Tomás del 01/12/2026). */}
                   <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
                     <legend className="sr-only">Atajos para tildar</legend>
                     {quick.overdue.ids.length > 0 &&
@@ -1100,19 +1121,6 @@ export function PaymentForm({
                         {formatCentsShort(quick.all.cents)}
                       </span>
                     </Pill>
-                    {/* La salida rara, callada: un link, no una tercera píldora. */}
-                    <button
-                      type="button"
-                      aria-pressed={quickActive === 'none'}
-                      onClick={() => pickQuick([])}
-                      className={cn(
-                        TEXT_LINK,
-                        'shrink-0 whitespace-nowrap px-1 text-sm',
-                        quickActive === 'none' && 'font-medium text-foreground underline',
-                      )}
-                    >
-                      Nada: le dejo plata a cuenta
-                    </button>
                   </fieldset>
 
                   <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
@@ -1130,11 +1138,15 @@ export function PaymentForm({
                       <tbody>
                         {debts.map((d) => {
                           const on = selected.has(d.lineId)
+                          const spilled = on ? 0 : (spilledTo.get(d.lineId) ?? 0)
                           const partial = partialOpen.has(d.lineId)
                           const target = targets.get(d.lineId) ?? null
                           const fieldId = `${uid}-f-${d.lineId}`
                           return (
-                            <PRow key={d.lineId} className={cn('relative', on && 'bg-primary/5')}>
+                            <PRow
+                              key={d.lineId}
+                              className={cn('relative', (on || spilled > 0) && 'bg-primary/5')}
+                            >
                               <PTd className="pr-0">
                                 <Checkbox
                                   id={fieldId}
@@ -1210,6 +1222,13 @@ export function PaymentForm({
                                       Pagar solo una parte
                                     </button>
                                   )
+                                ) : spilled > 0 ? (
+                                  // Sin tildar, pero el importe la alcanza: va a la más vieja que quedaba.
+                                  <span className="block text-xs text-primary">
+                                    {spilled >= d.openCents
+                                      ? 'Este pago la cancela'
+                                      : `Este pago cubre ${formatCentsShort(spilled)}`}
+                                  </span>
                                 ) : null}
                               </PTd>
                               <PTd
@@ -1304,7 +1323,9 @@ export function PaymentForm({
                   disabled={applying}
                   onClick={applyCredit}
                 >
-                  {applying ? 'Usándolo…' : `Usar ${formatCentsShort(plan.debtCents)} a favor`}
+                  {applying
+                    ? 'Usándolo…'
+                    : `Usar ${formatCentsShort(plan.creditUsedCents)} a favor`}
                 </Button>
               }
             >

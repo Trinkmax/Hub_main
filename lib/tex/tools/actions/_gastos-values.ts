@@ -427,16 +427,18 @@ export function recurringPaymentValues(input: {
       ? debts
       : debts.filter((d) => usual.has(d.lineId))
 
+  const asPlanDebt = (d: OpenItemRef) => ({
+    lineId: d.lineId,
+    label: d.label,
+    accountId: d.accountId,
+    openCents: d.openCents,
+    targetCents: d.openCents,
+    dueDate: d.dueDate,
+    entryDate: d.entryDate,
+  })
+  const pickedIds = new Set(picked.map((d) => d.lineId))
   const plan = planPayment({
-    debts: picked.map((d) => ({
-      lineId: d.lineId,
-      label: d.label,
-      accountId: d.accountId,
-      openCents: d.openCents,
-      targetCents: d.openCents,
-      dueDate: d.dueDate,
-      entryDate: d.entryDate,
-    })),
+    debts: picked.map(asPlanDebt),
     credits: credits.map((c) => ({
       lineId: c.lineId,
       label: c.label,
@@ -446,6 +448,8 @@ export function recurringPaymentValues(input: {
     })),
     amountCents: input.amountCents,
     writeOff: false,
+    // Lo que pase de lo que se paga va a las otras deudas, como en la hoja: no queda a favor.
+    others: debts.filter((d) => !pickedIds.has(d.lineId)).map(asPlanDebt),
   })
   const { methods } = resolveMethods(
     [{ key: 'm1', treasuryId: input.treasuryId, amountCents: null, reference: '' }],

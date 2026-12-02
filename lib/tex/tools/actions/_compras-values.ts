@@ -20,6 +20,7 @@ import {
   weekBudgetNote,
 } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/pay-summary'
 import {
+  debtAgeDate,
   defaultDebtSelection,
   type PlanCredit,
   type PlanDebt,
@@ -915,10 +916,21 @@ export type PagoDraft = {
   branchId?: string | null
 }
 
-/** El orden de la hoja: el que vence antes primero, los que no vencen al final. */
+/** El que vence antes primero, los que no vencen al final (las ventas por cobrar). */
 export function byDue(a: OpenItemRef, b: OpenItemRef): number {
   const da = a.dueDate ?? '9999-12-31'
   const db = b.dueDate ?? '9999-12-31'
+  if (da !== db) return da < db ? -1 : 1
+  return a.entryDate < b.entryDate ? -1 : a.entryDate > b.entryDate ? 1 : 0
+}
+
+/**
+ * El orden de la hoja «Pago»: de la deuda más vieja a la más nueva, y la que no vence (un saldo
+ * inicial, una compra de contado) por su fecha (`debtAgeDate`).
+ */
+export function byAge(a: OpenItemRef, b: OpenItemRef): number {
+  const da = debtAgeDate(a)
+  const db = debtAgeDate(b)
   if (da !== db) return da < db ? -1 : 1
   return a.entryDate < b.entryDate ? -1 : a.entryDate > b.entryDate ? 1 : 0
 }
@@ -960,8 +972,9 @@ export function pickLines(
 
 /**
  * Lo que manda la hoja «Pago». Con un monto, se aplica a los comprobantes más viejos hasta cubrirlo y
- * lo que sobra queda a cuenta; sin monto, cancela lo que la hoja trae tildado (lo vencido y lo de esta
- * semana). Los saldos a favor se usan primero, como vienen tildados en la hoja.
+ * solo queda a cuenta lo que pasa de todo lo que se le debe (también con `a_cuenta`: a un proveedor no
+ * se le deja plata a favor mientras se le deba algo); sin monto, cancela lo que la hoja trae tildado
+ * (lo vencido y lo de esta semana). Los saldos a favor se usan primero, como vienen tildados en la hoja.
  */
 export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'> {
   const { party, items } = draft
@@ -995,7 +1008,7 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
 
   const debts = items
     .filter((i) => i.side === 'credit' && i.accountId === accountId && i.openCents > 0)
-    .sort(byDue)
+    .sort(byAge)
   const credits = items.filter(
     (i) => i.side === 'debit' && i.accountId === accountId && i.openCents > 0,
   )
@@ -1033,7 +1046,7 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
   }
 
   // ── La cuenta del pago: la misma de la hoja ──
-  const planDebts: PlanDebt[] = selected.map((d) => ({
+  const asPlanDebt = (d: OpenItemRef): PlanDebt => ({
     lineId: d.lineId,
     label: d.label,
     accountId: d.accountId,
@@ -1041,7 +1054,9 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
     targetCents: d.openCents,
     dueDate: d.dueDate,
     entryDate: d.entryDate,
-  }))
+  })
+  const planDebts: PlanDebt[] = selected.map(asPlanDebt)
+  const selectedIds = new Set(selected.map((d) => d.lineId))
   const planCredits: PlanCredit[] = credits.map((c) => ({
     lineId: c.lineId,
     label: c.label,
@@ -1054,6 +1069,7 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
     credits: planCredits,
     amountCents: draft.amountCents,
     writeOff: draft.writeOff,
+    others: debts.filter((d) => !selectedIds.has(d.lineId)).map(asPlanDebt),
   })
   if (draft.writeOff && plan.restCents > 0 && plan.writeOffCents === 0) {
     return fail(
