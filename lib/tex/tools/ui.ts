@@ -33,7 +33,7 @@ const screenParams = {
 }
 
 /** Quien llegó hasta Tex (`TEX_ROLES`): las pantallas ya vienen filtradas por lo que ve cada uno. */
-const ANYONE = { roles: ['owner', 'editor', 'host', 'accountant', 'cashier'] } as const
+const ANYONE = { roles: ['owner', 'editor', 'host', 'accountant', 'cashier', 'waiter'] } as const
 
 /** Las herramientas de pantalla, con las pantallas que ve esta persona. */
 export function uiToolsFor(screens: readonly TexScreenDef[]): TexTool[] {

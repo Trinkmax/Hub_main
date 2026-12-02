@@ -13,6 +13,7 @@ marketing y anfitriona en todas las secciones. Los mozos, la caja y la cocina us
 | `editor` (Contenido) | Solo la carta. |
 | `host` (anfitriona) | Reservas, eventos, el tablero del día y sus números. |
 | `cashier` (encargado) | Desde el 01/12/2026: reservas, eventos y el tablero del día (sin comisiones, señas, entradas, cupos ni formatos). De Administración, nada: Compras y pagos lo carga en su pantalla. |
+| `waiter` (mozo) | Desde el 01/12/2026, lo mismo que el encargado en reservas. De Administración, nada. |
 | `accountant` (contadora) | Solo Administración: reimputa y hace asientos; no carga compras, pagos ni ventas. |
 
 Cada herramienta y cada pantalla declara a quién le corresponde (`need`, `roles`, `feature`). Lo que no le corresponde a esa
@@ -21,7 +22,7 @@ persona ni le llega al modelo. Si una función está apagada para el bar, Tex ta
 Quién llega a Tex lo dice `TEX_ROLES` (`lib/tex/enabled.ts`), y la base lo repite en las políticas «panel» de las tres
 tablas de las charlas (`acc_tex_threads`, `acc_tex_messages`, `acc_tex_actions`). **Para sumar un rol hay que tocar las
 dos**: el 01/12/2026 el encargado tenía a Tex en pantalla y la primera charla daba «Se me trabó algo» (42501 al crear la
-charla) hasta la migración `20261201233142_tex_encargado`. Mozos y cocina no lo tienen. Las pantallas a las que Tex puede
+charla) hasta la migración `20261201233142_tex_encargado`; el mozo, con `mozo_reservas`. La cocina no lo tiene. Las pantallas a las que Tex puede
 llevar a un rol del salón son las del proxy (`canStaffAccessManagerPath`), no todo el panel.
 
 El conocimiento va por áreas (`lib/tex/areas/*`): Administración, Clientes y Club, Mensajería y Marketing, Agenda (reservas,

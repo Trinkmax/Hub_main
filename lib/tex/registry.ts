@@ -62,7 +62,7 @@ function manualTool(areas: readonly TexArea[]): TexTool {
         .describe('El área, de la lista «Áreas».'),
     }),
     // Todos los de `TEX_ROLES`: cada uno lee el manual de las áreas que ve.
-    need: { roles: ['owner', 'editor', 'host', 'accountant', 'cashier'] },
+    need: { roles: ['owner', 'editor', 'host', 'accountant', 'cashier', 'waiter'] },
     core: true,
     doing: () => 'Repasando cómo funciona',
     done: () => 'Repasé cómo funciona',

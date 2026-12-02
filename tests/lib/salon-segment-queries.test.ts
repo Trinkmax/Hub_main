@@ -595,13 +595,14 @@ describe('segment-actions: bordes y permisos', () => {
     expect(logAudit).not.toHaveBeenCalled()
   })
 
-  it('searchReservations: el mozo no busca (trae nombres) y 1 letra no llega a la base', async () => {
-    asRole('waiter')
+  it('searchReservations: la cocina no busca (trae nombres) y 1 letra no llega a la base', async () => {
+    // El mozo sí desde el 01/12/2026: carga y ve reservas como el encargado.
+    asRole('kitchen')
     expect(await searchReservations('hub', 'lopez')).toEqual({
       ok: false,
       message: 'No tenés permiso para esa acción.',
     })
-    asRole('host')
+    asRole('waiter')
     const short = await searchReservations('hub', 'l')
     expect(short.ok).toBe(false)
     expect(createClient).not.toHaveBeenCalled()

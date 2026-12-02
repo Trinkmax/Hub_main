@@ -720,9 +720,9 @@ const viewer = (role: TenantRole) => ({ role, features: {}, accounting: false })
 describe('el encargado (01/12/2026: Tex en el panel, para las reservas)', () => {
   const CASHIER: TexToolContext = { ...CTX, role: 'cashier' }
 
-  it('ve el área; mozos y cocina no llegan a Tex', () => {
+  it('ve el área, y el mozo también; la cocina no llega a Tex', () => {
     expect(agendaArea.visible(CASHIER)).toBe(true)
-    expect(agendaArea.visible({ ...CTX, role: 'waiter' })).toBe(false)
+    expect(agendaArea.visible({ ...CTX, role: 'waiter' })).toBe(true)
     expect(agendaArea.visible({ ...CTX, role: 'kitchen' })).toBe(false)
   })
 

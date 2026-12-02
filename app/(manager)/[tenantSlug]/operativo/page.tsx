@@ -63,7 +63,7 @@ export default async function OperativoPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    // También el mozo (01/12/2026): recepciona desde acá. Lo que no puede (crear, editar, vincular) no se le ofrece.
+    // También el mozo (01/12/2026), que recepciona y carga reservas como el encargado.
     requireRole(access.role, RESERVATION_OPERATOR_ROLES)
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()

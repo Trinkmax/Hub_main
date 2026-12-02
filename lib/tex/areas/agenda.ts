@@ -13,7 +13,8 @@ export const agendaArea: TexArea = {
   manual: agendaManual,
   tools: [...agendaReadTools, ...agendaActionTools],
   executors: agendaExecutors,
-  // El encargado también (01/12/2026): las reservas son suyas. Lo que es plata (comisiones, señas, entradas) y los
+  // El encargado y el mozo también (01/12/2026): las reservas son suyas. Lo que es plata (comisiones, señas, entradas) y los
   // cupos siguen siendo del dueño, por el `need` de cada herramienta.
-  visible: (ctx) => ctx.role === 'owner' || ctx.role === 'host' || ctx.role === 'cashier',
+  visible: (ctx) =>
+    ctx.role === 'owner' || ctx.role === 'host' || ctx.role === 'cashier' || ctx.role === 'waiter',
 }

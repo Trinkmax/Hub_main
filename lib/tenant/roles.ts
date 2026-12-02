@@ -27,7 +27,8 @@ export const ROLE_DESCRIPTIONS: Record<TenantRole, string> = {
   owner: 'Acceso total: configuración, estadísticas, equipo y todo lo demás.',
   cashier:
     'Opera el salón y la caja: cierra mesas, carga consumo y gestiona las reservas (la lista, el Operativo y el Calendario, con Tex). Con Administración, carga compras y pagos a proveedores y ve lo que se les debe; nada más de Administración.',
-  waiter: 'Atiende mesas: registra clientes y check-in en eventos.',
+  waiter:
+    'Atiende mesas y recepciona: carga y ve las reservas (la lista, el Operativo y el Calendario, con Tex), registra clientes y hace el check-in en eventos.',
   kitchen:
     'Cocina: cuenta el stock, recibe la mercadería y, si está prendida, avanza las comandas.',
   editor:
@@ -67,8 +68,25 @@ export const MENU_EDIT_ROLES: ReadonlyArray<TenantRole> = ['owner', 'editor']
 export const MARKETING_TASK_ROLES: ReadonlyArray<TenantRole> = ['owner', 'editor', 'host']
 export const MARKETING_GROUP_ROLES: ReadonlyArray<TenantRole> = ['owner']
 
-/** CRUD de reservas + eventos del calendario (instancias). */
-export const RESERVATION_STAFF_ROLES: ReadonlyArray<TenantRole> = ['owner', 'cashier', 'host']
+/**
+ * CRUD de reservas + eventos del calendario (instancias). El mozo también desde el 01/12/2026, por los socios: «no le
+ * demos tanta vuelta a lo que es mozo, encargados… cargar una reserva, ver las reservas, son cosas que se tienen que
+ * poder; lo único que no me interesa que vean es la administración, los números que ingresan, los sueldos». La base
+ * lo espeja en `sr_staff_write`, `sev_staff_write`, `set_staff_insert` y `ensure_scheduled_event_for_template`
+ * (migración `mozo_reservas`).
+ */
+export const RESERVATION_STAFF_ROLES: ReadonlyArray<TenantRole> = [
+  'owner',
+  'cashier',
+  'host',
+  'waiter',
+]
+
+/**
+ * Bajar la planilla de reservas (con el teléfono y el mail de cada uno): los que la tenían antes del 01/12/2026. El mozo
+ * carga y ve las reservas, pero no se lleva la lista de clientes (decisión de esa noche, cambiable).
+ */
+export const RESERVATION_EXPORT_ROLES: ReadonlyArray<TenantRole> = ['owner', 'cashier', 'host']
 
 /**
  * Catálogo de formatos de evento (`scheduled_event_templates`): crear y editar.
@@ -276,10 +294,9 @@ export const MANAGER_SCOPED_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<s
  */
 export const STAFF_MANAGER_PREFIXES: Partial<Record<TenantRole, ReadonlyArray<string>>> = {
   cashier: ['administracion', 'reservas', 'operativo', 'eventos'],
-  // El mozo también recepciona (Nacho, 01/12/2026: «los mozos también tienen que ver las reservas porque los mozos
-  // también hacen de recepcionista»): el Operativo, donde marca «Llegó», ve quién falta y suma puntos. Crear o
-  // editar reservas, el calendario y vincular la reserva a un cliente siguen siendo de quien gestiona reservas.
-  waiter: ['operativo'],
+  // El mozo también recepciona y carga reservas (01/12/2026: «los mozos también hacen de recepcionista»; los socios,
+  // «no le demos tanta vuelta a lo que es mozo, encargados»): las mismas reservas que el encargado. Administración no.
+  waiter: ['reservas', 'operativo', 'eventos'],
 }
 
 /** ¿Este rol del salón puede abrir esta ruta del panel? (rest = segmentos post-slug) */

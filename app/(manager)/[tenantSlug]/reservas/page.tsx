@@ -56,6 +56,7 @@ import { isoDaySchema } from '@/lib/salon/segment-schemas'
 import { computeDaySegments, type DaySegments, type SegmentEventInput } from '@/lib/salon/segments'
 import { groupByService } from '@/lib/salon/services'
 import {
+  RESERVATION_EXPORT_ROLES,
   RESERVATION_OPERATOR_ROLES,
   RESERVATION_STAFF_ROLES,
   RoleRequiredError,
@@ -511,13 +512,16 @@ export default async function ReservasPage({
             {day && canRecordAttendance ? (
               <RollCallDialog tenantSlug={tenantSlug} day={day} dayLabel={formatDayLabel(day)} />
             ) : null}
-            <Button asChild variant="outline" className="gap-2">
-              {/* <a> pelado y no <Link>: es una descarga, no una navegación. */}
-              <a href={exportHref} download title="Descargar planilla (Excel / Sheets)">
-                <Download className="size-4" />
-                Exportar
-              </a>
-            </Button>
+            {/* La planilla lleva teléfono y mail: el mozo no se la lleva (RESERVATION_EXPORT_ROLES). */}
+            {(RESERVATION_EXPORT_ROLES as ReadonlyArray<string>).includes(access.role) ? (
+              <Button asChild variant="outline" className="gap-2">
+                {/* <a> pelado y no <Link>: es una descarga, no una navegación. */}
+                <a href={exportHref} download title="Descargar planilla (Excel / Sheets)">
+                  <Download className="size-4" />
+                  Exportar
+                </a>
+              </Button>
+            ) : null}
             <Button asChild variant="outline" className="gap-2">
               <Link
                 href={`/${tenantSlug}/salon/reservas-operativo`}

@@ -74,10 +74,11 @@ export type SectionDef = {
 }
 
 const ACCOUNTING_ROLES: readonly TenantRole[] = ['owner', 'accountant']
-/** Reservas (la lista, el Operativo y el Calendario): el dueño, la anfitriona y, desde el 01/12/2026, el encargado. */
-const RESERVATION_TAB_ROLES: readonly TenantRole[] = ['owner', 'host', 'cashier']
-/** El Operativo, además, el mozo, que también recepciona (01/12/2026). */
-const OPERATIVO_TAB_ROLES: readonly TenantRole[] = [...RESERVATION_TAB_ROLES, 'waiter']
+/**
+ * Reservas (la lista, el Operativo y el Calendario): el dueño, la anfitriona y, desde el 01/12/2026, el encargado y el
+ * mozo.
+ */
+const RESERVATION_TAB_ROLES: readonly TenantRole[] = ['owner', 'host', 'cashier', 'waiter']
 /** Compras y pagos: también el encargado, que entra por su rol (01/12/2026). */
 const ACCOUNTING_BUY_ROLES: readonly TenantRole[] = ['owner', 'accountant', 'cashier']
 
@@ -108,7 +109,8 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
   // Quién viene y cuándo (15/11/2026, pedido del dueño: «anidarlas para reducir el ruido visual»):
   // lo que eran cuatro entradas del menú (Reservas, Operativo, Calendario, Ventas online) es una
   // sección. Son las mismas puertas que tenían en el sidebar: dueño y anfitriona. Desde el 01/12/2026 también el
-  // encargado (lista, Operativo y Calendario; «Ventas online» no: confirmar transferencias es de la anfitriona).
+  // encargado y el mozo (lista, Operativo y Calendario; «Ventas online» no: confirmar transferencias es de la
+  // anfitriona).
   reservas: {
     label: 'Secciones de Reservas',
     width: 'wide',
@@ -128,7 +130,7 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         value: 'operativo',
         label: 'Operativo',
         path: 'operativo',
-        roles: OPERATIVO_TAB_ROLES,
+        roles: RESERVATION_TAB_ROLES,
         icon: 'MonitorSmartphone',
       },
       // Los eventos del mes; los formatos viven en su propia pestaña adentro de la página

@@ -128,12 +128,12 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
     expect(resolveNavGroups('kitchen', SLUG, HUB, true, OWNER_WITH_ACCESS)).toEqual([])
   })
 
-  it('el mozo, solo el Operativo (para recepcionar) y la vuelta al salón (01/12/2026)', () => {
+  it('el mozo, Reservas (como el encargado) y la vuelta al salón (01/12/2026)', () => {
     const items = resolveNavGroups('waiter', SLUG, HUB, true, OWNER_WITH_ACCESS).flatMap(
       (g) => g.items,
     )
     expect(items.map((item) => [item.key, item.href])).toEqual([
-      ['operativo', '/hub/operativo'],
+      ['reservas', '/hub/reservas'],
       ['salon', '/hub/salon'],
     ])
   })
