@@ -1,7 +1,7 @@
 'use client'
 
 import { Eye, Loader2, RotateCcw, Trash2 } from 'lucide-react'
-import { useId, useMemo, useState, useTransition } from 'react'
+import { useEffect, useId, useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { useSwitchViewAs } from '@/components/shell/view-as'
 import {
@@ -89,6 +89,11 @@ export function RoleEditor({
   const [asking, setAsking] = useState<'leave' | 'delete' | null>(null)
   const [saving, startSaving] = useTransition()
   const { pending: switching, switchTo } = useSwitchViewAs(tenantSlug)
+
+  // El aviso del que se acaba de guardar sale abajo a la derecha, justo sobre «Guardar».
+  useEffect(() => {
+    toast.dismiss()
+  }, [])
 
   const own = role === null || !role.builtin
   const available = useMemo(() => permissionsForFeatures(features), [features])

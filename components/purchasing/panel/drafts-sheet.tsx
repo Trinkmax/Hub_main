@@ -213,12 +213,15 @@ export function DraftsSheet({
       setSaved(true)
       if (opts.undo) return
       const { itemId } = row.line
+      const isUsual = to !== null && to === row.usualSupplierId
       toast(`${row.line.name} pasó a ${name}`, {
         description: res.merged
           ? 'Ya le estabas pidiendo: se sumó la cantidad.'
           : opts.remember
             ? 'Queda con ese proveedor de ahora en más.'
-            : 'Solo por esta vez.',
+            : isUsual
+              ? 'El de siempre.'
+              : 'Solo por esta vez.',
         duration: 8_000,
         ...(res.merged
           ? {}
@@ -232,7 +235,7 @@ export function DraftsSheet({
                   }),
               },
             }),
-        ...(opts.remember || !itemId || !to
+        ...(opts.remember || isUsual || !itemId || !to
           ? {}
           : {
               cancel: {
