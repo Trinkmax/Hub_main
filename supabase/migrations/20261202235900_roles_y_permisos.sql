@@ -358,7 +358,8 @@ begin
   loop
     v_expr := format('(tenant_id in (select public.my_tenants_with(%s)))',
                      (select string_agg(quote_literal(x), ', ') from unnest(r.perms) x));
-    execute format('alter policy %I on public.%I', r.policyname, r.tablename)
+    -- Solo para quien ingresó: nueve de estas valían también para un visitante, que no puede ejecutar la función.
+    execute format('alter policy %I on public.%I to authenticated', r.policyname, r.tablename)
             || case when r.has_using then ' using ' || v_expr else '' end
             || case when r.has_check then ' with check ' || v_expr else '' end;
     v_done := v_done + 1;
@@ -383,13 +384,13 @@ alter policy pur_count_lines_write_open on public.pur_count_lines
 alter policy pur_supplier_parties_owner_insert on public.pur_supplier_parties
   with check (tenant_id in (select public.my_tenants_with('purchasing'))
               and tenant_id in (select public.acc_writer_tenant_ids()));
-alter policy flow_edges_owner_write on public.flow_edges
+alter policy flow_edges_owner_write on public.flow_edges to authenticated
   using (flow_id in (select f.id from public.flows f where f.tenant_id in (select public.my_tenants_with('messaging'))))
   with check (flow_id in (select f.id from public.flows f where f.tenant_id in (select public.my_tenants_with('messaging'))));
-alter policy flow_nodes_owner_write on public.flow_nodes
+alter policy flow_nodes_owner_write on public.flow_nodes to authenticated
   using (flow_id in (select f.id from public.flows f where f.tenant_id in (select public.my_tenants_with('messaging'))))
   with check (flow_id in (select f.id from public.flows f where f.tenant_id in (select public.my_tenants_with('messaging'))));
-alter policy flow_steps_owner_write on public.flow_steps
+alter policy flow_steps_owner_write on public.flow_steps to authenticated
   using (flow_id in (select f.id from public.flows f where f.tenant_id in (select public.my_tenants_with('messaging'))))
   with check (flow_id in (select f.id from public.flows f where f.tenant_id in (select public.my_tenants_with('messaging'))));
 alter policy mita_owner_write on public.menu_item_tag_assignments
