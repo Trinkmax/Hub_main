@@ -258,6 +258,34 @@ describe('lo que salió sin venderse', () => {
     expect(report.entries.every((entry) => entry.kind === 'discount')).toBe(true)
   })
 
+  it('el de la mesa se cuenta sobre lo que queda después de los de productos', () => {
+    const report = buildUnsold({
+      bills: [
+        bill({
+          sessionId: 's7',
+          subtotalCents: pesos(100_000),
+          discountCents: pesos(58_750),
+          dueCents: pesos(41_250),
+        }),
+      ],
+      discounts: [
+        discount({
+          id: 'a',
+          sessionId: 's7',
+          value: pesos(17_500),
+          reason: 'Promo 2x1',
+          onItems: true,
+        }),
+        discount({ id: 'b', sessionId: 's7', kind: 'percent', value: 5000, reason: 'Demora' }),
+      ],
+      lines: [],
+    })
+    expect(report.discountByReason).toEqual([
+      { reason: 'Demora', cents: pesos(41_250), units: 0, count: 1 },
+      { reason: 'Promo 2x1', cents: pesos(17_500), units: 0, count: 1 },
+    ])
+  })
+
   it('dos descuentos que juntos pasan del consumo no cuentan más que lo que la cuenta descontó', () => {
     const report = buildUnsold({
       bills: [

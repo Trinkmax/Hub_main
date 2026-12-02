@@ -1,6 +1,6 @@
 'use client'
 
-import { LoaderCircle, Printer } from 'lucide-react'
+import { Check, LoaderCircle, Printer } from 'lucide-react'
 import { useState } from 'react'
 import { useLast } from '@/components/pos/order/use-last'
 import {
@@ -10,6 +10,8 @@ import {
   SheetGrabber,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { joinNames } from '@/lib/menu/prices/batch'
+import { NBSP } from '@/lib/money'
 import { computeBill, isItemDiscount, percentToBp } from '@/lib/pos/cash/bill'
 import {
   type Bill,
@@ -25,12 +27,19 @@ import { isVoidPayload } from '@/lib/pos/pay/approvals'
 import { bpLabel } from '@/lib/pos/pay/charge'
 import { discountsAfter, planDiscount } from '@/lib/pos/pay/discount-rule'
 import {
+  discountsWithItems,
+  discountTitle,
   groupDiscount,
+  groupLineIds,
+  hasItemDiscount,
   type ItemDiscountChoice,
   itemDiscountLabel,
   itemDiscountPreview,
+  type LineCategory,
+  lineCategories,
 } from '@/lib/pos/pay/item-discount'
-import type { LineGroup } from '@/lib/pos/pay/lines'
+import { freeUnits, type LineGroup } from '@/lib/pos/pay/lines'
+import { twoForOne } from '@/lib/pos/pay/two-for-one'
 import { discountWindow } from '@/lib/pos/pay/typed'
 import {
   COMP_REASONS,
@@ -41,6 +50,7 @@ import {
   voidReasonText,
 } from '@/lib/pos/unsold/reasons'
 import { cn } from '@/lib/utils'
+import { extrasText } from './bill-paper'
 import { MoneyField, typedSettled } from './money-field'
 import { minus, money } from './pay-types'
 
@@ -340,7 +350,13 @@ const EMPTY_COMP: Omit<CompDraft, 'open'> = {
 }
 
 type DiscountDraft = {
-  mode: 'percent' | 'other' | 'amount' | null
+  /** A qué va: toda la mesa, o los productos elegidos (sueltos o un grupo entero de la carta). */
+  scope: 'table' | 'items'
+  /** Los productos elegidos, por la clave de su renglón en la cuenta (`LineGroup.key`). */
+  picked: ReadonlyArray<string>
+  /** La lista de productos está abierta, para marcarlos de a uno. */
+  listing: boolean
+  mode: 'percent' | 'other' | 'amount' | '2x1' | null
   percent: number | null
   otherText: string
   cents: number | null
@@ -349,9 +365,14 @@ type DiscountDraft = {
   otherReason: string | null
   busy: boolean
   error: string | null
+  /** La cuenta de cuando se mandó: mientras vuelve la nueva, la hoja no cambia de cara. */
+  sent: Bill | null
 }
 
 const EMPTY_DISCOUNT: DiscountDraft = {
+  scope: 'table',
+  picked: [],
+  listing: false,
   mode: null,
   percent: null,
   otherText: '',
@@ -361,7 +382,12 @@ const EMPTY_DISCOUNT: DiscountDraft = {
   otherReason: null,
   busy: false,
   error: null,
+  sent: null,
 }
+
+/** «3 × Mojito», sin que la cantidad quede sola al final de un renglón. */
+const countOf = (item: { quantity: number; name: string }): string =>
+  `${item.quantity}${NBSP}×${NBSP}${item.name}`
 
 /** «12,5» → 12.5. Hasta dos decimales, entre 0 y 100. */
 function parsePercent(text: string): number | null {
@@ -371,31 +397,190 @@ function parsePercent(text: string): number | null {
   return value > 0 && value <= 100 ? value : null
 }
 
+/** «Otro %»: el porcentaje escrito a mano. */
+function PercentField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="pay-money-field">
+      <label className="sr-only" htmlFor={id}>
+        Porcentaje de descuento
+      </label>
+      <div className="pay-money">
+        <input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          enterKeyHint="done"
+          placeholder="12,5"
+          value={value}
+          onChange={(event) => onChange(event.target.value.replace(/[^\d.,]/g, '').slice(0, 6))}
+          // biome-ignore lint/a11y/noAutofocus: aparece porque acaban de tocar «Otro %»
+          autoFocus
+        />
+        <span aria-hidden>%</span>
+      </div>
+    </div>
+  )
+}
+
+/** El motivo de un descuento: los de siempre y, de última, uno escrito. */
+function DiscountReasons({
+  name,
+  reason,
+  other,
+  onChange,
+}: {
+  /** Para distinguir las dos hojas (el campo de «Otro motivo» y las pruebas). */
+  name: string
+  reason: string
+  other: string | null
+  onChange: (change: { reason?: string; otherReason: string | null }) => void
+}) {
+  return (
+    <>
+      <div className="pay-opts">
+        {DISCOUNT_REASONS.map((text, i) => (
+          <button
+            key={text}
+            type="button"
+            className="pay-opt"
+            aria-pressed={other === null && reason === text}
+            onClick={() => onChange({ reason: text, otherReason: null })}
+            data-testid={`${name}-reason-${i}`}
+          >
+            {text}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="pay-opt"
+          aria-pressed={other !== null}
+          onClick={() => onChange({ otherReason: other ?? '' })}
+        >
+          Otro motivo
+        </button>
+      </div>
+      {other !== null ? (
+        <>
+          <label className="sr-only" htmlFor={`pay-${name}-reason`}>
+            Otro motivo
+          </label>
+          <input
+            id={`pay-${name}-reason`}
+            className="pay-text"
+            type="text"
+            value={other}
+            maxLength={MAX_REASON}
+            onChange={(event) => onChange({ otherReason: event.target.value })}
+            placeholder="Contá por qué"
+            autoComplete="off"
+            enterKeyHint="done"
+          />
+        </>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * «Descuento»: a qué, cuánto y por qué. Va a toda la mesa, a un grupo de la carta («Hamburguesas») o a los
+ * productos que se marquen (Nacho, 02/12/2026: «por items o grupos, no que sea solo por mesa»). El de la mesa
+ * es uno solo y se reemplaza; los de productos se suman entre ellos y el de la mesa va sobre lo que queda.
+ */
 export function DiscountSheet({
   open,
   bill,
+  groups,
+  pick,
   onClose,
   onSubmit,
+  onItemSubmit,
 }: {
   open: boolean
   bill: Bill
+  /** Los renglones de la cuenta, como se leen en el papel. */
+  groups: ReadonlyArray<LineGroup>
+  /** Los productos con los que se abre, cuando se llega desde uno de la cuenta. */
+  pick?: ReadonlyArray<string>
   onClose: () => void
   onSubmit: (choice: DiscountChoice) => SheetResult
+  onItemSubmit: (groups: LineGroup[], choice: ItemDiscountChoice) => SheetResult
 }) {
   const [draft, setDraft] = useState({ open: false, ...EMPTY_DISCOUNT })
-  if (open !== draft.open) setDraft({ open, ...EMPTY_DISCOUNT })
+  if (open && !draft.open) {
+    setDraft({
+      ...EMPTY_DISCOUNT,
+      open,
+      ...(pick ? { scope: 'items' as const, picked: pick, listing: true } : {}),
+    })
+  }
+  // Al cerrarse queda como estaba: si se vaciara, la hoja se achicaría mientras baja.
+  if (!open && draft.open) setDraft({ ...draft, open })
   const patch = (change: Partial<DiscountDraft>) =>
     setDraft((d) => ({ ...d, error: null, ...change }))
 
-  const direct = bill.can.discount_direct
-  // Un descuento por mesa: si ya tiene, el nuevo lo reemplaza. Lo que se puede descontar en pesos llega
-  // hasta lo que faltaría sin el que está. Los de producto (01/12/2026) no cuentan acá: siguen como están.
-  const current = bill.discounts.filter((item) => !isItemDiscount(item))
-  const itemDiscounts = bill.discounts.filter(isItemDiscount)
-  const currentOff = current.reduce((sum, item) => sum + item.amount_cents, 0)
+  const view = draft.sent ?? bill
+  const direct = view.can.discount_direct
+  const onItems = draft.scope === 'items'
+  const tableDiscounts = view.discounts.filter((item) => !isItemDiscount(item))
+  const itemDiscounts = view.discounts.filter(isItemDiscount)
+
+  // ── A qué ──
+  const categories = lineCategories(groups)
+  const isPicked = (group: LineGroup) => group.freeUnits > 0 && draft.picked.includes(group.key)
+  const picked = onItems ? groups.filter(isPicked) : []
+  const pickedIds = groupLineIds(picked)
+  const units = picked.reduce((sum, group) => sum + group.quantity, 0)
+  // Los que ya tienen descuento: el nuevo se lo reemplaza.
+  const had = picked.flatMap((group) => {
+    const discount = groupDiscount(view.discounts, group)
+    return discount ? [{ group, discount }] : []
+  })
+
+  const chooseTable = () =>
+    patch({ scope: 'table', listing: false, mode: draft.mode === '2x1' ? null : draft.mode })
+  const chooseItems = (next: ReadonlyArray<string>, listing: boolean) =>
+    patch({
+      scope: 'items',
+      picked: next,
+      listing,
+      // En pesos es solo para la mesa.
+      mode: draft.mode === 'amount' ? null : draft.mode,
+    })
+  const wholeCategory = (category: LineCategory) => onItems && category.groups.every(isPicked)
+  const tapCategory = (category: LineCategory) => {
+    const keys = category.groups.map((group) => group.key)
+    // Desde «Toda la mesa», el grupo arranca la elección de cero.
+    if (!onItems) return chooseItems(keys, false)
+    const others = draft.picked.filter((key) => !keys.includes(key))
+    chooseItems(wholeCategory(category) ? others : [...others, ...keys], draft.listing)
+  }
+  // El 2x1 es de productos: desde «Toda la mesa» abre la lista para elegir en cuáles.
+  const tapTwoForOne = () =>
+    patch(onItems ? { mode: '2x1' } : { mode: '2x1', scope: 'items', listing: true })
+  const tapProduct = (group: LineGroup) =>
+    chooseItems(
+      isPicked(group)
+        ? draft.picked.filter((key) => key !== group.key)
+        : [...draft.picked, group.key],
+      true,
+    )
+
+  // ── Cuánto ──
+  // El de la mesa es uno solo: si ya tiene, el nuevo lo reemplaza. En pesos se puede descontar hasta lo que
+  // faltaría sin el que está.
+  const currentOff = tableDiscounts.reduce((sum, item) => sum + item.amount_cents, 0)
   const range = discountWindow(
-    bill.bill.subtotal_cents,
-    bill.bill.remaining_cents + (current.length > 0 ? currentOff : 0),
+    view.bill.subtotal_cents,
+    view.bill.remaining_cents + (tableDiscounts.length > 0 ? currentOff : 0),
   )
   const percent =
     draft.mode === 'percent'
@@ -405,65 +590,85 @@ export function DiscountSheet({
         : null
   const cents =
     draft.mode === 'amount' && typedSettled(draft.cents, range, draft.kept) ? draft.cents : null
-  const chosen =
-    percent !== null
+  const reason = (draft.otherReason !== null ? draft.otherReason : draft.reason).trim()
+
+  const tableChoice = onItems
+    ? null
+    : percent !== null
       ? ({ kind: 'percent', value: percentToBp(percent) } as const)
       : cents !== null
         ? ({ kind: 'amount', value: cents } as const)
         : null
-  const reason = (draft.otherReason !== null ? draft.otherReason : draft.reason).trim()
-  const plan = chosen ? planDiscount(current, chosen, bill.bill.remaining_cents) : null
+  const itemChoice: ItemDiscountChoice | null =
+    picked.length === 0
+      ? null
+      : draft.mode === '2x1'
+        ? units >= 2
+          ? { rule: '2x1' }
+          : null
+        : percent !== null
+          ? { rule: 'percent', percent, reason }
+          : null
+  const itemCents = itemChoice ? itemDiscountPreview(picked, itemChoice) : 0
 
-  const after = chosen
+  // ── Cómo queda ──
+  const plan = tableChoice
+    ? planDiscount(tableDiscounts, tableChoice, view.bill.remaining_cents)
+    : null
+  const discounts = tableChoice
+    ? [...itemDiscounts, ...discountsAfter(tableDiscounts, tableChoice, view.bill.remaining_cents)]
+    : itemChoice
+      ? discountsWithItems(view.lines, view.discounts, pickedIds, itemChoice)
+      : null
+  const after = discounts
     ? computeBill({
-        subtotalCents: bill.bill.subtotal_cents,
-        discounts: [
-          ...itemDiscounts,
-          ...discountsAfter(current, chosen, bill.bill.remaining_cents),
-        ],
-        lines: bill.lines,
+        subtotalCents: view.bill.subtotal_cents,
+        discounts,
+        lines: view.lines,
         // La seña que ya se está usando es todo lo que hay disponible para esta mesa: si la cuenta
         // baja, se usa menos; nunca más.
-        depositAvailableCents: bill.bill.deposit_cents,
-        payments: bill.payments,
+        depositAvailableCents: view.bill.deposit_cents,
+        payments: view.payments,
       })
     : null
   const tooMuch = after !== null && after.overpaid_cents > 0
-  const same = plan?.kind === 'same'
-  const ready = chosen !== null && reason !== '' && !tooMuch && !same
-  const replacing = current.length > 0 && plan?.kind !== 'closes'
+  const same =
+    plan?.kind === 'same' ||
+    (itemChoice !== null && hasItemDiscount(view.discounts, pickedIds, itemChoice))
+  const needsReason = draft.mode !== '2x1' && reason === ''
+  const ready =
+    (tableChoice !== null || itemCents > 0) && !needsReason && !tooMuch && !same && after !== null
+  const replacing = onItems
+    ? had.length > 0
+    : tableDiscounts.length > 0 && plan !== null && plan.kind !== 'closes'
 
   const submit = async () => {
-    if (!ready || draft.busy || chosen === null) return
-    patch({ busy: true })
-    const error = await onSubmit(
-      chosen.kind === 'percent' && percent !== null
-        ? { kind: 'percent', percent, reason }
-        : { kind: 'amount', amountCents: chosen.value, reason },
-    )
-    if (error) patch({ busy: false, error })
+    if (!ready || draft.busy) return
+    patch({ busy: true, sent: bill })
+    const error = itemChoice
+      ? await onItemSubmit(picked, itemChoice)
+      : percent !== null
+        ? await onSubmit({ kind: 'percent', percent, reason })
+        : await onSubmit({ kind: 'amount', amountCents: cents ?? 0, reason })
+    if (error) patch({ busy: false, error, sent: null })
     else onClose()
   }
+
+  const free = itemChoice?.rule === '2x1' ? twoForOne(picked).free : []
 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && !draft.busy && onClose()}>
       <SheetContent
         side="bottom"
         showClose={false}
-        className={sheetClass()}
+        className={cn(sheetClass(), 'is-wide')}
         data-testid="discount-sheet"
       >
         <SheetGrabber />
-        <div className="pos-sheet-body pay-sheet-body">
+        <div className="pos-sheet-body pay-sheet-body has-dock">
           <div className="pay-sheet-head">
             <SheetTitle className="pos-sheet-title pay-sheet-title">
-              {current.length > 0
-                ? direct
-                  ? 'Cambiar el descuento'
-                  : 'Pedir cambiar el descuento'
-                : direct
-                  ? 'Descuento a la mesa'
-                  : 'Pedir un descuento'}
+              {direct ? 'Descuento' : 'Pedir un descuento'}
             </SheetTitle>
             <SheetDescription className="pay-sheet-sub is-ink">
               {direct
@@ -472,169 +677,257 @@ export function DiscountSheet({
             </SheetDescription>
           </div>
 
-          {current.length > 0 ? (
-            <div className="pay-current" data-testid="discount-current">
-              <p className="pay-current-head">
-                <b>
-                  La mesa ya tiene{' '}
-                  {current
-                    .map((item) =>
-                      item.kind === 'percent' ? bpLabel(item.value) : money(item.amount_cents),
-                    )
-                    .join(' + ')}{' '}
-                  de descuento
-                </b>
-                <span>
-                  {current.map((item) => item.reason).join(' · ')} · se aplica a toda la cuenta,
-                  también a lo que paga cada uno.
-                </span>
-              </p>
-              <p className="pay-current-rule">
-                Los descuentos no se suman: el que elijas reemplaza al que está.
-              </p>
-            </div>
-          ) : null}
-
-          <fieldset className="pay-group" disabled={draft.busy}>
-            <legend>
-              <span className="pos-sheet-q">¿Cuánto?</span>
-            </legend>
-            <div className="pay-opts">
-              {PERCENTS.map((value) => (
+          <div className="pay-sheet-cols">
+            <fieldset className="pay-group" disabled={draft.busy}>
+              <legend>
+                <span className="pos-sheet-q">¿A qué?</span>
+              </legend>
+              <div className="pay-opts">
                 <button
-                  key={value}
                   type="button"
                   className="pay-opt"
-                  aria-pressed={draft.mode === 'percent' && draft.percent === value}
-                  onClick={() => patch({ mode: 'percent', percent: value })}
-                  data-testid={`discount-${value}`}
+                  aria-pressed={!onItems}
+                  onClick={chooseTable}
+                  data-testid="discount-scope-table"
                 >
-                  {value} %
+                  Toda la mesa
                 </button>
-              ))}
-              <button
-                type="button"
-                className="pay-opt"
-                aria-pressed={draft.mode === 'other'}
-                onClick={() => patch({ mode: 'other' })}
-              >
-                Otro %
-              </button>
-              <button
-                type="button"
-                className="pay-opt"
-                aria-pressed={draft.mode === 'amount'}
-                onClick={() => patch({ mode: 'amount', kept: null })}
-                data-testid="discount-amount"
-              >
-                En pesos
-              </button>
-            </div>
-            {draft.mode === 'other' ? (
-              <div className="pay-money-field">
-                <label className="sr-only" htmlFor="pay-discount-percent">
-                  Porcentaje de descuento
-                </label>
-                <div className="pay-money">
-                  <input
-                    id="pay-discount-percent"
-                    type="text"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    enterKeyHint="done"
-                    placeholder="12,5"
-                    value={draft.otherText}
-                    onChange={(event) =>
-                      patch({ otherText: event.target.value.replace(/[^\d.,]/g, '').slice(0, 6) })
-                    }
-                    // biome-ignore lint/a11y/noAutofocus: aparece porque acaban de tocar «Otro %»
-                    autoFocus
-                  />
-                  <span aria-hidden>%</span>
-                </div>
+                {categories.map((category, i) => (
+                  <button
+                    key={category.key}
+                    type="button"
+                    className="pay-opt"
+                    aria-pressed={wholeCategory(category)}
+                    onClick={() => tapCategory(category)}
+                    data-testid={`discount-category-${i}`}
+                  >
+                    {category.name}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="pay-opt"
+                  aria-pressed={onItems && draft.listing}
+                  onClick={() => chooseItems(draft.picked, !onItems || !draft.listing)}
+                  data-testid="discount-scope-items"
+                >
+                  Elegir productos
+                </button>
               </div>
-            ) : null}
-            {draft.mode === 'amount' ? (
-              <MoneyField
-                id="pay-discount-amount"
-                label="Descuento en pesos"
-                hideLabel
-                value={draft.cents}
-                onChange={(value) => patch({ cents: value })}
-                range={range}
-                kept={draft.kept}
-                onKeep={(value) => patch({ kept: value })}
-                tooHigh={`No puede ser más de lo que falta: ${money(bill.bill.remaining_cents)}.`}
-                autoFocus
-                testId="discount-amount-input"
-              />
-            ) : null}
-          </fieldset>
 
-          <fieldset className="pay-group" disabled={draft.busy}>
-            <legend>
-              <span className="pos-sheet-q">¿Por qué?</span>
-              <small>Queda anotado.</small>
-            </legend>
-            <div className="pay-opts">
-              {DISCOUNT_REASONS.map((text, i) => (
-                <button
-                  key={text}
-                  type="button"
-                  className="pay-opt"
-                  aria-pressed={draft.otherReason === null && draft.reason === text}
-                  onClick={() => patch({ reason: text, otherReason: null })}
-                  data-testid={`discount-reason-${i}`}
+              {onItems && draft.listing ? (
+                <ul
+                  className="pay-lines pay-picks"
+                  aria-label="Productos de la cuenta"
+                  data-testid="discount-products"
                 >
-                  {text}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="pay-opt"
-                aria-pressed={draft.otherReason !== null}
-                onClick={() => patch({ otherReason: draft.otherReason ?? '' })}
-              >
-                Otro motivo
-              </button>
+                  {groups.map((group) => {
+                    const on = isPicked(group)
+                    const paid = group.freeUnits < 1
+                    const has = groupDiscount(view.discounts, group)
+                    return (
+                      <li key={group.key} className={cn(on && 'is-picked')}>
+                        <button
+                          type="button"
+                          className={cn('pay-line', on && 'is-picked', paid && 'is-paid')}
+                          aria-pressed={on}
+                          onClick={() => tapProduct(group)}
+                          disabled={paid}
+                          data-testid={`discount-pick-${group.lines[0]?.id ?? group.key}`}
+                        >
+                          <span className="pay-mark" aria-hidden>
+                            {on ? <Check strokeWidth={3.2} /> : null}
+                          </span>
+                          <span className="pay-qty">{group.quantity}</span>
+                          <span className="pay-line-main">
+                            <span className="pay-line-row">
+                              <span className="pay-line-name">{group.name}</span>
+                              <i className="pay-dots" aria-hidden />
+                              <b className="pay-line-amount">{money(group.totalCents)}</b>
+                            </span>
+                            {group.extras.length > 0 ? (
+                              <span className="pay-line-sub">{extrasText(group.extras)}</span>
+                            ) : null}
+                            {paid ? (
+                              <span className="pay-line-note is-paid">
+                                <Check aria-hidden strokeWidth={3} />
+                                Cobrado
+                              </span>
+                            ) : has ? (
+                              <span className="pay-line-note">
+                                Ya tiene {itemDiscountLabel(has)}
+                              </span>
+                            ) : null}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : picked.length > 0 ? (
+                <p className="pay-note" data-testid="discount-picked">
+                  {joinNames(picked.map(countOf), 4)}
+                </p>
+              ) : null}
+
+              {had.length > 0 && !same ? (
+                <p className="pay-note" data-testid="discount-had">
+                  <b>
+                    {joinNames(
+                      had.map((item) => item.group.name),
+                      3,
+                    )}
+                  </b>{' '}
+                  {had.length === 1 && had[0]
+                    ? `ya tiene ${itemDiscountLabel(had[0].discount)}`
+                    : 'ya tienen descuento'}
+                  : el que elijas lo reemplaza.
+                </p>
+              ) : null}
+
+              {!onItems && tableDiscounts.length > 0 ? (
+                <div className="pay-current" data-testid="discount-current">
+                  <p className="pay-current-head">
+                    <b>
+                      La mesa ya tiene{' '}
+                      {tableDiscounts
+                        .map((item) =>
+                          item.kind === 'percent' ? bpLabel(item.value) : money(item.amount_cents),
+                        )
+                        .join(' + ')}{' '}
+                      de descuento
+                    </b>
+                    <span>
+                      {tableDiscounts.map((item) => item.reason).join(' · ')} · se aplica a toda la
+                      cuenta, también a lo que paga cada uno.
+                    </span>
+                  </p>
+                  <p className="pay-current-rule">
+                    Los de la mesa no se suman: el que elijas reemplaza al que está.
+                  </p>
+                </div>
+              ) : null}
+              {!onItems && itemDiscounts.length > 0 ? (
+                <p className="pay-note">
+                  Los descuentos de productos siguen: este va sobre lo que queda.
+                </p>
+              ) : null}
+            </fieldset>
+
+            <div className="pay-sheet-col">
+              <fieldset className="pay-group" disabled={draft.busy}>
+                <legend>
+                  <span className="pos-sheet-q">¿Cuánto?</span>
+                </legend>
+                <div className="pay-opts">
+                  {freeUnits(groups) >= 2 ? (
+                    <button
+                      type="button"
+                      className="pay-opt"
+                      aria-pressed={draft.mode === '2x1'}
+                      onClick={tapTwoForOne}
+                      data-testid="discount-2x1"
+                    >
+                      2x1
+                    </button>
+                  ) : null}
+                  {PERCENTS.map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className="pay-opt"
+                      aria-pressed={draft.mode === 'percent' && draft.percent === value}
+                      onClick={() => patch({ mode: 'percent', percent: value })}
+                      data-testid={`discount-${value}`}
+                    >
+                      {value} %
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="pay-opt"
+                    aria-pressed={draft.mode === 'other'}
+                    onClick={() => patch({ mode: 'other' })}
+                  >
+                    Otro %
+                  </button>
+                  {onItems ? null : (
+                    <button
+                      type="button"
+                      className="pay-opt"
+                      aria-pressed={draft.mode === 'amount'}
+                      onClick={() => patch({ mode: 'amount', kept: null })}
+                      data-testid="discount-amount"
+                    >
+                      En pesos
+                    </button>
+                  )}
+                </div>
+                {draft.mode === 'other' ? (
+                  <PercentField
+                    id="pay-discount-percent"
+                    value={draft.otherText}
+                    onChange={(otherText) => patch({ otherText })}
+                  />
+                ) : null}
+                {draft.mode === 'amount' ? (
+                  <MoneyField
+                    id="pay-discount-amount"
+                    label="Descuento en pesos"
+                    hideLabel
+                    value={draft.cents}
+                    onChange={(value) => patch({ cents: value })}
+                    range={range}
+                    kept={draft.kept}
+                    onKeep={(value) => patch({ kept: value })}
+                    tooHigh={`No puede ser más de lo que falta: ${money(view.bill.remaining_cents)}.`}
+                    autoFocus
+                    testId="discount-amount-input"
+                  />
+                ) : null}
+              </fieldset>
+
+              {/* El 2x1 ya dice por qué: queda «Promo 2x1». */}
+              {draft.mode === '2x1' ? null : (
+                <fieldset className="pay-group" disabled={draft.busy}>
+                  <legend>
+                    <span className="pos-sheet-q">¿Por qué?</span>
+                    <small>Queda anotado.</small>
+                  </legend>
+                  <DiscountReasons
+                    name="discount"
+                    reason={draft.reason}
+                    other={draft.otherReason}
+                    onChange={patch}
+                  />
+                </fieldset>
+              )}
             </div>
-            {draft.otherReason !== null ? (
-              <>
-                <label className="sr-only" htmlFor="pay-discount-reason">
-                  Otro motivo
-                </label>
-                <input
-                  id="pay-discount-reason"
-                  className="pay-text"
-                  type="text"
-                  value={draft.otherReason}
-                  maxLength={MAX_REASON}
-                  onChange={(event) => patch({ otherReason: event.target.value })}
-                  placeholder="Contá por qué"
-                  autoComplete="off"
-                  enterKeyHint="done"
-                />
-              </>
-            ) : null}
-          </fieldset>
+          </div>
+        </div>
 
-          {after ? (
-            same ? (
-              <p className="pay-sheet-sub" data-testid="discount-same">
-                La mesa ya tiene ese descuento: no hace falta ponerlo otra vez.
-              </p>
-            ) : tooMuch ? (
-              <SheetError message="Con ese descuento quedaría cobrado de más." />
-            ) : (
-              <p className="pay-sheet-sub" data-testid="discount-preview">
-                La cuenta queda en {money(after.due_cents)}
-                {after.paid_cents > 0 ? `: faltarían ${money(after.remaining_cents)}` : ''}. Hoy
-                está en {money(bill.bill.due_cents)}.
-              </p>
-            )
-          ) : null}
+        <div className="pay-sheet-dock">
+          {after === null ? null : same ? (
+            <p className="pay-sheet-sub" data-testid="discount-same">
+              {onItems
+                ? 'Esos productos ya tienen ese descuento: no hace falta ponerlo otra vez.'
+                : 'La mesa ya tiene ese descuento: no hace falta ponerlo otra vez.'}
+            </p>
+          ) : tooMuch ? (
+            <SheetError message="Con ese descuento quedaría cobrado de más." />
+          ) : (
+            <p className="pay-sheet-sub" data-testid="discount-preview">
+              {free.length > 0
+                ? `Gratis: ${joinNames(free.map(countOf), 3)}. `
+                : itemChoice
+                  ? `Baja ${money(itemCents)}. `
+                  : ''}
+              La cuenta queda en {money(after.due_cents)}
+              {after.paid_cents > 0 ? `: faltarían ${money(after.remaining_cents)}` : ''}. Hoy está
+              en {money(view.bill.due_cents)}.
+            </p>
+          )}
           <SheetError message={draft.error} />
-
           <div className="pay-sheet-foot">
             <button
               type="button"
@@ -652,17 +945,21 @@ export function DiscountSheet({
               data-testid="discount-submit"
             >
               {draft.busy ? <LoaderCircle className="pay-spin size-5" aria-hidden /> : null}
-              {chosen === null
-                ? 'Elegí cuánto'
-                : same
-                  ? 'Ya lo tiene'
-                  : reason === ''
-                    ? 'Elegí el motivo'
-                    : !direct
-                      ? 'Pedir el OK'
-                      : replacing
-                        ? 'Cambiar el descuento'
-                        : 'Aplicar el descuento'}
+              {onItems && picked.length === 0
+                ? 'Elegí los productos'
+                : draft.mode === '2x1' && units < 2
+                  ? 'Elegí 2 o más'
+                  : tableChoice === null && itemChoice === null
+                    ? 'Elegí cuánto'
+                    : same
+                      ? 'Ya lo tiene'
+                      : needsReason
+                        ? 'Elegí el motivo'
+                        : !direct
+                          ? 'Pedir el OK'
+                          : replacing
+                            ? 'Cambiar el descuento'
+                            : 'Aplicar el descuento'}
             </button>
           </div>
         </div>
@@ -675,10 +972,13 @@ export function DiscountSheet({
 
 export function DiscountInfoSheet({
   discount,
+  lines,
   onClose,
   onRemove,
 }: {
   discount: BillDiscount | null
+  /** Los renglones de la cuenta, para decir a qué productos va. */
+  lines: ReadonlyArray<BillLine>
   onClose: () => void
   onRemove: (discount: BillDiscount) => SheetResult
 }) {
@@ -713,8 +1013,7 @@ export function DiscountInfoSheet({
           <div className="pos-sheet-body pay-sheet-body">
             <div className="pay-sheet-head">
               <SheetTitle className="pos-sheet-title pay-sheet-title">
-                Descuento{shown.kind === 'percent' ? ` ${bpLabel(shown.value)}` : ''} ·{' '}
-                {minus(shown.amount_cents)}
+                {discountTitle(shown, lines)} · {minus(shown.amount_cents)}
               </SheetTitle>
               <SheetDescription className="pay-sheet-sub">
                 {shown.reason} · lo puso {shown.by_name}
@@ -765,6 +1064,8 @@ type ItemDraft = {
   otherReason: string | null
   busy: boolean
   error: string | null
+  /** La cuenta de cuando se mandó: mientras vuelve la nueva, la hoja no cambia de cara. */
+  sent: Bill | null
 }
 
 const EMPTY_ITEM_DRAFT: ItemDraft = {
@@ -775,6 +1076,7 @@ const EMPTY_ITEM_DRAFT: ItemDraft = {
   otherReason: null,
   busy: false,
   error: null,
+  sent: null,
 }
 
 export function BillLineSheet({
@@ -783,13 +1085,16 @@ export function BillLineSheet({
   onClose,
   onRequest,
   onItemDiscount,
+  onWithOthers,
 }: {
   target: LineGroup | null
   bill: Bill
   onClose: () => void
   onRequest: (line: BillLine, reason: string) => SheetResult
   /** Descuento a este producto (01/12/2026). Sin esto (mesa cerrada o sin nada por cobrar), no se ofrece. */
-  onItemDiscount?: (group: LineGroup, choice: ItemDiscountChoice) => SheetResult
+  onItemDiscount?: (groups: LineGroup[], choice: ItemDiscountChoice) => SheetResult
+  /** Sumarle otros productos: abre «Descuento» con este ya marcado. */
+  onWithOthers: (group: LineGroup) => void
 }) {
   const shown = useLast(target)
   const [state, setState] = useState<{
@@ -813,8 +1118,13 @@ export function BillLineSheet({
 
   // El descuento a este producto: 2x1 o un porcentaje, como el botón «Descuento» pero solo para esto.
   const dealDirect = bill.can.discount_direct
+  const dealBill = deal.sent ?? bill
   const canDeal = onItemDiscount !== undefined && shown !== null && shown.freeUnits > 0
-  const current = shown ? groupDiscount(bill.discounts, shown) : null
+  const current = shown ? groupDiscount(dealBill.discounts, shown) : null
+  // Lo comparte con otros productos (un 20 % a toda la comida): cambiarlo acá no les saca el suyo.
+  const shared =
+    current !== null &&
+    (current.item_ids ?? []).some((id) => !shown?.lines.some((line) => line.id === id))
   const dealPercent =
     deal.mode === 'percent'
       ? deal.percent
@@ -828,14 +1138,14 @@ export function BillLineSheet({
       : dealPercent !== null
         ? { rule: 'percent', percent: dealPercent, reason: dealReason }
         : null
-  const dealCents = shown && dealChoice ? itemDiscountPreview(shown, dealChoice) : 0
+  const dealCents = shown && dealChoice ? itemDiscountPreview([shown], dealChoice) : 0
   const dealReady =
     dealChoice !== null && dealCents > 0 && (dealChoice.rule === '2x1' || dealReason !== '')
   const submitDeal = async () => {
     if (!shown || !dealChoice || !dealReady || deal.busy || !onItemDiscount) return
-    patchDeal({ busy: true })
-    const error = await onItemDiscount(shown, dealChoice)
-    if (error) setDeal((d) => ({ ...d, busy: false, error }))
+    patchDeal({ busy: true, sent: bill })
+    const error = await onItemDiscount([shown], dealChoice)
+    if (error) patchDeal({ busy: false, error, sent: null })
     else onClose()
   }
 
@@ -892,8 +1202,9 @@ export function BillLineSheet({
                 </legend>
                 {current ? (
                   <p className="pay-note" data-testid="item-discount-current">
-                    Ya tiene {itemDiscountLabel(current)} ({minus(current.amount_cents)}): el que
-                    elijas lo reemplaza.
+                    {shared
+                      ? `Ya tiene ${itemDiscountLabel(current)} junto con otros productos: el que elijas lo cambia solo en este.`
+                      : `Ya tiene ${itemDiscountLabel(current)} (${minus(current.amount_cents)}): el que elijas lo reemplaza.`}
                   </p>
                 ) : null}
                 <div className="pay-opts">
@@ -930,76 +1241,23 @@ export function BillLineSheet({
                   </button>
                 </div>
                 {deal.mode === 'other' ? (
-                  <div className="pay-money-field">
-                    <label className="sr-only" htmlFor="pay-item-discount-percent">
-                      Porcentaje de descuento
-                    </label>
-                    <div className="pay-money">
-                      <input
-                        id="pay-item-discount-percent"
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        enterKeyHint="done"
-                        placeholder="12,5"
-                        value={deal.otherText}
-                        onChange={(event) =>
-                          patchDeal({
-                            otherText: event.target.value.replace(/[^\d.,]/g, '').slice(0, 6),
-                          })
-                        }
-                        // biome-ignore lint/a11y/noAutofocus: aparece porque acaban de tocar «Otro %»
-                        autoFocus
-                      />
-                      <span aria-hidden>%</span>
-                    </div>
-                  </div>
+                  <PercentField
+                    id="pay-item-discount-percent"
+                    value={deal.otherText}
+                    onChange={(otherText) => patchDeal({ otherText })}
+                  />
                 ) : null}
                 {deal.mode === 'percent' || deal.mode === 'other' ? (
                   <div className="pay-reason-group">
                     <p className="pay-reason-title">
                       <b>¿Por qué?</b> Queda anotado.
                     </p>
-                    <div className="pay-opts">
-                      {DISCOUNT_REASONS.map((text, i) => (
-                        <button
-                          key={text}
-                          type="button"
-                          className="pay-opt"
-                          aria-pressed={deal.otherReason === null && deal.reason === text}
-                          onClick={() => patchDeal({ reason: text, otherReason: null })}
-                          data-testid={`item-discount-reason-${i}`}
-                        >
-                          {text}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="pay-opt"
-                        aria-pressed={deal.otherReason !== null}
-                        onClick={() => patchDeal({ otherReason: deal.otherReason ?? '' })}
-                      >
-                        Otro motivo
-                      </button>
-                    </div>
-                    {deal.otherReason !== null ? (
-                      <>
-                        <label className="sr-only" htmlFor="pay-item-discount-reason">
-                          Otro motivo
-                        </label>
-                        <input
-                          id="pay-item-discount-reason"
-                          className="pay-text"
-                          type="text"
-                          value={deal.otherReason}
-                          maxLength={MAX_REASON}
-                          onChange={(event) => patchDeal({ otherReason: event.target.value })}
-                          placeholder="Contá por qué"
-                          autoComplete="off"
-                          enterKeyHint="done"
-                        />
-                      </>
-                    ) : null}
+                    <DiscountReasons
+                      name="item-discount"
+                      reason={deal.reason}
+                      other={deal.otherReason}
+                      onChange={patchDeal}
+                    />
                   </div>
                 ) : null}
                 {dealChoice !== null && dealCents > 0 ? (
@@ -1025,6 +1283,16 @@ export function BillLineSheet({
                         : current
                           ? 'Cambiar el descuento'
                           : 'Aplicar el descuento'}
+                  </button>
+                ) : null}
+                {bill.lines.length > shown.lines.length ? (
+                  <button
+                    type="button"
+                    className="pos-link pay-more"
+                    onClick={() => onWithOthers(shown)}
+                    data-testid="item-discount-more"
+                  >
+                    Con otros productos
                   </button>
                 ) : null}
               </fieldset>

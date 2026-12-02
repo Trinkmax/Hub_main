@@ -33,6 +33,8 @@ export type UnsoldDiscount = {
   byName: string | null
   approvedByName: string | null
   createdAt: string
+  /** Va a unos productos de la cuenta, no a toda la mesa (01/12/2026). */
+  onItems?: boolean
 }
 
 export type UnsoldLine = {
@@ -174,11 +176,15 @@ export function buildUnsold(input: {
   }
 
   for (const bill of input.bills) {
-    const discounts = (discountsBySession.get(bill.sessionId) ?? [])
-      .map((discount) => ({
-        discount,
-        cents: discountAmountCents(discount, bill.subtotalCents),
-      }))
+    const own = discountsBySession.get(bill.sessionId) ?? []
+    // El de la mesa va sobre lo que queda después de los de productos (igual que la base).
+    const onItems = own.reduce(
+      (sum, discount) => (discount.onItems ? sum + discount.value : sum),
+      0,
+    )
+    const base = Math.max(0, bill.subtotalCents - onItems)
+    const discounts = own
+      .map((discount) => ({ discount, cents: discountAmountCents(discount, base) }))
       .sort((a, b) => b.cents - a.cents || a.discount.createdAt.localeCompare(b.discount.createdAt))
     if (discounts.length === 0) continue
 

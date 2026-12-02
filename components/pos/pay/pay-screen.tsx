@@ -61,7 +61,7 @@ import {
   type Tip,
   toChargeInput,
 } from '@/lib/pos/pay/charge'
-import type { ItemDiscountChoice } from '@/lib/pos/pay/item-discount'
+import { groupLineIds, type ItemDiscountChoice, itemScopeLabel } from '@/lib/pos/pay/item-discount'
 import { groupLines, type LineGroup, setChosen, tapChosen } from '@/lib/pos/pay/lines'
 import { billMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import { initialSplit, portionOf, reconcileSplit, type Split } from '@/lib/pos/pay/split'
@@ -124,7 +124,8 @@ type Props = {
 }
 
 type OpenSheet =
-  | { kind: 'discount' }
+  /** `pick`: los productos con los que se abre, cuando se llega desde uno de la cuenta. */
+  | { kind: 'discount'; pick?: ReadonlyArray<string> }
   | { kind: 'comp' }
   | { kind: 'discount-info'; discount: BillDiscount }
   | { kind: 'line'; group: LineGroup }
@@ -632,17 +633,20 @@ export function PayScreen({
   }
 
   /**
-   * Descuento a un producto de la cuenta (01/12/2026): va a todos sus renglones. Los de productos distintos se
-   * suman; uno nuevo sobre el mismo producto reemplaza al que tenía.
+   * Descuento a productos de la cuenta (01/12/2026; a varios juntos, 02/12): uno, los que se marquen o un grupo
+   * entero de la carta. Los de productos distintos se suman; uno nuevo reemplaza al que tenían esos productos, y
+   * los que lo compartían conservan el suyo.
    */
   const submitItemDiscount = async (
-    group: LineGroup,
+    picked: LineGroup[],
     choice: ItemDiscountChoice,
   ): Promise<string | null> => {
+    const itemIds = groupLineIds(picked)
+    const scope = itemScopeLabel(itemIds, billRef.current.lines)
     const result = await attempt(() =>
       actions.addItemDiscount({
         sessionId,
-        itemIds: group.lines.map((line) => line.id),
+        itemIds,
         ...(choice.rule === 'percent'
           ? { rule: 'percent', percent: choice.percent, reason: choice.reason }
           : { rule: '2x1' }),
@@ -652,16 +656,18 @@ export function PayScreen({
     land({ ...billRef.current, bill: result.data.bill })
     await reload()
     if (result.data.same) {
-      toast(`${group.name} ya tenía ese descuento`)
+      toast('Ya tenía ese descuento', { description: scope })
       return null
     }
     if (result.data.applied) {
       const discountId = result.data.discount_id
-      const replaced = (result.data.replaced ?? []).length > 0
-      toast.success(replaced ? 'Descuento cambiado' : 'Descuento aplicado', {
-        description: group.name,
+      // Deshacer solo lo saca: si cambió otro (o lo achicó), no hay cómo volverlo con un toque.
+      const changed =
+        (result.data.replaced ?? []).length > 0 || (result.data.trimmed ?? []).length > 0
+      toast.success(changed ? 'Descuento cambiado' : 'Descuento aplicado', {
+        description: scope,
         action:
-          discountId && !replaced
+          discountId && !changed
             ? { label: 'Deshacer', onClick: () => void undoDiscount(discountId) }
             : undefined,
       })
@@ -1225,8 +1231,11 @@ export function PayScreen({
       <DiscountSheet
         open={sheet?.kind === 'discount'}
         bill={bill}
+        groups={groups}
+        pick={sheet?.kind === 'discount' ? sheet.pick : undefined}
         onClose={() => setSheet(null)}
         onSubmit={submitDiscount}
+        onItemSubmit={submitItemDiscount}
       />
       <CompSheet
         open={sheet?.kind === 'comp'}
@@ -1236,6 +1245,7 @@ export function PayScreen({
       />
       <DiscountInfoSheet
         discount={sheet?.kind === 'discount-info' ? sheet.discount : null}
+        lines={bill.lines}
         onClose={() => setSheet(null)}
         onRemove={removeDiscount}
       />
@@ -1245,6 +1255,7 @@ export function PayScreen({
         onClose={() => setSheet(null)}
         onRequest={requestVoid}
         onItemDiscount={canDiscount ? submitItemDiscount : undefined}
+        onWithOthers={(group) => setSheet({ kind: 'discount', pick: [group.key] })}
       />
       <PaymentSheet
         payment={sheet?.kind === 'payment' ? sheet.payment : null}

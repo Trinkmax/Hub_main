@@ -523,7 +523,7 @@ export async function addDiscount(
 const itemDiscountSchema = z
   .object({
     sessionId: id,
-    /** Los renglones del producto (todos los de ese producto en la cuenta). */
+    /** Los renglones de los productos elegidos: uno, varios o un grupo entero de la carta. */
     itemIds: z.array(id).min(1).max(400),
     rule: z.enum(['percent', '2x1']),
     /** En por ciento, como se escribe: 10, 12.5. Solo con `percent`. */
@@ -537,9 +537,9 @@ const itemDiscountSchema = z
 export type AddItemDiscountInput = z.input<typeof itemDiscountSchema>
 
 /**
- * Un descuento a un producto de la cuenta (01/12/2026): un porcentaje o el 2x1. Los de productos distintos se
- * suman; uno nuevo sobre el mismo producto reemplaza al que tenía. Como el de la mesa, quien puede dar el OK
- * lo aplica directo y el resto lo pide.
+ * Un descuento a productos de la cuenta (01/12/2026; a varios juntos, 02/12): un porcentaje o el 2x1. Los de
+ * productos distintos se suman; uno nuevo reemplaza al que tenían esos productos, y los que lo compartían
+ * conservan el suyo. Como el de la mesa, quien puede dar el OK lo aplica directo y el resto lo pide.
  */
 export async function addItemDiscount(
   slug: string,
@@ -576,6 +576,7 @@ export async function addItemDiscount(
         bp,
         reason: data.reason ?? null,
         replaced: (result.data.replaced ?? []).map((item) => item.id),
+        trimmed: (result.data.trimmed ?? []).map((item) => item.id),
       },
     })
   }

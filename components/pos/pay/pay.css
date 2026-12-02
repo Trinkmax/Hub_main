@@ -1953,6 +1953,10 @@ button.pay-sum:active {
   appearance: none;
   font-variant-numeric: tabular-nums;
 }
+/* El foco ya lo marca el borde de tinta del campo. */
+:is(.pay, .pay-sheet) :is(.pay-money input, .pay-text):focus-visible {
+  outline: none;
+}
 .pay-money input::placeholder {
   color: var(--pay-faint);
   font-weight: 600;
@@ -2126,6 +2130,33 @@ button.pay-sum:active {
   box-shadow: inset 0 0 0 1.5px var(--pos-rule);
   color: var(--pos-ink-soft);
   opacity: 1;
+}
+/* El descuento: cómo queda la cuenta y el botón, pegados abajo, fuera de lo que se desliza (una cuenta con muchos
+   productos no los esconde). */
+.pos-sheet-body.pay-sheet-body.has-dock {
+  padding-bottom: 1.1rem;
+}
+.pay-sheet-dock {
+  display: grid;
+  flex: none;
+  gap: 0.6rem;
+  padding: 0.75rem 1.1rem calc(0.9rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--pos-rule);
+}
+.pay-sheet-cols,
+.pay-sheet-col {
+  display: grid;
+  min-width: 0;
+  gap: 1.05rem;
+}
+/* Los productos para descontar: los mismos renglones de la cuenta, con la marca del lápiz. */
+.pay-picks {
+  --paper: var(--pos-paper);
+  margin-top: 0.15rem;
+}
+.pos-link.pay-more {
+  justify-self: start;
+  padding: 0;
 }
 .pay-sheet .pos-btn-quiet.pay-danger {
   box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--pos-st-late) 42%, var(--pos-paper));
@@ -2309,6 +2340,29 @@ button.pay-sum:active {
     width: min(34rem, 100vw - 2rem);
     translate: -50% 0;
     border-radius: 1.25rem 1.25rem 0 0;
+  }
+  /* El descuento, en dos columnas: a qué | cuánto y por qué. Con la lista larga, lo de la derecha no se va. */
+  .pay-sheet.pos-sheet.is-wide {
+    width: min(58rem, 100vw - 2rem);
+  }
+  .pay-sheet.is-wide .pay-sheet-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 0 2rem;
+    /* Lo que ocupan «cuánto» y «por qué»: con el 2x1 no hay motivo que elegir y la hoja no salta. */
+    min-height: 17.25rem;
+  }
+  .pay-sheet.is-wide .pay-sheet-col {
+    position: sticky;
+    top: 0;
+  }
+  .pay-sheet.is-wide .pay-sheet-dock {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 0 2rem;
+  }
+  .pay-sheet.is-wide .pay-sheet-dock > .pay-sheet-foot {
+    grid-column: 2;
   }
 }
 
