@@ -5,8 +5,10 @@
  * pantalla («4 Mojito»), lo que se descuenta, el total y, si ya se cobró una parte, cuánto falta.
  * No es una factura y lo dice.
  */
+import { isItemDiscount } from '@/lib/pos/cash/bill'
 import type { Bill } from '@/lib/pos/cash/types'
 import { METHOD_LABEL } from '@/lib/pos/cash/types'
+import { discountTitle } from '@/lib/pos/pay/item-discount'
 import { groupLines } from '@/lib/pos/pay/lines'
 import { type PrintDoc, type PrintLine, p, ticketDateTime, ticketMoney } from './doc'
 
@@ -78,7 +80,11 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
   const itemized = applied.reduce((sum, discount) => sum + discount.amount_cents, 0)
   if (numbers.discount_cents > 0 && itemized === numbers.discount_cents) {
     for (const discount of applied) {
-      lines.push(p.row(`Descuento · ${discount.reason}`, ticketMoney(-discount.amount_cents)))
+      // El de un producto dice a cuál va: «Descuento 2x1 · Bacon burger TRIPLE».
+      const title = isItemDiscount(discount)
+        ? discountTitle(discount, bill.lines)
+        : `Descuento · ${discount.reason}`
+      lines.push(p.row(title, ticketMoney(-discount.amount_cents)))
     }
   } else if (numbers.discount_cents > 0) {
     lines.push(p.row('Descuentos', ticketMoney(-numbers.discount_cents)))

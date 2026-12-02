@@ -38,6 +38,11 @@ export function approvalTitle(approval: {
     return `Baja: ${payload.quantity} × ${payload.name}`
   }
   if (approval.kind === 'discount' && isDiscountPayload(payload)) {
+    // Descuento a un producto (01/12/2026): «Descuento 2x1 · 2 × Bacon burger TRIPLE».
+    if (payload.item_ids && payload.item_ids.length > 0) {
+      const label = payload.item_bp ? bpLabel(payload.item_bp) : '2x1'
+      return `Descuento ${label}${payload.items ? ` · ${payload.items}` : ''}`
+    }
     return `Descuento ${payload.kind === 'percent' ? bpLabel(payload.value) : formatCentsShort(payload.value)}`
   }
   // Sin el detalle (lo ya contestado): lo que armó la base, hasta el motivo.

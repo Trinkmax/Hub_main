@@ -23,7 +23,7 @@ import {
 } from '@/lib/pos/cash/types'
 import { clockAt, minutesSince } from '@/lib/pos/order/clock'
 import { isVoidPayload } from '@/lib/pos/pay/approvals'
-import { bpLabel } from '@/lib/pos/pay/charge'
+import { discountTitle } from '@/lib/pos/pay/item-discount'
 import type { Chosen, LineGroup } from '@/lib/pos/pay/lines'
 import { type BillMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import { dayAt } from '@/lib/pos/pay/when'
@@ -294,7 +294,7 @@ export function BillPaper({
           const body = (
             <>
               <span>
-                Descuento{discount.kind === 'percent' ? ` ${bpLabel(discount.value)}` : ''}
+                {discountTitle(discount, bill.lines)}
                 <small>
                   {discount.reason} · {discount.by_name}
                   {discount.approved_by_name ? ` · OK de ${discount.approved_by_name}` : ''}

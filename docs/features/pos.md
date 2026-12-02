@@ -356,15 +356,20 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   encima es lo que bonifica todo lo que falta («No se cobra»), que deja la mesa en cero. La hoja del
   descuento muestra arriba el que ya tiene y el botón dice «Cambiar el descuento». El pedido que espera el
   OK dice qué cambia («15 % · Demora (cambia 10 % · Reclamo)»).
-- **2x1 (01/12/2026).** En el Cerro, con «2x1 en hamburguesas esta semana», no había cómo ponerle el
-  descuento a un producto: en una mesa se calculó a mano el precio de una hamburguesa y se puso en pesos, y en
-  otra se dieron de baja las dos hamburguesas y se cargó una (quedaron como «salió sin venderse» dos que se
-  comieron). Ahora la hoja del descuento tiene **2x1**: se eligen los productos («¿En qué?») y en cada par va
-  gratis la más barata (`lib/pos/pay/two-for-one.ts`, con pruebas). También se llega tocando el producto en
-  la cuenta («¿Es por una promo? → 2x1»), que abre el descuento con ese producto ya elegido. Queda como un
-  descuento en pesos de la mesa con el motivo «Promo 2x1 · …»: la cuenta sigue mostrando todo lo que se
-  comió, la base no cambió y vale la regla de un descuento por mesa (si después llega otra hamburguesa, se
-  vuelve a poner el 2x1 y reemplaza al anterior).
+- **Descuento por producto (01/12/2026).** En el Cerro, con «2x1 en hamburguesas esta semana», no había cómo
+  descontar un producto: la caja daba de baja las hamburguesas y cargaba la mitad (quedaban como «salió sin
+  venderse») o calculaba a mano el monto. Primero salió un «2x1» dentro del descuento de la mesa, pero al ponerlo
+  producto por producto el de las Clásicas reemplazaba al de las Triple (un descuento por mesa). Nacho:
+  «simplificalo, que se pueda aplicar descuento por items, en porcentajes, como pasa cuando apretás el botón
+  descuento». Ahora se **toca el producto en la cuenta** y arriba de la baja aparece «Descuento a este producto»:
+  2x1 (con 2 o más; en cada par va gratis la más barata), 10, 15, 20, 50 % u «Otro %», con su motivo (el 2x1
+  queda «Promo 2x1»). Los de productos distintos **se suman**; uno nuevo sobre el mismo producto reemplaza al que
+  tenía; el descuento de la mesa sigue siendo uno solo y va sobre lo que queda. En la cuenta se lee «Descuento
+  2x1 · Bacon burger TRIPLE». Base: `pos_discounts.item_ids` (a qué renglones va) e `item_bp` (el porcentaje, para
+  mostrarlo; null = 2x1); se guarda como monto calculado al ponerlo y nunca baja más de lo que hoy suman esos
+  renglones (`private.pos_item_discounts_cents`). Lo pone `pos_add_item_discount` (o lo pide, y lo aprueba
+  `pos_decide_approval`). Al dividir por producto, cada producto lleva su descuento (`byProductAmount`). La regla
+  pura y sus pruebas: `lib/pos/pay/item-discount.ts`, `lib/pos/cash/bill.ts`.
 - **Liberar una mesa abierta sin querer (28/11/2026).** Existía, pero escondido en «¿Cuántos son?» adentro
   de la mesa, y la primera noche nadie lo encontró: para cerrar la mesa 86, abierta a las 21:03, a las
   04:44 le cargaron un agua y se la descontaron. Ahora una mesa abierta sin nada vivo cargado se libera

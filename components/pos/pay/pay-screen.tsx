@@ -61,6 +61,7 @@ import {
   type Tip,
   toChargeInput,
 } from '@/lib/pos/pay/charge'
+import type { ItemDiscountChoice } from '@/lib/pos/pay/item-discount'
 import { groupLines, type LineGroup, setChosen, tapChosen } from '@/lib/pos/pay/lines'
 import { billMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import { initialSplit, portionOf, reconcileSplit, type Split } from '@/lib/pos/pay/split'
@@ -123,8 +124,7 @@ type Props = {
 }
 
 type OpenSheet =
-  /** `twoForOne`: se abrió desde un producto («2x1»), con ese producto ya elegido. */
-  | { kind: 'discount'; twoForOne?: string }
+  | { kind: 'discount' }
   | { kind: 'comp' }
   | { kind: 'discount-info'; discount: BillDiscount }
   | { kind: 'line'; group: LineGroup }
@@ -631,6 +631,49 @@ export function PayScreen({
     void reload()
   }
 
+  /**
+   * Descuento a un producto de la cuenta (01/12/2026): va a todos sus renglones. Los de productos distintos se
+   * suman; uno nuevo sobre el mismo producto reemplaza al que tenía.
+   */
+  const submitItemDiscount = async (
+    group: LineGroup,
+    choice: ItemDiscountChoice,
+  ): Promise<string | null> => {
+    const result = await attempt(() =>
+      actions.addItemDiscount({
+        sessionId,
+        itemIds: group.lines.map((line) => line.id),
+        ...(choice.rule === 'percent'
+          ? { rule: 'percent', percent: choice.percent, reason: choice.reason }
+          : { rule: '2x1' }),
+      }),
+    )
+    if (!result.ok) return result.message
+    land({ ...billRef.current, bill: result.data.bill })
+    await reload()
+    if (result.data.same) {
+      toast(`${group.name} ya tenía ese descuento`)
+      return null
+    }
+    if (result.data.applied) {
+      const discountId = result.data.discount_id
+      const replaced = (result.data.replaced ?? []).length > 0
+      toast.success(replaced ? 'Descuento cambiado' : 'Descuento aplicado', {
+        description: group.name,
+        action:
+          discountId && !replaced
+            ? { label: 'Deshacer', onClick: () => void undoDiscount(discountId) }
+            : undefined,
+      })
+    } else {
+      setApprovalsTick((n) => n + 1)
+      toast('Pedido enviado', {
+        description: 'El encargado lo ve en su celular. Hasta que conteste, el total no cambia.',
+      })
+    }
+    return null
+  }
+
   const submitDiscount = async (choice: DiscountChoice): Promise<string | null> => {
     const result = await attempt(() => actions.addDiscount({ sessionId, ...choice }))
     if (!result.ok) return result.message
@@ -1092,7 +1135,7 @@ export function PayScreen({
               ) : null}
               {open && !picking && groups.length > 0 ? (
                 <p className="pay-foot-hint">
-                  Tocá un producto de la cuenta para ponerle el 2x1 o darlo de baja
+                  Tocá un producto de la cuenta para hacerle un descuento (2x1, %) o darlo de baja
                   {bill.can.void_direct ? '.' : ': lo aprueba el encargado.'}
                 </p>
               ) : null}
@@ -1182,7 +1225,6 @@ export function PayScreen({
       <DiscountSheet
         open={sheet?.kind === 'discount'}
         bill={bill}
-        twoForOneFrom={sheet?.kind === 'discount' ? (sheet.twoForOne ?? null) : null}
         onClose={() => setSheet(null)}
         onSubmit={submitDiscount}
       />
@@ -1202,9 +1244,7 @@ export function PayScreen({
         bill={bill}
         onClose={() => setSheet(null)}
         onRequest={requestVoid}
-        onTwoForOne={
-          canDiscount ? (group) => setSheet({ kind: 'discount', twoForOne: group.key }) : undefined
-        }
+        onItemDiscount={canDiscount ? submitItemDiscount : undefined}
       />
       <PaymentSheet
         payment={sheet?.kind === 'payment' ? sheet.payment : null}
