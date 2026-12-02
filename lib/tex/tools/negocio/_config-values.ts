@@ -6,7 +6,10 @@ import type { ReviewSettings } from '@/lib/reviews/queries'
 import type { SegmentEditorData } from '@/lib/salon/segment-queries'
 import { CONFIGURABLE_SEGMENT_KEYS } from '@/lib/salon/segments'
 import { SEGMENT_LABELS } from '@/lib/salon/segments-copy'
+import { permissionsForFeatures, roleSummary } from '@/lib/tenant/permissions'
 import { roleLabel } from '@/lib/tenant/roles'
+import { joinRoleNames, rolesOf, type TeamRole } from '@/lib/tenant/team-roles'
+import type { TeamMember } from '@/lib/tenant/team-roles-queries'
 import type { WelcomeRewardConfigWithReward } from '@/lib/welcome-reward/queries'
 import { compact, shortText } from '../read/common'
 import { capped, dayText } from '../types'
@@ -117,14 +120,36 @@ export function salonData(input: {
   })
 }
 
-/** Quién está y con qué rol. El mail no: viaja a la API de un tercero y acá no hace falta. */
-export function teamData(rows: ReadonlyArray<{ full_name: string | null; role: string }>) {
+/**
+ * Quién está, con qué roles y qué ve cada rol en este bar (los edita el dueño: docs/features/roles-y-permisos.md). El mail
+ * no: viaja a la API de un tercero y acá no hace falta.
+ */
+export function teamData(input: {
+  members: ReadonlyArray<Pick<TeamMember, 'fullName' | 'role' | 'roleIds'>>
+  roles: ReadonlyArray<TeamRole>
+  features: TenantFeatures
+}) {
+  const available = permissionsForFeatures(input.features)
   return {
-    cuantos: rows.length,
-    filas: rows.map((row) => ({
-      nombre: row.full_name?.trim() || 'Sin nombre cargado',
-      rol: roleLabel(row.role),
+    cuantos: input.members.length,
+    filas: input.members.map((member) => ({
+      nombre: member.fullName?.trim() || 'Sin nombre cargado',
+      rol:
+        member.role === 'owner' || member.role === 'accountant'
+          ? roleLabel(member.role)
+          : joinRoleNames(rolesOf(member, input.roles).map((role) => role.name)),
     })),
+    que_ve_cada_rol: [
+      ...input.roles.map((role) => ({
+        rol: role.name,
+        ve:
+          roleSummary(role.permissions, available)
+            .map((line) => `${line.label}: ${line.detail}`)
+            .join('. ') || 'Todavía nada',
+      })),
+      { rol: roleLabel('owner'), ve: 'Todo. Administración se le da aparte a cada socio.' },
+      { rol: roleLabel('accountant'), ve: 'Solo Administración, para mirar.' },
+    ],
   }
 }
 

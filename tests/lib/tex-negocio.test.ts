@@ -125,6 +125,7 @@ import { buildMonthBirthdayReport } from '@/lib/salon/birthdays-report'
 import { buildMonthMarketingReport, type EventMarketingRow } from '@/lib/salon/event-marketing'
 import { aggregateDayReport, aggregateTemplateReport } from '@/lib/salon/events-report'
 import { meetsNeed } from '@/lib/tenant/permissions'
+import { factoryRoles, type TeamRole } from '@/lib/tenant/team-roles'
 import type { TenantRole } from '@/lib/tenant/types'
 import { negocioScreens } from '@/lib/tex/area-screens/negocio'
 import { negocioArea } from '@/lib/tex/areas/negocio'
@@ -141,6 +142,7 @@ import {
   newItemFormData,
   newPriceCents,
 } from '@/lib/tex/tools/negocio/_carta-values'
+import { teamData } from '@/lib/tex/tools/negocio/_config-values'
 import { negocioManual } from '@/lib/tex/tools/negocio/_manual'
 import { withoutContact } from '@/lib/tex/tools/negocio/_numeros-values'
 import { texReadTools } from '@/lib/tex/tools/read'
@@ -545,6 +547,7 @@ describe('las pantallas', () => {
       const owner = seen('owner')
       expect(owner).toContain('inicio')
       expect(owner).toContain('configuracion.equipo')
+      expect(owner).toContain('configuracion.roles')
       expect(owner).not.toContain('estadisticas.resenas')
       expect(owner).not.toContain('local.mesas')
       expect(owner).not.toContain('local.sucursales')
@@ -2115,18 +2118,61 @@ describe('ver_configuracion', () => {
     expect(mocks.getSegmentEditorData).not.toHaveBeenCalled()
   })
 
-  it('el equipo: nombre y rol, nunca el mail', async () => {
-    const out = await data('ver_configuracion', { seccion: 'equipo' })
-    expect(out).toEqual({
-      equipo: {
-        cuantos: 2,
-        filas: [
-          { nombre: 'Luz Soria', rol: 'Reservista' },
-          { nombre: 'Sin nombre cargado', rol: 'Contenido' },
-        ],
-      },
+  it('el equipo: nombre y rol, nunca el mail; y qué ve cada rol', async () => {
+    const out = (await data('ver_configuracion', { seccion: 'equipo' })) as {
+      equipo: { filas: unknown; que_ve_cada_rol: Array<{ rol: string; ve: string }> }
+    }
+    expect(out.equipo).toMatchObject({
+      cuantos: 2,
+      filas: [
+        { nombre: 'Luz Soria', rol: 'Reservista' },
+        { nombre: 'Sin nombre cargado', rol: 'Contenido' },
+      ],
     })
+    const sees = Object.fromEntries(out.equipo.que_ve_cada_rol.map((row) => [row.rol, row.ve]))
+    expect(Object.keys(sees)).toEqual([
+      'Encargado',
+      'Mozo',
+      'Cocina',
+      'Reservista',
+      'Contenido',
+      'Dueño',
+      'Contabilidad',
+    ])
+    expect(sees.Encargado).toContain('Carta: prende y apaga productos')
+    expect(sees.Contenido).toContain('Carta: la edita entera')
     expectClean(out)
+  })
+
+  it('quien tiene dos roles figura con los dos, y los propios del bar también se cuentan', () => {
+    const roles = [
+      ...factoryRoles(),
+      {
+        ...(factoryRoles()[1] as TeamRole),
+        id: 'r-barista',
+        builtin: false,
+        name: 'Barista',
+        permissions: ['stock', 'menu_availability'] as const,
+      },
+    ]
+    const byName = (name: string) => roles.find((role) => role.name === name)?.id ?? ''
+    const out = teamData({
+      members: [
+        {
+          fullName: 'Persona Uno',
+          role: 'cashier',
+          roleIds: [byName('Encargado'), byName('Contenido')],
+        },
+        { fullName: 'Persona Dos', role: 'waiter', roleIds: ['r-barista'] },
+        { fullName: 'Persona Tres', role: 'owner', roleIds: null },
+      ],
+      roles,
+      features: { purchasing: true } as never,
+    })
+    expect(out.filas.map((row) => row.rol)).toEqual(['Encargado y Contenido', 'Barista', 'Dueño'])
+    expect(out.que_ve_cada_rol.find((row) => row.rol === 'Barista')?.ve).toBe(
+      'Salón: stock. Carta: prende y apaga productos',
+    )
   })
 })
 
@@ -2231,8 +2277,8 @@ describe('el manual', () => {
   it('es lo que dice el área y entra en lo que se pidió', () => {
     expect(negocioArea.manual).toBe(negocioManual)
     // 6250 hasta el 06/11/2026: Ventas online y Compras sumaron su lugar en el menú lateral. 6600 desde el
-    // 01/12/2026: el encargado entra a Compras y pagos (una línea en los roles).
-    expect(negocioManual.length).toBeLessThanOrEqual(6600)
+    // 01/12/2026: el encargado entra a Compras y pagos. 6700 desde el 02/12/2026: cómo se cambian los roles.
+    expect(negocioManual.length).toBeLessThanOrEqual(6700)
   })
 
   it('orienta por todo el menú lateral', () => {

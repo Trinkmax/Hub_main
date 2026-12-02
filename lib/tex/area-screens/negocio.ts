@@ -127,8 +127,15 @@ export const negocioScreens: readonly TexScreenDef[] = [
   {
     id: 'configuracion.equipo',
     label: 'Configuración › Equipo',
-    what: 'Quiénes usan el sistema y con qué rol: sumar, cambiar o sacar gente.',
+    what: 'Quiénes usan el sistema y con qué rol o roles: sumar, cambiar o sacar gente.',
     path: '/configuracion/equipo',
+    root: true,
+  },
+  {
+    id: 'configuracion.roles',
+    label: 'Configuración › Roles',
+    what: 'Qué ve cada rol: prenderle o apagarle cosas, armar uno nuevo, verlo como esa persona y copiar el resumen.',
+    path: '/configuracion/roles',
     root: true,
   },
   {

@@ -8,7 +8,7 @@ export const negocioManual = `## La Carta
 - Lo que ve el cliente («Ver carta», se actualiza al instante): productos disponibles de categorías activas. Una categoría sin productos a la vista no aparece. Pausar una categoría oculta sus productos, pero sus subcategorías activas siguen a la vista y pasan al primer nivel: para ocultarlas hay que pausarlas también. Los destacados salen arriba, en Recomendados; los puntos extra, como «+N pts», y se suman a los normales.
 - Las etiquetas (Vegano, Sin TACC) se ven en el producto y sirven para las tarjetas de sellos.
 - Con un tique: productos (alta, cambios, sacarlos y volverlos a poner), precios, categorías y etiquetas.
-- El Encargado solo prende y apaga: en la pantalla.
+- El Encargado solo prende y apaga, en la pantalla.
 - Subir precios (de una categoría con sus subcategorías, de varios productos o de toda la carta): en % o en pesos, con redondeo si lo pide. Se aplica de a un producto: la pantalla no tiene aumento en bloque. Si un precio cambió mientras tanto no se toca, y los de $ 0 quedan igual. Si se corta a la mitad, el resultado dice cuáles faltan: se completa con preparar_precios y productos, solo esos, para no aumentar dos veces. No tiene «Deshacer».
 - Solo en la pantalla: fotos y videos, ordenar arrastrando, borrar productos, categorías o etiquetas, mover o desetiquetar varios a la vez y un precio en $ 0.
 
@@ -44,6 +44,7 @@ Las deja el cliente desde su panel del club: de 1 a 5 estrellas y un comentario.
 - Capacidad: con tique, la capacidad total y las plantas; las dos plantas suman el cupo de los servicios sin cupo propio. El cupo por servicio y por fecha, en la pantalla.
 - Bienvenida (está en Club › Bienvenida): con tique, título, texto, puntos de regalo y activar o apagar. La recompensa se elige en la pantalla.
 - Solo en la pantalla: Equipo y roles, logo y color, plano de mesas, auto-aceptación.
+- Roles: qué ve cada uno, en ver_configuracion (equipo). El dueño lo cambia en Configuración › Roles: toca el rol, prende o apaga y Guardar; «Rol nuevo» arma otro. En Equipo, «Cambiar» da uno o más: con dos, ve lo de los dos.
 
 ## Dónde está cada cosa (compu: menú lateral; celular: la barra de abajo y su «Más»; las partes de una sección son pestañas arriba)
 - Resumen: la portada.
@@ -56,5 +57,5 @@ Las deja el cliente desde su panel del club: de 1 a 5 estrellas y un comentario.
 - Mis números: lo que va ganando quien gestiona reservas.
 - Administración: compras, gastos, sueldos, ventas, caja y contabilidad.
 - Compras (pedidos a proveedores), Salón en vivo, Cocina, Resumen › En vivo (las ventas del salón en el día), Sucursales (los locales del bar y los ajustes del punto de venta), Plano y QRs de mesa, Auto-aceptación: si el bar los tiene prendidos.
-- Configuración (abajo; en el celular, en «Más»): Equipo, Comisiones, Capacidad, Tortas de cumpleaños, Reseñas, Apariencia y Documentación.
-El rol Contenido solo ve la Carta; Reservista, Reservas con sus pestañas (confirma transferencias y cambia el cupo de cada función, no devuelve ni anula) y Mis números; Contabilidad, Administración; Encargado, el salón, la caja y Compras y pagos. Lo demás es del dueño.`
+- Configuración (abajo; en el celular, en «Más»): Equipo, Roles, Comisiones, Capacidad, Tortas de cumpleaños, Reseñas, Apariencia y Documentación.
+En Ventas online, quien no es dueño confirma transferencias y cambia cupos; no devuelve ni anula.`
