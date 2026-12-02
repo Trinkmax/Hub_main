@@ -8,6 +8,7 @@ export const negocioManual = `## La Carta
 - Lo que ve el cliente («Ver carta», se actualiza al instante): productos disponibles de categorías activas. Una categoría sin productos a la vista no aparece. Pausar una categoría oculta sus productos, pero sus subcategorías activas siguen a la vista y pasan al primer nivel: para ocultarlas hay que pausarlas también. Los destacados salen arriba, en Recomendados; los puntos extra, como «+N pts», y se suman a los normales.
 - Las etiquetas (Vegano, Sin TACC) se ven en el producto y sirven para las tarjetas de sellos.
 - Con un tique: productos (alta, cambios, sacarlos y volverlos a poner), precios, categorías y etiquetas.
+- El Encargado solo prende y apaga: en la pantalla.
 - Subir precios (de una categoría con sus subcategorías, de varios productos o de toda la carta): en % o en pesos, con redondeo si lo pide. Se aplica de a un producto: la pantalla no tiene aumento en bloque. Si un precio cambió mientras tanto no se toca, y los de $ 0 quedan igual. Si se corta a la mitad, el resultado dice cuáles faltan: se completa con preparar_precios y productos, solo esos, para no aumentar dos veces. No tiene «Deshacer».
 - Solo en la pantalla: fotos y videos, ordenar arrastrando, borrar productos, categorías o etiquetas, mover o desetiquetar varios a la vez y un precio en $ 0.
 

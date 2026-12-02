@@ -573,6 +573,35 @@ export function resolveInOrder(
   return { ok: true, value: out }
 }
 
+/**
+ * Un renglón de los pedidos para revisar, por su id o por su nombre. El mismo producto puede estar en dos (uno por
+ * sucursal, o uno de cada proveedor): ahí se pregunta cuál.
+ */
+export function pickDraftLine(
+  drafts: readonly PurOrder[],
+  wanted: string,
+  where: (order: PurOrder) => string,
+): Found<PurOrderLine> {
+  const text = wanted.trim()
+  const all = drafts.flatMap((order) => order.lines.map((line) => ({ ...line, order })))
+  if (UUID_RE.test(text)) {
+    const id = text.toLowerCase()
+    const matches = all.filter((l) => l.id === id || l.itemId === id)
+    const [only] = matches
+    if (only && matches.length === 1) return { ok: true, value: only }
+    return {
+      ok: false,
+      message: only
+        ? `«${only.name}» está en ${matches.length} pedidos: ${matches.map((l) => `${where(l.order)}, renglón ${l.id}`).join('; ')}. Preguntale cuál.`
+        : 'Ese renglón ya no está en los pedidos para revisar.',
+    }
+  }
+  return pickNamed(all, text, {
+    option: (l) => `${l.name} (${where(l.order)}, renglón ${l.id})`,
+    none: `«${text}» no está en los pedidos para revisar: mirá ver_pedidos, o sumalo con preparar_pedido.`,
+  })
+}
+
 // ─── Lo que muestra el tique ─────────────────────────────────────────────────
 
 /** Lo que cambia, renglón por renglón: «2 kg → 3 kg». */

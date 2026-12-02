@@ -27,14 +27,14 @@ import {
 
 /**
  * Lo que antes se editaba en la planilla (INSUMOS, PROVEEDORES, RECETAS, SECTORES, CONFIG) y ahora se edita
- * en el panel. Solo el dueño (policies `pur_*_owner_write`).
+ * en el panel. Es de quien maneja Compras (permiso `purchasing`; policies `pur_*_owner_write`).
  */
 
 export type CatalogResult<T = Record<never, never>> =
   | ({ ok: true } & T)
   | { ok: false; message: string }
 
-const NO_ACCESS = 'Solo los dueños editan Compras.'
+const NO_ACCESS = 'Tu rol no edita Compras.'
 const GENERIC = 'No se pudo guardar. Probá de nuevo en un momento.'
 
 async function authorize(slug: string) {

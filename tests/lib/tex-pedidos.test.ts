@@ -924,6 +924,97 @@ describe('preparar_estado_pedido', () => {
   })
 })
 
+describe('preparar_cambio_proveedor', () => {
+  /** Lo que hace la base: el renglón pasa al pedido para revisar del proveedor, en la misma sucursal. */
+  function withMoves(fail?: string) {
+    db().rpcResult = (name, args) => {
+      if (name !== 'pur_move_draft_line') return null
+      if (args.p_line_id === fail) return { order_id: null }
+      const target = db()
+        .rows('pur_orders')
+        .find((row) => row.status === 'draft' && row.supplier_id === args.p_supplier_id)
+      const moved = db()
+        .rows('pur_order_lines')
+        .find((row) => row.id === args.p_line_id)
+      if (moved && target) moved.order_id = target.id
+      return { order_id: target?.id ?? null, line_id: args.p_line_id, merged: false }
+    }
+  }
+
+  it('«pedíselo a Waggon»: pasa al pedido de ese, con lo que se iba a pedir', async () => {
+    withMoves()
+    const ticket = await prepared('preparar_cambio_proveedor', {
+      productos: ['limón'],
+      proveedor: 'waggon',
+    })
+    expect(ticket.executor).toBe('pedidos.mover')
+    expect(ticket.ticket).toMatchObject({
+      title: 'Pedirle a Waggon',
+      subtitle: 'Se suma a su pedido',
+      confirmLabel: 'Pedirle a Waggon',
+    })
+    expect(rowsOf(ticket)).toEqual({ Limón: '3 kg · antes Verdulería Juan' })
+    expect(ticket.ticket.warnings.map((w) => w.key)).toEqual(['esta_vez'])
+
+    expect(await execute(ticket)).toMatchObject({ ok: true, point: 'Waggon' })
+    expect(db().rpcs.filter((r) => r.name === 'pur_move_draft_line')).toEqual([
+      {
+        name: 'pur_move_draft_line',
+        args: {
+          p_tenant_id: TENANT,
+          p_line_id: L.limon,
+          p_supplier_id: S.waggon,
+          // El próximo día que entrega Waggon (miércoles), por si hay que armarle el pedido.
+          p_expected_date: '2026-11-11',
+          p_remember: false,
+        },
+      },
+    ])
+    expect(linesOf(O.waggon).map((l) => l.id)).toContain(L.limon)
+  })
+
+  it('si se le compra siempre a ese, queda para los próximos conteos', async () => {
+    withMoves()
+    const ticket = await prepared('preparar_cambio_proveedor', {
+      productos: ['sprite', 'agua con gas'],
+      proveedor: 'Dulcar',
+      para_siempre: true,
+    })
+    // Dulcar tiene uno enviado, no uno para revisar: se le arma.
+    expect(ticket.ticket.subtitle).toBe('Se le arma un pedido')
+    expect(rowsOf(ticket)).toEqual({
+      'Sprite 2,25 L': 'a definir · antes Waggon',
+      'Agua con gas': '2 × Pack x 6 · antes Sin proveedor',
+    })
+    expect(ticket.ticket.warnings.map((w) => w.key)).toEqual(['recordar'])
+    await execute(ticket)
+    const calls = db().rpcs.filter((r) => r.name === 'pur_move_draft_line')
+    expect(calls.map((r) => r.args.p_remember)).toEqual([true, true])
+  })
+
+  it('nunca mueve a ojo', async () => {
+    expect(
+      await errorOf('preparar_cambio_proveedor', { productos: ['limón'], proveedor: 'verdulería' }),
+    ).toBe('«Limón» ya se le pide a Verdulería Juan.')
+    // «Crema» está en un pedido ya enviado: no es de los que se revisan.
+    expect(
+      await errorOf('preparar_cambio_proveedor', { productos: ['crema'], proveedor: 'waggon' }),
+    ).toContain('no está en los pedidos para revisar')
+    expect(
+      await errorOf('preparar_cambio_proveedor', {
+        productos: ['limón', L.limon],
+        proveedor: 'waggon',
+      }),
+    ).toBe('«Limón» está dos veces.')
+    expect(
+      await errorOf('preparar_cambio_proveedor', { productos: ['limón'], proveedor: 'Coto' }),
+    ).toContain('No encontré el proveedor «Coto»')
+    expect(
+      await errorOf('preparar_cambio_proveedor', { productos: [id(99)], proveedor: 'waggon' }),
+    ).toBe('Ese renglón ya no está en los pedidos para revisar.')
+  })
+})
+
 describe('preparar_proveedor_compras', () => {
   it('carga el WhatsApp, el contacto y los días, y a Tex no le vuelve el número', async () => {
     const ticket = await prepared('preparar_proveedor_compras', {
@@ -977,7 +1068,7 @@ describe('las acciones siguen siendo del dueño', () => {
     access.role = 'host'
     const result = await execute(ticket)
     expect(result).toMatchObject({ ok: false, kind: 'failed' })
-    expect(result.ok ? '' : result.message).toContain('Solo los dueños manejan los pedidos.')
+    expect(result.ok ? '' : result.message).toContain('Tu rol no maneja los pedidos.')
     expect(orderIn(O.verdu)?.status).toBe('draft')
   })
 })
@@ -1219,6 +1310,39 @@ describe('con dos sucursales', () => {
       ctx,
     )
     expect(own.kind === 'error' ? own.message : own.kind).toBe('prepared')
+  })
+
+  it('el mismo producto en las dos sucursales: pregunta de cuál, y con la sucursal lo mueve ahí', async () => {
+    withBranches(null)
+    const ctx = { ...CTX, branch: viewingAll() }
+    db()
+      .rows('pur_orders')
+      .push(order(id(91), { supplier_id: S.verdu, branch_id: CERRO.id }))
+    db()
+      .rows('pur_order_lines')
+      .push(
+        line(id(92), id(91), item(I.limon, 'Limón', { unit: 'kg', pack_size: 1 }), {
+          ordered_packs: 1,
+        }),
+      )
+    const asked = await run(
+      'preparar_cambio_proveedor',
+      { productos: ['limón'], proveedor: 'waggon' },
+      ctx,
+    )
+    const message = asked.kind === 'error' ? asked.message : ''
+    expect(message).toContain('Verdulería Juan · Alta Córdoba')
+    expect(message).toContain('Verdulería Juan · Cerro')
+    const ticket = await prepared(
+      'preparar_cambio_proveedor',
+      { productos: ['limón'], proveedor: 'waggon', sucursal: 'cerro' },
+      ctx,
+    )
+    // El borrador de Waggon es de Alta Córdoba: en el Cerro se le arma uno.
+    expect(ticket.ticket.subtitle).toBe('Se le arma un pedido · Cerro')
+    expect((ticket.payload as { lines: Array<{ id: string }> }).lines).toEqual([
+      { id: id(92), name: 'Limón' },
+    ])
   })
 
   it('el WhatsApp dice a qué sucursal va, y es el mismo que queda guardado', async () => {

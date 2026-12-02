@@ -13931,9 +13931,23 @@ export type Database = {
           template_id: string
         }[]
       }
+      pur_move_draft_line: {
+        Args: {
+          p_expected_date: string
+          p_line_id: string
+          p_remember: boolean
+          p_supplier_id: string
+          p_tenant_id: string
+        }
+        Returns: Json
+      }
       pur_receive_order: {
         Args: { p_lines: Json; p_order_id: string; p_received_by_name: string }
         Returns: Json
+      }
+      pur_set_draft_packs: {
+        Args: { p_lines: Json; p_tenant_id: string }
+        Returns: number
       }
       pur_submit_count: {
         Args: { p_count_id: string; p_orders: Json }

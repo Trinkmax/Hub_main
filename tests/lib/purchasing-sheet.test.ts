@@ -939,13 +939,13 @@ describe('subir y guardar', () => {
     access.role = 'kitchen'
     expect(await previewItemsSheet('hub', form(await editedFile()))).toEqual({
       ok: false,
-      message: 'Solo los dueños editan los insumos.',
+      message: 'Tu rol no edita los insumos.',
     })
     access.role = 'owner'
     access.purchasing = false
     expect(await previewItemsSheet('hub', form(await editedFile()))).toEqual({
       ok: false,
-      message: 'Solo los dueños editan los insumos.',
+      message: 'Tu rol no edita los insumos.',
     })
   })
 

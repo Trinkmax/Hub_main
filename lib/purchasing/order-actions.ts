@@ -30,15 +30,15 @@ import { orderMessage } from './whatsapp'
 
 /**
  * Lo que hace quien compra en el panel (/compras): revisar, mandar, confirmar con el proveedor y cerrar
- * las diferencias. Solo el dueño (policies `pur_orders_owner_write`). Cada paso es un update condicional
- * sobre el estado: si dos socios tocan el mismo pedido, el segundo se entera en vez de pisar al primero.
+ * las diferencias. Es de quien maneja Compras (permiso `purchasing`; policies `pur_orders_owner_write`). Cada paso es un
+ * update condicional sobre el estado: si dos socios tocan el mismo pedido, el segundo se entera en vez de pisar al primero.
  */
 
 export type OrderResult<T = Record<never, never>> =
   | ({ ok: true } & T)
   | { ok: false; message: string }
 
-const NO_ACCESS = 'Solo los dueños manejan los pedidos.'
+const NO_ACCESS = 'Tu rol no maneja los pedidos.'
 const GENERIC = 'No se pudo guardar. Probá de nuevo en un momento.'
 const MOVED = 'Este pedido cambió mientras lo mirabas. Actualizá la página.'
 
@@ -492,7 +492,7 @@ export async function addEventToOrder(
 }
 
 /**
- * «Aprobar y abrir WhatsApp»: guarda lo último del borrador, recalcula la entrega si quedó vieja, guarda el
+ * «Dar el OK» y «Abrir su WhatsApp»: guarda lo último del borrador, recalcula la entrega si quedó vieja, guarda el
  * mensaje tal como sale y lo marca enviado. El link lo abre el navegador en el mismo toque (si no, los
  * celulares bloquean la ventana): esta action no abre nada.
  */

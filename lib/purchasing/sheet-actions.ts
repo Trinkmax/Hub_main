@@ -29,7 +29,7 @@ import {
 /**
  * Subir la planilla de insumos (`lib/purchasing/sheet.ts`): la vista previa y el guardado. Guardar vuelve a leer
  * el archivo y a compararlo con HUB en ese momento; si lo que se va a guardar no es lo que se vio (alguien cambió
- * un insumo mientras tanto), no guarda y devuelve la vista previa nueva. Solo el dueño (RLS `pur_items_owner_write`).
+ * un insumo mientras tanto), no guarda y devuelve la vista previa nueva. Es de quien maneja Compras (permiso `purchasing`).
  *
  * Las zonas que la planilla trae y HUB no tiene viajan con lo que eligió quien sube (`zones`, JSON): la vista
  * previa se vuelve a pedir con cada elección y el guardado arma las nuevas y renombra las elegidas antes de
@@ -40,7 +40,7 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_ROWS = 3000
 const MAX_COLUMNS = 40
 
-const NO_ACCESS = 'Solo los dueños editan los insumos.'
+const NO_ACCESS = 'Tu rol no edita los insumos.'
 
 const slugSchema = z.string().trim().min(1).max(80)
 const fingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/)

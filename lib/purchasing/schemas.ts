@@ -75,6 +75,36 @@ export const draftSchema = z.object({
   rememberSupplier: z.boolean(),
 })
 
+/** La planilla: cuánto se pide de los renglones tocados. */
+export const saveDraftPacksSchema = z.object({
+  slug,
+  lines: z
+    .array(z.object({ id, packs: qty.nullable() }))
+    .min(1)
+    .max(500),
+})
+
+/** La planilla: un renglón pasa al pedido de otro proveedor (`null` = sin proveedor). */
+export const moveDraftLineSchema = z.object({
+  slug,
+  lineId: id,
+  supplierId: id.nullable(),
+  /** Que el insumo quede con ese proveedor de ahora en más. */
+  remember: z.boolean(),
+  /** Lo que se venía escribiendo en ese renglón y todavía no se guardó. Falta = como está. */
+  packs: qty.nullable().optional(),
+})
+
+export const itemSupplierSchema = z.object({ slug, itemId: id, supplierId: id.nullable() })
+
+/** La planilla: sumar un producto al pedido de su proveedor, en esa sucursal. */
+export const addDraftLineSchema = z.object({
+  slug,
+  branchId: id,
+  itemId: id,
+  packs: qty.positive('Poné una cantidad'),
+})
+
 /** Un pedido nuevo a un proveedor que no tiene uno para revisar: lo arma Tex, con productos de la lista. */
 /** «Sumar al pedido» desde la fecha de un evento: lo de su receta para ese proveedor. */
 export const eventOrderSchema = z.object({ slug, scheduledEventId: id, supplierId: id })

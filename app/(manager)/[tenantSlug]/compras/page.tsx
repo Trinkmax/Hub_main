@@ -18,5 +18,12 @@ export default async function ComprasPage({ params }: { params: Promise<{ tenant
     branchFilterOf(scope),
     scope.branches.map((branch) => branch.id),
   )
-  return <OrdersPanel slug={tenantSlug} tenantName={tenant.name} data={data} />
+  return (
+    <OrdersPanel
+      slug={tenantSlug}
+      tenantName={tenant.name}
+      data={data}
+      branches={scope.current ? [scope.current] : scope.branches}
+    />
+  )
 }
