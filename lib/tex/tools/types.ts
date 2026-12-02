@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import type { BranchFilter } from '@/lib/branches/filter'
 import type { FeatureKey, TenantFeatures } from '@/lib/platform/features'
+import type { AccessNeed, Permission } from '@/lib/tenant/permissions'
 import type { TenantRole } from '@/lib/tenant/types'
 import type { TexEvent, TexMood, TexTicket, TexTicketResult, TexTicketWarning } from '../protocol'
 
@@ -24,8 +25,12 @@ export type TexToolContext = {
   tenantId: string
   tenantName: string
   userId: string
-  /** Dueño, Contenido, Anfitrión o Contabilidad: los del salón no llegan acá. */
+  /** Quién es. Lo que puede hacer está en `permissions`. */
   role: TenantRole
+  /** Cómo se llaman sus roles en este bar: «Encargado», «Encargado · Contenido». */
+  roleLabel: string
+  /** Lo que puede en el panel (lib/tenant/permissions.ts): decide las áreas, las pantallas y las herramientas. */
+  permissions: ReadonlyArray<Permission>
   /** Lo que el bar tiene prendido. */
   features: TenantFeatures
   isAccountant: boolean
@@ -72,8 +77,10 @@ export type TexToolNeed =
   | 'write'
   /** Dueño con acceso de carga, o la contadora (asientos y reimputar). */
   | 'poster'
-  /** Fuera de Administración: estos roles (importá los sets de `lib/tenant/roles.ts`). */
-  | { roles: readonly TenantRole[]; feature?: FeatureKey }
+  /** Cualquiera que tenga a Tex: moverse por las pantallas que ya ve y leer el manual de sus áreas. */
+  | 'anyone'
+  /** Fuera de Administración: un permiso, alguno de varios o ser el dueño. El mismo que pide la pantalla. */
+  | { can: AccessNeed; feature?: FeatureKey }
 
 /** Lo que muestra el tique antes de confirmar: el resto lo completa el ciclo. */
 export type TexTicketDraft = Omit<TexTicket, 'actionId' | 'status' | 'result' | 'error'>

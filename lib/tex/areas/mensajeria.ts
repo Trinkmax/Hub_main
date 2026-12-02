@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { can } from '@/lib/tenant/permissions'
 import { audienciasExecutors, audienciasTools } from '../tools/mensajeria/audiencias'
 import { bandejaExecutors, bandejaTools } from '../tools/mensajeria/bandeja'
 import { difusionesExecutors, difusionesTools } from '../tools/mensajeria/difusiones'
@@ -23,5 +24,5 @@ export const mensajeriaArea: TexArea = {
     ...flowsExecutors,
     ...tareasExecutors,
   },
-  visible: (ctx) => ctx.role === 'owner',
+  visible: (ctx) => can(ctx, 'messaging'),
 }

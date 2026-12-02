@@ -41,7 +41,6 @@ import {
   fail,
   failed,
   formDataOf,
-  OWNER_ROLES,
   peopleText,
   placeOf,
   TICKET_BROKEN,
@@ -176,7 +175,7 @@ export const difusionesTools = [
     description:
       'Las difusiones o campañas masivas, de la más nueva a la más vieja: estado, cuándo salen y resultados (enviados, entregados, leídos, respondieron, fallidos). Usala para «cómo le fue a la campaña».',
     input: z.object({ estado: z.enum(BROADCAST_STATES).optional().describe('Sin esto, todas.') }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando las difusiones',
     done: () => 'Miré las difusiones',
     run: async (input, ctx) => {
@@ -198,7 +197,7 @@ export const difusionesTools = [
     input: z.object({
       difusion: z.string().min(1).max(120).describe('Su nombre o id.'),
     }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando la difusión',
     done: () => 'Miré la difusión',
     run: async (input, ctx) => {
@@ -241,7 +240,7 @@ export const difusionesTools = [
     description:
       'Las plantillas de WhatsApp (mensajes aprobados) y su estado de aprobación: aprobada, en revisión, rechazada. Con su texto y qué lleva cada hueco {{1}}.',
     input: z.object({ estado: z.enum(TEMPLATE_STATES).optional().describe('Sin esto, todas.') }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando las plantillas',
     done: () => 'Miré las plantillas',
     run: async (input, ctx) => {
@@ -264,7 +263,7 @@ export const difusionesTools = [
     description:
       '¿Está conectado el WhatsApp? ¿Y el Instagram? Dice si cada canal está conectado, desde cuándo y si la autorización está por vencer.',
     input: z.object({}),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando los canales',
     done: () => 'Miré los canales',
     run: async (_input, ctx) => {
@@ -331,7 +330,7 @@ export const difusionesTools = [
         .optional()
         .describe('Solo si cambia lo que la plantilla ya dice que va en cada hueco {{n}}.'),
     }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando la difusión',
     done: () => 'Preparé la difusión',
@@ -399,7 +398,7 @@ export const difusionesTools = [
       difusion: z.string().min(1).max(120).describe('Su nombre o id.'),
       accion: z.enum(['mandar_ahora', 'cancelar', 'reenviar_fallidos']),
     }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando la difusión',
     done: () => 'Preparé la difusión',

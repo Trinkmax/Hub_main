@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -24,7 +24,7 @@ export type BroadcastActionState =
 async function authorizeOwner(slug: string) {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'messaging')
     return access
   } catch (error) {
     if (

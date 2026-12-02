@@ -7,7 +7,7 @@ import { audiencesReachToday } from '@/lib/audiences/reach'
 import type { AudienceFilter } from '@/lib/audiences/schemas'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -25,7 +25,7 @@ export default async function EditAudiencePage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'messaging')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

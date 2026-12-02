@@ -253,7 +253,7 @@ export async function listMenuBranchSales(tenantId: string): Promise<BranchSaleR
   for (let from = 0; ; from += BRANCH_SALES_PAGE) {
     const { data, error } = await supabase
       .from('menu_item_branches')
-      .select('branch_id, menu_item_id, available, price_cents')
+      .select('branch_id, menu_item_id, available, price_cents, updated_at')
       .eq('tenant_id', tenantId)
       .or('available.eq.false,price_cents.not.is.null')
       .order('branch_id', { ascending: true })
@@ -272,11 +272,31 @@ export async function listMenuBranchSales(tenantId: string): Promise<BranchSaleR
         itemId: row.menu_item_id,
         available: row.available !== false,
         priceCents: price !== null && Number.isFinite(price) && price >= 0 ? price : null,
+        changedAt: row.updated_at,
       })
     }
     if (rows.length < BRANCH_SALES_PAGE) break
   }
   return out
+}
+
+/**
+ * ¿El bar tiene más de una sucursal abierta? (No cuántas ve quien mira: un encargado puede ver solo la suya.) Con una
+ * sola, prender y apagar un producto es en toda la carta. Si no se puede saber, se toma como que tiene varias: ahí la base
+ * solo deja tocar la sucursal propia.
+ */
+export async function hasManyBranches(tenantId: string): Promise<boolean> {
+  const supabase = await createClient()
+  const { count, error } = await supabase
+    .from('branches')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('active', true)
+  if (error) {
+    console.error('[menu.hasManyBranches]', error.code, error.message)
+    return true
+  }
+  return (count ?? 0) > 1
 }
 
 export async function listActiveMenu(opts: { tenantId: string }): Promise<{

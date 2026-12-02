@@ -14,7 +14,6 @@ import { getSegmentEditorData } from '@/lib/salon/segment-queries'
 import { createClient } from '@/lib/supabase/server'
 import { requireTenantAccess } from '@/lib/tenant'
 import { updateTotalSeatsAction } from '@/lib/tenant/actions'
-import type { TenantRole } from '@/lib/tenant/types'
 import { updateWelcomeRewardConfig } from '@/lib/welcome-reward/actions'
 import { getWelcomeRewardConfig } from '@/lib/welcome-reward/queries'
 import { updateWelcomeRewardConfigSchema } from '@/lib/welcome-reward/schemas'
@@ -44,7 +43,7 @@ import {
 } from './_config-values'
 
 /** La configuración y el marketing son del dueño: sus páginas y sus acciones piden `['owner']`. */
-const OWNER: TexToolNeed = { roles: ['owner'] as readonly TenantRole[] }
+const OWNER: TexToolNeed = { can: 'owner' }
 
 const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 
@@ -148,7 +147,7 @@ export const configuracionTools = [
     input: z.object({
       pagina: z.string().trim().min(1).optional().describe('Una página: título o id.'),
     }),
-    need: OWNER,
+    need: { can: 'publishing' },
     doing: () => 'Mirando las páginas',
     done: () => 'Miré las páginas',
     run: async (input, ctx) => {
@@ -170,7 +169,7 @@ export const configuracionTools = [
     description:
       'El link de la bio de Instagram del bar: su dirección, su título y los botones que tiene adentro. Cambiarlo se hace en su pantalla.',
     input: noInput,
-    need: OWNER,
+    need: { can: 'publishing' },
     doing: () => 'Mirando el link de Instagram',
     done: () => 'Miré el link de Instagram',
     run: async (_input, ctx) => {
@@ -193,7 +192,7 @@ export const configuracionTools = [
       puntos_de_regalo: z.number().int().min(0).max(1_000_000).optional(),
       activa: z.boolean().optional().describe('true: lo activa. false: lo apaga.'),
     }),
-    need: OWNER,
+    need: { can: 'club' },
     mood: 'working',
     doing: () => 'Preparando la bienvenida',
     done: () => 'Preparé la bienvenida',

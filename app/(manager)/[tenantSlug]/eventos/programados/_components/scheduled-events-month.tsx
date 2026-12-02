@@ -65,7 +65,7 @@ import {
 } from '@/lib/salon/segments'
 import { calendarLegend, capSourceLabel, SEGMENT_LABELS } from '@/lib/salon/segments-copy'
 import type { SalonZone, ScheduledEventTemplateRow } from '@/lib/salon/types'
-import type { TenantRole } from '@/lib/tenant/types'
+import type { PermissionViewer } from '@/lib/tenant/permissions'
 import { cn } from '@/lib/utils'
 import { DayAddMenu } from './day-add-menu'
 import { DayView } from './day-view'
@@ -123,7 +123,7 @@ export function ScheduledEventsMonth({
   templates,
   monthSegments,
   today,
-  role,
+  viewer,
   initialOverview,
   capacityHidden = false,
   hasFloors = true,
@@ -136,7 +136,7 @@ export function ScheduledEventsMonth({
   monthSegments: MonthSegments
   /** Fecha de hoy (yyyy-MM-dd, TZ del local) para marcar el día actual. */
   today: string
-  role: TenantRole
+  viewer: PermissionViewer
   /** El día de ?day precargado por la página: al volver de guardar no hay flash de carga. */
   initialOverview: DayOverview | null
   /**
@@ -407,7 +407,7 @@ export function ScheduledEventsMonth({
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        {role === 'owner' && !monthSegments.configured && !capacityHidden ? (
+        {viewer.role === 'owner' && !monthSegments.configured && !capacityHidden ? (
           <UnconfiguredBanner tenantSlug={tenantSlug} fallbackTotal={monthSegments.fallbackTotal} />
         ) : null}
 
@@ -553,7 +553,7 @@ export function ScheduledEventsMonth({
         tenantSlug={tenantSlug}
         date={openDay}
         today={today}
-        role={role}
+        viewer={viewer}
         anchorSegment={anchorSegment}
         focusReservationId={focusId}
         initialOverview={initialOverview}

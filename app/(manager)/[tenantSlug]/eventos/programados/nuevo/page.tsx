@@ -4,9 +4,8 @@ import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/page-header'
 import { listScheduledTemplates } from '@/lib/salon/queries'
 import {
-  RESERVATION_STAFF_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -32,7 +31,7 @@ export default async function NuevoEventoProgramadoPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, RESERVATION_STAFF_ROLES)
+    requirePermission(access, 'reservations')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()

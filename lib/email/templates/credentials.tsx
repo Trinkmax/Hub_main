@@ -12,15 +12,14 @@ import {
   Text,
 } from '@react-email/components'
 import { render } from '@react-email/render'
-import { ROLE_LABELS } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
 
 export type CredentialsEmailProps = {
   tenantName: string
   fullName: string | null
   email: string
   password: string
-  role: TenantRole
+  /** Su rol (o sus roles), como se lee en el sistema: «Encargado», «Encargado y Contenido». */
+  roleLabel: string
   loginUrl: string
 }
 
@@ -29,10 +28,9 @@ function CredentialsEmail({
   fullName,
   email,
   password,
-  role,
+  roleLabel,
   loginUrl,
 }: CredentialsEmailProps) {
-  const roleLabel = ROLE_LABELS[role]
   const greeting = fullName?.trim() ? `Hola ${fullName}` : 'Hola'
   const previewText = `Tus credenciales para acceder a ${tenantName} como ${roleLabel}.`
 
@@ -182,7 +180,7 @@ export type RenderedCredentials = { subject: string; html: string; text: string 
 export async function renderCredentialsEmail(
   input: CredentialsEmailProps,
 ): Promise<RenderedCredentials> {
-  const roleLabel = ROLE_LABELS[input.role]
+  const { roleLabel } = input
   const subject = `Tus credenciales para ${input.tenantName} (${roleLabel})`
   const greeting = input.fullName?.trim() ? `Hola ${input.fullName}` : 'Hola'
   const text = `${greeting},
@@ -205,7 +203,7 @@ Cualquier duda sobre tu rol, hablá con el dueño del bar.
       fullName={input.fullName}
       email={input.email}
       password={input.password}
-      role={input.role}
+      roleLabel={roleLabel}
       loginUrl={input.loginUrl}
     />,
   )

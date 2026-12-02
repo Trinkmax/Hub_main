@@ -20,7 +20,7 @@ import { getTodaySalonOverview } from '@/lib/salon/queries'
 import { pulseDelta } from '@/lib/stats/pulse'
 import { getBarPulse, getCustomerGrowth, listUpcomingEvents } from '@/lib/stats/pulse-queries'
 import { getKpis } from '@/lib/stats/queries'
-import { homePathForRole, requireTenantAccess } from '@/lib/tenant'
+import { homePathFor, requireTenantAccess } from '@/lib/tenant'
 import type { Tenant } from '@/lib/tenant/types'
 import { OnboardingChecklist } from './_components/onboarding-checklist'
 import { QuickActions } from './_components/quick-actions'
@@ -94,8 +94,8 @@ export default async function TenantHomePage({
   const { tenantSlug } = await params
   const access = await requireTenantAccess(tenantSlug)
   const { tenant, role } = access
-  // El home es del dueño: cualquier otro rol va al suyo (backstop del proxy).
-  if (role !== 'owner') redirect(homePathForRole(role, tenantSlug))
+  // El home es del dueño: cualquier otro va al suyo (backstop del proxy).
+  if (role !== 'owner') redirect(homePathFor(access, tenantSlug))
 
   // Los primeros pasos se muestran hasta que estén todos hechos o el dueño oculte la lista. (Antes
   // un bar nuevo era mandado a un asistente aparte, del servicio de mesa anterior.)

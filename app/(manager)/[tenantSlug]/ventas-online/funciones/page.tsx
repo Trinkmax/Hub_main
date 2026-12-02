@@ -5,11 +5,10 @@ import { branchFilterOf } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
-import { TICKET_SALES_ROLES } from '@/lib/tenant/roles'
 import { listCapacityFunctions } from '@/lib/ticketing/queries'
 import { SalesTabs } from '../_components/sales-tabs'
 import { CapacityList, type CapacityResult } from './_components/capacity-list'
@@ -42,7 +41,7 @@ export default async function FuncionesPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, TICKET_SALES_ROLES)
+    requirePermission(access, 'online_sales')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

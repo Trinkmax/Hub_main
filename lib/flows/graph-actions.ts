@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -18,7 +18,7 @@ export type FlowGraphActionState =
 async function authorizeOwner(slug: string) {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'messaging')
     return access
   } catch (error) {
     if (

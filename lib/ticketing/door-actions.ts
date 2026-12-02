@@ -7,12 +7,11 @@ import type { BranchRef } from '@/lib/branches/types'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
-import { TICKET_DOOR_ROLES } from '@/lib/tenant/roles'
 import {
   type DoorElsewhere,
   type DoorTicket,
@@ -79,7 +78,7 @@ async function authorize(slug: string): Promise<{ access: Access } | { refusal: 
   if (!slugSchema.safeParse(slug).success) return { refusal: NO_ACCESS }
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, TICKET_DOOR_ROLES)
+    requirePermission(access, 'door')
     return { access }
   } catch (error) {
     if (error instanceof RoleRequiredError || error instanceof TenantNotFoundError) {

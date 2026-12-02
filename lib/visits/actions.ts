@@ -6,7 +6,7 @@ import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -44,9 +44,9 @@ export type RedeemState =
 
 async function authorizeCashierOrOwner(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner', 'cashier'])
-    return { tenant, role }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'customers', 'cash')
+    return { tenant: access.tenant, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

@@ -198,18 +198,25 @@ vi.mock('@/lib/ip', () => ({ getRequestIp: async () => '10.0.0.1' }))
 vi.mock('@/lib/tenant/current', () => ({ getCurrentUser: async () => ({ id: 'user-1' }) }))
 vi.mock('@/lib/tenant', async () => {
   const errors = await vi.importActual<typeof import('@/lib/tenant/errors')>('@/lib/tenant/errors')
-  const roles = await vi.importActual<typeof import('@/lib/tenant/roles')>('@/lib/tenant/roles')
+  const permissions = await vi.importActual<typeof import('@/lib/tenant/permissions')>(
+    '@/lib/tenant/permissions',
+  )
+  const deny = (allowed: boolean) => {
+    if (!allowed) throw new errors.RoleRequiredError()
+  }
   return {
     ...errors,
-    ...roles,
+    ...permissions,
     requireTenantAccess: async () => ({
       tenant: { id: TENANT },
       role: mocks.role,
+      permissions: factoryPermissions(mocks.role),
       user: { id: 'user-1' },
     }),
-    requireRole: (role: string, allowed: readonly string[]) => {
-      if (!allowed.includes(role)) throw new errors.RoleRequiredError()
-    },
+    requirePermission: (viewer: PermissionViewer, ...anyOf: Permission[]) =>
+      deny(permissions.can(viewer, ...anyOf)),
+    requireNeed: (viewer: PermissionViewer, need: AccessNeed) =>
+      deny(permissions.meetsNeed(viewer, need)),
   }
 })
 vi.mock('@/lib/menu/queries', () => ({
@@ -228,6 +235,7 @@ import {
   updateCustomerSchema,
 } from '@/lib/customers/schemas'
 import { createTierBenefitSchema, createTierSchema } from '@/lib/points/schemas'
+import type { AccessNeed, Permission, PermissionViewer } from '@/lib/tenant/permissions'
 import { clientesScreens, TEX_CLUB_TABS } from '@/lib/tex/area-screens/clientes'
 import { clientesArea } from '@/lib/tex/areas/clientes'
 import { texScreen, texScreenAllowed, texScreenHref } from '@/lib/tex/screens'
@@ -265,6 +273,7 @@ import {
   type TexToolResult,
   toInputSchema,
 } from '@/lib/tex/tools/types'
+import { factoryPermissions, viewerAs } from './_permissions'
 
 const USER_CTX: TexToolContext = {
   slug: 'bar',
@@ -272,6 +281,8 @@ const USER_CTX: TexToolContext = {
   tenantName: 'Un bar',
   userId: 'user-1',
   role: 'owner',
+  roleLabel: 'Dueño',
+  permissions: factoryPermissions('owner'),
   features: {} as never,
   isAccountant: false,
   access: { read: false, write: false, admin: false },
@@ -816,46 +827,49 @@ describe('el contrato de cada herramienta', () => {
 describe('los permisos', () => {
   const ROLES = ['owner', 'editor', 'host', 'accountant', 'cashier', 'waiter', 'kitchen'] as const
 
-  it('el área la ve solo el dueño', () => {
+  it('de fábrica, el área la ve solo el dueño; quien maneja Clientes o el Club por su rol, también', () => {
     for (const role of ROLES) {
-      expect(clientesArea.visible({ ...USER_CTX, role })).toBe(role === 'owner')
+      expect(clientesArea.visible({ ...USER_CTX, ...viewerAs(role) })).toBe(role === 'owner')
     }
+    expect(clientesArea.visible({ ...USER_CTX, ...viewerAs('editor', ['customers']) })).toBe(true)
+    expect(clientesArea.visible({ ...USER_CTX, ...viewerAs('editor', ['club']) })).toBe(true)
   })
 
-  it('cada herramienta pide los mismos roles que la acción o la página', () => {
-    const expected: Readonly<Record<string, readonly string[]>> = {
-      buscar_cliente: ['owner'],
-      ver_cliente: ['owner'],
-      ver_mejores_clientes: ['owner'],
-      ver_cumpleanos: ['owner'],
-      ver_clientes_nuevos: ['owner'],
-      ver_clientes_que_dejaron_de_venir: ['owner'],
-      ver_etiquetas_clientes: ['owner'],
-      ver_total_clientes: ['owner'],
-      ver_club: ['owner'],
-      ver_recompensas: ['owner'],
-      ver_aliados: ['owner'],
-      ver_punch_cards: ['owner'],
-      preparar_cliente: ['owner', 'cashier'],
-      preparar_etiqueta_cliente: ['owner', 'cashier'],
-      preparar_puntos: ['owner', 'cashier', 'waiter'],
-      preparar_canje: ['owner', 'cashier'],
-      preparar_visita: ['owner', 'cashier'],
-      preparar_sello: ['owner', 'cashier', 'waiter'],
-      preparar_regla_puntos: ['owner'],
-      preparar_nivel: ['owner'],
-      preparar_beneficio_nivel: ['owner'],
-      preparar_recompensa: ['owner'],
-      preparar_aliado: ['owner'],
-      preparar_beneficio_aliado: ['owner'],
-      preparar_punch_card: ['owner'],
-      preparar_pago_con_puntos: ['owner'],
+  it('cada herramienta pide lo mismo que la acción o la página', () => {
+    const expected: Readonly<Record<string, AccessNeed>> = {
+      buscar_cliente: 'customers',
+      ver_cliente: 'customers',
+      ver_mejores_clientes: 'customers',
+      ver_cumpleanos: 'customers',
+      ver_clientes_nuevos: 'customers',
+      ver_clientes_que_dejaron_de_venir: 'customers',
+      ver_etiquetas_clientes: 'customers',
+      ver_total_clientes: 'customers',
+      ver_club: 'club',
+      ver_recompensas: 'club',
+      ver_aliados: 'club',
+      ver_punch_cards: 'club',
+      preparar_cliente: 'customers',
+      preparar_etiqueta_cliente: 'customers',
+      preparar_puntos: 'loyalty',
+      preparar_canje: 'customers',
+      preparar_visita: 'customers',
+      preparar_sello: 'loyalty',
+      preparar_regla_puntos: 'club',
+      preparar_nivel: 'club',
+      preparar_beneficio_nivel: 'club',
+      preparar_recompensa: 'club',
+      preparar_aliado: 'club',
+      preparar_beneficio_aliado: 'club',
+      preparar_punch_card: 'club',
+      // Está en la fila del bar, que solo escribe el dueño.
+      preparar_pago_con_puntos: 'owner',
     }
     expect(TOOLS.map((tool) => tool.name).sort()).toEqual(Object.keys(expected).sort())
     for (const tool of TOOLS) {
       const need = tool.need
       if (typeof need === 'string') throw new Error(`${tool.name} no es de Administración`)
-      expect([...need.roles].sort(), tool.name).toEqual([...(expected[tool.name] ?? [])].sort())
+      expect(need.can, tool.name).toEqual(expected[tool.name])
     }
   })
 
@@ -2671,28 +2685,30 @@ describe('las pantallas', () => {
     const features = {}
     for (const screen of clientesScreens) {
       expect(
-        texScreenAllowed(screen, { role: 'owner', features, accounting: false }),
+        texScreenAllowed(screen, { ...viewerAs('owner'), features, accounting: false }),
         screen.id,
       ).toBe(true)
       for (const role of ['editor', 'host', 'accountant'] as const) {
         expect(
-          texScreenAllowed(screen, { role, features, accounting: true }),
+          texScreenAllowed(screen, { ...viewerAs(role), features, accounting: true }),
           `${screen.id} ${role}`,
         ).toBe(false)
       }
     }
   })
 
-  it('el rol de cada una es el que exige su página', () => {
-    const roleOf: Readonly<Record<string, readonly string[]>> = {
-      REDEMPTION_STAFF_ROLES: ['owner', 'cashier', 'waiter'],
-    }
+  it('cada una la abre el permiso que exige su página', () => {
     for (const screen of clientesScreens) {
-      const required = /requireRole\([\w.]*role, ([^)]+)\)/.exec(source(pageOf(screen.path)))?.[1]
+      const required = /requirePermission\(access, '(\w+)'\)/.exec(source(pageOf(screen.path)))?.[1]
       expect(required, screen.id).toBeDefined()
-      const allowed =
-        roleOf[required ?? ''] ?? [...(required ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1])
-      expect([...(screen.roles ?? [])].sort(), screen.id).toEqual([...allowed].sort())
+      const holder = {
+        ...viewerAs('editor', [required as Permission]),
+        features: {},
+        accounting: false,
+      }
+      const other = { ...viewerAs('editor', ['tasks']), features: {}, accounting: false }
+      expect(texScreenAllowed(screen, holder), screen.id).toBe(true)
+      expect(texScreenAllowed(screen, other), screen.id).toBe(false)
     }
   })
 

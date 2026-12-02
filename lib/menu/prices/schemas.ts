@@ -63,7 +63,8 @@ export const applyPriceChangesSchema = z
 export type ApplyPriceChangesInput = z.infer<typeof applyPriceChangesSchema>
 
 export const setAvailabilitySchema = z.object({
-  branchId: z.guid(),
+  /** `null` = en toda la carta: un bar de una sola sucursal. */
+  branchId: z.guid().nullable(),
   itemIds: z.array(z.guid()).min(1).max(MAX_CHANGES),
   available: z.boolean(),
 })

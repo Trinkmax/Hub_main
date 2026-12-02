@@ -38,6 +38,7 @@ import { sendTemplate, sendText } from '@/lib/meta/whatsapp'
 import { requireTenantAccess } from '@/lib/tenant'
 import { mensajeriaArea } from '@/lib/tex/areas/mensajeria'
 import type { TexExecution, TexToolContext } from '@/lib/tex/tools/types'
+import { factoryPermissions } from './_permissions'
 import { asPrepared, rowValue, runTool, TEX_CTX } from './tex-actions-kit'
 import { FakeDb, type FakeRow, fake } from './tex-mensajeria-kit'
 
@@ -316,6 +317,7 @@ beforeEach(() => {
   vi.mocked(requireTenantAccess).mockResolvedValue({
     tenant: { id: TENANT, slug: 'hub', name: 'HUB' },
     role: 'owner',
+    permissions: factoryPermissions('owner'),
     user: { id: CTX.userId },
   } as never)
   vi.mocked(sendText).mockResolvedValue({ meta_message_id: 'wamid.1' })
@@ -523,6 +525,7 @@ describe('una difusión, con scheduleBroadcast de verdad', () => {
     vi.mocked(requireTenantAccess).mockResolvedValue({
       tenant: { id: TENANT, slug: 'hub', name: 'HUB' },
       role: 'host',
+      permissions: factoryPermissions('host'),
       user: { id: CTX.userId },
     } as never)
     expect(await execute(prepared.executor, prepared.payload)).toMatchObject({ ok: false })
@@ -767,6 +770,7 @@ describe('el resto, con las acciones de verdad', () => {
       vi.mocked(requireTenantAccess).mockResolvedValue({
         tenant: { id: TENANT, slug: 'hub', name: 'HUB' },
         role,
+        permissions: factoryPermissions(role),
         user: { id: CTX.userId },
       } as never)
     actAs('cashier')

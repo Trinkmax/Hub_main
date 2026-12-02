@@ -1,9 +1,24 @@
-import type { FeatureKey, TenantFeatures } from '@/lib/platform/features'
+import type { TenantFeatures } from '@/lib/platform/features'
+import {
+  canOpenPanelPath,
+  DEFAULT_PERMISSIONS,
+  type Permission,
+  seesSalonLink,
+} from '@/lib/tenant/permissions'
 import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
+import { gateAllows, type NavGate, type NavViewer, NO_ACCOUNTING } from './nav-gate'
 import type { NavIconKey } from './nav-icons'
-import type { SectionKey } from './section-tabs-config'
+import { resolveSection, SECTION_TABS, type SectionKey } from './section-tabs-config'
 
-export type NavItem = {
+export type { AccountingGate, NavGate, NavViewer } from './nav-gate'
+export { gateAllows, NO_ACCOUNTING } from './nav-gate'
+
+/**
+ * Una entrada del menú. Con `section`, quién la ve sale de sus pestañas: aparece si esa persona tiene alguna, lleva a la
+ * primera que tenga y, si tiene una sola, puede llamarse como ella (`solo` en section-tabs-config.ts). Sin `section`, de
+ * su propia puerta (`need`, `when`, `feature`).
+ */
+export type NavItem = NavGate & {
   /** Identificador estable (la barra de abajo del celular lo guarda en una cookie). */
   key: string
   label: string
@@ -14,24 +29,10 @@ export type NavItem = {
   short?: string
   href: (slug: string) => string
   icon: NavIconKey
-  /** Si está, sólo se muestra a estos roles. Si no, a todos. */
-  roles?: TenantRole[]
   /** Match exacto (true) o prefijo (false, default). Vale también para `activePaths`. */
   exact?: boolean
   /** Abre en nueva pestaña (p. ej. "Salón en vivo" desde el manager). Nunca queda resaltado. */
   newTab?: boolean
-  /** Si está, sólo se muestra cuando la feature está ON (o quien mira es superadmin). */
-  feature?: FeatureKey
-  /**
-   * Administración (H.0): además del rol y del flag, el acceso por persona.
-   * `read` = la ve quien tiene acceso de lectura (contadora o dueño
-   * habilitado); `read_or_setup` = también el dueño que puede hacer la puesta
-   * en marcha (la entrada lo lleva al asistente); `buy` = también quien tiene
-   * el nivel «solo compras y pagos»; `buy_or_setup` = las dos cosas (la entrada
-   * del menú: a ese nivel lo lleva a Compras). El superadmin no saltea esto: el
-   * acceso lo decide la base.
-   */
-  accounting?: AccountingGate
   /**
    * Otras rutas de la MISMA sección que también resaltan la entrada. Las
    * partes de una sección viven en pestañas arriba de la página, no en el
@@ -41,16 +42,10 @@ export type NavItem = {
   activePaths?: (slug: string) => string[]
   /**
    * Sus pestañas (section-tabs-config.ts). La barra de abajo del celular las usa para «aplanar» la
-   * sección cuando la persona tiene una o dos (la anfitriona: las pestañas de Reservas son su barra).
+   * sección cuando la persona tiene una o dos (la reservista: las pestañas de Reservas son su barra).
    */
   section?: SectionKey
 }
-
-/**
- * La puerta de Administración de una entrada o una pestaña (ver `NavItem.accounting`). `buy` y
- * `buy_or_setup` son las de Compras y pagos: alcanzan con el nivel «solo compras y pagos».
- */
-export type AccountingGate = 'read' | 'read_or_setup' | 'buy' | 'buy_or_setup'
 
 export type NavGroup = {
   /**
@@ -105,13 +100,13 @@ export type ResolvedNavGroup = {
  * la configuración. El punto de venta suma una sola entrada, «Salón en vivo»
  * (18/11/2026: eran seis; el servicio de mesa anterior se retiró).
  *
- * Roles acotados (el proxy además limita sus rutas — lib/tenant/roles.ts):
- *   editor     → Carta («Ver carta» es un botón de la página) y Tareas
+ * Qué ve cada uno sale de lo que puede su rol, que edita cada bar (Equipo › Roles; lib/tenant/permissions.ts). De fábrica:
+ *   editor     → Carta y Marketing (Tareas, Link de Instagram y Páginas)
  *   host       → Reservas (con sus cuatro pestañas), Mis números y Tareas
  *   accountant → sólo Administración
- *   cashier    → (vive en el salón) Reservas sin «Ventas online», Administración (Compras y pagos) y la vuelta
- *                al Salón (01/12/2026)
- *   waiter     → (vive en el salón) Reservas sin «Ventas online», como el encargado, y la vuelta al Salón (01/12/2026)
+ *   cashier    → (vive en el salón) Reservas sin «Ventas online», Carta (prender y apagar), Administración (Compras y
+ *                pagos) y la vuelta al Salón
+ *   waiter     → (vive en el salón) Reservas sin «Ventas online» y la vuelta al Salón
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -125,7 +120,6 @@ export const NAV_GROUPS: NavGroup[] = [
         href: (s) => `/${s}`,
         icon: 'LayoutDashboard',
         exact: true,
-        roles: ['owner'],
         activePaths: (s) => [`/${s}/local/hoy`],
         section: 'inicio',
       },
@@ -141,9 +135,6 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Reservas',
         href: (s) => `/${s}/reservas`,
         icon: 'CalendarCheck',
-        // El encargado y el mozo también (01/12/2026): la lista, el Operativo y el Calendario, como cuando entraban de
-        // dueños.
-        roles: ['owner', 'host', 'cashier', 'waiter'],
         section: 'reservas',
         activePaths: (s) => [`/${s}/operativo`, `/${s}/eventos/programados`, `/${s}/ventas-online`],
       },
@@ -154,7 +145,6 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Clientes',
         href: (s) => `/${s}/clientes`,
         icon: 'Users',
-        roles: ['owner'],
         section: 'clientes',
         activePaths: (s) => [`/${s}/club`],
       },
@@ -166,7 +156,7 @@ export const NAV_GROUPS: NavGroup[] = [
         short: 'Mensajes',
         href: (s) => `/${s}/mensajeria`,
         icon: 'MessageCircle',
-        roles: ['owner'],
+        need: 'messaging',
       },
       {
         // Lo que va ganando quien gestiona reservas (comisiones propias).
@@ -175,7 +165,9 @@ export const NAV_GROUPS: NavGroup[] = [
         short: 'Números',
         href: (s) => `/${s}/mis-numeros`,
         icon: 'Coins',
-        roles: ['host'],
+        need: 'own_numbers',
+        // El dueño ve las de todos en Estadísticas › Comisiones.
+        when: (viewer) => viewer.role !== 'owner',
       },
     ],
   },
@@ -183,33 +175,22 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Negocio',
     items: [
       {
-        // Edita el menú público. «Ver carta» (como la ve el cliente) es un
-        // botón de la página, para el dueño y para quien edita contenido.
+        // El menú público: lo edita quien tiene la carta, y quien solo prende y apaga productos (el encargado) ve esa
+        // versión. «Ver carta» (como la ve el cliente) es un botón de la página.
         key: 'carta',
         label: 'Carta',
         href: (s) => `/${s}/menu`,
         icon: 'UtensilsCrossed',
-        roles: ['owner', 'editor'],
-      },
-      {
-        // El tablero de tareas de marketing para quien no es dueño (15/11/2026): Contenido y la
-        // anfitriona trabajan sus tareas. El dueño entra por «Marketing», donde Tareas es la
-        // primera pestaña. Sin `section`: para ellos la sección tendría una sola pestaña.
-        key: 'tareas',
-        label: 'Tareas',
-        href: (s) => `/${s}/tareas`,
-        icon: 'ListChecks',
-        roles: ['editor', 'host'],
+        need: ['menu', 'menu_availability'],
       },
       {
         // Lo que el bar muestra puertas afuera y cómo se organiza el equipo
         // para producirlo: Tareas, Link de Instagram, Páginas y Entradas son
-        // pestañas. Owner-only: es la mesa de los socios.
+        // pestañas. Quien solo tiene las tareas (la reservista) la ve como «Tareas».
         key: 'marketing',
         label: 'Marketing',
         href: (s) => `/${s}/tareas`,
         icon: 'ListChecks',
-        roles: ['owner'],
         section: 'marketing',
         activePaths: (s) => [`/${s}/enlaces`, `/${s}/paginas`, `/${s}/entradas`],
       },
@@ -221,7 +202,6 @@ export const NAV_GROUPS: NavGroup[] = [
         short: 'Números',
         href: (s) => `/${s}/estadisticas`,
         icon: 'BarChart3',
-        roles: ['owner'],
         section: 'estadisticas',
         activePaths: (s) => [`/${s}/reviews`],
       },
@@ -238,13 +218,12 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Compras',
         href: (s) => `/${s}/compras`,
         icon: 'ShoppingBasket',
-        roles: ['owner'],
-        feature: 'purchasing',
         section: 'compras',
       },
       {
         // Contabilidad de la SAS (Sprint 1). Solo con el flag `accounting` y el
-        // acceso por persona; la contadora ve SOLO esta entrada. Las seis palabras
+        // acceso por persona; la contadora ve SOLO esta entrada. Quien tiene «Compras y pagos» por su rol (el
+        // encargado) entra directo ahí. Las seis palabras
         // (Resumen, Compras y pagos, Gastos y sueldos, Ventas, Caja, Contabilidad)
         // las dibuja la sección, así que resalta en cualquier /administracion/*.
         key: 'administracion',
@@ -252,12 +231,8 @@ export const NAV_GROUPS: NavGroup[] = [
         short: 'Admin',
         href: (s) => `/${s}/administracion`,
         icon: 'Landmark',
-        // El encargado (01/12/2026) entra por su rol a «solo compras y pagos».
-        roles: ['owner', 'accountant', 'cashier'],
-        feature: 'accounting',
-        // También quien tiene «solo compras y pagos»: el Resumen lo manda a Compras.
-        accounting: 'buy_or_setup',
         section: 'administracion',
+        activePaths: (s) => [`/${s}/administracion`],
       },
     ],
   },
@@ -273,19 +248,19 @@ export const NAV_GROUPS: NavGroup[] = [
         short: 'Salón',
         href: (s) => `/${s}/salon`,
         icon: 'LayoutGrid',
-        roles: ['owner'],
+        need: 'owner',
         newTab: true,
         feature: 'pos',
       },
       {
-        // El encargado y el mozo que vinieron del salón a Reservas (o a Compras y pagos) vuelven por acá (misma
+        // Quien trabaja en el salón y vino al panel (a Reservas, a la Carta, a Compras y pagos) vuelve por acá (misma
         // pestaña: el salón es su casa).
         key: 'salon',
         label: 'Salón',
         short: 'Salón',
         href: (s) => `/${s}/salon`,
         icon: 'LayoutGrid',
-        roles: ['cashier', 'waiter'],
+        when: seesSalonLink,
       },
     ],
   },
@@ -300,7 +275,7 @@ export const NAV_GROUPS: NavGroup[] = [
         short: 'Ajustes',
         href: (s) => `/${s}/configuracion`,
         icon: 'Settings2',
-        roles: ['owner'],
+        need: 'owner',
         // Sucursales y el Plano del salón (punto de venta) se abren desde Configuración.
         activePaths: (s) => [`/${s}/local/sucursales`, `/${s}/local/mesas`],
       },
@@ -308,86 +283,31 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
-/** Sin Administración: lo que se usa si quien llama no pasa el acceso. */
-export const NO_ACCOUNTING: AccountingAccess = {
-  enabled: false,
-  setUp: false,
-  read: false,
-  write: false,
-  admin: false,
-  canSetUp: false,
-}
-
 /**
- * Las puertas de una entrada del menú o de una pestaña de sección
- * (section-tabs-config.ts): rol, feature y acceso a Administración. Ver los
- * campos homónimos de `NavItem`.
+ * ¿La ve? Una sección, si tiene alguna de sus pestañas; una entrada suelta, si pasa su puerta. La entrada de
+ * Administración va con las pestañas de la sección, así que también la ve el dueño que tiene que hacer la puesta en marcha.
  */
-export type NavGate = {
-  roles?: readonly TenantRole[]
-  feature?: FeatureKey
-  accounting?: AccountingGate
+function itemVisible(item: NavItem, viewer: NavViewer): boolean {
+  if (!gateAllows(item, viewer)) return false
+  if (!item.section) return true
+  return SECTION_TABS[item.section].tabs.some((tab) => gateAllows(tab, viewer))
 }
 
-/** Quién mira, tal como sale de `requireTenantAccess`. */
-export type NavViewer = {
-  role: TenantRole
-  features: TenantFeatures
-  isPlatformAdmin: boolean
-  accounting: AccountingAccess
-}
-
-/**
- * ¿Ve esta entrada (o pestaña)? UNA sola regla para el menú y para las
- * pestañas de sección, así no se separan con el tiempo. Sólo decide qué se
- * muestra: la página y la base vuelven a decidir todo.
- */
-export function gateAllows(gate: NavGate, viewer: NavViewer): boolean {
-  const roleOk = !gate.roles || gate.roles.includes(viewer.role)
-  // El flag de Administración no se saltea por ser superadmin (lo decide la base).
-  const featureOk =
-    !gate.feature ||
-    (gate.feature !== 'accounting' && viewer.isPlatformAdmin) ||
-    viewer.features[gate.feature]
-  return roleOk && featureOk && accountingOk(gate, viewer.accounting)
-}
-
-function accountingOk(gate: NavGate, accounting: AccountingAccess): boolean {
-  if (!gate.accounting) return true
-  // `read` y `canSetUp` ya traen el flag del bar adentro (parseAccountingAccess),
-  // pero se pide `enabled` igual: fail-closed si alguien arma el objeto a mano.
-  if (!accounting.enabled) return false
-  // Compras y pagos: quien lee todo y quien tiene el nivel «solo compras y pagos» (`buyRead`; si la
-  // base todavía no lo manda, falta y vale lo de siempre).
-  const buy = accounting.read || accounting.buyRead === true
-  if (gate.accounting === 'read') return accounting.read
-  if (gate.accounting === 'buy') return buy
-  if (gate.accounting === 'buy_or_setup') return buy || accounting.canSetUp
-  return accounting.read || accounting.canSetUp
-}
-
-/**
- * Filtra los grupos por rol + feature-flag (+ superadmin bypass) + acceso a
- * Administración. Un grupo sin entradas visibles desaparece.
- */
-export function visibleGroups(
-  role: TenantRole,
-  features: TenantFeatures,
-  isPlatformAdmin: boolean,
-  accounting: AccountingAccess = NO_ACCOUNTING,
-): NavGroup[] {
-  const viewer: NavViewer = { role, features, isPlatformAdmin, accounting }
+/** Filtra los grupos para quien mira. Un grupo sin entradas visibles desaparece. */
+export function visibleGroups(viewer: NavViewer): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => gateAllows(item, viewer)),
+    items: group.items.filter((item) => itemVisible(item, viewer)),
   })).filter((group) => group.items.length > 0)
 }
 
 /**
- * Resuelve los grupos a estructuras serializables (href y `activePaths`
- * ejecutados con el slug, icon como key). Llamar con (role, slug, features,
- * isPlatformAdmin, accounting); features, isPlatformAdmin y accounting vienen
- * de `requireTenantAccess` (un round-trip).
+ * El menú de una persona, en estructuras serializables (href y `activePaths` ejecutados con el slug, icon como key).
+ *
+ * Una sección lleva a la primera pestaña que esa persona tiene (a quien solo ve «Cómo nos fue», Estadísticas lo deja ahí);
+ * si tiene una sola y esa pestaña sabe presentarse sola (`solo`), la entrada se llama como ella.
+ *
+ * `permissions` son los de la persona (`access.permissions`); sin ellos, los de fábrica del rol.
  */
 export function resolveNavGroups(
   role: TenantRole,
@@ -395,20 +315,41 @@ export function resolveNavGroups(
   features: TenantFeatures,
   isPlatformAdmin: boolean,
   accounting: AccountingAccess = NO_ACCOUNTING,
+  permissions: ReadonlyArray<Permission> = DEFAULT_PERMISSIONS[role],
 ): ResolvedNavGroup[] {
-  return visibleGroups(role, features, isPlatformAdmin, accounting).map((group) => ({
+  const viewer: NavViewer = { role, permissions, features, isPlatformAdmin, accounting }
+  return visibleGroups(viewer).map((group) => ({
     label: group.label,
     pinned: group.pinned,
-    items: group.items.map((item) => ({
-      key: item.key,
-      label: item.label,
-      short: item.short,
-      href: item.href(slug),
-      iconKey: item.icon,
-      exact: item.exact,
-      newTab: item.newTab,
-      activePaths: item.activePaths?.(slug),
-      section: item.section,
-    })),
+    items: group.items.map((item) => resolveItem(item, slug, viewer)),
   }))
+}
+
+function resolveItem(item: NavItem, slug: string, viewer: NavViewer): ResolvedNavItem {
+  const base: ResolvedNavItem = {
+    key: item.key,
+    label: item.label,
+    short: item.short,
+    href: item.href(slug),
+    iconKey: item.icon,
+    exact: item.exact,
+    newTab: item.newTab,
+    // Solo las que esa persona puede abrir.
+    activePaths: item
+      .activePaths?.(slug)
+      .filter((href) => canOpenPanelPath(viewer, href.split('/').filter(Boolean).slice(1))),
+    section: item.section,
+  }
+  if (!item.section) return base
+  const tabs = resolveSection(item.section, slug, viewer).tabs
+  const first = tabs[0]
+  if (!first) return base
+  const solo = tabs.length === 1 ? first.solo : undefined
+  return {
+    ...base,
+    href: first.href,
+    ...(solo
+      ? { label: solo.label, short: solo.short, iconKey: solo.icon, key: solo.key ?? item.key }
+      : {}),
+  }
 }

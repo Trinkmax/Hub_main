@@ -29,32 +29,28 @@ export type RailItem = {
   segment: string
   label: string
   icon: typeof MessageCircle
-  roles?: TenantRole[]
+  /** Conectar WhatsApp e Instagram es del dueño. El resto, de quien tiene Mensajería (el que llega hasta acá). */
+  ownerOnly?: boolean
 }
 
 /** Iconos principales del rail, estilo WhatsApp: Chats arriba de todo. */
 export const MAIN_ITEMS: RailItem[] = [
   { segment: 'inbox', label: 'Chats', icon: MessageCircle },
-  { segment: 'difusiones', label: 'Difusiones', icon: Megaphone, roles: ['owner'] },
-  { segment: 'flows', label: 'Automatizaciones', icon: Workflow, roles: ['owner'] },
-  { segment: 'audiencias', label: 'Audiencias', icon: UsersRound, roles: ['owner'] },
+  { segment: 'difusiones', label: 'Difusiones', icon: Megaphone },
+  { segment: 'flows', label: 'Automatizaciones', icon: Workflow },
+  { segment: 'audiencias', label: 'Audiencias', icon: UsersRound },
 ]
 
 /** Ajustes de mensajería que viven en el engranaje de abajo. */
 export const SETTINGS_ITEMS: RailItem[] = [
-  { segment: 'canales', label: 'Canales conectados', icon: Radio, roles: ['owner'] },
-  { segment: 'plantillas', label: 'Plantillas', icon: MessageSquareText, roles: ['owner'] },
-  {
-    segment: 'mensajes-rapidos',
-    label: 'Mensajes rápidos',
-    icon: Zap,
-    roles: ['owner', 'cashier'],
-  },
-  { segment: 'etiquetas', label: 'Etiquetas', icon: Tag, roles: ['owner', 'cashier'] },
+  { segment: 'canales', label: 'Canales conectados', icon: Radio, ownerOnly: true },
+  { segment: 'plantillas', label: 'Plantillas', icon: MessageSquareText },
+  { segment: 'mensajes-rapidos', label: 'Mensajes rápidos', icon: Zap },
+  { segment: 'etiquetas', label: 'Etiquetas', icon: Tag },
 ]
 
 export function visibleFor(items: RailItem[], role: TenantRole): RailItem[] {
-  return items.filter((item) => !item.roles || item.roles.includes(role))
+  return items.filter((item) => !item.ownerOnly || role === 'owner')
 }
 
 export function WaRail({

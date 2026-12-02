@@ -1,13 +1,9 @@
-import { MENU_EDIT_ROLES } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
 import type { TexScreenDef } from '../screen-types'
 
 /**
  * Inicio, Carta, Estadísticas, Páginas y Configuración. `tex-negocio.test.ts` verifica que cada ruta
  * exista y que cada parámetro lo lea su página.
  */
-
-const OWNER: readonly TenantRole[] = ['owner']
 
 export const negocioScreens: readonly TexScreenDef[] = [
   {
@@ -16,7 +12,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'La portada del dueño: cómo viene hoy, la gente que vino en los últimos 30 días, la asistencia, los clientes nuevos, los eventos de los próximos días y lo que falta configurar. Desde ahí se suman puntos y se carga una reserva.',
     path: '',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'carta.items',
@@ -24,7 +19,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Categorías y productos: alta, precios, fotos y videos, orden, disponibilidad y el botón «Ver carta». Con varias sucursales, la sucursal del selector de arriba dice qué se vende en cada una: un interruptor por producto y «Prender todo» / «Apagar todo» por categoría.',
     path: '/menu',
     root: true,
-    roles: MENU_EDIT_ROLES,
   },
   {
     id: 'carta.etiquetas',
@@ -33,7 +27,7 @@ export const negocioScreens: readonly TexScreenDef[] = [
     path: '/menu',
     root: true,
     query: 'etiquetas=1',
-    roles: MENU_EDIT_ROLES,
+    can: 'menu',
   },
   {
     id: 'estadisticas.resumen',
@@ -41,7 +35,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Los últimos 90 días en una página: la gente que vino (de las reservas marcadas «Llegó»), la asistencia, lo que se cargó en el club con sus horarios fuertes y los últimos eventos por asistencia.',
     path: '/estadisticas',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'estadisticas.clientes',
@@ -49,7 +42,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Los 50 clientes que más consumieron y los que venían seguido y dejaron de venir; desde ahí se arma una audiencia para escribirles.',
     path: '/estadisticas/clientes',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'estadisticas.como_nos_fue',
@@ -59,7 +51,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     root: true,
     params: ['fecha'],
     urlNames: { fecha: 'dia' },
-    roles: OWNER,
   },
   {
     id: 'estadisticas.como_nos_fue_evento',
@@ -69,7 +60,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     query: 'vista=evento',
     root: true,
     params: ['evento'],
-    roles: OWNER,
   },
   {
     id: 'estadisticas.pauta',
@@ -79,7 +69,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     query: 'vista=pauta',
     root: true,
     params: ['mes'],
-    roles: OWNER,
   },
   {
     id: 'estadisticas.cumples',
@@ -89,7 +78,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     query: 'vista=cumples',
     root: true,
     params: ['mes'],
-    roles: OWNER,
   },
   {
     id: 'estadisticas.resenas',
@@ -98,7 +86,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     path: '/reviews',
     root: true,
     params: ['estrellas'],
-    roles: OWNER,
     feature: 'reviews',
   },
   {
@@ -107,7 +94,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Las landings en HTML: subirlas, publicarlas y cuántas visitas tienen.',
     path: '/paginas',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'marketing.pagina',
@@ -116,7 +102,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     path: '/paginas/:id',
     root: true,
     params: ['id'],
-    roles: OWNER,
   },
   {
     id: 'marketing.enlaces',
@@ -124,7 +109,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'El link único de la bio de Instagram y los botones que tiene adentro.',
     path: '/enlaces',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'configuracion.inicio',
@@ -132,7 +116,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'La portada de los ajustes del bar: equipo y comisiones, capacidad y tortas, reseñas, apariencia y, con el punto de venta, sucursales y plano del salón.',
     path: '/configuracion',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'configuracion.apariencia',
@@ -140,7 +123,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'El logo y el color de marca del bar; idioma y zona horaria son fijos.',
     path: '/configuracion/apariencia',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'configuracion.equipo',
@@ -148,7 +130,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Quiénes usan el sistema y con qué rol: sumar, cambiar o sacar gente.',
     path: '/configuracion/equipo',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'configuracion.resenas',
@@ -156,7 +137,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'El enlace de Google, el WhatsApp de feedback, si se derivan solo las de 5 estrellas y los puntos por opinar.',
     path: '/configuracion/resenas',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'configuracion.salon',
@@ -164,7 +144,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Cuánta gente entra: cupo por servicio y por día, cupos especiales por fecha, capacidad total y cupo por planta.',
     path: '/configuracion/salon',
     root: true,
-    roles: OWNER,
   },
   {
     id: 'local.hoy',
@@ -172,7 +151,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Cómo va el día en el salón, en vivo: lo comandado contra lo cobrado (y lo que falta en las mesas abiertas), el ritmo hora por hora, los productos que más salen (comida y bebida por separado, en todo el día o por turno: mañana y mediodía / tarde y noche), quién comandó, cuánto tarda la cocina, los medios de pago, las mesas abiertas, los turnos de caja y lo que conviene mirar (descuentos, bajas, cobros corregidos). Por sucursal o todas, y se puede mirar un día anterior.',
     path: '/local/hoy',
     root: true,
-    roles: OWNER,
     feature: 'pos',
   },
   {
@@ -181,7 +159,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'Los locales del bar: qué le falta a cada uno para abrir (plano, carta, cocina, caja, equipo y cobro) y los ajustes del punto de venta: recargo de crédito, propinas, alias de transferencia y quién aprueba descuentos y bajas.',
     path: '/local/sucursales',
     root: true,
-    roles: OWNER,
     feature: 'pos',
   },
   {
@@ -190,7 +167,6 @@ export const negocioScreens: readonly TexScreenDef[] = [
     what: 'El plano de cada sucursal: sectores, mesas y decoración, y cómo está el salón en vivo.',
     path: '/local/mesas',
     root: true,
-    roles: OWNER,
     feature: 'pos',
   },
 ]

@@ -1,4 +1,3 @@
-import { PURCHASING_MANAGE_ROLES } from '@/lib/tenant/roles'
 import type { TexScreenDef } from '../screen-types'
 
 /**
@@ -12,7 +11,6 @@ export const pedidosScreens: readonly TexScreenDef[] = [
     what: 'Los pedidos a proveedores: para revisar y mandar por WhatsApp, enviados, por llegar y con diferencias; los eventos de los próximos días y los datos para corregir.',
     path: '/compras',
     root: true,
-    roles: PURCHASING_MANAGE_ROLES,
     feature: 'purchasing',
   },
   {
@@ -21,7 +19,6 @@ export const pedidosScreens: readonly TexScreenDef[] = [
     what: 'La lista de lo que se cuenta y se pide: zona, unidad, objetivo, presentación y proveedor de cada uno, y las zonas del recorrido.',
     path: '/compras/insumos',
     root: true,
-    roles: PURCHASING_MANAGE_ROLES,
     feature: 'purchasing',
   },
   {
@@ -30,7 +27,6 @@ export const pedidosScreens: readonly TexScreenDef[] = [
     what: 'Cambiar muchos insumos juntos con Excel o Google Sheets: se baja la lista, se cambia (objetivo, presentación, proveedor…) y se sube; antes de guardar muestra qué cambia.',
     path: '/compras/insumos/planilla',
     root: true,
-    roles: PURCHASING_MANAGE_ROLES,
     feature: 'purchasing',
   },
   {
@@ -39,7 +35,6 @@ export const pedidosScreens: readonly TexScreenDef[] = [
     what: 'Las recetas de cada formato de evento, con sus variantes y para cuántas personas están.',
     path: '/compras/recetas',
     root: true,
-    roles: PURCHASING_MANAGE_ROLES,
     feature: 'purchasing',
   },
   {
@@ -49,7 +44,6 @@ export const pedidosScreens: readonly TexScreenDef[] = [
     path: '/compras/recetas/:id',
     root: true,
     params: ['id'],
-    roles: PURCHASING_MANAGE_ROLES,
     feature: 'purchasing',
   },
   {
@@ -58,7 +52,6 @@ export const pedidosScreens: readonly TexScreenDef[] = [
     what: 'Los proveedores de Compras: WhatsApp, contacto, días de entrega y anticipación.',
     path: '/compras/proveedores',
     root: true,
-    roles: PURCHASING_MANAGE_ROLES,
     feature: 'purchasing',
   },
 ]

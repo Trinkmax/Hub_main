@@ -5,9 +5,8 @@ import { isFeatureEnabled } from '@/lib/platform/features'
 import { getCatalog } from '@/lib/purchasing/queries'
 import type { PurRecipe } from '@/lib/purchasing/types'
 import {
-  PURCHASING_MANAGE_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -28,7 +27,7 @@ export default async function InsumosPage({ params }: { params: Promise<{ tenant
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, PURCHASING_MANAGE_ROLES)
+    requirePermission(access, 'purchasing')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

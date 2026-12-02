@@ -17,7 +17,6 @@ import {
   voidPayment,
 } from '@/lib/pos/cash/actions'
 import { getBill } from '@/lib/pos/cash/queries'
-import { POS_CASH_ROLES, POS_CHARGE_ROLES } from '@/lib/pos/cash/roles'
 import { posFont } from '@/lib/pos/font'
 import {
   changeInvoiceReceiver,
@@ -30,8 +29,9 @@ import {
 } from '@/lib/pos/invoice/actions'
 import { listBranches } from '@/lib/pos/queries'
 import {
+  can,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -54,7 +54,7 @@ export default async function PosBillPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, POS_CHARGE_ROLES)
+    requirePermission(access, 'floor')
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error
@@ -82,7 +82,7 @@ export default async function PosBillPage({
         place={branches.length > 1 ? `${access.tenant.name} · ${branch.name}` : access.tenant.name}
         branchSlug={branch.slug}
         // El mismo criterio con el que la pantalla de Caja deja entrar a abrir el turno.
-        canOpenShift={POS_CASH_ROLES.includes(access.role)}
+        canOpenShift={can(access, 'cash')}
         actions={{
           refresh: refreshBill.bind(null, tenantSlug, sessionId),
           pay: pay.bind(null, tenantSlug),

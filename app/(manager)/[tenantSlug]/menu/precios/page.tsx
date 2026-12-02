@@ -6,9 +6,8 @@ import { getPriceSnapshot } from '@/lib/menu/prices/queries'
 import type { PriceSnapshot } from '@/lib/menu/prices/types'
 import { requireFeature } from '@/lib/platform/guards'
 import {
-  MENU_EDIT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -27,7 +26,7 @@ export default async function PreciosPage({ params }: { params: Promise<{ tenant
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, MENU_EDIT_ROLES)
+    requirePermission(access, 'menu')
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error

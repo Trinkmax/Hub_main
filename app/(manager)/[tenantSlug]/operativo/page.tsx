@@ -10,14 +10,12 @@ import { serviceDayEndIso, serviceDayInCordoba, serviceDayStartIso } from '@/lib
 import { listScheduledEventsForDate, listTimelineForDate } from '@/lib/salon/queries'
 import { getDaySegmentCaps } from '@/lib/salon/segment-queries'
 import {
-  RESERVATION_OPERATOR_ROLES,
-  RESERVATION_STAFF_ROLES,
+  can,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
-import { REDEMPTION_STAFF_ROLES, TICKET_DOOR_ROLES } from '@/lib/tenant/roles'
 import { OperativoBoard } from './_components/operativo-board'
 
 export const metadata = { title: 'Operativo' }
@@ -64,7 +62,7 @@ export default async function OperativoPage({
   try {
     access = await requireTenantAccess(tenantSlug)
     // También el mozo (01/12/2026), que recepciona y carga reservas como el encargado.
-    requireRole(access.role, RESERVATION_OPERATOR_ROLES)
+    requirePermission(access, 'reservations')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()
@@ -125,14 +123,11 @@ export default async function OperativoPage({
       initialEvents={events}
       initialAwards={awards}
       earnRate={resolveEarnRate(rules)}
-      canOperate={(RESERVATION_OPERATOR_ROLES as ReadonlyArray<string>).includes(access.role)}
-      canAward={(REDEMPTION_STAFF_ROLES as ReadonlyArray<string>).includes(access.role)}
-      canDoor={
-        isFeatureEnabled(access.tenant, 'ticket_door') &&
-        (TICKET_DOOR_ROLES as ReadonlyArray<string>).includes(access.role)
-      }
-      canLink={(RESERVATION_STAFF_ROLES as ReadonlyArray<string>).includes(access.role)}
-      canManage={(RESERVATION_STAFF_ROLES as ReadonlyArray<string>).includes(access.role)}
+      canOperate={can(access, 'reservations')}
+      canAward={can(access, 'loyalty')}
+      canDoor={isFeatureEnabled(access.tenant, 'ticket_door') && can(access, 'door')}
+      canLink={can(access, 'reservations')}
+      canManage={can(access, 'reservations')}
       isOwner={access.role === 'owner'}
     />
   )

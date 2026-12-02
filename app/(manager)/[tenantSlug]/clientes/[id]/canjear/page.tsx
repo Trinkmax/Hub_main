@@ -7,7 +7,7 @@ import { getCustomerById } from '@/lib/customers/queries'
 import { listActiveRewards } from '@/lib/points/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -25,7 +25,7 @@ export default async function CanjearPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner', 'cashier'])
+    requirePermission(access, 'customers')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

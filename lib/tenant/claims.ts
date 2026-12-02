@@ -1,3 +1,4 @@
+import { type Permission, type PermissionViewer, readPermissions } from './permissions'
 import { isTenantRole, type TenantRole } from './types'
 
 /**
@@ -13,7 +14,16 @@ import { isTenantRole, type TenantRole } from './types'
  * cada layout/page y `requireRole` en cada Server Action. Un claim viejo (hasta
  * 1 h, lo que dura el access token) sólo puede rutear mal, nunca exponer datos.
  */
-export type TenantClaim = { id: string; slug: string; role: TenantRole }
+export type TenantClaim = {
+  id: string
+  slug: string
+  role: TenantRole
+  /**
+   * Lo que puede en ese bar. El token lo trae (`p`) solo cuando no es lo de fábrica de su rol: si no viene, se completa
+   * acá. Con un rol recién editado puede quedar viejo hasta que se refresque el token (≤ 1 h): rutea, no autoriza.
+   */
+  permissions: ReadonlyArray<Permission>
+}
 
 /**
  * `app_metadata.tenants` → lista de memberships del usuario.
@@ -32,9 +42,14 @@ export function readTenantClaims(appMetadata: unknown): TenantClaim[] | null {
   const out: TenantClaim[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
-    const { id, slug, role } = item as { id?: unknown; slug?: unknown; role?: unknown }
+    const { id, slug, role, p } = item as {
+      id?: unknown
+      slug?: unknown
+      role?: unknown
+      p?: unknown
+    }
     if (typeof id !== 'string' || typeof slug !== 'string' || !isTenantRole(role)) continue
-    out.push({ id, slug, role })
+    out.push({ id, slug, role, permissions: readPermissions(p, role) })
   }
   return out
 }
@@ -46,8 +61,15 @@ export function readActiveTenantId(appMetadata: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-export function roleForSlug(claims: ReadonlyArray<TenantClaim>, slug: string): TenantRole | null {
-  return claims.find((t) => t.slug === slug)?.role ?? null
+export function claimForSlug(claims: ReadonlyArray<TenantClaim>, slug: string): TenantClaim | null {
+  return claims.find((t) => t.slug === slug) ?? null
+}
+
+/** ¿El token dice lo mismo que la base sobre quién es y qué puede? Si no, hay que refrescar la sesión. */
+export function claimMatches(claim: PermissionViewer | null, actual: PermissionViewer): boolean {
+  if (!claim || claim.role !== actual.role) return false
+  if (claim.permissions.length !== actual.permissions.length) return false
+  return actual.permissions.every((permission) => claim.permissions.includes(permission))
 }
 
 export function claimForTenantId(

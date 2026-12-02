@@ -10,7 +10,7 @@ import { getReviewInsights, listReviews } from '@/lib/reviews/queries'
 import { parseRatingFilter } from '@/lib/reviews/schemas'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -35,7 +35,7 @@ export default async function ReviewsPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'reviews')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

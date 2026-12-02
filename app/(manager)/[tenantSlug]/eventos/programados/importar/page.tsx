@@ -6,9 +6,8 @@ import { todayInCordoba } from '@/lib/salon/date-presets'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
-  TEMPLATE_EDIT_ROLES,
   TenantNotFoundError,
 } from '@/lib/tenant'
 import { CalendarImport } from './_components/calendar-import'
@@ -34,7 +33,7 @@ export default async function ImportarFechasPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, TEMPLATE_EDIT_ROLES)
+    requirePermission(access, 'event_formats')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()

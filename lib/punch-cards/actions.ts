@@ -6,7 +6,7 @@ import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -27,9 +27,9 @@ export type PunchCardActionState =
 
 async function authorize(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner'])
-    return { tenant, role }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'club')
+    return { tenant: access.tenant, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -44,9 +44,9 @@ async function authorize(slug: string) {
 
 async function authorizeStaff(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner', 'cashier', 'waiter'])
-    return { tenant, role }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'loyalty')
+    return { tenant: access.tenant, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

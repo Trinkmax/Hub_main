@@ -5,9 +5,8 @@ import { logAudit } from '@/lib/audit'
 import { canonicalPhone, formatPhoneForDisplay } from '@/lib/phone'
 import { createClient } from '@/lib/supabase/server'
 import {
-  PURCHASING_MANAGE_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -40,9 +39,9 @@ const GENERIC = 'No se pudo guardar. Probá de nuevo en un momento.'
 
 async function authorize(slug: string) {
   try {
-    const { tenant, role, user } = await requireTenantAccess(slug)
-    requireRole(role, PURCHASING_MANAGE_ROLES)
-    return { tenantId: tenant.id, userId: user.id }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'purchasing')
+    return { tenantId: access.tenant.id, userId: access.user.id }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

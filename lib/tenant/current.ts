@@ -1,6 +1,7 @@
 import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
-import { readActiveTenantId, readTenantClaims, type TenantClaim } from './claims'
+import { claimForTenantId, readActiveTenantId, readTenantClaims, type TenantClaim } from './claims'
+import { readPermissions } from './permissions'
 import type { MembershipWithTenant, TenantRole } from './types'
 
 type RawJoinedRow = {
@@ -81,4 +82,25 @@ export async function getMembershipsForUser(): Promise<MembershipWithTenant[]> {
     if (tenant) result.push({ role: row.role, tenant })
   }
   return result
+}
+
+/**
+ * Los bares de quien está logueado, con lo que puede en cada uno. Sale del token; si todavía no trae la lista, de la base
+ * con lo de fábrica de cada rol. Para rutear (`/`, los QR): la pantalla a la que llega vuelve a decidir.
+ */
+export async function getTenantClaims(): Promise<TenantClaim[]> {
+  const user = await getCurrentUser()
+  if (!user) return []
+  if (user.tenants) return user.tenants
+  return (await getMembershipsForUser()).map(({ role, tenant }) => ({
+    id: tenant.id,
+    slug: tenant.slug,
+    role,
+    permissions: readPermissions(null, role),
+  }))
+}
+
+/** Quién es en ESE bar la persona logueada, o `null` si no hay sesión o no es del equipo. */
+export async function getClaimInTenant(tenantId: string): Promise<TenantClaim | null> {
+  return claimForTenantId(await getTenantClaims(), tenantId)
 }

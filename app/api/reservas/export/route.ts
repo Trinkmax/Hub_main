@@ -10,9 +10,8 @@ import { mealTypeEnum, salonStatusEnum, salonZoneEnum } from '@/lib/salon/schema
 import { parseSectorParam } from '@/lib/salon/sectors'
 import { isoDaySchema } from '@/lib/salon/segment-schemas'
 import {
-  RESERVATION_EXPORT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -42,7 +41,7 @@ export async function GET(request: Request) {
   try {
     const access = await requireTenantAccess(slug)
     // La planilla lleva teléfono y mail: el mozo carga y ve reservas, pero no se la lleva (01/12/2026).
-    requireRole(access.role, RESERVATION_EXPORT_ROLES)
+    requirePermission(access, 'reservations_export')
 
     const p = url.searchParams
     const day = p.get('day')

@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { can } from '@/lib/tenant/permissions'
 import { negocioManual } from '../tools/negocio/_manual'
 import { cartaExecutors, cartaTools } from '../tools/negocio/carta'
 import { configuracionExecutors, configuracionTools } from '../tools/negocio/configuracion'
@@ -14,5 +15,6 @@ export const negocioArea: TexArea = {
   manual: negocioManual,
   tools: [...cartaTools, ...numerosTools, ...configuracionTools],
   executors: { ...cartaExecutors, ...configuracionExecutors },
-  visible: (ctx) => ctx.role === 'owner' || ctx.role === 'editor',
+  visible: (ctx) =>
+    can(ctx, 'menu', 'menu_availability', 'publishing', 'stats', 'event_results', 'reviews'),
 }

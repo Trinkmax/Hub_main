@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -22,9 +22,9 @@ export type ConversationTagActionState = { ok: true } | { ok: false; message: st
 
 async function authorizeOwnerCashier(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner', 'cashier'])
-    return tenant
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'messaging')
+    return access.tenant
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -39,9 +39,9 @@ async function authorizeOwnerCashier(slug: string) {
 
 async function authorizeMember(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, ['owner', 'cashier', 'waiter'])
-    return { tenant, role }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'messaging')
+    return { tenant: access.tenant, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

@@ -2,7 +2,7 @@ import 'server-only'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -163,9 +163,9 @@ export async function listCustomerPunchCards(
 ): Promise<CustomerPunchCard[]> {
   let tenantId: string
   try {
-    const { tenant, role } = await requireTenantAccess(tenantSlug)
-    requireRole(role, ['owner', 'cashier', 'waiter'])
-    tenantId = tenant.id
+    const access = await requireTenantAccess(tenantSlug)
+    requirePermission(access, 'loyalty', 'customers')
+    tenantId = access.tenant.id
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

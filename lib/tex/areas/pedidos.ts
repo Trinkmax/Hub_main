@@ -1,11 +1,12 @@
 import 'server-only'
 
+import { can } from '@/lib/tenant/permissions'
 import { pedidosActionTools, pedidosExecutors } from '../tools/pedidos/actions'
 import { pedidosManual } from '../tools/pedidos/manual'
 import { pedidosReadTools } from '../tools/pedidos/read'
 import type { TexArea } from './types'
 
-/** Compras: los pedidos a los proveedores (`/compras`). Es del dueño y solo si el bar la tiene prendida. */
+/** Compras: los pedidos a los proveedores (`/compras`). De fábrica, del dueño; y solo si el bar la tiene prendida. */
 export const pedidosArea: TexArea = {
   id: 'pedidos',
   label: 'Compras: pedidos a proveedores',
@@ -14,5 +15,5 @@ export const pedidosArea: TexArea = {
   manual: pedidosManual,
   tools: [...pedidosReadTools, ...pedidosActionTools],
   executors: pedidosExecutors,
-  visible: (ctx) => ctx.role === 'owner' && Boolean(ctx.features.purchasing),
+  visible: (ctx) => can(ctx, 'purchasing') && Boolean(ctx.features.purchasing),
 }

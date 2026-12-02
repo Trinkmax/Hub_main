@@ -1,12 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import {
-  applyErrorKind,
-  chunk,
-  parseApplyResult,
-  runLimited,
-  toRpcChanges,
-} from '@/lib/menu/prices/plan'
+import { applyErrorKind, parseApplyResult, toRpcChanges } from '@/lib/menu/prices/plan'
 
 /**
  * El viaje de un cambio de precios a la base. La cuenta de qué se escribe y qué no la hace la base
@@ -147,30 +141,5 @@ describe('applyErrorKind: por qué la base no aplicó nada', () => {
     ).toBe('failed')
     expect(applyErrorKind({ message: 'TypeError: fetch failed' })).toBe('failed')
     expect(applyErrorKind({})).toBe('failed')
-  })
-})
-
-describe('chunk y runLimited', () => {
-  it('parte en tandas sin perder ni repetir', () => {
-    expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]])
-    expect(chunk([], 3)).toEqual([])
-  })
-
-  it('corre de a pocos y devuelve en el orden de entrada', async () => {
-    let running = 0
-    let peak = 0
-    const results = await runLimited([30, 5, 20, 1, 10], 2, async (ms) => {
-      running += 1
-      peak = Math.max(peak, running)
-      await new Promise((resolve) => setTimeout(resolve, ms))
-      running -= 1
-      return ms * 2
-    })
-    expect(results).toEqual([60, 10, 40, 2, 20])
-    expect(peak).toBe(2)
-  })
-
-  it('sin tareas no hace nada', async () => {
-    expect(await runLimited([], 4, async () => 1)).toEqual([])
   })
 })

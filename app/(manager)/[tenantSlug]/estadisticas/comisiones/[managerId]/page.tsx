@@ -9,7 +9,7 @@ import { todayInCordoba } from '@/lib/salon/date-presets'
 import { listCommissionBreakdown, listManagers } from '@/lib/salon/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -45,7 +45,7 @@ export default async function ManagerCommissionsPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'stats')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()

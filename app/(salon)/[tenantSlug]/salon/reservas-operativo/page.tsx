@@ -5,7 +5,7 @@ import { branchFilterKey, segmentScopeFromFilter } from '@/lib/salon/branch-scop
 import { listScheduledEventsForDate, listTimelineForDate } from '@/lib/salon/queries'
 import { getDaySegmentCaps } from '@/lib/salon/segment-queries'
 import { isoDaySchema } from '@/lib/salon/segment-schemas'
-import { requireTenantAccess, SALON_READ_ROLES, TenantNotFoundError } from '@/lib/tenant'
+import { can, requireTenantAccess, TenantNotFoundError } from '@/lib/tenant'
 import { TimelineView } from './_components/timeline-view'
 
 export const metadata = { title: 'Salón · Reservas' }
@@ -38,7 +38,7 @@ export default async function ReservasOperativoPage({
     throw e
   }
 
-  if (!SALON_READ_ROLES.includes(access.role)) notFound()
+  if (!can(access, 'reservations')) notFound()
 
   const today = todayCordoba()
   // Fecha que además exista (2026-02-30 no): con solo el regex llegaba a
@@ -70,7 +70,7 @@ export default async function ReservasOperativoPage({
       key={branchFilterKey(branch)}
       tenantSlug={tenantSlug}
       tenantId={tenantId}
-      role={access.role}
+      viewer={{ role: access.role, permissions: access.permissions }}
       date={date}
       isToday={date === today}
       branchFilter={branch}

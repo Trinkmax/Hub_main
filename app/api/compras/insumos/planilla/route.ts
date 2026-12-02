@@ -7,9 +7,8 @@ import { isFeatureEnabled } from '@/lib/platform/features'
 import { getCatalog } from '@/lib/purchasing/queries'
 import { itemsSheetFileName, itemsWorkbook } from '@/lib/purchasing/sheet'
 import {
-  PURCHASING_MANAGE_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -35,7 +34,7 @@ export async function GET(request: Request) {
 
   try {
     const access = await requireTenantAccess(slug.data)
-    requireRole(access.role, PURCHASING_MANAGE_ROLES)
+    requirePermission(access, 'purchasing')
     if (!access.isPlatformAdmin && !isFeatureEnabled(access.tenant, 'purchasing')) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 })
     }

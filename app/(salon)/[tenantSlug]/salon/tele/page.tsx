@@ -7,9 +7,8 @@ import { posFont } from '@/lib/pos/font'
 import { parseStationParam } from '@/lib/pos/kitchen/stations'
 import { getActiveBranch, getKitchenQueue } from '@/lib/pos/queries'
 import {
-  POS_KITCHEN_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -39,7 +38,7 @@ export default async function KitchenTvPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, POS_KITCHEN_ROLES)
+    requirePermission(access, 'kitchen', 'floor')
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error

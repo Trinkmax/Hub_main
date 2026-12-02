@@ -31,7 +31,6 @@ import {
   updateMenuItemSchema,
 } from '@/lib/menu/schemas'
 import { categoryPathLabel } from '@/lib/menu/tree'
-import { MENU_EDIT_ROLES } from '@/lib/tenant/roles'
 import type { TexTicketWarning } from '../../protocol'
 import { texScreenHref } from '../../screens'
 import { simpleExecutor } from '../../simple-action'
@@ -96,7 +95,9 @@ import {
  * Nada de esto toca fotos ni videos (se suben en la pantalla) ni borra nada.
  */
 
-const NEED: TexToolNeed = { roles: MENU_EDIT_ROLES }
+const NEED: TexToolNeed = { can: 'menu' }
+/** Mirarla: también quien solo prende y apaga productos (el encargado). */
+const LOOK: TexToolNeed = { can: ['menu', 'menu_availability'] }
 
 const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 
@@ -212,7 +213,7 @@ export const cartaTools = [
     input: z.object({
       categoria: nameText('La categoría: nombre o id. Sin esto, la carta por arriba.').optional(),
     }),
-    need: NEED,
+    need: LOOK,
     doing: () => 'Mirando la carta',
     done: () => 'Miré la carta',
     run: async (input, ctx) => {
@@ -229,7 +230,7 @@ export const cartaTools = [
     description:
       'Busca un producto de la carta o menú (plato, trago, bebida) por nombre, descripción o categoría, y da su id, precio, si está pausado y si tiene foto.',
     input: z.object({ buscar: nameText('Parte del nombre o de la descripción.').max(80) }),
-    need: NEED,
+    need: LOOK,
     doing: () => 'Buscando en la carta',
     done: () => 'Busqué en la carta',
     run: async (input, ctx) => ({
@@ -246,7 +247,7 @@ export const cartaTools = [
       estado: z.enum(ITEM_STATES),
       categoria: nameText('Solo de esta categoría: nombre o id.').optional(),
     }),
-    need: NEED,
+    need: LOOK,
     doing: () => 'Revisando la carta',
     done: () => 'Revisé la carta',
     run: async (input, ctx) => {

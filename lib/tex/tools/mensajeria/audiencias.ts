@@ -24,7 +24,7 @@ import {
   hasFixedList,
 } from './_audience-values'
 import type { AudienceReach } from './_broadcast-values'
-import { actionState, fail, formDataOf, OWNER_ROLES, placeOf } from './_common'
+import { actionState, fail, formDataOf, placeOf } from './_common'
 import { audienceReach, readBlockedIds } from './_lookups'
 
 /** Las audiencias: las listas de clientes para las difusiones. */
@@ -51,7 +51,7 @@ export const audienciasTools = [
     description:
       'Las audiencias o listas de clientes para las difusiones: quiénes entran, cuántos son y a cuántos les llegaría una difusión. Usala para «qué listas tengo».',
     input: z.object({}),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Mirando las audiencias',
     done: () => 'Miré las audiencias',
     run: async (_input, ctx) => {
@@ -78,7 +78,7 @@ export const audienciasTools = [
     input: z.object({
       audiencia: z.string().min(1).max(80).describe('Su nombre o id.'),
     }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     doing: () => 'Contando la audiencia',
     done: () => 'Conté la audiencia',
     run: async (input, ctx) => {
@@ -146,7 +146,7 @@ export const audienciasTools = [
         .optional()
         .describe('true: alcanza con cumplir alguna. Por defecto, todas.'),
     }),
-    need: { roles: OWNER_ROLES },
+    need: { can: 'messaging' },
     mood: 'working',
     doing: () => 'Preparando la audiencia',
     done: () => 'Preparé la audiencia',

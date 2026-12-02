@@ -105,6 +105,8 @@ export function CartaBranchProvider({
   currentId,
   rows,
   pricesHref = null,
+  wholeBar = false,
+  say = null,
   children,
 }: {
   slug: string
@@ -113,6 +115,10 @@ export function CartaBranchProvider({
   /** `null` = la lectura falló. */
   rows: BranchSaleRow[] | null
   pricesHref?: string | null
+  /** El bar tiene una sola sucursal: lo que se prende y se apaga es en toda la carta. */
+  wholeBar?: boolean
+  /** Otras palabras para el aviso (la carta del encargado dice «no hay más», no «ya no se vende en»). */
+  say?: ((request: SetSoldRequest, count: number, branch: BranchRef) => string) | null
   children: ReactNode
 }) {
   const router = useRouter()
@@ -186,7 +192,7 @@ export function CartaBranchProvider({
       let result: Awaited<ReturnType<typeof setBranchAvailability>>
       try {
         result = await setBranchAvailability(slug, {
-          branchId: branch.id,
+          branchId: wholeBar ? null : branch.id,
           itemIds: ids,
           available: request.available,
         })
@@ -202,8 +208,9 @@ export function CartaBranchProvider({
       }
       if (request.quiet) return true
 
-      const message =
-        'item' in request.what
+      const message = say
+        ? say(request, ids.length, branch)
+        : 'item' in request.what
           ? request.available
             ? `${request.what.item} se vende en ${branch.name}`
             : `${request.what.item} ya no se vende en ${branch.name}`
@@ -223,7 +230,7 @@ export function CartaBranchProvider({
       })
       return true
     },
-    [branches, router, slug],
+    [branches, router, say, slug, wholeBar],
   )
 
   const value = useMemo<CartaBranchValue>(

@@ -1,6 +1,7 @@
 export * from './access'
 export * from './current'
 export * from './errors'
+export * from './permissions'
 export * from './roles'
 export * from './slugify'
 export * from './types'

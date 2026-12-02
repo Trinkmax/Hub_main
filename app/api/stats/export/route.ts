@@ -3,7 +3,7 @@ import { rowsToCsv } from '@/lib/stats/csv'
 import { getChurnRisk, getTopCustomersBySpent } from '@/lib/stats/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'stats')
 
     let csv: string
     let filename: string

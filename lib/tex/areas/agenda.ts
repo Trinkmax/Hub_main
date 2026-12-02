@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { can } from '@/lib/tenant/permissions'
 import { agendaActionTools, agendaExecutors } from '../tools/agenda/actions'
 import { agendaManual } from '../tools/agenda/manual'
 import { agendaReadTools } from '../tools/agenda/read'
@@ -13,8 +14,7 @@ export const agendaArea: TexArea = {
   manual: agendaManual,
   tools: [...agendaReadTools, ...agendaActionTools],
   executors: agendaExecutors,
-  // El encargado y el mozo también (01/12/2026): las reservas son suyas. Lo que es plata (comisiones, señas, entradas) y los
-  // cupos siguen siendo del dueño, por el `need` de cada herramienta.
-  visible: (ctx) =>
-    ctx.role === 'owner' || ctx.role === 'host' || ctx.role === 'cashier' || ctx.role === 'waiter',
+  // Quien trabaja las reservas (de fábrica, la reservista, el encargado y el mozo). Lo que es plata (comisiones, señas,
+  // entradas) y los cupos van por el `need` de cada herramienta.
+  visible: (ctx) => can(ctx, 'reservations', 'own_numbers'),
 }

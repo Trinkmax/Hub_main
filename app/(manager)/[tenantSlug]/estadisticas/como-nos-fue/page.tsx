@@ -15,7 +15,7 @@ import {
 } from '@/lib/salon/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -43,7 +43,7 @@ export default async function ComoNosFuePage({
     access = await requireTenantAccess(tenantSlug)
     // Explícito: la RLS de `salon_reservations` deja leer a cualquier miembro
     // del tenant. Este es un tablero de dueño.
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'event_results')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

@@ -15,11 +15,10 @@ import { getBranchScope } from '@/lib/branches/scope'
 import type { BranchRef } from '@/lib/branches/types'
 import { createClient } from '@/lib/supabase/server'
 import {
-  RESERVATION_STAFF_ROLES,
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
-  SALON_READ_ROLES,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
@@ -57,8 +56,7 @@ import type { DaySegmentsSnapshot, SegmentKey, SegmentOverrideRow } from './segm
  * Archivo 'use server': solo exporta funciones async. Los schemas, el tipo del
  * resultado y `firstParams` viven en `segment-schemas.ts`.
  *
- * - Lecturas: SALON_READ_ROLES (la anfitriona y los mozos ven el cupo).
- * - Buscador: RESERVATION_STAFF_ROLES (trae nombres de clientes).
+ * - Lecturas y buscador (trae nombres de clientes): quien tiene Reservas.
  * - Config y cupos especiales: solo owner, igual que la RLS de las tablas.
  *
  * Los logs llevan el `[dominio.op]`, el tenant y el código de Postgres. Nunca
@@ -83,7 +81,7 @@ type ConfigWrite =
   | { table: 'salon_segment_capacities'; op: 'delete'; segment: SegmentKey; iso_dows: number[] }
   | { table: 'salon_segment_settings'; op: 'upsert' }
 
-const OWNER_ONLY = ['owner'] as const satisfies ReadonlyArray<TenantRole>
+const OWNER_ONLY: AccessNeed = 'owner'
 
 const FORBIDDEN = 'No tenés permiso para esa acción.'
 const INVALID_DATE = 'La fecha no es válida.'
@@ -172,15 +170,18 @@ function errorCode(error: unknown): string | undefined {
  */
 async function authorize(
   slug: unknown,
-  allowed: ReadonlyArray<TenantRole>,
+  need: AccessNeed,
   op: string,
   failedMessage: string,
 ): Promise<{ ok: true; access: Access } | { ok: false; state: Failure }> {
   if (typeof slug !== 'string' || slug.length === 0) return { ok: false, state: fail(FORBIDDEN) }
   try {
-    const { tenant, role, user } = await requireTenantAccess(slug)
-    requireRole(role, allowed)
-    return { ok: true, access: { tenantId: tenant.id, userId: user.id, role } }
+    const viewer = await requireTenantAccess(slug)
+    requireNeed(viewer, need)
+    return {
+      ok: true,
+      access: { tenantId: viewer.tenant.id, userId: viewer.user.id, role: viewer.role },
+    }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -238,7 +239,7 @@ export async function fetchDayOverview(
   const parsed = dayRequestSchema.safeParse({ date })
   if (!parsed.success) return fail(INVALID_DATE, 'date')
 
-  const auth = await authorize(slug, SALON_READ_ROLES, 'dayOverview', DAY_FAILED)
+  const auth = await authorize(slug, 'reservations', 'dayOverview', DAY_FAILED)
   if (!auth.ok) return auth.state
 
   try {
@@ -278,7 +279,7 @@ export async function fetchDaySegments(
   const branchParsed = z.uuid().nullish().safeParse(branchId)
   if (!branchParsed.success) return fail(DAY_FAILED)
 
-  const auth = await authorize(slug, SALON_READ_ROLES, 'daySegments', DAY_FAILED)
+  const auth = await authorize(slug, 'reservations', 'daySegments', DAY_FAILED)
   if (!auth.ok) return auth.state
 
   try {
@@ -318,7 +319,7 @@ export async function fetchBranchSectors(
   const parsed = z.uuid().safeParse(branchId)
   if (!parsed.success) return fail(SECTORS_FAILED, 'branch_id')
 
-  const auth = await authorize(slug, SALON_READ_ROLES, 'sectors', SECTORS_FAILED)
+  const auth = await authorize(slug, 'reservations', 'sectors', SECTORS_FAILED)
   if (!auth.ok) return auth.state
 
   try {
@@ -352,7 +353,7 @@ export async function searchReservations(
     return fail(parsed.error.issues[0]?.message ?? 'Escribí al menos 2 letras o números', 'q')
   }
 
-  const auth = await authorize(slug, RESERVATION_STAFF_ROLES, 'search', SEARCH_FAILED)
+  const auth = await authorize(slug, 'reservations', 'search', SEARCH_FAILED)
   if (!auth.ok) return auth.state
 
   try {

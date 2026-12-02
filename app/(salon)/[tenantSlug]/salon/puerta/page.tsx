@@ -2,8 +2,7 @@ import { notFound } from 'next/navigation'
 import { DoorScreen } from '@/components/door/door-screen'
 import { HoldReload } from '@/components/shell/hold-reload'
 import { getBranchScope } from '@/lib/branches/scope'
-import { requireRole, requireTenantAccess } from '@/lib/tenant'
-import { TICKET_DOOR_ROLES } from '@/lib/tenant/roles'
+import { requirePermission, requireTenantAccess } from '@/lib/tenant'
 import { getDoorToday } from '@/lib/ticketing/door-queries'
 
 export const metadata = { title: 'Salón · Puerta' }
@@ -29,9 +28,9 @@ export default async function PuertaPage({
 
   let tenantId: string
   try {
-    const { tenant, role } = await requireTenantAccess(tenantSlug)
-    requireRole(role, TICKET_DOOR_ROLES)
-    tenantId = tenant.id
+    const access = await requireTenantAccess(tenantSlug)
+    requirePermission(access, 'door')
+    tenantId = access.tenant.id
   } catch {
     notFound()
   }

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next'
+import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import { BranchGate } from '@/components/branches/branch-gate'
 import { AppVersionWatcher } from '@/components/shell/app-version-watcher'
@@ -6,6 +7,7 @@ import { ClaimsRefresher } from '@/components/shell/claims-refresher'
 import { RefreshOnReturn } from '@/components/shell/refresh-on-return'
 import { AppShellSalon } from '@/components/shell/salon/app-shell-salon'
 import { signOutAction } from '@/components/shell/sign-out-action'
+import { viewAsState } from '@/components/shell/view-as-state'
 import { currentDeploymentId } from '@/lib/app-version/deployment'
 import { getBranchPulses } from '@/lib/branches/pulse'
 import { getBranchScope } from '@/lib/branches/scope'
@@ -13,12 +15,16 @@ import { toClientScope } from '@/lib/branches/types'
 import { getEffectiveFeatures } from '@/lib/platform/features'
 import { getActiveBranch } from '@/lib/pos/queries'
 import {
-  POS_FLOOR_ROLES,
+  can,
+  canOpenSalonPath,
+  homePathFor,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
-import { roleForSlug } from '@/lib/tenant/claims'
+import { claimForSlug, claimMatches } from '@/lib/tenant/claims'
+import { roleNamesLabel } from '@/lib/tenant/roles'
+import { PATH_HEADER } from '@/lib/workspace'
 
 export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
@@ -72,11 +78,23 @@ export default async function SalonLayout({
     throw error
   }
 
-  // El proxy rutea por el rol del JWT (≤1 h de antigüedad). Si difiere del rol
-  // real que devolvió la DB, refrescar la sesión desde el browser (una vez/min).
-  // Contra el rol REAL: con «Ver como» el rol que se muestra es otro a propósito.
-  const claimRole = access.user.tenants ? roleForSlug(access.user.tenants, tenantSlug) : null
-  const claimsStale = access.user.tenants !== null && claimRole !== access.realRole
+  // Backstop con lo que dice la base, igual que el del panel: el proxy rutea con el JWT, que puede quedar viejo hasta 1 h
+  // si un dueño cambió los roles de esta persona o lo que puede su rol.
+  if (access.role !== 'owner') {
+    const path = (await headers()).get(PATH_HEADER)
+    const rest = path ? path.split('/').filter(Boolean).slice(2) : null
+    if (rest && !canOpenSalonPath(access, rest)) {
+      const home = homePathFor(access, tenantSlug)
+      if (home !== path) redirect(home)
+    }
+  }
+
+  // Si el JWT dice otra cosa que la base (el rol o los permisos), refrescar la sesión desde el browser (una vez/min).
+  // Mirando como otro rol no: el que se muestra es otro a propósito.
+  const claimsStale =
+    access.user.tenants !== null &&
+    access.viewAs === null &&
+    !claimMatches(claimForSlug(access.user.tenants, tenantSlug), access)
 
   // Con el punto de venta, la compu que tiene la comandera imprime sola desde cualquier pantalla del
   // salón: el marco necesita las sucursales del bar (cada dispositivo guarda en cuál imprime). Una
@@ -121,10 +139,12 @@ export default async function SalonLayout({
       branchScope={toClientScope(branchScope)}
       tenant={access.tenant}
       role={access.role}
+      permissions={access.permissions}
+      roleLabel={roleNamesLabel(access.role, access.roleNames)}
       isPlatformAdmin={access.isPlatformAdmin}
       email={access.user.email ?? ''}
       canBuy={access.accounting.enabled && access.accounting.buyRead === true}
-      viewAs={access.canViewAs ? { slug: tenantSlug, viewAs: access.viewAs } : null}
+      viewAs={viewAsState(tenantSlug, access)}
       printStation={
         printBranches.length > 0
           ? {
@@ -136,7 +156,7 @@ export default async function SalonLayout({
       }
       // Los avisos de cocina son de quien atiende mesas (con «Ver como» no: sonarían los de otra persona).
       waiterNotices={
-        printBranches.length > 0 && POS_FLOOR_ROLES.includes(access.realRole)
+        printBranches.length > 0 && (access.viewAs !== null || can(access, 'floor'))
           ? {
               userId: access.user.id,
               branchIds: printBranches,

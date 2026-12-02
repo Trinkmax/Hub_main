@@ -8,7 +8,7 @@ import { type DepositBasis, depositsExportFilename, depositsToCsv } from '@/lib/
 import { getDepositsByDay } from '@/lib/salon/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'stats')
 
     const from = url.searchParams.get('from')
     const to = url.searchParams.get('to')

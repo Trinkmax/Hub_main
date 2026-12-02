@@ -32,6 +32,7 @@ import { useViewAs, ViewAsDot, ViewAsSheetSection } from '../view-as'
 export function AccountSheet({
   email,
   role,
+  roleLabel,
   tenantName,
   tenantSlug,
   signOut,
@@ -39,6 +40,8 @@ export function AccountSheet({
 }: {
   email: string
   role: TenantRole
+  /** Sus roles, para mostrar. Falta = el nombre del rol. */
+  roleLabel?: string
   tenantName: string
   tenantSlug: string
   /** Server action de logout, inyectada por el shell (server component). */
@@ -68,11 +71,11 @@ export function AccountSheet({
         <SheetHeader className="text-left">
           <SheetTitle className="truncate">{email || 'Tu cuenta'}</SheetTitle>
           <SheetDescription>
-            {ROLE_LABELS[role] ?? role} · {tenantName}
+            {roleLabel ?? ROLE_LABELS[role]} · {tenantName}
           </SheetDescription>
         </SheetHeader>
 
-        {/* «Ver como»: solo para un superadmin que es dueño del bar (lib/tenant/view-as.ts). */}
+        {/* «Ver como»: mirando otro rol, cómo volver; para un superadmin, además, la lista (lib/tenant/view-as.ts). */}
         {viewAs ? <ViewAsSheetSection onSettled={close} /> : null}
 
         {posNotices ? <NoticeSettings slug={tenantSlug} /> : null}

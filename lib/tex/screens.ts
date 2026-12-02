@@ -1,6 +1,5 @@
 import { isRealIsoDay, isRealYearMonth } from '@/lib/dates/civil'
-import { canAccessManagerPath, canStaffAccessManagerPath, SALON_ROLES } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import { canOpenPanelPath, meetsNeed, type PermissionViewer } from '@/lib/tenant/permissions'
 import { agendaScreens } from './area-screens/agenda'
 import { clientesScreens } from './area-screens/clientes'
 import { mensajeriaScreens } from './area-screens/mensajeria'
@@ -355,8 +354,7 @@ export function texScreen(id: string): TexScreenDef | null {
 }
 
 /** Lo que hace falta saber de quien mira para decidir qué pantallas ve. */
-export type TexScreenViewer = {
-  role: TenantRole
+export type TexScreenViewer = PermissionViewer & {
   features: Readonly<Record<string, boolean>>
   /** Puede ver Administración. */
   accounting: boolean
@@ -365,14 +363,9 @@ export type TexScreenViewer = {
 /** ¿Esta persona puede ver esta pantalla? Las mismas reglas que el menú y el proxy. */
 export function texScreenAllowed(screen: TexScreenDef, viewer: TexScreenViewer): boolean {
   if (screen.feature && !viewer.features[screen.feature]) return false
-  if (screen.roles && !screen.roles.includes(viewer.role)) return false
+  if (screen.can !== undefined && !meetsNeed(viewer, screen.can)) return false
   if (!screen.root) return viewer.accounting
-  const head = screen.path.split('/').filter(Boolean)
-  // Un rol del salón (el encargado) abre del panel solo lo suyo: sin esto, `canAccessManagerPath` le daría todo.
-  const pathOk = SALON_ROLES.includes(viewer.role)
-    ? canStaffAccessManagerPath(viewer.role, head)
-    : canAccessManagerPath(viewer.role, head)
-  return pathOk && !(head.length === 0 && viewer.role !== 'owner')
+  return canOpenPanelPath(viewer, screen.path.split('/').filter(Boolean))
 }
 
 export function texScreensFor(viewer: TexScreenViewer): TexScreenDef[] {

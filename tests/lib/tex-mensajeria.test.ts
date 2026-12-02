@@ -150,7 +150,6 @@ import { createQuickMessage, updateQuickMessage } from '@/lib/quick-messages/act
 import { listQuickMessages } from '@/lib/quick-messages/queries'
 import { quickMessageCreateSchema, quickMessageUpdateSchema } from '@/lib/quick-messages/schemas'
 import { createServiceClient } from '@/lib/supabase/service'
-import { MARKETING_TASK_ROLES } from '@/lib/tenant/roles'
 import { mensajeriaScreens } from '@/lib/tex/area-screens/mensajeria'
 import { mensajeriaArea } from '@/lib/tex/areas/mensajeria'
 import { texScreenAllowed, texScreenHref } from '@/lib/tex/screens'
@@ -207,6 +206,7 @@ import {
 } from '@/lib/tex/tools/mensajeria/_task-values'
 import { templateHoles, templateUseProblem } from '@/lib/tex/tools/mensajeria/_template-values'
 import { type TexExecution, type TexToolResult, toInputSchema } from '@/lib/tex/tools/types'
+import { viewerAs } from './_permissions'
 import {
   asError,
   asPrepared,
@@ -1040,45 +1040,40 @@ function readdir(dir: string): string[] {
 // ─── Los permisos ────────────────────────────────────────────────────────────
 
 describe('los permisos', () => {
-  it('el área la ve solo el dueño', () => {
-    expect(mensajeriaArea.visible({ ...CTX, role: 'owner' })).toBe(true)
+  it('de fábrica, el área la ve solo el dueño; quien tiene Mensajería por su rol, también', () => {
+    expect(mensajeriaArea.visible({ ...CTX, ...viewerAs('owner') })).toBe(true)
     for (const role of ['editor', 'host', 'accountant', 'cashier', 'waiter', 'kitchen'] as const) {
-      expect(mensajeriaArea.visible({ ...CTX, role }), role).toBe(false)
+      expect(mensajeriaArea.visible({ ...CTX, ...viewerAs(role) }), role).toBe(false)
     }
+    expect(mensajeriaArea.visible({ ...CTX, ...viewerAs('editor', ['messaging']) })).toBe(true)
   })
 
-  /** Cada herramienta, con la página que la respalda y los roles que esa página exige. */
-  const OWNER = "['owner']"
-  const INBOX = "['owner', 'cashier', 'waiter']"
-  const CATALOG = "['owner', 'cashier']"
-  const GATES: Readonly<Record<string, readonly [string, string]>> = {
-    ver_bandeja: ['mensajeria/inbox/page.tsx', INBOX],
-    ver_conversacion: ['mensajeria/inbox/page.tsx', INBOX],
-    ver_etiquetas_de_chat: ['mensajeria/etiquetas/page.tsx', CATALOG],
-    ver_mensajes_rapidos: ['mensajeria/mensajes-rapidos/page.tsx', CATALOG],
-    ver_difusiones: ['mensajeria/difusiones/page.tsx', OWNER],
-    ver_difusion: ['mensajeria/difusiones/[id]/page.tsx', OWNER],
-    ver_plantillas: ['mensajeria/plantillas/page.tsx', OWNER],
-    ver_canales: ['mensajeria/canales/page.tsx', OWNER],
-    ver_audiencias: ['mensajeria/audiencias/page.tsx', OWNER],
-    ver_audiencia: ['mensajeria/audiencias/[id]/page.tsx', OWNER],
-    ver_flows: ['mensajeria/flows/page.tsx', OWNER],
-    ver_flow: ['mensajeria/flows/[id]/page.tsx', OWNER],
-    preparar_respuesta: ['mensajeria/inbox/page.tsx', INBOX],
-    preparar_plantilla_en_chat: ['mensajeria/inbox/page.tsx', INBOX],
-    preparar_etiquetas_de_chat: ['mensajeria/inbox/page.tsx', INBOX],
-    preparar_etiqueta_nueva: ['mensajeria/etiquetas/page.tsx', CATALOG],
-    preparar_mensaje_rapido: ['mensajeria/mensajes-rapidos/page.tsx', CATALOG],
-    preparar_difusion: ['mensajeria/difusiones/nueva/page.tsx', OWNER],
-    preparar_accion_difusion: ['mensajeria/difusiones/[id]/page.tsx', OWNER],
-    preparar_audiencia: ['mensajeria/audiencias/nueva/page.tsx', OWNER],
-    preparar_prender_o_apagar_flow: ['mensajeria/flows/[id]/page.tsx', OWNER],
+  /** Cada herramienta, con la página que la respalda. */
+  const GATES: Readonly<Record<string, string>> = {
+    ver_bandeja: 'mensajeria/inbox/page.tsx',
+    ver_conversacion: 'mensajeria/inbox/page.tsx',
+    ver_etiquetas_de_chat: 'mensajeria/etiquetas/page.tsx',
+    ver_mensajes_rapidos: 'mensajeria/mensajes-rapidos/page.tsx',
+    ver_difusiones: 'mensajeria/difusiones/page.tsx',
+    ver_difusion: 'mensajeria/difusiones/[id]/page.tsx',
+    ver_plantillas: 'mensajeria/plantillas/page.tsx',
+    // Dice si el canal está conectado; conectarlo es del dueño.
+    ver_canales: 'mensajeria/layout.tsx',
+    ver_audiencias: 'mensajeria/audiencias/page.tsx',
+    ver_audiencia: 'mensajeria/audiencias/[id]/page.tsx',
+    ver_flows: 'mensajeria/flows/page.tsx',
+    ver_flow: 'mensajeria/flows/[id]/page.tsx',
+    preparar_respuesta: 'mensajeria/inbox/page.tsx',
+    preparar_plantilla_en_chat: 'mensajeria/inbox/page.tsx',
+    preparar_etiquetas_de_chat: 'mensajeria/inbox/page.tsx',
+    preparar_etiqueta_nueva: 'mensajeria/etiquetas/page.tsx',
+    preparar_mensaje_rapido: 'mensajeria/mensajes-rapidos/page.tsx',
+    preparar_difusion: 'mensajeria/difusiones/nueva/page.tsx',
+    preparar_accion_difusion: 'mensajeria/difusiones/[id]/page.tsx',
+    preparar_audiencia: 'mensajeria/audiencias/nueva/page.tsx',
+    preparar_prender_o_apagar_flow: 'mensajeria/flows/[id]/page.tsx',
   }
 
-  /**
-   * El tablero de tareas no escribe sus roles a mano: los toma de `roles.ts`, igual que sus acciones y
-   * su página (`requireRole(…, MARKETING_TASK_ROLES)`), y la RLS los repite.
-   */
   const BOARD_TOOLS = [
     'ver_tareas',
     'ver_checklist_organico',
@@ -1088,10 +1083,10 @@ describe('los permisos', () => {
     'preparar_tilde_rutina',
   ]
 
-  const rolesOf = (name: string) => {
+  const needOf = (name: string) => {
     const need = TOOLS.find((candidate) => candidate.name === name)?.need
-    if (!need || typeof need === 'string') throw new Error(`${name} no pide roles`)
-    return need.roles
+    if (!need || typeof need === 'string') throw new Error(`${name} no pide un permiso`)
+    return need.can
   }
 
   it('la tabla está completa', () => {
@@ -1100,33 +1095,37 @@ describe('los permisos', () => {
     )
   })
 
-  it.each(Object.entries(GATES))('%s pide lo mismo que su pantalla', (name, [page, roles]) => {
-    const source = readFileSync(join(APP, page), 'utf8')
-    expect(source).toContain(`, ${roles})`)
-    expect(
-      `[${rolesOf(name)
-        .map((role) => `'${role}'`)
-        .join(', ')}]`,
-    ).toBe(roles)
+  it.each(Object.entries(GATES))('%s pide lo mismo que su pantalla', (name, page) => {
+    expect(readFileSync(join(APP, page), 'utf8')).toContain(
+      "requirePermission(access, 'messaging')",
+    )
+    expect(needOf(name)).toBe('messaging')
   })
 
   it.each(BOARD_TOOLS)('%s pide lo mismo que el tablero y sus acciones', (name) => {
-    expect(rolesOf(name)).toBe(MARKETING_TASK_ROLES)
-    expect(readFileSync(join(APP, 'tareas/page.tsx'), 'utf8')).toContain(', MARKETING_TASK_ROLES)')
+    expect(needOf(name)).toBe('tasks')
+    expect(readFileSync(join(APP, 'tareas/page.tsx'), 'utf8')).toContain(
+      "requirePermission(access, 'tasks')",
+    )
     const actions = readFileSync(resolve(__dirname, '../../lib/marketing/actions.ts'), 'utf8')
-    expect(actions).toMatch(/roles: ReadonlyArray<TenantRole> = MARKETING_TASK_ROLES/)
+    expect(actions).toContain("need: AccessNeed = 'tasks'")
   })
 
-  it('el tablero lo trabajan dueños, Contenido y anfitriona; las ve quien entra a /tareas', () => {
-    expect([...MARKETING_TASK_ROLES].sort()).toEqual(['editor', 'host', 'owner'])
+  it('el tablero lo trabajan dueños, Contenido y la reservista; las ve quien entra a /tareas', () => {
     const board = mensajeriaScreens.find((screen) => screen.id === 'marketing.tareas')
     if (!board) throw new Error('falta el tablero')
-    for (const role of MARKETING_TASK_ROLES) {
-      expect(texScreenAllowed(board, { role, features: {}, accounting: false }), role).toBe(true)
+    for (const role of ['owner', 'editor', 'host'] as const) {
+      expect(
+        texScreenAllowed(board, { ...viewerAs(role), features: {}, accounting: false }),
+        role,
+      ).toBe(true)
     }
-    expect(texScreenAllowed(board, { role: 'accountant', features: {}, accounting: true })).toBe(
-      false,
-    )
+    for (const role of ['accountant', 'cashier', 'waiter', 'kitchen'] as const) {
+      expect(
+        texScreenAllowed(board, { ...viewerAs(role), features: {}, accounting: true }),
+        role,
+      ).toBe(false)
+    }
   })
 })
 

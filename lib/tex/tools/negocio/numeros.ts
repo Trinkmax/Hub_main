@@ -25,7 +25,6 @@ import {
   getTopCustomersBySpent,
 } from '@/lib/stats/queries'
 import { requireTenantAccess } from '@/lib/tenant'
-import type { TenantRole } from '@/lib/tenant/types'
 import { texMonth } from '../read/common'
 import {
   dayField,
@@ -33,7 +32,6 @@ import {
   monthField,
   noInput,
   type TexToolContext,
-  type TexToolNeed,
   type TexToolResult,
 } from '../types'
 import { pickNamed } from './_carta-values'
@@ -50,10 +48,6 @@ import {
   templateOptionsData,
   templateReportData,
 } from './_numeros-values'
-
-/** Las estadísticas, Cómo nos fue y las reseñas son del dueño: sus páginas piden `['owner']`. */
-const OWNER_ONLY: readonly TenantRole[] = ['owner']
-const OWNER: TexToolNeed = { roles: OWNER_ONLY }
 
 /** Lo que muestra cada pantalla: el Resumen mira 30 días (y los 30 anteriores); Estadísticas, 90. */
 const HOME_WINDOW_DAYS = 30
@@ -84,7 +78,7 @@ export const numerosTools = [
     description:
       'El Resumen del dueño: cómo viene hoy, la gente que vino en 30 días contra los 30 anteriores, la asistencia, los clientes nuevos, los consumos con puntos, los eventos de la semana con sus anotados y lo que falta configurar.',
     input: noInput,
-    need: OWNER,
+    need: { can: 'owner' },
     doing: () => 'Mirando el resumen',
     done: () => 'Miré el resumen',
     run: async (_input, ctx) => {
@@ -115,7 +109,7 @@ export const numerosTools = [
         .describe('Sin esto, el resumen.'),
       cantidad: z.number().int().min(1).max(TOP_MAX).optional().describe('En clientes: cuántos.'),
     }),
-    need: OWNER,
+    need: { can: 'stats' },
     doing: () => 'Mirando las estadísticas',
     done: () => 'Miré las estadísticas',
     run: async (input, ctx) => {
@@ -165,7 +159,7 @@ export const numerosTools = [
         .describe('En por evento: nombre o id. Sin esto, la lista de eventos.'),
       mes: monthField('En pauta y cumpleaños, yyyy-MM. Sin esto, el actual.').optional(),
     }),
-    need: OWNER,
+    need: { can: 'event_results' },
     doing: () => 'Mirando cómo nos fue',
     done: () => 'Miré cómo nos fue',
     run: async (input, ctx) => {
@@ -233,7 +227,7 @@ export const numerosTools = [
         .optional()
         .describe('Cuántos comentarios.'),
     }),
-    need: { roles: OWNER_ONLY, feature: 'reviews' },
+    need: { can: 'reviews', feature: 'reviews' },
     doing: () => 'Mirando las reseñas',
     done: () => 'Miré las reseñas',
     run: async (input, ctx) => {

@@ -2,16 +2,17 @@
 
 import { revalidatePath } from 'next/cache'
 import { logAudit } from '@/lib/audit'
+import { createClient } from '@/lib/supabase/server'
 import {
-  MENU_EDIT_ROLES,
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
 import { type HistoryEntry, shapeHistory } from './history'
-import { applyErrorKind, chunk, parseApplyResult, runLimited, toRpcChanges } from './plan'
+import { applyErrorKind, parseApplyResult, toRpcChanges } from './plan'
 import {
   readBranchNames,
   readItemNames,
@@ -20,7 +21,7 @@ import {
   untypedClient,
 } from './queries'
 import { applyPriceChangesSchema, priceHistorySchema, setAvailabilitySchema } from './schemas'
-import { type ApplyPricesResult, pointKey, type SetAvailabilityResult } from './types'
+import type { ApplyPricesResult, SetAvailabilityResult } from './types'
 
 /**
  * Lo que «Precios» escribe. Cada acción vuelve a comprobar quién es y qué rol tiene, valida
@@ -33,17 +34,11 @@ import { type ApplyPricesResult, pointKey, type SetAvailabilityResult } from './
  * que cambia `price_cents`.
  */
 
-/** Cuántos ids entran en un `in.(…)` sin pasarse del largo de una URL. */
-const IDS_PER_REQUEST = 100
-/** Filas por `upsert`. */
-const ROWS_PER_UPSERT = 500
-/** Lecturas a la vez. */
-const WRITE_CONCURRENCY = 6
-
 const NOT_ALLOWED = 'No tenés permiso para cambiar precios. Pedile al dueño que te dé acceso.'
+const NOT_ALLOWED_AVAILABILITY =
+  'No tenés permiso para prender y apagar productos. Pedíselo a un dueño.'
 const ACCESS_FAILED = 'No pudimos comprobar tu acceso. Probá de nuevo en un momento.'
 const INVALID = 'No pudimos leer lo que mandó la pantalla. Recargá la página y probá de nuevo.'
-const READ_FAILED = 'No pudimos leer los precios de la base. Probá de nuevo en un momento.'
 const BRANCH_GONE = 'Esa sucursal ya no existe. Recargá la página.'
 /** La base no aplicó nada: se dice así, para que nadie se quede pensando que quedó a medias. */
 const NOT_SAVED = 'No se cambió ningún precio. Revisá la conexión y probá de nuevo.'
@@ -55,11 +50,15 @@ type Authorized =
   | { ok: true; tenantId: string; userId: string; timezone: string }
   | { ok: false; message: string }
 
-async function authorize(slug: unknown): Promise<Authorized> {
+async function authorize(
+  slug: unknown,
+  need: AccessNeed = 'menu',
+  denied = NOT_ALLOWED,
+): Promise<Authorized> {
   if (typeof slug !== 'string' || slug === '') return { ok: false, message: INVALID }
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, MENU_EDIT_ROLES)
+    requireNeed(access, need)
     return {
       ok: true,
       tenantId: access.tenant.id,
@@ -72,91 +71,11 @@ async function authorize(slug: unknown): Promise<Authorized> {
       error instanceof TenantNotFoundError ||
       error instanceof UnauthenticatedError
     ) {
-      return { ok: false, message: NOT_ALLOWED }
+      return { ok: false, message: denied }
     }
     console.error('[menu.prices.authorize]', error instanceof Error ? error.message : 'unknown')
     return { ok: false, message: ACCESS_FAILED }
   }
-}
-
-type Supabase = Awaited<ReturnType<typeof untypedClient>>
-type DbError = { code?: string; message: string } | null
-
-const centsOf = (value: unknown): number | null => {
-  if (value === null || value === undefined) return null
-  const cents = Number(value)
-  return Number.isFinite(cents) ? cents : null
-}
-
-/** Lo que vale HOY cada precio pedido, leído con el filtro del bar. `null` si la lectura falla. */
-async function readCurrentPrices(
-  supabase: Supabase,
-  tenantId: string,
-  itemIds: string[],
-  branchIds: string[],
-): Promise<{ menu: Map<string, number>; own: Map<string, number | null> } | null> {
-  const groups = chunk(itemIds, IDS_PER_REQUEST)
-  let failed = false
-  const fail = (what: string, error: DbError) => {
-    if (!error) return
-    failed = true
-    console.error(`[menu.prices.apply] ${what}`, error.code, error.message)
-  }
-
-  const menu = new Map<string, number>()
-  const own = new Map<string, number | null>()
-  await Promise.all([
-    runLimited(groups, WRITE_CONCURRENCY, async (ids) => {
-      const { data, error } = await supabase
-        .from('menu_items')
-        .select('id, price_cents')
-        .eq('tenant_id', tenantId)
-        .in('id', ids)
-      fail('read menu_items', error)
-      for (const row of (data ?? []) as Array<{ id: string; price_cents: unknown }>) {
-        const cents = centsOf(row.price_cents)
-        if (cents !== null) menu.set(row.id, cents)
-      }
-    }),
-    branchIds.length === 0
-      ? Promise.resolve()
-      : runLimited(groups, WRITE_CONCURRENCY, async (ids) => {
-          const { data, error } = await supabase
-            .from('menu_item_branches')
-            .select('branch_id, menu_item_id, price_cents')
-            .eq('tenant_id', tenantId)
-            .in('branch_id', branchIds)
-            .in('menu_item_id', ids)
-          fail('read menu_item_branches', error)
-          for (const row of (data ?? []) as Array<{
-            branch_id: string
-            menu_item_id: string
-            price_cents: unknown
-          }>) {
-            own.set(pointKey(row.branch_id, row.menu_item_id), centsOf(row.price_cents))
-          }
-        }),
-  ])
-  return failed ? null : { menu, own }
-}
-
-/** ¿Todas esas sucursales son de este bar? */
-async function branchesBelong(
-  supabase: Supabase,
-  tenantId: string,
-  branchIds: string[],
-): Promise<boolean | 'error'> {
-  if (branchIds.length === 0) return true
-  const { data, error } = await supabase
-    .from('branches')
-    .select('id')
-    .eq('tenant_id', tenantId)
-    .in('id', branchIds)
-  if (error) {
-    console.error('[menu.prices.branches]', error.code, error.message)
-    return 'error'
-  }
-  return (data ?? []).length === branchIds.length
 }
 
 /**
@@ -254,12 +173,28 @@ export async function applyPriceChanges(slug: string, input: unknown): Promise<A
   return { ok: true, savedAt, applied, failed }
 }
 
-/** «Se vende acá»: si un producto (o varios) se vende en una sucursal. */
+/** Los errores de `menu_set_availability`, en palabras. */
+function availabilityError(message: string): string | null {
+  if (message.includes('branch_forbidden')) {
+    return 'Esa sucursal no es tuya: solo podés prender y apagar en la tuya.'
+  }
+  if (message.includes('forbidden')) return NOT_ALLOWED_AVAILABILITY
+  if (message.includes('invalid_items')) return INVALID
+  return null
+}
+
+/**
+ * Prende o apaga productos: en una sucursal (`branchId`) o, en un bar de una sola, en toda la carta (`branchId: null`).
+ *
+ * Alcanza con el permiso de prender y apagar (`menu_availability`): el encargado que se quedó sin pastrami no puede
+ * cambiar precios ni textos, y la base tampoco lo deja (`menu_set_availability` escribe solo eso, y solo en una sucursal
+ * suya). Se ve al instante en la carta, en el salón y en la caja.
+ */
 export async function setBranchAvailability(
   slug: string,
   input: unknown,
 ): Promise<SetAvailabilityResult> {
-  const auth = await authorize(slug)
+  const auth = await authorize(slug, 'menu_availability', NOT_ALLOWED_AVAILABILITY)
   if (!auth.ok) return { ok: false, message: auth.message }
   const parsed = setAvailabilitySchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: INVALID }
@@ -267,39 +202,22 @@ export async function setBranchAvailability(
   const { tenantId, userId } = auth
   const requested = [...new Set(parsed.data.itemIds)]
 
-  const supabase = await untypedClient()
-  const [belong, current] = await Promise.all([
-    branchesBelong(supabase, tenantId, [branchId]),
-    readCurrentPrices(supabase, tenantId, requested, []),
-  ])
-  if (belong === 'error' || current === null) return { ok: false, message: READ_FAILED }
-  if (!belong) return { ok: false, message: BRANCH_GONE }
-
-  // Solo productos de este bar.
-  const itemIds = requested.filter((itemId) => current.menu.has(itemId))
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('menu_set_availability', {
+    p_tenant_id: tenantId,
+    // Sin sucursal, todo el bar: el tipo generado no contempla `null`, la función sí.
+    p_branch_id: branchId as string,
+    p_item_ids: requested,
+    p_available: available,
+  })
+  if (error) {
+    const known = availabilityError(error.message ?? '')
+    if (!known) console.error('[menu.prices.availability]', error.code, error.message)
+    return { ok: false, message: known ?? 'No se guardó. Revisá la conexión y probá de nuevo.' }
+  }
+  const itemIds = data ?? []
   if (itemIds.length === 0) {
     return { ok: false, message: 'Ese producto ya no está en la carta. Recargá la página.' }
-  }
-
-  for (const ids of chunk(itemIds, ROWS_PER_UPSERT)) {
-    // Solo viaja `available`: el precio propio, si lo tiene, no se toca.
-    const { error } = await supabase.from('menu_item_branches').upsert(
-      ids.map((itemId) => ({
-        branch_id: branchId,
-        menu_item_id: itemId,
-        tenant_id: tenantId,
-        available,
-        updated_by: userId,
-      })),
-      { onConflict: 'branch_id,menu_item_id' },
-    )
-    if (error) {
-      console.error('[menu.prices.availability]', error.code, error.message)
-      return {
-        ok: false,
-        message: 'No se guardó. Revisá la conexión y probá de nuevo.',
-      }
-    }
   }
   const savedAt = Date.now()
 

@@ -34,7 +34,7 @@ vi.mock('@/lib/salon/queries', () => ({
 }))
 vi.mock('@/lib/tenant', () => ({
   requireTenantAccess: vi.fn(),
-  requireRole: vi.fn(),
+  requirePermission: vi.fn(),
   RoleRequiredError: class RoleRequiredError extends Error {},
   TenantNotFoundError: class TenantNotFoundError extends Error {},
   UnauthenticatedError: class UnauthenticatedError extends Error {},

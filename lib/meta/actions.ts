@@ -11,6 +11,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   RoleRequiredError,
+  requirePermission,
   requireRole,
   requireTenantAccess,
   TenantNotFoundError,
@@ -132,7 +133,7 @@ const sendTemplateSchema = z.object({
 
 async function loadConversationContext(slug: string, conversationId: string) {
   const access = await requireTenantAccess(slug)
-  requireRole(access.role, ['owner', 'cashier', 'waiter'])
+  requirePermission(access, 'messaging')
   const service = createServiceClient()
   const { data: conversation, error: convErr } = await service
     .from('conversations')
@@ -267,7 +268,7 @@ export async function markConversationRead(
 ): Promise<{ ok: boolean }> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner', 'cashier', 'waiter'])
+    requirePermission(access, 'messaging')
 
     const service = createServiceClient()
 

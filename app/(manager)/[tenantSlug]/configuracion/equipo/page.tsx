@@ -1,31 +1,35 @@
-import { ShieldCheck, UsersRound } from 'lucide-react'
+import { IdCard, ShieldCheck, UsersRound } from 'lucide-react'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
+import { getEffectiveFeatures } from '@/lib/platform/features'
 import { createClient } from '@/lib/supabase/server'
 import {
+  canManageAccountant,
+  canManagePurchasesAccess,
   RoleRequiredError,
   requireRole,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
-import type { TenantRole } from '@/lib/tenant/types'
+import { permissionsForFeatures } from '@/lib/tenant/permissions'
+import { listTeamMembers, listTeamRoles } from '@/lib/tenant/team-roles-queries'
 import { CreateMemberForm } from './_create-member-form'
 import { MemberBranches } from './_member-branches'
-import { type Member, MemberRow } from './_member-row'
+import { MemberRow } from './_member-row'
 
 export const metadata = { title: 'Equipo' }
 
-type RpcMember = {
-  id: string
-  user_id: string
-  email: string
-  full_name: string | null
-  role: TenantRole
-  created_at: string
-}
-
-export default async function EquipoPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
+export default async function EquipoPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ tenantSlug: string }>
+  searchParams: Promise<{ rol?: string }>
+}) {
   const { tenantSlug } = await params
+  const { rol } = await searchParams
 
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
@@ -40,12 +44,13 @@ export default async function EquipoPage({ params }: { params: Promise<{ tenantS
   const supabase = await createClient()
   const user = access.user
 
-  const { data: rows, error } = await supabase.rpc('get_tenant_members', {
-    p_tenant: access.tenant.id,
-  })
-  if (error) {
-    console.error('[equipo] get_tenant_members', error)
-  }
+  const [{ roles }, { members }] = await Promise.all([
+    listTeamRoles(access.tenant.id),
+    listTeamMembers(access.tenant.id),
+  ])
+  const available = permissionsForFeatures(getEffectiveFeatures(access.tenant))
+  const canAddAccountant = canManageAccountant(access.accounting)
+  const canGrantPurchases = canManagePurchasesAccess(access.accounting)
 
   // Dónde trabaja cada uno (docs/features/sucursales.md). Un dueño lee las asignaciones de todo su bar.
   const branches = access.branches
@@ -62,15 +67,6 @@ export default async function EquipoPage({ params }: { params: Promise<{ tenantS
       assigned.set(row.user_id, [...(assigned.get(row.user_id) ?? []), row.branch_id])
     }
   }
-
-  const members: Member[] = (rows ?? []).map((r: RpcMember) => ({
-    id: r.id,
-    user_id: r.user_id,
-    email: r.email,
-    full_name: r.full_name,
-    role: r.role,
-    created_at: r.created_at,
-  }))
 
   return (
     <div className="space-y-6">
@@ -92,7 +88,14 @@ export default async function EquipoPage({ params }: { params: Promise<{ tenantS
           </p>
         </div>
         <div className="p-5">
-          <CreateMemberForm tenantSlug={tenantSlug} />
+          <CreateMemberForm
+            tenantSlug={tenantSlug}
+            roles={roles}
+            available={available}
+            canAddAccountant={canAddAccountant}
+            canGrantPurchases={canGrantPurchases}
+            initialRoles={rol === 'accountant' && canAddAccountant ? ['accountant'] : []}
+          />
         </div>
       </div>
 
@@ -105,6 +108,12 @@ export default async function EquipoPage({ params }: { params: Promise<{ tenantS
               {members.length}
             </span>
           </h2>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/${tenantSlug}/configuracion/roles`}>
+              <IdCard className="size-4" aria-hidden />
+              Qué ve cada rol
+            </Link>
+          </Button>
         </header>
         <div className="card-hairline divide-y divide-border/60 overflow-hidden rounded-xl border bg-card">
           {members.map((m) => (
@@ -112,15 +121,19 @@ export default async function EquipoPage({ params }: { params: Promise<{ tenantS
               key={m.id}
               member={m}
               tenantSlug={tenantSlug}
-              isCurrentUser={user?.id === m.user_id}
+              isCurrentUser={user.id === m.userId}
+              roles={roles}
+              available={available}
+              canAddAccountant={canAddAccountant}
+              canGrantPurchases={canGrantPurchases}
               branches={
                 branches.length > 1 ? (
                   <MemberBranches
                     tenantSlug={tenantSlug}
-                    userId={m.user_id}
+                    userId={m.userId}
                     role={m.role}
                     branches={branches}
-                    assigned={assigned.get(m.user_id) ?? []}
+                    assigned={assigned.get(m.userId) ?? []}
                   />
                 ) : null
               }

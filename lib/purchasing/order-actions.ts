@@ -7,9 +7,8 @@ import { getBranchScope } from '@/lib/branches/scope'
 import { addDays, todayInCordoba } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import {
-  PURCHASING_MANAGE_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -45,9 +44,13 @@ const MOVED = 'Este pedido cambió mientras lo mirabas. Actualizá la página.'
 
 async function authorize(slug: string) {
   try {
-    const { tenant, role, user } = await requireTenantAccess(slug)
-    requireRole(role, PURCHASING_MANAGE_ROLES)
-    return { tenantId: tenant.id, tenantName: tenant.name, userId: user.id }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'purchasing')
+    return {
+      tenantId: access.tenant.id,
+      tenantName: access.tenant.name,
+      userId: access.user.id,
+    }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

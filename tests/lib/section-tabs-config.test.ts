@@ -15,8 +15,9 @@ import {
   sectionViewer,
 } from '@/components/shell/section-tabs-config'
 import { getTenantFeatures, type TenantFeatures } from '@/lib/platform/features'
-import { canAccessManagerPath, SCOPED_MANAGER_ROLES } from '@/lib/tenant/roles'
-import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
+import { canOpenPanelPath } from '@/lib/tenant/permissions'
+import { type AccountingAccess, TENANT_ROLES, type TenantRole } from '@/lib/tenant/types'
+import { viewerAs } from './_permissions'
 
 /**
  * Las pestañas de sección (07/10/2026): el sidebar quedó con una entrada por sección y las
@@ -53,9 +54,10 @@ const ACCOUNTANT_ACCESS: AccountingAccess = { ...OWNER_WITH_ACCESS, write: false
 const OWNER_CAN_SET_UP: AccountingAccess = { ...NO_ACCESS, enabled: true, canSetUp: true }
 const OWNER_WITHOUT_ACCESS: AccountingAccess = { ...NO_ACCESS, enabled: true, setUp: true }
 
-function viewer(over: Partial<SectionViewer> & { role?: TenantRole } = {}): SectionViewer {
+/** Quién mira, con lo que trae de fábrica su rol (si no se le pasan otros permisos). */
+function viewer(over: Partial<SectionViewer> = {}): SectionViewer {
   return {
-    role: 'owner',
+    ...viewerAs(over.role ?? 'owner'),
     features: allOff,
     isPlatformAdmin: false,
     accounting: NO_ACCESS,
@@ -67,11 +69,16 @@ const labels = (section: ResolvedSection) => section.tabs.map((t) => t.label)
 const hrefs = (section: ResolvedSection) => section.tabs.map((t) => t.href)
 
 describe('pestañas de sección: qué ve cada uno', () => {
-  it('Clientes: Personas y Club, sin preguntar quién mira', () => {
+  it('Clientes: Personas y Club, cada una con su permiso', () => {
     // «Acreditar» y «QR del club» dejaron de ser pestañas (18/11/2026): son botones de Personas
     // («Sumar puntos») y del Club («QR del club»).
-    expect(sectionNeedsViewer('clientes')).toBe(false)
-    const section = resolveSection('clientes', SLUG)
+    expect(sectionNeedsViewer('clientes')).toBe(true)
+    expect(resolveSection('clientes', SLUG).tabs).toEqual([])
+    expect(labels(resolveSection('clientes', SLUG, viewer({ role: 'host' })))).toEqual([])
+    expect(labels(resolveSection('clientes', SLUG, viewer(viewerAs('host', ['club']))))).toEqual([
+      'Club',
+    ])
+    const section = resolveSection('clientes', SLUG, viewer())
     expect(section.label).toBe('Secciones de Clientes')
     expect(labels(section)).toEqual(['Personas', 'Club'])
     expect(hrefs(section)).toEqual(['/hub/clientes', '/hub/club'])
@@ -150,18 +157,25 @@ describe('pestañas de sección: qué ve cada uno', () => {
       expect(labels(section)).toContain('Reseñas')
     })
 
-    it('es del dueño: otro rol no la ve aunque la feature esté prendida', () => {
-      const section = resolveSection(
-        'estadisticas',
-        SLUG,
-        viewer({ role: 'host', features: { ...allOff, reviews: true } }),
-      )
-      expect(labels(section)).toEqual(BASE)
+    it('de fábrica es toda del dueño; a un rol se le puede dar solo «Cómo nos fue»', () => {
+      const features = { ...allOff, reviews: true }
+      expect(
+        labels(resolveSection('estadisticas', SLUG, viewer({ role: 'host', features }))),
+      ).toEqual([])
+      expect(
+        labels(
+          resolveSection(
+            'estadisticas',
+            SLUG,
+            viewer({ ...viewerAs('cashier', ['event_results']), features }),
+          ),
+        ),
+      ).toEqual(['Cómo nos fue'])
     })
 
-    it('sin saber quién mira, Reseñas no sale (falla cerrado) y el resto sí', () => {
-      expect(labels(resolveSection('estadisticas', SLUG))).toEqual(BASE)
-      expect(labels(resolveSection('estadisticas', SLUG, null))).toEqual(BASE)
+    it('sin saber quién mira no sale nada (falla cerrado)', () => {
+      expect(labels(resolveSection('estadisticas', SLUG))).toEqual([])
+      expect(labels(resolveSection('estadisticas', SLUG, null))).toEqual([])
     })
   })
 
@@ -266,7 +280,7 @@ describe('pestañas de sección: qué ve cada uno', () => {
   it('sectionViewer arma quién mira desde lo que trae requireTenantAccess', () => {
     const v = sectionViewer({
       tenant: { feature_flags: { reviews: true } },
-      role: 'owner',
+      ...viewerAs('owner'),
       isPlatformAdmin: false,
       accounting: OWNER_WITH_ACCESS,
     })
@@ -461,9 +475,7 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
   const rest = (href: string) => href.split('/').filter(Boolean).slice(1)
 
   it('si un rol llega a alguna página de la sección, puede abrir cada pestaña que ve', () => {
-    // El dueño navega libre; los acotados (anfitrión, editor, contadora) solo por sus prefijos.
-    // Los de salón ni ven el panel: el proxy los manda a /salon.
-    for (const role of ['owner', ...SCOPED_MANAGER_ROLES] as const) {
+    for (const role of TENANT_ROLES) {
       // El peor caso: todo prendido, superadmin y acceso total a Administración.
       const full = viewer({
         role,
@@ -473,7 +485,7 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
       })
       for (const key of Object.keys(SECTION_TABS) as SectionKey[]) {
         const tabs = resolveSection(key, SLUG, full).tabs
-        const open = tabs.filter((tab) => canAccessManagerPath(role, rest(tab.href)))
+        const open = tabs.filter((tab) => canOpenPanelPath(full, rest(tab.href)))
         // Ninguna página de la sección le abre: nunca llega a ver la barra.
         if (open.length === 0) continue
         expect(
@@ -484,11 +496,11 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
     }
   })
 
-  it('la contadora solo llega a Administración, la anfitriona a Reservas y Tareas, el editor a Tareas', () => {
+  it('la contadora solo llega a Administración, la reservista a Reservas y Tareas, Contenido a Marketing', () => {
     const reachableSections = (role: TenantRole, accounting: AccountingAccess) =>
       (Object.keys(SECTION_TABS) as SectionKey[]).filter((key) =>
         resolveSection(key, SLUG, viewer({ role, features: allOn, accounting })).tabs.some((tab) =>
-          canAccessManagerPath(role, rest(tab.href)),
+          canOpenPanelPath(viewerAs(role), rest(tab.href)),
         ),
       )
     expect(reachableSections('accountant', ACCOUNTANT_ACCESS)).toEqual(['administracion'])
@@ -498,11 +510,13 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
     expect(reachableSections('editor', NO_ACCESS)).toEqual(['marketing'])
   })
 
-  it('Contenido y la anfitriona ven solo Tareas en Marketing (una pestaña: sin barra)', () => {
-    for (const role of ['editor', 'host'] as const) {
-      const section = resolveSection('marketing', SLUG, viewer({ role }))
-      expect(labels(section), role).toEqual(['Tareas'])
-      expect(sectionBarVisible(section, 'tareas'), role).toBe(false)
-    }
+  it('en Marketing, la reservista ve solo Tareas (una pestaña: sin barra); Contenido, también lo que publica', () => {
+    const host = resolveSection('marketing', SLUG, viewer({ role: 'host' }))
+    expect(labels(host)).toEqual(['Tareas'])
+    expect(sectionBarVisible(host, 'tareas')).toBe(false)
+    // 02/12/2026: «contenido, que vea la parte de marketing». Entradas (Mercado Pago) sigue siendo del dueño.
+    const editor = resolveSection('marketing', SLUG, viewer({ role: 'editor' }))
+    expect(labels(editor)).toEqual(['Tareas', 'Link de Instagram', 'Páginas'])
+    expect(sectionBarVisible(editor, 'tareas')).toBe(true)
   })
 })

@@ -9,8 +9,7 @@ import type { ScheduledEventWithTemplate } from '@/lib/salon/queries'
 import type { DayOverview } from '@/lib/salon/segment-queries'
 import type { MonthSegments } from '@/lib/salon/segments'
 import type { ScheduledEventTemplateRow } from '@/lib/salon/types'
-import { TEMPLATE_EDIT_ROLES } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import { can, type PermissionViewer } from '@/lib/tenant/permissions'
 import { ScheduledEventsMonth } from './scheduled-events-month'
 import { TemplatesEditor } from './templates-editor'
 
@@ -22,7 +21,7 @@ type Tab = 'calendario' | 'eventos'
  * "Formatos" (ex-Templates) es el catálogo de esos formatos.
  *
  * El EDITOR de formatos (pestaña "Formatos") lo ven owner y anfitrión
- * (`TEMPLATE_EDIT_ROLES`) — el mismo conjunto que enforcean la action
+ * (permiso `event_formats`) — el mismo conjunto que enforcean la action
  * `upsertScheduledTemplate` y las policies RLS. Al cajero se le sigue ocultando:
  * mostrárselo era prometer un CRUD que siempre falla con "No tenés permiso"
  * (él da de alta formatos por el atajo del alta de reserva, no por acá).
@@ -43,7 +42,7 @@ export function CalendarTabs({
   monthSegments,
   today,
   defaultTab,
-  role,
+  viewer,
   initialOverview,
   capacityHidden,
   hasFloors,
@@ -56,7 +55,8 @@ export function CalendarTabs({
   monthSegments: MonthSegments
   today: string
   defaultTab: Tab
-  role: TenantRole
+  /** Quién mira: decide si arma formatos, carga reservas y toca el cupo. */
+  viewer: PermissionViewer
   /** El día de ?day precargado por la página (null si no hay día abierto). */
   initialOverview: DayOverview | null
   /** Mirando varias sucursales: se cuenta la gente sin cupo (el cupo no se suma). */
@@ -64,7 +64,7 @@ export function CalendarTabs({
   /** Lo que se mira tiene plantas (la principal): si no, no hay filtro de planta. */
   hasFloors: boolean
 }) {
-  const canEditTemplates = TEMPLATE_EDIT_ROLES.includes(role)
+  const canEditTemplates = can(viewer, 'event_formats')
 
   // Pedir un día (?day: ⌘K «Nueva reserva», un resultado del buscador, el
   // Adelante del navegador) vuelve al Calendario. La vista del día vive dentro
@@ -133,7 +133,7 @@ export function CalendarTabs({
           templates={activeTemplates}
           monthSegments={monthSegments}
           today={today}
-          role={role}
+          viewer={viewer}
           initialOverview={initialOverview}
           capacityHidden={capacityHidden}
           hasFloors={hasFloors}

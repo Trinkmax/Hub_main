@@ -7,6 +7,7 @@ import { SectionTabs, scrollLeftToCenter } from '@/components/shell/section-tabs
 import { SectionTabsBar } from '@/components/shell/section-tabs-bar'
 import { resolveSection } from '@/components/shell/section-tabs-config'
 import { getTenantFeatures } from '@/lib/platform/features'
+import { viewerAs } from './_permissions'
 
 /**
  * Las pestañas de sección en el primer paint (SSR): lo que tiene que estar para el teclado, los
@@ -135,7 +136,7 @@ describe('scrollLeftToCenter: la activa al centro de la barra, sin pasarse', () 
 
 describe('SectionTabsBar: la barra de cada sección según la URL', () => {
   const owner = {
-    role: 'owner' as const,
+    ...viewerAs('owner'),
     features: { ...getTenantFeatures({ feature_flags: {} }), accounting: true, reviews: true },
     isPlatformAdmin: false,
     accounting: {
@@ -199,7 +200,9 @@ describe('SectionTabsBar: la barra de cada sección según la URL', () => {
 
   it('Clientes en la ficha de un cliente: Personas marcada', () => {
     nav.pathname = '/hub/clientes/c1'
-    const html = renderToString(createElement(SectionTabsBar, resolveSection('clientes', 'hub')))
+    const html = renderToString(
+      createElement(SectionTabsBar, resolveSection('clientes', 'hub', owner)),
+    )
     const current = anchors(html).filter((a) => a.includes('aria-current="page"'))
     expect(current).toHaveLength(1)
     expect(current[0]).toContain('href="/hub/clientes"')

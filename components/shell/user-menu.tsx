@@ -1,6 +1,6 @@
 'use client'
 
-import { Eye, KeyRound, Loader2, LogOut } from 'lucide-react'
+import { Eye, KeyRound, Loader2, LogOut, Undo2 } from 'lucide-react'
 import Link from 'next/link'
 import { useTransition } from 'react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -15,17 +15,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { ROLE_LABELS } from '@/lib/tenant/roles'
-import { isTenantRole } from '@/lib/tenant/types'
-import { VIEW_AS_CHOICES } from '@/lib/tenant/view-as'
 import { signOutAction } from './sign-out-action'
-import { useSwitchViewAs, useViewAs, ViewAsDot } from './view-as'
+import { useSwitchViewAs, useViewAs, ViewAsDot, viewAsOptions } from './view-as'
 
 export function UserMenu({ email, role }: { email: string; role: string }) {
   const [isPending, startTransition] = useTransition()
   const viewAs = useViewAs()
   const { pending: switching, switchTo } = useSwitchViewAs(viewAs?.slug ?? '')
-  const current = viewAs?.viewAs ?? 'owner'
+  const current = viewAs?.viewAs?.key ?? 'owner'
 
   const initial = email.charAt(0).toUpperCase()
 
@@ -53,10 +50,26 @@ export function UserMenu({ email, role }: { email: string; role: string }) {
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-0.5">
             <span className="truncate text-sm font-medium">{email}</span>
-            <span className="text-xs capitalize text-muted-foreground">{role}</span>
+            <span className="text-xs text-muted-foreground">{role}</span>
           </div>
         </DropdownMenuLabel>
-        {viewAs ? (
+        {viewAs && !viewAs.canPick ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={switching}
+              onSelect={(event) => {
+                event.preventDefault()
+                switchTo('owner')
+              }}
+              className="gap-2"
+            >
+              <Undo2 className="size-4" />
+              Volver a Dueño
+            </DropdownMenuItem>
+          </>
+        ) : null}
+        {viewAs?.canPick ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -66,17 +79,17 @@ export function UserMenu({ email, role }: { email: string; role: string }) {
             <DropdownMenuRadioGroup
               value={current}
               onValueChange={(value) => {
-                if (isTenantRole(value) && value !== current) switchTo(value)
+                if (value !== current) switchTo(value)
               }}
             >
-              {VIEW_AS_CHOICES.map((choice) => (
+              {viewAsOptions(viewAs).map((choice) => (
                 <DropdownMenuRadioItem
-                  key={choice.role}
-                  value={choice.role}
+                  key={choice.key}
+                  value={choice.key}
                   disabled={switching}
                   className="justify-between gap-3"
                 >
-                  <span>{choice.role === 'owner' ? 'Dueño (vos)' : ROLE_LABELS[choice.role]}</span>
+                  <span>{choice.label}</span>
                   <span className="text-xs text-muted-foreground">{choice.lands}</span>
                 </DropdownMenuRadioItem>
               ))}

@@ -4,6 +4,7 @@ import { PosPrintStation } from '@/components/pos/print/print-station'
 import { signOutAction } from '@/components/shell/sign-out-action'
 import type { BranchScopeClient } from '@/lib/branches/types'
 import { getEffectiveFeatures } from '@/lib/platform/features'
+import type { Permission } from '@/lib/tenant/permissions'
 import type { Tenant, TenantRole } from '@/lib/tenant/types'
 import { ViewAsProvider, type ViewAsState } from '../view-as'
 import { AccountSheet } from './account-sheet'
@@ -34,6 +35,8 @@ import { ServiceWorkerRegistration } from './service-worker-registration'
 export function AppShellSalon({
   tenant,
   role,
+  permissions,
+  roleLabel,
   isPlatformAdmin,
   email,
   viewAs = null,
@@ -45,6 +48,10 @@ export function AppShellSalon({
 }: {
   tenant: Pick<Tenant, 'id' | 'name' | 'slug' | 'feature_flags'>
   role: TenantRole
+  /** Lo que puede en este bar (`access.permissions`): decide las pestañas de abajo. */
+  permissions: ReadonlyArray<Permission>
+  /** Sus roles, para mostrar: «Encargado», «Encargado · Contenido». */
+  roleLabel: string
   isPlatformAdmin: boolean
   email: string
   /** «Ver como» para la hoja «Tu cuenta»; null si esta persona no puede usarlo. */
@@ -78,6 +85,7 @@ export function AppShellSalon({
               <AccountSheet
                 email={email}
                 role={role}
+                roleLabel={roleLabel}
                 tenantName={tenant.name}
                 tenantSlug={tenant.slug}
                 signOut={signOutAction}
@@ -90,7 +98,7 @@ export function AppShellSalon({
 
           <BottomTabBar
             tenantSlug={tenant.slug}
-            role={role}
+            viewer={{ role, permissions }}
             features={features}
             isPlatformAdmin={isPlatformAdmin}
             canBuy={canBuy}

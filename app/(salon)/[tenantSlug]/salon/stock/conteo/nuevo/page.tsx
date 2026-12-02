@@ -3,7 +3,6 @@ import { NewCountForm } from '@/components/purchasing/kitchen/new-count-form'
 import { todayInCordoba } from '@/lib/dates'
 import { kitchenBranch, requirePurchasingPage, viewerFirstName } from '@/lib/purchasing/access'
 import { getCatalog, getOpenCount } from '@/lib/purchasing/queries'
-import { PURCHASING_KITCHEN_ROLES } from '@/lib/tenant/roles'
 
 export const metadata = { title: 'Salón · Nuevo conteo' }
 export const dynamic = 'force-dynamic'
@@ -14,7 +13,7 @@ export default async function NewCountPage({
   params: Promise<{ tenantSlug: string }>
 }) {
   const { tenantSlug } = await params
-  const { tenant } = await requirePurchasingPage(tenantSlug, PURCHASING_KITCHEN_ROLES)
+  const { tenant } = await requirePurchasingPage(tenantSlug, 'stock')
   const { branch } = await kitchenBranch(tenantSlug)
   const [open, catalog, firstName] = await Promise.all([
     getOpenCount(tenant.id, branch.id),

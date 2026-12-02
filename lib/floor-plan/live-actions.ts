@@ -4,9 +4,8 @@ import { z } from 'zod'
 import { getFloorSnapshot } from '@/lib/pos/queries'
 import type { FloorSnapshot } from '@/lib/pos/types'
 import {
-  FLOOR_PLAN_EDIT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -20,7 +19,7 @@ const branchIdSchema = z.string().uuid()
  * pantalla del mozo (`pos_floor_snapshot`). La RPC vuelve a chequear el rol contra el bar DE la
  * sucursal, así que una sucursal ajena devuelve «sin permiso» aunque alguien arme el id a mano.
  *
- * El dueño y la caja (los que editan el plano, `FLOOR_PLAN_EDIT_ROLES`).
+ * El dueño y la caja (los que editan el plano).
  */
 export async function refreshLiveModelAction(
   slug: string,
@@ -32,7 +31,7 @@ export async function refreshLiveModelAction(
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(slug)
-    requireRole(access.role, FLOOR_PLAN_EDIT_ROLES)
+    requirePermission(access, 'floor_plan')
     if (!canUseFloorPlan(access.tenant, access.isPlatformAdmin)) {
       return { ok: false, message: 'No tenés permiso.' }
     }

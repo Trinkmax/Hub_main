@@ -8,9 +8,8 @@ import type { Cell } from '@/lib/imports/types'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import { createClient } from '@/lib/supabase/server'
 import {
-  PURCHASING_MANAGE_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -122,7 +121,7 @@ export type ItemsSheetApplyState =
 async function authorize(slug: string) {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, PURCHASING_MANAGE_ROLES)
+    requirePermission(access, 'purchasing')
     if (!access.isPlatformAdmin && !isFeatureEnabled(access.tenant, 'purchasing')) return null
     return { tenantId: access.tenant.id, userId: access.user.id }
   } catch (error) {

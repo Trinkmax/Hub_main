@@ -1,3 +1,6 @@
+import { DEFAULT_PERMISSIONS, type Permission, roleSummary } from '@/lib/tenant/permissions'
+import { ROLE_LABELS } from '@/lib/tenant/roles'
+import type { TenantRole } from '@/lib/tenant/types'
 import type { TexScreenDef } from './screen-types'
 
 /**
@@ -124,24 +127,32 @@ export function screenHash(screen: { path: string; text: string } | null): strin
 
 /** Quién habla, para que Tex sepa con quién está y qué puede hacer. */
 export function whoIsTalking(
-  role: string,
+  role: TenantRole,
   canWriteAccounting: boolean,
   canReadAccounting = canWriteAccounting,
   purchasesOnly = false,
+  /** Cómo se llaman sus roles y lo que puede. Sin esto, lo de fábrica del rol. */
+  person: { roleLabel?: string; permissions?: ReadonlyArray<Permission> } = {},
 ): string {
   switch (role) {
     case 'accountant':
       return 'la contadora (reimputa y hace asientos; no carga compras, pagos ni ventas)'
-    case 'editor':
-      return 'quien edita la carta del bar'
-    case 'host':
-      return 'la reservista (reservas, calendario y el tablero de la noche)'
-    case 'waiter':
-      return 'un mozo (atiende mesas y recepciona: las reservas, el tablero de la noche y el calendario; de Administración, nada)'
     case 'cashier':
-      // Desde el 01/12/2026 el encargado tiene a Tex en el panel, para las reservas.
-      return 'un encargado (el salón, la caja y las reservas: la lista, el tablero de la noche y el calendario; en Administración solo Compras y pagos, que carga en esa pantalla: vos no ves ni cargás nada de Administración)'
-    default:
+    case 'waiter':
+    case 'kitchen':
+    case 'host':
+    case 'editor': {
+      // Lo que puede cada rol lo edita el bar (Equipo › Roles): se cuenta como está hoy, no con una frase fija por rol.
+      const permissions = person.permissions ?? DEFAULT_PERMISSIONS[role]
+      const can = roleSummary(permissions)
+        .map((line) => `${line.label} (${line.detail})`)
+        .join('; ')
+      const accounting = permissions.includes('accounting_purchases')
+        ? 'Las compras y los pagos a proveedores los carga en la pantalla Compras y pagos: vos no ves ni cargás nada de Administración'
+        : 'De Administración no ve nada'
+      return `alguien del equipo, con el rol «${person.roleLabel ?? ROLE_LABELS[role]}». Lo que puede en el sistema: ${can}. ${accounting}. Si pide algo que no está en esa lista, decile que no es de su rol y que lo vea con un dueño`
+    }
+    case 'owner':
       if (canWriteAccounting) return 'un dueño, con acceso de carga en Administración'
       if (canReadAccounting) return 'un dueño, que en Administración solo puede mirar'
       // «Solo compras y pagos»: lo suyo lo carga en la pantalla, no con Tex (Tex no ve Administración).

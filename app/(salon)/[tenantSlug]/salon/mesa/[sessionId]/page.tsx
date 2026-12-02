@@ -9,10 +9,9 @@ import { requireFeature } from '@/lib/platform/guards'
 import { posFont } from '@/lib/pos/font'
 import { getPosMenu, getSessionDetail, listBranches } from '@/lib/pos/queries'
 import {
-  POS_FLOOR_ROLES,
-  POS_VIEW_ROLES,
+  can,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -36,7 +35,7 @@ export default async function PosOrderPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, POS_VIEW_ROLES)
+    requirePermission(access, 'floor', 'kitchen')
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error
@@ -80,7 +79,7 @@ export default async function PosOrderPage({
               tenantName={access.tenant.name}
               tenantSlug={tenantSlug}
               signOut={signOutAction}
-              posNotices={POS_FLOOR_ROLES.includes(access.role)}
+              posNotices={can(access, 'floor')}
             />
           }
         />

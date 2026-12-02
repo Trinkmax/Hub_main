@@ -18,12 +18,10 @@ import { findCustomerIdByPhone } from '@/lib/customers/phone-lookup'
 import { tryNormalizePhone } from '@/lib/phone'
 import { createClient } from '@/lib/supabase/server'
 import {
-  RESERVATION_OPERATOR_ROLES,
-  RESERVATION_STAFF_ROLES,
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
-  TEMPLATE_EDIT_ROLES,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
@@ -87,11 +85,11 @@ type SBAny = any
 // siguen igual.
 async function authorize(
   slug: string,
-  allowed: ReadonlyArray<TenantRole>,
+  need: AccessNeed,
 ): Promise<{ tenant: Tenant; role: TenantRole; user: CurrentUser } | null> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, allowed)
+    requireNeed(access, need)
     return access
   } catch (error) {
     if (
@@ -104,10 +102,12 @@ async function authorize(
   }
 }
 
-const STAFF = RESERVATION_STAFF_ROLES
-const OPERATORS = RESERVATION_OPERATOR_ROLES
-const TEMPLATE_EDITORS = TEMPLATE_EDIT_ROLES
-const OWNER_ONLY = ['owner'] as const satisfies ReadonlyArray<TenantRole>
+// Cargar una reserva y marcar lo que pasa con ella (llegó, mesa, cuántos fueron) es el mismo permiso desde el 01/12/2026
+// («no le demos tanta vuelta a lo que es mozo, encargados»). Los nombres dicen qué hace cada action.
+const STAFF: AccessNeed = 'reservations'
+const OPERATORS: AccessNeed = 'reservations'
+const TEMPLATE_EDITORS: AccessNeed = 'event_formats'
+const OWNER_ONLY: AccessNeed = 'owner'
 
 function noAccess(): ActionState {
   return { ok: false, message: 'No tenés permiso para esa acción.' }
@@ -1723,7 +1723,7 @@ export async function deleteScheduledEvent(slug: string, id: string): Promise<Ac
 }
 
 /**
- * Alta y edición del catálogo de formatos. Owner + host (`TEMPLATE_EDIT_ROLES`):
+ * Alta y edición del catálogo de formatos. Con el permiso de formatos (`event_formats`):
  * el anfitrión arma la agenda, así que también define los formatos que después
  * arrastra al calendario. Las policies `set_staff_insert` (insert) y
  * `set_host_update` (update) enforcean lo mismo en la DB.

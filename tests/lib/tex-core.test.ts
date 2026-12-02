@@ -272,8 +272,16 @@ describe('lo que sabe Tex', () => {
 
   it('sabe con quién habla', () => {
     expect(whoIsTalking('accountant', false)).toContain('contadora')
-    expect(whoIsTalking('editor', false)).toContain('carta')
-    expect(whoIsTalking('host', false)).toContain('reservas')
+    expect(whoIsTalking('editor', false)).toContain('Carta (la edita entera)')
+    expect(whoIsTalking('host', false)).toContain('Reservas (')
+    // Con el rol que armó el bar: su nombre y lo que puede, no lo de fábrica.
+    const barra = whoIsTalking('waiter', false, false, false, {
+      roleLabel: 'Barra',
+      permissions: ['floor', 'kitchen'],
+    })
+    expect(barra).toContain('«Barra»')
+    expect(barra).toContain('Salón (mesas y las comandas)')
+    expect(barra).not.toContain('Reservas')
     expect(whoIsTalking('owner', false)).toContain('dueño')
     expect(whoIsTalking('owner', false, true)).toContain('solo puede mirar')
     expect(whoIsTalking('owner', false, false)).toContain('le falta ese acceso')

@@ -19,6 +19,7 @@ import {
   texScreensFor,
   texScreenUrlName,
 } from '@/lib/tex/screens'
+import { viewerAs } from './_permissions'
 
 const PANEL = resolve(__dirname, '../../app/(manager)/[tenantSlug]')
 const ADMIN = join(PANEL, 'administracion')
@@ -469,13 +470,15 @@ describe('cada uno ve sus pantallas', () => {
   const reservas = { id: 'y', label: 'y', what: 'y', path: '/reservas', root: true } as const
 
   it('Administración, solo con su acceso', () => {
-    expect(texScreenAllowed(admin, { role: 'owner', features, accounting: true })).toBe(true)
-    expect(texScreenAllowed(admin, { role: 'owner', features, accounting: false })).toBe(false)
+    expect(texScreenAllowed(admin, { ...viewerAs('owner'), features, accounting: true })).toBe(true)
+    expect(texScreenAllowed(admin, { ...viewerAs('owner'), features, accounting: false })).toBe(
+      false,
+    )
   })
 
   it('el dueño navega todo; los roles acotados, solo lo suyo', () => {
     const viewer = (role: 'owner' | 'editor' | 'host' | 'accountant') => ({
-      role,
+      ...viewerAs(role),
       features,
       accounting: role === 'accountant',
     })
@@ -489,14 +492,20 @@ describe('cada uno ve sus pantallas', () => {
 
   it('lo que depende de una función, solo si el bar la tiene', () => {
     const screen = { ...root, feature: 'reviews' as const }
-    expect(texScreenAllowed(screen, { role: 'owner', features: {}, accounting: true })).toBe(false)
+    expect(texScreenAllowed(screen, { ...viewerAs('owner'), features: {}, accounting: true })).toBe(
+      false,
+    )
     expect(
-      texScreenAllowed(screen, { role: 'owner', features: { reviews: true }, accounting: true }),
+      texScreenAllowed(screen, {
+        ...viewerAs('owner'),
+        features: { reviews: true },
+        accounting: true,
+      }),
     ).toBe(true)
   })
 
   it('la contadora ve las de Administración', () => {
-    const screens = texScreensFor({ role: 'accountant', features: {}, accounting: true })
+    const screens = texScreensFor({ ...viewerAs('accountant'), features: {}, accounting: true })
     expect(screens.length).toBe(TEX_ADMIN_SCREENS.length)
   })
 })

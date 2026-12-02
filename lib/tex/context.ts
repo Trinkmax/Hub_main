@@ -9,8 +9,9 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import { roleNamesLabel } from '@/lib/tenant/roles'
 import { texBranchView } from './branch'
-import { TEX_ROLES } from './enabled'
+import { usesTex } from './enabled'
 import type { TexToolContext } from './tools/types'
 
 export type TexContextResult =
@@ -20,7 +21,7 @@ export type TexContextResult =
 export async function texContext(slug: string): Promise<TexContextResult> {
   try {
     const access = await requireTenantAccess(slug)
-    if (!TEX_ROLES.includes(access.role)) {
+    if (!usesTex(access)) {
       return { ok: false, status: 403, message: 'Tex no está disponible para tu rol.' }
     }
     const { accounting } = access
@@ -34,6 +35,8 @@ export async function texContext(slug: string): Promise<TexContextResult> {
         tenantName: access.tenant.name,
         userId: access.user.id,
         role: access.role,
+        roleLabel: roleNamesLabel(access.role, access.roleNames),
+        permissions: access.permissions,
         features: getEffectiveFeatures(access.tenant),
         isAccountant: access.role === 'accountant',
         access: {

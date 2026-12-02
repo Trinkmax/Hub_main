@@ -47,6 +47,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
   requireTenantAccess: vi.fn(async () => ({
     tenant: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'HUB', slug: 'hub' },
     role: access.role,
+    permissions: factoryPermissions(access.role),
     user: { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
   })),
 }))
@@ -55,7 +56,6 @@ import { texSuggestions } from '@/components/administracion/tex/suggestions'
 import { draftOutcome, NO_EDIT } from '@/lib/purchasing/draft'
 import { createDraft } from '@/lib/purchasing/order-actions'
 import { toOrder } from '@/lib/purchasing/rows'
-import { PURCHASING_MANAGE_ROLES } from '@/lib/tenant/roles'
 import type { TenantRole } from '@/lib/tenant/types'
 import { pedidosScreens } from '@/lib/tex/area-screens/pedidos'
 import { pedidosArea } from '@/lib/tex/areas/pedidos'
@@ -70,6 +70,7 @@ import {
   type TexToolResult,
   toInputSchema,
 } from '@/lib/tex/tools/types'
+import { factoryPermissions, viewerAs } from './_permissions'
 import { FakeDb, type FakeRow, fake, PHONE_LIKE, withoutIds } from './tex-mensajeria-kit'
 
 // ─── El bar de prueba ────────────────────────────────────────────────────────
@@ -89,6 +90,8 @@ const CTX: TexToolContext = {
   tenantName: 'HUB',
   userId: USER,
   role: 'owner',
+  roleLabel: 'Dueño',
+  permissions: factoryPermissions('owner'),
   features: { purchasing: true } as never,
   isAccountant: false,
   access: { read: true, write: true, admin: false },
@@ -379,7 +382,7 @@ describe('las herramientas', () => {
     expect(tool.description.length).toBeGreaterThan(40)
     const schema = toInputSchema(tool.input)
     expect(schema.type).toBe('object')
-    expect(tool.need).toEqual({ roles: PURCHASING_MANAGE_ROLES, feature: 'purchasing' })
+    expect(tool.need).toEqual({ can: 'purchasing', feature: 'purchasing' })
     if (tool.name.startsWith('preparar_')) {
       expect(tool.description).toContain('No guarda nada')
       expect(tool.mood).toBe('working')
@@ -396,12 +399,13 @@ describe('las herramientas', () => {
     }
   })
 
-  it('el área es del dueño, y solo si el bar tiene Compras prendido', () => {
+  it('de fábrica, el área es del dueño; y solo si el bar tiene Compras prendido', () => {
     expect(pedidosArea.visible(CTX)).toBe(true)
     expect(pedidosArea.visible({ ...CTX, features: {} as never })).toBe(false)
     for (const role of ['editor', 'host', 'accountant'] as TenantRole[]) {
-      expect(pedidosArea.visible({ ...CTX, role })).toBe(false)
+      expect(pedidosArea.visible({ ...CTX, ...viewerAs(role) })).toBe(false)
     }
+    expect(pedidosArea.visible({ ...CTX, ...viewerAs('cashier', ['purchasing']) })).toBe(true)
   })
 
   it('el manual dice cómo se manda y entra en lo que lee de una vez', () => {
@@ -430,7 +434,7 @@ describe('las pantallas', () => {
 
   it('cada uno ve las suyas', () => {
     const seen = (role: TenantRole, features: Record<string, boolean>) =>
-      texScreensFor({ role, features, accounting: true })
+      texScreensFor({ ...viewerAs(role), features, accounting: true })
         .map((s) => s.id)
         .filter((sid) => sid.startsWith('pedidos.'))
     expect(seen('owner', { purchasing: true }).sort()).toEqual(

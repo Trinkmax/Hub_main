@@ -1,18 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { type AccountingAccess, TENANT_ROLES } from '@/lib/tenant/types'
+import { PERMISSIONS, type Permission } from '@/lib/tenant/permissions'
+import { type AccountingAccess, TENANT_ROLES, type TenantRole } from '@/lib/tenant/types'
 import {
   accountingAs,
   canViewAs,
   encodeViewAs,
   readViewAs,
   resolveViewAs,
-  routingRole,
+  routingViewer,
   VIEW_AS_CHOICES,
   VIEW_AS_ROLES,
+  type ViewAsTarget,
 } from '@/lib/tenant/view-as'
+import { factoryPermissions, viewerAs } from './_permissions'
 
 const UID = '3924fd2f-4fc9-44f6-9cfd-352ac2972de9'
 const OTHER = '0f6b1f0e-0000-4000-8000-000000000001'
+
+/** Un rol como viene de fábrica, para mirar. */
+const target = (role: TenantRole, patch: Partial<ViewAsTarget> = {}): ViewAsTarget => ({
+  ...viewerAs(role),
+  key: role,
+  name: role,
+  ...patch,
+})
+const cookieOf = (uid: string, role: TenantRole) => encodeViewAs(uid, target(role))
 
 const FULL: AccountingAccess = {
   enabled: true,
@@ -25,12 +37,25 @@ const FULL: AccountingAccess = {
 
 describe('readViewAs', () => {
   it('devuelve el rol de la cookie del mismo usuario', () => {
-    expect(readViewAs(encodeViewAs(UID, 'waiter'), UID)).toBe('waiter')
-    expect(readViewAs(encodeViewAs(UID, 'accountant'), UID)).toBe('accountant')
+    expect(readViewAs(cookieOf(UID, 'waiter'), UID)).toEqual(target('waiter'))
+    expect(readViewAs(cookieOf(UID, 'accountant'), UID)).toEqual(target('accountant'))
+  })
+
+  it('un rol del bar, con su nombre y lo que puede hoy', () => {
+    const barra = target('waiter', {
+      key: '6f1c2a54-1b2c-4d5e-8f90-1a2b3c4d5e6f',
+      name: 'Barra: tragos & café',
+      permissions: ['floor', 'kitchen', 'menu_availability'] satisfies Permission[],
+    })
+    expect(readViewAs(encodeViewAs(UID, barra), UID)).toEqual(barra)
+  })
+
+  it('una cookie de antes (sin permisos) vale con lo de fábrica', () => {
+    expect(readViewAs(`${UID}:host`, UID)).toEqual(target('host', { name: '' }))
   })
 
   it('no vale para otro usuario (otra persona que entra en la misma compu)', () => {
-    expect(readViewAs(encodeViewAs(UID, 'waiter'), OTHER)).toBeNull()
+    expect(readViewAs(cookieOf(UID, 'waiter'), OTHER)).toBeNull()
   })
 
   it('ignora «dueño», roles que no existen y cookies rotas', () => {
@@ -40,26 +65,26 @@ describe('readViewAs', () => {
     expect(readViewAs(':waiter', UID)).toBeNull()
     expect(readViewAs('', UID)).toBeNull()
     expect(readViewAs(undefined, UID)).toBeNull()
-    expect(readViewAs(encodeViewAs(UID, 'waiter'), null)).toBeNull()
+    expect(readViewAs(cookieOf(UID, 'waiter'), null)).toBeNull()
   })
 })
 
 describe('canViewAs', () => {
-  it('solo superadmin y dueño del bar', () => {
-    expect(canViewAs('owner', true)).toBe(true)
-    expect(canViewAs('owner', false)).toBe(false)
-    expect(canViewAs('host', true)).toBe(false)
-    expect(canViewAs('waiter', true)).toBe(false)
+  it('el dueño de ese bar (prueba un rol que editó); nadie más', () => {
+    expect(canViewAs('owner')).toBe(true)
+    for (const role of TENANT_ROLES.filter((item) => item !== 'owner')) {
+      expect(canViewAs(role), role).toBe(false)
+    }
   })
 })
 
 describe('accountingAs', () => {
   it('el dueño queda igual', () => {
-    expect(accountingAs(FULL, 'owner')).toEqual(FULL)
+    expect(accountingAs(FULL, viewerAs('owner'))).toEqual(FULL)
   })
 
   it('la contadora lee pero no carga, no cierra ni da accesos', () => {
-    expect(accountingAs(FULL, 'accountant')).toEqual({
+    expect(accountingAs(FULL, viewerAs('accountant'))).toEqual({
       enabled: true,
       setUp: true,
       read: true,
@@ -74,25 +99,27 @@ describe('accountingAs', () => {
   })
 
   it('la contadora no lee si el dueño tampoco', () => {
-    expect(accountingAs({ ...FULL, read: false, write: false }, 'accountant').read).toBe(false)
+    expect(accountingAs({ ...FULL, read: false, write: false }, viewerAs('accountant')).read).toBe(
+      false,
+    )
   })
 
   it('el encargado ve Compras y pagos, como «solo compras y pagos» (01/12/2026)', () => {
-    const view = accountingAs(FULL, 'cashier')
+    const view = accountingAs(FULL, viewerAs('cashier'))
     expect(view.read || view.write || view.admin || view.canSetUp).toBe(false)
     expect(view.buyRead && view.buyWrite).toBe(true)
     expect(view.scope).toBe('purchases')
     // Un dueño que no carga compras no puede mirar más de lo que ve.
     const none = accountingAs(
       { ...FULL, read: false, write: false, buyRead: false, buyWrite: false },
-      'cashier',
+      viewerAs('cashier'),
     )
     expect(none.buyRead || none.buyWrite).toBe(false)
   })
 
   it('el resto del equipo no ve Administración', () => {
     for (const role of ['waiter', 'kitchen', 'editor', 'host'] as const) {
-      const view = accountingAs(FULL, role)
+      const view = accountingAs(FULL, viewerAs(role))
       expect(view.read || view.write || view.admin || view.canSetUp).toBe(false)
       expect(view.buyRead || view.buyWrite).toBe(false)
     }
@@ -100,23 +127,23 @@ describe('accountingAs', () => {
 })
 
 describe('resolveViewAs', () => {
-  const base = { accounting: FULL, userId: UID }
+  const base = { accounting: FULL, userId: UID, permissions: PERMISSIONS }
 
-  it('superadmin dueño con cookie: mira ese rol y deja de ser superadmin', () => {
+  it('un dueño con cookie: mira ese rol y, si era superadmin, deja de serlo', () => {
     expect(
       resolveViewAs({
         ...base,
         realRole: 'owner',
         isPlatformAdmin: true,
-        cookie: encodeViewAs(UID, 'host'),
+        cookie: cookieOf(UID, 'host'),
       }),
     ).toEqual({
-      role: 'host',
+      ...viewerAs('host'),
       realRole: 'owner',
-      viewAs: 'host',
+      viewAs: target('host'),
       canViewAs: true,
       isPlatformAdmin: false,
-      accounting: accountingAs(FULL, 'host'),
+      accounting: accountingAs(FULL, viewerAs('host')),
     })
   })
 
@@ -124,7 +151,7 @@ describe('resolveViewAs', () => {
     expect(
       resolveViewAs({ ...base, realRole: 'owner', isPlatformAdmin: true, cookie: undefined }),
     ).toEqual({
-      role: 'owner',
+      ...viewerAs('owner'),
       realRole: 'owner',
       viewAs: null,
       canViewAs: true,
@@ -133,24 +160,25 @@ describe('resolveViewAs', () => {
     })
   })
 
-  it('un dueño que no es superadmin no puede, aunque tenga la cookie', () => {
+  it('un dueño que no es superadmin también (entra desde Equipo › Roles)', () => {
     const view = resolveViewAs({
       ...base,
       realRole: 'owner',
       isPlatformAdmin: false,
-      cookie: encodeViewAs(UID, 'waiter'),
+      cookie: cookieOf(UID, 'waiter'),
     })
-    expect(view.role).toBe('owner')
-    expect(view.viewAs).toBeNull()
-    expect(view.canViewAs).toBe(false)
+    expect(view.role).toBe('waiter')
+    expect(view.permissions).toEqual(factoryPermissions('waiter'))
+    expect(view.canViewAs).toBe(true)
   })
 
-  it('un superadmin que en este bar no es dueño tampoco (nunca sube permisos)', () => {
+  it('quien no es dueño no, ni siendo superadmin (nunca sube permisos)', () => {
     const view = resolveViewAs({
       ...base,
+      permissions: factoryPermissions('host'),
       realRole: 'host',
       isPlatformAdmin: true,
-      cookie: encodeViewAs(UID, 'cashier'),
+      cookie: cookieOf(UID, 'cashier'),
     })
     expect(view.role).toBe('host')
     expect(view.canViewAs).toBe(false)
@@ -162,24 +190,26 @@ describe('resolveViewAs', () => {
       ...base,
       realRole: 'owner',
       isPlatformAdmin: true,
-      cookie: encodeViewAs(OTHER, 'waiter'),
+      cookie: cookieOf(OTHER, 'waiter'),
     })
     expect(view.role).toBe('owner')
     expect(view.viewAs).toBeNull()
   })
 })
 
-describe('routingRole (proxy)', () => {
-  it('el dueño con cookie se rutea como el rol que mira', () => {
-    expect(routingRole('owner', encodeViewAs(UID, 'waiter'), UID)).toBe('waiter')
-    expect(routingRole('owner', encodeViewAs(UID, 'editor'), UID)).toBe('editor')
+describe('routingViewer (proxy)', () => {
+  const claim = (role: TenantRole) => ({ ...viewerAs(role), id: 't1', slug: 'hub' })
+
+  it('el dueño con cookie se rutea como el rol que mira, con lo que puede', () => {
+    expect(routingViewer(claim('owner'), cookieOf(UID, 'waiter'), UID)).toEqual(target('waiter'))
+    expect(routingViewer(claim('owner'), cookieOf(UID, 'editor'), UID)?.role).toBe('editor')
   })
 
-  it('sin cookie, con la de otro o sin ser dueño: el rol del JWT', () => {
-    expect(routingRole('owner', undefined, UID)).toBe('owner')
-    expect(routingRole('owner', encodeViewAs(OTHER, 'waiter'), UID)).toBe('owner')
-    expect(routingRole('waiter', encodeViewAs(UID, 'host'), UID)).toBe('waiter')
-    expect(routingRole(null, encodeViewAs(UID, 'host'), UID)).toBeNull()
+  it('sin cookie, con la de otro o sin ser dueño: lo que dice el JWT', () => {
+    expect(routingViewer(claim('owner'), undefined, UID)?.role).toBe('owner')
+    expect(routingViewer(claim('owner'), cookieOf(OTHER, 'waiter'), UID)?.role).toBe('owner')
+    expect(routingViewer(claim('waiter'), cookieOf(UID, 'host'), UID)?.role).toBe('waiter')
+    expect(routingViewer(null, cookieOf(UID, 'host'), UID)).toBeNull()
   })
 })
 

@@ -6,9 +6,8 @@ import { BrandAccent } from '@/components/theme/brand-accent-provider'
 import { getAppUrl } from '@/lib/app-url'
 import { redeemTokenSchema } from '@/lib/redemptions/schemas'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getCurrentUser } from '@/lib/tenant/current'
-import { REDEMPTION_STAFF_ROLES } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import { getClaimInTenant } from '@/lib/tenant/current'
+import { can } from '@/lib/tenant/permissions'
 
 // La URL que lleva el QR de canje. Dos públicos, una sola dirección:
 //
@@ -52,24 +51,10 @@ export default async function RedeemTokenPage({ params }: { params: Promise<{ to
     | null
 
   if (row) {
-    const authUser = await getCurrentUser()
-    if (authUser) {
-      const { data: membership } = await service
-        .from('memberships')
-        .select('role, tenant:tenants(slug)')
-        .eq('user_id', authUser.id)
-        .eq('tenant_id', row.tenant_id)
-        .maybeSingle()
-      const row2 = membership as {
-        role: string
-        tenant: { slug: string } | { slug: string }[] | null
-      } | null
-      const tenant = row2?.tenant ?? null
-      const slug = Array.isArray(tenant) ? tenant[0]?.slug : tenant?.slug
-      // Sólo los roles que pueden entregar: un `kitchen` o un `editor` con
-      // membership rebotarían contra el notFound() de /validar.
-      const canValidate = row2 !== null && REDEMPTION_STAFF_ROLES.includes(row2.role as TenantRole)
-      if (slug && canValidate) redirect(`/${slug}/salon/escanear?code=${encodeURIComponent(token)}`)
+    // Solo quien puede entregar canjes: cualquier otro del equipo rebotaría contra la pantalla de escanear.
+    const viewer = await getClaimInTenant(row.tenant_id)
+    if (viewer && can(viewer, 'loyalty')) {
+      redirect(`/${viewer.slug}/salon/escanear?code=${encodeURIComponent(token)}`)
     }
   }
 

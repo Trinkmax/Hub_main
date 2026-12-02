@@ -28,9 +28,8 @@ import { firstParams, reservationDetailParamsSchema } from '@/lib/salon/segment-
 import type { DaySegmentsSnapshot } from '@/lib/salon/segments'
 import {
   getCurrentUser,
-  RESERVATION_STAFF_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -83,7 +82,7 @@ export default async function ReservaDetailPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, RESERVATION_STAFF_ROLES)
+    requirePermission(access, 'reservations')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()

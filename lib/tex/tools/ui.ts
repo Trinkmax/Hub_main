@@ -32,8 +32,8 @@ const screenParams = {
   tarea: z.string().optional().describe('El id de una tarea de marketing, para abrir su panel.'),
 }
 
-/** Quien llegó hasta Tex (`TEX_ROLES`): las pantallas ya vienen filtradas por lo que ve cada uno. */
-const ANYONE = { roles: ['owner', 'editor', 'host', 'accountant', 'cashier', 'waiter'] } as const
+/** Quien llegó hasta Tex: las pantallas ya vienen filtradas por lo que ve cada uno. */
+const ANYONE = 'anyone'
 
 /** Las herramientas de pantalla, con las pantallas que ve esta persona. */
 export function uiToolsFor(screens: readonly TexScreenDef[]): TexTool[] {

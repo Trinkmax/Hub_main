@@ -6,13 +6,16 @@ import {
 } from '@/components/shell/salon/salon-nav'
 import { getTenantFeatures, type TenantFeatures } from '@/lib/platform/features'
 import type { TenantRole } from '@/lib/tenant/types'
+import { factoryPermissions, viewerAs } from './_permissions'
 
 const features = (on: Partial<TenantFeatures>): TenantFeatures => ({
   ...getTenantFeatures({ feature_flags: {} }),
   ...on,
 })
 const keys = (role: TenantRole, on: Partial<TenantFeatures>, isPlatformAdmin = false) =>
-  visibleSalonTabs({ role, features: features(on), isPlatformAdmin }).map((tab) => tab.key)
+  visibleSalonTabs({ viewer: viewerAs(role), features: features(on), isPlatformAdmin }).map(
+    (tab) => tab.key,
+  )
 
 describe('visibleSalonTabs — el orden de siempre, sin punto de venta', () => {
   it('HUB hoy: el dueño ve sus cinco, con sumar puntos primero', () => {
@@ -67,9 +70,32 @@ describe('visibleSalonTabs — con el punto de venta manda el salón en vivo', (
     expect(cashier).not.toContain('tele')
   })
 
+  it('el encargado tiene la Carta a mano, para prender y apagar (02/12/2026); el mozo y la cocina, no', () => {
+    const tab = visibleSalonTabs({
+      viewer: viewerAs('cashier'),
+      features: features(on),
+      isPlatformAdmin: false,
+    }).find((t) => t.key === 'carta')
+    expect(tab?.href('hub')).toBe('/hub/menu')
+    expect(tab?.match('/hub/menu', 'hub')).toBe(true)
+    expect(keys('waiter', on)).not.toContain('carta')
+    expect(keys('kitchen', on)).not.toContain('carta')
+    // El dueño la tiene en el panel.
+    expect(keys('owner', on)).not.toContain('carta')
+  })
+
+  it('un mozo con la cocina prendida ve las dos cosas', () => {
+    const tabs = visibleSalonTabs({
+      viewer: viewerAs('waiter', [...factoryPermissions('waiter'), 'kitchen', 'stock']),
+      features: features(on),
+      isPlatformAdmin: false,
+    }).map((t) => t.key)
+    expect(tabs).toEqual(['mapa', 'operativo', 'tele', 'escanear', 'qr-club', 'puerta', 'stock'])
+  })
+
   it('al mozo le entran todas sus pestañas en la barra, sin «Más»', () => {
     const tabs = visibleSalonTabs({
-      role: 'waiter',
+      viewer: viewerAs('waiter'),
       features: features(on),
       isPlatformAdmin: false,
     })
@@ -96,7 +122,7 @@ describe('visibleSalonTabs — con el punto de venta manda el salón en vivo', (
 
 describe('splitSalonTabs — cinco lugares; con más, cuatro y «Más»', () => {
   const tabsFor = (role: TenantRole, on: Partial<TenantFeatures>) =>
-    visibleSalonTabs({ role, features: features(on), isPlatformAdmin: false })
+    visibleSalonTabs({ viewer: viewerAs(role), features: features(on), isPlatformAdmin: false })
 
   it('con cinco o menos van todas a la barra', () => {
     const { bar, more } = splitSalonTabs(tabsFor('owner', { ticket_door: true, purchasing: true }))

@@ -14,6 +14,7 @@ import {
 } from 'react'
 import { readyFile } from '@/components/administracion/adjuntos/ready-file'
 import { attachPendingFiles } from '@/components/administracion/adjuntos/upload'
+import type { Permission } from '@/lib/tenant/permissions'
 import type { TenantRole } from '@/lib/tenant/types'
 import { undoTexAction } from '@/lib/tex/actions'
 import {
@@ -200,6 +201,7 @@ export function texReducer(state: TexState, action: TexAction): TexState {
 type TexContextValue = TexState & {
   slug: string
   role: TenantRole
+  permissions: ReadonlyArray<Permission>
   /** Puede pasarle papeles: es de quien carga en Administración. */
   canAttach: boolean
   /** Tex ve Administración para esta persona (con acceso a leerla). */
@@ -291,12 +293,14 @@ function captureScreen(): TexScreen {
 export function TexProvider({
   slug,
   role,
+  permissions,
   canAttach,
   accounting = true,
   children,
 }: {
   slug: string
   role: TenantRole
+  permissions: ReadonlyArray<Permission>
   canAttach: boolean
   accounting?: boolean
   children: ReactNode
@@ -719,6 +723,7 @@ export function TexProvider({
       ...state,
       slug,
       role,
+      permissions,
       canAttach,
       accounting,
       pathname,
@@ -740,6 +745,7 @@ export function TexProvider({
       state,
       slug,
       role,
+      permissions,
       canAttach,
       accounting,
       pathname,

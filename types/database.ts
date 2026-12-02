@@ -6318,6 +6318,7 @@ export type Database = {
           created_at: string
           id: string
           role: Database["public"]["Enums"]["tenant_role"]
+          role_ids: string[] | null
           tenant_id: string
           user_id: string
         }
@@ -6325,6 +6326,7 @@ export type Database = {
           created_at?: string
           id?: string
           role: Database["public"]["Enums"]["tenant_role"]
+          role_ids?: string[] | null
           tenant_id: string
           user_id: string
         }
@@ -6332,6 +6334,7 @@ export type Database = {
           created_at?: string
           id?: string
           role?: Database["public"]["Enums"]["tenant_role"]
+          role_ids?: string[] | null
           tenant_id?: string
           user_id?: string
         }
@@ -10747,6 +10750,62 @@ export type Database = {
           },
         ]
       }
+      tenant_roles: {
+        Row: {
+          base: Database["public"]["Enums"]["tenant_role"]
+          color: string | null
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          is_builtin: boolean
+          name: string
+          permissions: string[] | null
+          position: number
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          base: Database["public"]["Enums"]["tenant_role"]
+          color?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_builtin?: boolean
+          name: string
+          permissions?: string[] | null
+          position?: number
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          base?: Database["public"]["Enums"]["tenant_role"]
+          color?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_builtin?: boolean
+          name?: string
+          permissions?: string[] | null
+          position?: number
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_roles_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tenants: {
         Row: {
           brand_accent: string | null
@@ -13354,6 +13413,10 @@ export type Database = {
         Args: { p_category_id: string }
         Returns: Json
       }
+      delete_tenant_role: {
+        Args: { p_role_id: string; p_tenant_id: string }
+        Returns: undefined
+      }
       deliver_reward_redemption: {
         Args: { p_redeem_token: string }
         Returns: Json
@@ -13576,11 +13639,24 @@ export type Database = {
         Args: { p_group: string; p_ids: string[] }
         Returns: number
       }
+      member_can: {
+        Args: { p_permission: string; p_tenant: string; p_user: string }
+        Returns: boolean
+      }
       menu_apply_price_changes: {
         Args: { p_batch?: boolean; p_changes: Json; p_tenant_id: string }
         Returns: Json
       }
       menu_force_refresh: { Args: { p_tenant: string }; Returns: Json }
+      menu_set_availability: {
+        Args: {
+          p_available: boolean
+          p_branch_id: string
+          p_item_ids: string[]
+          p_tenant_id: string
+        }
+        Returns: string[]
+      }
       merge_sessions: {
         Args: { p_absorbed_ids: string[]; p_survivor_id: string }
         Returns: Json
@@ -13598,6 +13674,8 @@ export type Database = {
         Returns: Json
       }
       my_branches: { Args: { p_tenant_id: string }; Returns: Json }
+      my_permissions: { Args: { p_tenant: string }; Returns: string[] }
+      my_tenants_with: { Args: { p_permissions: string[] }; Returns: string[] }
       pos_add_discount: {
         Args: {
           p_kind: string
@@ -13980,7 +14058,15 @@ export type Database = {
         Args: { p_customer_id: string }
         Returns: string
       }
+      save_tenant_role: {
+        Args: { p_payload: Json; p_role_id: string; p_tenant_id: string }
+        Returns: Json
+      }
       set_active_tenant: { Args: { p_tenant: string }; Returns: undefined }
+      set_member_roles: {
+        Args: { p_role_ids: string[]; p_tenant_id: string; p_user_id: string }
+        Returns: Json
+      }
       set_membership_branches: {
         Args: { p_branch_ids: string[]; p_tenant_id: string; p_user_id: string }
         Returns: Json
@@ -14295,6 +14381,10 @@ export type Database = {
         Returns: Json
       }
       user_branch_ids: { Args: { p_tenant_id: string }; Returns: string[] }
+      user_can: {
+        Args: { p_permission: string; p_tenant: string }
+        Returns: boolean
+      }
       user_has_kitchen_role: { Args: { p_tenant_id: string }; Returns: boolean }
       user_role_in_tenant: {
         Args: { p_tenant: string }

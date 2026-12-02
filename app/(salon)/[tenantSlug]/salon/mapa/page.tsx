@@ -10,11 +10,9 @@ import { requireFeature } from '@/lib/platform/guards'
 import { posFont } from '@/lib/pos/font'
 import { getActiveBranch, getFloorSnapshot } from '@/lib/pos/queries'
 import {
-  FLOOR_PLAN_EDIT_ROLES,
-  POS_FLOOR_ROLES,
-  POS_VIEW_ROLES,
+  can,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -55,7 +53,7 @@ export default async function PosFloorPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, POS_VIEW_ROLES)
+    requirePermission(access, 'floor', 'kitchen')
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error
@@ -95,8 +93,8 @@ export default async function PosFloorPage({
           initial={snapshot.data}
           branches={branches}
           timeZone={access.tenant.timezone || 'America/Argentina/Cordoba'}
-          canEditPlan={FLOOR_PLAN_EDIT_ROLES.includes(access.role)}
-          canOperate={POS_FLOOR_ROLES.includes(access.role)}
+          canEditPlan={can(access, 'floor_plan')}
+          canOperate={can(access, 'floor')}
           role={access.role}
           initialMove={mover && z.uuid().safeParse(mover).success ? mover : null}
           brand={{ name: access.tenant.name, logoUrl: access.tenant.logo_url }}
@@ -107,7 +105,7 @@ export default async function PosFloorPage({
               tenantName={access.tenant.name}
               tenantSlug={tenantSlug}
               signOut={signOutAction}
-              posNotices={POS_FLOOR_ROLES.includes(access.role)}
+              posNotices={can(access, 'floor')}
             />
           }
         />

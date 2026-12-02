@@ -91,6 +91,7 @@ vi.mock('@/lib/arca/emit-queries', () => ({ getArcaVoucherCard: mocks.getArcaVou
 
 import { texReadTools } from '@/lib/tex/tools/read'
 import type { TexToolContext } from '@/lib/tex/tools/types'
+import { factoryPermissions } from './_permissions'
 
 const ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
 
@@ -100,6 +101,8 @@ const CTX: TexToolContext = {
   tenantName: 'HUB',
   userId: 'user-1',
   role: 'owner',
+  roleLabel: 'Dueño',
+  permissions: factoryPermissions('owner'),
   features: {} as never,
   isAccountant: false,
   access: { read: true, write: true, admin: false },

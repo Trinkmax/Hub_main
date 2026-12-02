@@ -12,9 +12,8 @@ import { listTables } from '@/lib/floor-plan/model'
 import { getFloorPlan } from '@/lib/floor-plan/queries'
 import { getActiveBranch } from '@/lib/pos/queries'
 import {
-  FLOOR_PLAN_EDIT_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -43,7 +42,7 @@ export default async function SalonPlanPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, FLOOR_PLAN_EDIT_ROLES)
+    requirePermission(access, 'floor_plan')
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error

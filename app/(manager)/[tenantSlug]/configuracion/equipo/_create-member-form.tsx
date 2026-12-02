@@ -4,18 +4,12 @@ import { Check, Copy, Eye, EyeOff, Lock, Mail, Sparkles, UserPlus } from 'lucide
 import { useActionState, useEffect, useId, useRef, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import { toast } from 'sonner'
+import { RolePicker } from '@/components/team/role-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { ROLE_LABELS } from '@/lib/tenant/roles'
-import type { TenantRole } from '@/lib/tenant/types'
+import type { Permission } from '@/lib/tenant/permissions'
+import type { TeamRole } from '@/lib/tenant/team-roles'
 import { cn } from '@/lib/utils'
 import { type CreateMemberState, createMemberWithPassword } from './actions'
 
@@ -54,10 +48,10 @@ function generatePassword(length = 12): string {
   return chars.join('')
 }
 
-function SubmitButton() {
+function SubmitButton({ ready }: { ready: boolean }) {
   const { pending } = useFormStatus()
   return (
-    <Button type="submit" disabled={pending} className="gap-1.5" size="default">
+    <Button type="submit" disabled={pending || !ready} className="gap-1.5" size="default">
       <UserPlus className={cn('size-4', pending && 'animate-pulse')} />
       {pending ? 'Creando…' : 'Crear miembro'}
     </Button>
@@ -66,13 +60,29 @@ function SubmitButton() {
 
 const initial: CreateMemberState | null = null
 
-export function CreateMemberForm({ tenantSlug }: { tenantSlug: string }) {
+export function CreateMemberForm({
+  tenantSlug,
+  roles,
+  available,
+  canAddAccountant,
+  canGrantPurchases,
+  initialRoles = [],
+}: {
+  tenantSlug: string
+  /** Los roles del bar. */
+  roles: ReadonlyArray<TeamRole>
+  available: ReadonlyArray<Permission>
+  canAddAccountant: boolean
+  canGrantPurchases: boolean
+  /** Con qué arranca elegido (desde Administración se llega con «Contabilidad»). */
+  initialRoles?: string[]
+}) {
   const action = createMemberWithPassword.bind(null, tenantSlug)
   const [state, formAction] = useActionState(action, initial)
   const [showPassword, setShowPassword] = useState(true)
   const [password, setPassword] = useState(() => generatePassword())
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<TenantRole>('cashier')
+  const [picked, setPicked] = useState<string[]>(initialRoles)
   const [fullName, setFullName] = useState('')
   const [savedCreds, setSavedCreds] = useState<{ email: string; password: string } | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -101,7 +111,7 @@ export function CreateMemberForm({ tenantSlug }: { tenantSlug: string }) {
       toast.success(
         state.created === 'new'
           ? `Cuenta creada para ${state.email}.`
-          : `Ya tenía cuenta — le dimos acceso como ${ROLE_LABELS[state.role]}.`,
+          : `Ya tenía cuenta: le dimos acceso como ${state.roleLabel}.`,
         {
           description:
             state.created === 'new'
@@ -117,7 +127,7 @@ export function CreateMemberForm({ tenantSlug }: { tenantSlug: string }) {
       formRef.current?.reset()
       setEmail('')
       setFullName('')
-      setRole('cashier')
+      setPicked([])
       setPassword(generatePassword())
     } else if (state.message) {
       toast.error(state.message)
@@ -253,40 +263,31 @@ export function CreateMemberForm({ tenantSlug }: { tenantSlug: string }) {
           )}
         </div>
 
-        <div className="space-y-1.5 sm:col-span-1">
-          <Label htmlFor={roleId} className="text-xs font-medium text-muted-foreground">
-            Rol
-          </Label>
-          <Select name="role" value={role} onValueChange={(v) => setRole(v as TenantRole)}>
-            <SelectTrigger id={roleId}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="owner">
-                <span className="font-medium">Dueño</span> — control total
-              </SelectItem>
-              <SelectItem value="cashier">
-                <span className="font-medium">Encargado</span> — la caja; compras y pagos a
-                proveedores
-              </SelectItem>
-              <SelectItem value="waiter">
-                <span className="font-medium">Mozo</span> — registra clientes
-              </SelectItem>
-              <SelectItem value="kitchen">
-                <span className="font-medium">Cocina</span> — pantalla de cocina y stock
-              </SelectItem>
-              <SelectItem value="editor">
-                <span className="font-medium">Contenido</span> — edita la carta
-              </SelectItem>
-              <SelectItem value="host">
-                <span className="font-medium">Reservista</span> — reservas y eventos
-              </SelectItem>
-            </SelectContent>
-          </Select>
+        <div className="space-y-2 sm:col-span-2">
+          <p id={roleId} className="text-xs font-medium text-muted-foreground">
+            Qué rol tiene <span className="text-muted-foreground/60">(se puede más de uno)</span>
+          </p>
+          <RolePicker
+            roles={roles}
+            value={picked}
+            onChange={setPicked}
+            available={available}
+            canAddAccountant={canAddAccountant}
+            canGrantPurchases={canGrantPurchases}
+            labelledBy={roleId}
+          />
+          {picked.map((id) => (
+            <input key={id} type="hidden" name="role" value={id} />
+          ))}
+          {fieldErr('role') ? (
+            <p className="text-xs text-destructive animate-in fade-in-0 slide-in-from-top-1">
+              {fieldErr('role')}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex items-center justify-end sm:col-span-2">
-          <SubmitButton />
+          <SubmitButton ready={picked.length > 0} />
         </div>
       </form>
 

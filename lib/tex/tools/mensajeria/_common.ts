@@ -1,6 +1,5 @@
 import { formatInTimeZone } from 'date-fns-tz'
 import type { AccSimpleState } from '@/lib/accounting/action-state'
-import type { TenantRole } from '@/lib/tenant/types'
 import { texScreenHref } from '../../screens'
 import type { TexExecution, TexToolContext, TexToolResult } from '../types'
 
@@ -10,16 +9,6 @@ import type { TexExecution, TexToolContext, TexToolResult } from '../types'
  * Esto viaja a la API de un tercero y lo que le llega a un cliente no se deshace: acá vive lo que cuida
  * los datos personales y cómo se dice cada cantidad.
  */
-
-// `lib/tenant/roles.ts` no tiene un set para Mensajería: las páginas y las acciones escriben estos
-// mismos arrays a mano. El área la ve solo el dueño (`visible`); estos dicen lo que deja cada pantalla.
-// Las tareas de marketing sí tienen el suyo (`MARKETING_TASK_ROLES`): lo usa `tareas.ts`.
-/** Difusiones, audiencias, plantillas, flows y canales. */
-export const OWNER_ROLES: readonly TenantRole[] = ['owner']
-/** La bandeja, y etiquetar una conversación. */
-export const INBOX_ROLES: readonly TenantRole[] = ['owner', 'cashier', 'waiter']
-/** Las etiquetas y los mensajes rápidos, como catálogo. */
-export const CATALOG_ROLES: readonly TenantRole[] = ['owner', 'cashier']
 
 export const TICKET_BROKEN = 'El tique está roto: armalo de nuevo.'
 

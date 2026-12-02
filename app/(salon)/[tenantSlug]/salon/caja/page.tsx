@@ -8,13 +8,12 @@ import { signOutAction } from '@/components/shell/sign-out-action'
 import { requireFeature } from '@/lib/platform/guards'
 import { blindSnapshot, seesSalonNumbers } from '@/lib/pos/cash/blind'
 import { getShiftSnapshot, listShifts } from '@/lib/pos/cash/queries'
-import { POS_CASH_ROLES } from '@/lib/pos/cash/roles'
 import { serviceDayAt } from '@/lib/pos/cash/screen'
 import { posFont } from '@/lib/pos/font'
 import { getActiveBranch } from '@/lib/pos/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -47,7 +46,7 @@ export default async function PosCashPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, POS_CASH_ROLES)
+    requirePermission(access, 'cash')
   } catch (error) {
     if (error instanceof TenantNotFoundError || error instanceof RoleRequiredError) notFound()
     throw error

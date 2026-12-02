@@ -4,7 +4,7 @@ import { getAppUrl } from '@/lib/app-url'
 import { renderQrPngDataUrl, renderQrSvg } from '@/lib/qr'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -34,7 +34,7 @@ export async function getClubQr(slug: string): Promise<ClubQrResult> {
   let tenantId: string
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'club')
     tenantId = access.tenant.id
   } catch (error) {
     if (

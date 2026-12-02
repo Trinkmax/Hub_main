@@ -214,7 +214,7 @@ describe('⌘K: los nombres nuevos de Administración', () => {
 
   it('la contadora encuentra el asiento manual: también lo graba', () => {
     const entry = entries.find((e) => e.id === 'acc-manual-entry')
-    expect(entry?.roles).toEqual(['owner', 'accountant'])
+    expect(entry?.need).toBeUndefined()
     expect(entry?.accounting).toBe('read')
   })
 

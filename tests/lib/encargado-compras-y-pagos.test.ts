@@ -7,24 +7,24 @@
  * `roles_encargado_compras_y_pagos`; esto es lo que la app rutea, muestra y pide):
  * - los nombres que se ven;
  * - el rol del encargado alcanza para Compras y pagos y para nada más de Administración;
- * - el proxy y el layout lo dejan abrir solo Administración del panel;
+ * - el proxy y el layout lo dejan abrir del panel solo lo suyo;
  * - el salón le suma «Proveedores» y ⌘K le ofrece solo lo de compras;
  * - con Administración prendida, al encargado lo maneja quien da accesos.
  */
 import { describe, expect, it } from 'vitest'
 import { visibleCommandEntries } from '@/components/command-palette/command-entries'
 import { splitSalonTabs, visibleSalonTabs } from '@/components/shell/salon/salon-nav'
-import { accountingCan, accountingRolesFor } from '@/lib/accounting/access'
+import { accountingCan, accountingRoleAllows } from '@/lib/accounting/access'
 import { getTenantFeatures, type TenantFeatures } from '@/lib/platform/features'
+import { canOpenPanelPath } from '@/lib/tenant/permissions'
 import {
-  canAccessManagerPath,
   canManageAccountant,
-  canManageEncargado,
-  canStaffAccessManagerPath,
+  canManagePurchasesAccess,
   ROLE_LABELS,
   roleLabel,
 } from '@/lib/tenant/roles'
-import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
+import { type AccountingAccess, TENANT_ROLES, type TenantRole } from '@/lib/tenant/types'
+import { viewerAs } from './_permissions'
 
 const NONE: AccountingAccess = {
   enabled: true,
@@ -70,7 +70,7 @@ describe('los nombres', () => {
 
 describe('Administración: el rol del encargado alcanza para Compras y pagos', () => {
   it('ve y carga compras y pagos; no ve ni carga nada más', () => {
-    const encargado = { role: 'cashier' as TenantRole, accounting: ENCARGADO }
+    const encargado = { ...viewerAs('cashier'), accounting: ENCARGADO }
     expect(accountingCan(encargado, 'buy_read')).toBe(true)
     expect(accountingCan(encargado, 'buy_write')).toBe(true)
     expect(accountingCan(encargado, 'read')).toBe(false)
@@ -79,31 +79,38 @@ describe('Administración: el rol del encargado alcanza para Compras y pagos', (
   })
 
   it('aunque el objeto diga que sí, el rol pone el techo: el encargado no lee todo y el mozo no compra', () => {
-    expect(accountingCan({ role: 'cashier', accounting: FULL }, 'read')).toBe(false)
-    expect(accountingCan({ role: 'cashier', accounting: FULL }, 'write')).toBe(false)
-    expect(accountingCan({ role: 'waiter', accounting: ENCARGADO }, 'buy_read')).toBe(false)
-    expect(accountingCan({ role: 'host', accounting: ENCARGADO }, 'buy_write')).toBe(false)
+    expect(accountingCan({ ...viewerAs('cashier'), accounting: FULL }, 'read')).toBe(false)
+    expect(accountingCan({ ...viewerAs('cashier'), accounting: FULL }, 'write')).toBe(false)
+    expect(accountingCan({ ...viewerAs('waiter'), accounting: ENCARGADO }, 'buy_read')).toBe(false)
+    expect(accountingCan({ ...viewerAs('host'), accounting: ENCARGADO }, 'buy_write')).toBe(false)
   })
 
   it('a los dueños y a la contadora no les cambia nada', () => {
-    expect(accountingRolesFor('read')).toEqual(['owner', 'accountant'])
-    expect(accountingRolesFor('write')).toEqual(['owner'])
-    expect(accountingRolesFor('admin')).toEqual(['owner'])
-    expect(accountingRolesFor('buy_read')).toEqual(['owner', 'accountant', 'cashier'])
-    expect(accountingRolesFor('buy_write')).toEqual(['owner', 'cashier'])
-    expect(accountingCan({ role: 'owner', accounting: FULL }, 'write')).toBe(true)
+    const rolesFor = (need: Parameters<typeof accountingRoleAllows>[1]) =>
+      TENANT_ROLES.filter((role) => accountingRoleAllows(viewerAs(role), need)).sort()
+    expect(rolesFor('read')).toEqual(['accountant', 'owner'])
+    expect(rolesFor('write')).toEqual(['owner'])
+    expect(rolesFor('admin')).toEqual(['owner'])
+    expect(rolesFor('buy_read')).toEqual(['accountant', 'cashier', 'owner'])
+    expect(rolesFor('buy_write')).toEqual(['cashier', 'owner'])
+    expect(accountingCan({ ...viewerAs('owner'), accounting: FULL }, 'write')).toBe(true)
     // La contadora lee todo, pero no carga compras.
-    expect(accountingCan({ role: 'accountant', accounting: FULL }, 'buy_write')).toBe(false)
+    expect(accountingCan({ ...viewerAs('accountant'), accounting: FULL }, 'buy_write')).toBe(false)
   })
 
   it('sin Administración prendida, nada', () => {
     expect(
-      accountingCan({ role: 'cashier', accounting: { ...ENCARGADO, enabled: false } }, 'buy_read'),
+      accountingCan(
+        { ...viewerAs('cashier'), accounting: { ...ENCARGADO, enabled: false } },
+        'buy_read',
+      ),
     ).toBe(false)
   })
 })
 
-describe('el ruteo: del panel, el encargado abre Administración y Reservas', () => {
+describe('el ruteo: del panel, el encargado abre Administración, Reservas y la Carta', () => {
+  const opens = (role: TenantRole, rest: string[]) => canOpenPanelPath(viewerAs(role), rest)
+
   const rest = (path: string) => path.split('/').filter(Boolean).slice(1)
 
   it('Compras y pagos y sus fichas, sí', () => {
@@ -114,7 +121,7 @@ describe('el ruteo: del panel, el encargado abre Administración y Reservas', ()
       '/hub/administracion/compras/proveedores/abc',
       '/hub/administracion/comprobantes/abc',
     ]) {
-      expect(canStaffAccessManagerPath('cashier', rest(path)), path).toBe(true)
+      expect(opens('cashier', rest(path)), path).toBe(true)
     }
   })
 
@@ -127,7 +134,7 @@ describe('el ruteo: del panel, el encargado abre Administración y Reservas', ()
       '/hub/eventos/programados',
       '/hub/eventos/programados/nuevo',
     ]) {
-      expect(canStaffAccessManagerPath('cashier', rest(path)), path).toBe(true)
+      expect(opens('cashier', rest(path)), path).toBe(true)
     }
   })
 
@@ -138,15 +145,17 @@ describe('el ruteo: del panel, el encargado abre Administración y Reservas', ()
       '/hub/mis-numeros',
       '/hub/clientes',
       '/hub/estadisticas',
+      // La Carta, sí, para prender y apagar; los precios y la cocina son de quien la edita.
+      '/hub/menu/precios',
       '/hub/configuracion/equipo',
     ]) {
-      expect(canStaffAccessManagerPath('cashier', rest(path)), path).toBe(false)
+      expect(opens('cashier', rest(path)), path).toBe(false)
     }
   })
 
   it('mozos y cocina: nada de Administración', () => {
     for (const role of ['waiter', 'kitchen'] as const) {
-      expect(canStaffAccessManagerPath(role, ['administracion'])).toBe(false)
+      expect(opens(role, ['administracion'])).toBe(false)
     }
   })
 
@@ -157,7 +166,7 @@ describe('el ruteo: del panel, el encargado abre Administración y Reservas', ()
       ['reservas', 'nuevo'],
       ['eventos', 'programados'],
     ]) {
-      expect(canStaffAccessManagerPath('waiter', rest), rest.join('/')).toBe(true)
+      expect(opens('waiter', rest), rest.join('/')).toBe(true)
     }
     for (const rest of [
       [],
@@ -166,21 +175,21 @@ describe('el ruteo: del panel, el encargado abre Administración y Reservas', ()
       ['administracion'],
       ['estadisticas'],
     ]) {
-      expect(canStaffAccessManagerPath('waiter', rest), rest.join('/')).toBe(false)
+      expect(opens('waiter', rest), rest.join('/')).toBe(false)
     }
-    expect(canStaffAccessManagerPath('kitchen', ['operativo'])).toBe(false)
+    expect(opens('kitchen', ['operativo'])).toBe(false)
   })
 
   it('los roles acotados del panel siguen con lo suyo', () => {
-    expect(canAccessManagerPath('host', ['reservas'])).toBe(true)
-    expect(canAccessManagerPath('host', ['administracion'])).toBe(false)
+    expect(opens('host', ['reservas'])).toBe(true)
+    expect(opens('host', ['administracion'])).toBe(false)
   })
 })
 
 describe('el salón: «Proveedores» para el encargado que entra a Compras y pagos', () => {
   const keys = (role: TenantRole, canBuy: boolean) =>
     visibleSalonTabs({
-      role,
+      viewer: viewerAs(role),
       features: features({ pos: true, purchasing: true, ticket_door: true }),
       isPlatformAdmin: false,
       canBuy,
@@ -192,7 +201,7 @@ describe('el salón: «Proveedores» para el encargado que entra a Compras y pag
     expect(tabs.slice(0, 4)).toEqual(['mapa', 'caja', 'operativo', 'compras'])
     const { bar } = splitSalonTabs(
       visibleSalonTabs({
-        role: 'cashier',
+        viewer: viewerAs('cashier'),
         features: features({ pos: true, purchasing: true, ticket_door: true }),
         isPlatformAdmin: false,
         canBuy: true,
@@ -203,7 +212,7 @@ describe('el salón: «Proveedores» para el encargado que entra a Compras y pag
 
   it('abre Compras y pagos en el panel', () => {
     const tab = visibleSalonTabs({
-      role: 'cashier',
+      viewer: viewerAs('cashier'),
       features: features({ pos: true }),
       isPlatformAdmin: false,
       canBuy: true,
@@ -222,7 +231,7 @@ describe('el salón: «Proveedores» para el encargado que entra a Compras y pag
 describe('⌘K: de Administración, solo lo de compras', () => {
   it('el encargado: cargar compra, compra y pago, pago, proveedores y comprobantes', () => {
     const ids = visibleCommandEntries({
-      role: 'cashier',
+      ...viewerAs('cashier'),
       features: features({ accounting: true }),
       isPlatformAdmin: false,
       accounting: ENCARGADO,
@@ -237,7 +246,7 @@ describe('⌘K: de Administración, solo lo de compras', () => {
   it('el mozo: nada, aunque el objeto diga que sí', () => {
     expect(
       visibleCommandEntries({
-        role: 'waiter',
+        ...viewerAs('waiter'),
         features: features({ accounting: true }),
         isPlatformAdmin: false,
         accounting: ENCARGADO,
@@ -246,15 +255,15 @@ describe('⌘K: de Administración, solo lo de compras', () => {
   })
 })
 
-describe('Equipo: con Administración, al encargado lo maneja quien da accesos', () => {
+describe('Equipo: con Administración, un rol con «Compras y pagos» lo maneja quien da accesos', () => {
   it('como a la contadora', () => {
-    expect(canManageEncargado({ enabled: true, admin: true })).toBe(true)
-    expect(canManageEncargado({ enabled: true, admin: false })).toBe(false)
+    expect(canManagePurchasesAccess({ enabled: true, admin: true })).toBe(true)
+    expect(canManagePurchasesAccess({ enabled: true, admin: false })).toBe(false)
     expect(canManageAccountant({ enabled: true, admin: false })).toBe(false)
   })
 
   it('sin Administración, el encargado es el cajero de siempre: cualquier dueño', () => {
-    expect(canManageEncargado({ enabled: false, admin: false })).toBe(true)
+    expect(canManagePurchasesAccess({ enabled: false, admin: false })).toBe(true)
     // La contadora, en cambio, sin el módulo no se suma.
     expect(canManageAccountant({ enabled: false, admin: true })).toBe(false)
   })

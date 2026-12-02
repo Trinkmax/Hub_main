@@ -47,11 +47,6 @@ import {
 import { coversOf, occupiesTable } from '@/lib/salon/services'
 import type { ScheduledEventTemplateRow } from '@/lib/salon/types'
 import { fullUpdatePayload } from '@/lib/salon/update-payload'
-import {
-  RESERVATION_OPERATOR_ROLES,
-  RESERVATION_STAFF_ROLES,
-  TEMPLATE_EDIT_ROLES,
-} from '@/lib/tenant/roles'
 import { texScreenHref } from '../../screens'
 import { simpleExecutor } from '../../simple-action'
 import {
@@ -103,7 +98,7 @@ import {
   reservationManager,
   snapshotOrNull,
 } from './_resolve'
-import { CONFIGURABLE_SEGMENT_OF_WORD, ISO_DOW_OF_WORD, OWNER_ONLY, toSimpleState } from './_words'
+import { CONFIGURABLE_SEGMENT_OF_WORD, ISO_DOW_OF_WORD, toSimpleState } from './_words'
 
 /**
  * Lo que Tex puede preparar en Reservas y Calendario. Ninguna herramienta escribe: arma un tique. Al
@@ -128,7 +123,7 @@ export const agendaActionTools = [
     description:
       'Prepara una reserva nueva: «mesa para 4 el viernes a las 21», «reservá para 6 a nombre de Ana», «un cumple de 15 con torta en el evento del sábado». No guarda nada: muestra un tique para confirmar, con cómo queda el cupo.',
     input: newReservationInput,
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     mood: 'working',
     doing: () => 'Preparando la reserva',
     done: () => 'Preparé la reserva',
@@ -210,7 +205,7 @@ export const agendaActionTools = [
     description:
       'Prepara un cambio en una reserva: día, hora, personas, mesa, nota, planta, evento, seña, torta o gestor. «Pasá la de García a las 22», «ahora son 8», «ponela en la mesa 12». No guarda nada: muestra un tique para confirmar.',
     input: changeReservationInput,
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     mood: 'working',
     doing: () => 'Preparando el cambio',
     done: () => 'Preparé el cambio',
@@ -264,7 +259,7 @@ export const agendaActionTools = [
     description:
       'Prepara marcar una reserva como que llegó, no vino, se sentó o se cerró la mesa, o volverla atrás. «Llegó García, son 5, mesa 12», «los Pérez no vinieron», «cerrá la mesa de Ana». No guarda nada: muestra un tique para confirmar.',
     input: statusChangeInput,
-    need: { roles: RESERVATION_OPERATOR_ROLES },
+    need: { can: 'reservations' },
     mood: 'working',
     doing: () => 'Preparando el estado',
     done: () => 'Preparé el estado',
@@ -299,7 +294,7 @@ export const agendaActionTools = [
     description:
       'Prepara cancelar una reserva: «cancelá la de García», «los Pérez avisaron que no vienen». Libera el lugar. El tique avisa si tiene seña o si es una compra online. No guarda nada: muestra un tique para confirmar.',
     input: cancelReservationInput,
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     mood: 'working',
     doing: () => 'Preparando la cancelación',
     done: () => 'Preparé la cancelación',
@@ -326,7 +321,7 @@ export const agendaActionTools = [
     description:
       'Prepara poner un evento en el calendario o cambiar uno: fecha, hora, cupo, puntos por asistir, grupo privado. «Programá el formato X el sábado 15», «subile el cupo a 80 al evento del sábado», «pasalo a las 20». No guarda nada: muestra un tique para confirmar.',
     input: eventInput,
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     mood: 'working',
     doing: () => 'Preparando el evento',
     done: () => 'Preparé el evento',
@@ -382,7 +377,7 @@ export const agendaActionTools = [
     description:
       'Prepara sacar un evento del calendario: «cancelá el evento del sábado». Se borra la fecha, y no se puede si tiene reservas activas. No guarda nada: muestra un tique para confirmar.',
     input: cancelEventInput,
-    need: { roles: RESERVATION_STAFF_ROLES },
+    need: { can: 'reservations' },
     mood: 'working',
     doing: () => 'Preparando la cancelación',
     done: () => 'Preparé la cancelación',
@@ -416,7 +411,7 @@ export const agendaActionTools = [
     description:
       'Prepara un formato de evento nuevo o un cambio en uno: nombre, cupo con el que nacen sus fechas, servicio, color. «Creá un formato que se llame X, para 50». No guarda nada: muestra un tique para confirmar.',
     input: templateInput,
-    need: { roles: TEMPLATE_EDIT_ROLES },
+    need: { can: 'event_formats' },
     mood: 'working',
     doing: () => 'Preparando el formato',
     done: () => 'Preparé el formato',
@@ -447,7 +442,7 @@ export const agendaActionTools = [
     description:
       'Prepara un cupo especial de un servicio en una fecha: «subí la cena del sábado a 150», «abrimos la terraza el domingo», «cerrá el almuerzo del lunes» (cupo 0), o quitarlo. No guarda nada: muestra un tique para confirmar.',
     input: specialCapacityInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'owner' },
     mood: 'working',
     doing: () => 'Preparando el cupo',
     done: () => 'Preparé el cupo',
@@ -474,7 +469,7 @@ export const agendaActionTools = [
     description:
       'Prepara el cupo de un servicio para un día de la semana: «el almuerzo de los jueves tiene 80», o volver al cupo general. Rige para todos esos días. No guarda nada: muestra un tique para confirmar.',
     input: weeklyCapacityInput,
-    need: { roles: OWNER_ONLY },
+    need: { can: 'owner' },
     mood: 'working',
     doing: () => 'Preparando el cupo',
     done: () => 'Preparé el cupo',

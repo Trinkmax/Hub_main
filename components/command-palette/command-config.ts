@@ -52,7 +52,7 @@ import {
 } from 'lucide-react'
 import type { AccountingAction } from '@/components/administracion/acciones/types'
 import type { FeatureKey } from '@/lib/platform/features'
-import type { TenantRole } from '@/lib/tenant/types'
+import type { AccessNeed } from '@/lib/tenant/permissions'
 
 export type CommandActionType = 'navigate' | 'navigate-new'
 
@@ -69,10 +69,12 @@ export type CommandEntry = {
   /** Si está, sólo se muestra cuando la feature está ON (o quien mira es superadmin). */
   feature?: FeatureKey
   /**
-   * Roles que ven la entrada. Default: solo owner (fail-closed: el palette es
-   * mayormente territorio del dueño; los roles acotados suman lo suyo explícito).
+   * Quién la ve, si no alcanza con poder abrir la pantalla a la que lleva (la regla por defecto, en command-entries.ts):
+   * una acción de una pantalla que también ven otros, o algo que no es una pantalla del panel.
    */
-  roles?: TenantRole[]
+  need?: AccessNeed
+  /** Que no le aparezca al dueño (lo suyo está en otra entrada). */
+  notOwner?: boolean
   /**
    * Administración (H.0): el acceso por persona que hace falta. `write` =
    * cargar (solo dueños con acceso completo); `read` = ver (también la contadora);
@@ -112,8 +114,7 @@ const accountingEntries: CommandEntry[] = [
       'nota de crédito',
       ...ACC_KEYWORDS,
     ],
-    // También el encargado, que carga compras y pagos por su rol (01/12/2026).
-    roles: ['owner', 'cashier'],
+    // También quien carga compras y pagos por su rol (el encargado).
     accounting: 'buy_write',
   },
   {
@@ -124,8 +125,7 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/compras/nueva?modo=pago`,
     keywords: ['gasto', 'compra', 'ticket', 'pague', 'pagué', 'compre', 'compré', ...ACC_KEYWORDS],
-    // También el encargado, que carga compras y pagos por su rol (01/12/2026).
-    roles: ['owner', 'cashier'],
+    // También quien carga compras y pagos por su rol (el encargado).
     accounting: 'buy_write',
   },
   {
@@ -157,8 +157,7 @@ const accountingEntries: CommandEntry[] = [
       'alquiler',
       ...ACC_KEYWORDS,
     ],
-    // También el encargado, que carga compras y pagos por su rol (01/12/2026).
-    roles: ['owner', 'cashier'],
+    // También quien carga compras y pagos por su rol (el encargado).
     accounting: 'buy_write',
   },
   {
@@ -263,7 +262,6 @@ const accountingEntries: CommandEntry[] = [
     href: (s) => `/${s}/administracion/libros/asiento-manual`,
     keywords: ['asiento', 'ajuste', 'prestamo', 'préstamo', 'debe', 'haber', ...ACC_KEYWORDS],
     // La contadora también graba asientos (reunión del 29/10/2026).
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
 
@@ -276,7 +274,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion`,
     keywords: ['plata', 'cuentas', 'contadora', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read_or_setup',
   },
   {
@@ -287,7 +284,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/compras`,
     keywords: ['compras', 'pagos', 'deudas', 'cuenta corriente', 'saldo', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant', 'cashier'],
     accounting: 'buy_read',
   },
   {
@@ -298,7 +294,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/compras/semana`,
     keywords: ['presupuesto', 'pagos', 'semana', 'planilla', 'proveedores', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -309,7 +304,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/compras?tab=comprobantes`,
     keywords: ['facturas', 'con factura', 'sin factura', 'remitos', 'fotos', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant', 'cashier'],
     accounting: 'buy_read',
   },
   // Pestaña propia de Administración desde el 12/10/2026 (antes, adentro de Compras).
@@ -329,7 +323,6 @@ const accountingEntries: CommandEntry[] = [
       'cuotas',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -340,7 +333,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/sueldos`,
     keywords: ['empleados', 'personal', 'adelanto', 'devengar', 'saldo', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   // Los socios la llaman así desde su Excel: «la proyección» (y adentro, «los objetivos»).
@@ -363,7 +355,6 @@ const accountingEntries: CommandEntry[] = [
       'planilla',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -383,7 +374,6 @@ const accountingEntries: CommandEntry[] = [
       'clientes',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -394,7 +384,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/cajas`,
     keywords: ['caja', 'banco', 'mercado pago', 'efectivo', 'saldo', 'flujo', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -405,7 +394,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/libros/diario`,
     keywords: ['diario', 'asientos', 'libro', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -416,7 +404,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/libros/mayor`,
     keywords: ['mayor', 'cuenta', 'libro', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -427,7 +414,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/libros/sumas-y-saldos`,
     keywords: ['balance', 'sumas', 'saldos', 'balancete', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -438,7 +424,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/libros/iva-compras`,
     keywords: ['iva', 'compras', 'credito fiscal', 'crédito fiscal', 'libro', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -449,7 +434,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/libros/iva-ventas`,
     keywords: ['iva', 'ventas', 'debito fiscal', 'débito fiscal', 'libro', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -469,7 +453,6 @@ const accountingEntries: CommandEntry[] = [
       'afip',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -480,7 +463,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/libros/cierres#archivos`,
     keywords: ['libros', 'exportar', 'contadora', 'mes', 'csv', 'paquete', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -500,7 +482,6 @@ const accountingEntries: CommandEntry[] = [
       'iva',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -511,7 +492,6 @@ const accountingEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/administracion/plan-de-cuentas`,
     keywords: ['cuentas', 'plan', 'codigo', 'código', 'imputacion', 'imputación', ...ACC_KEYWORDS],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -537,7 +517,6 @@ const accountingEntries: CommandEntry[] = [
       'zip',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -581,7 +560,6 @@ const accountingEntries: CommandEntry[] = [
       'qué cargo',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -602,7 +580,6 @@ const accountingEntries: CommandEntry[] = [
       'ayuda',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   // Las tres páginas nuevas de la guía (rediseño de oct 2026): se buscan por la duda, no por
@@ -633,7 +610,6 @@ const accountingEntries: CommandEntry[] = [
       'ayuda',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -660,7 +636,6 @@ const accountingEntries: CommandEntry[] = [
       'nota de crédito',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -686,7 +661,6 @@ const accountingEntries: CommandEntry[] = [
       'anular',
       ...ACC_KEYWORDS,
     ],
-    roles: ['owner', 'accountant'],
     accounting: 'read',
   },
   {
@@ -749,7 +723,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate-new',
     href: (s) => `/${s}/reservas/nuevo`,
     keywords: ['reserva', 'mesa', 'agendar', 'crear'],
-    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'new-broadcast',
@@ -768,7 +741,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate-new',
     href: (s) => `/${s}/eventos/programados/nuevo`,
     keywords: ['fecha', 'agenda', 'show', 'fiesta', 'calendario'],
-    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'new-flow',
@@ -831,7 +803,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/operativo`,
     keywords: ['hoy', 'timeline', 'llegadas', 'dia'],
-    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'ticket-sales',
@@ -841,7 +812,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/ventas-online`,
     keywords: ['entradas', 'cine', 'compras', 'transferencia', 'mercado pago', 'pagos'],
-    roles: ['owner', 'host'],
   },
   {
     id: 'my-numbers',
@@ -851,7 +821,8 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/mis-numeros`,
     keywords: ['comisiones', 'ganancias', 'plata', 'liquidacion'],
-    roles: ['host'],
+    need: 'own_numbers',
+    notOwner: true,
   },
   {
     id: 'home',
@@ -899,7 +870,7 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate-new',
     href: (s) => `/print/carta/${s}`,
     keywords: ['qr', 'carta', 'imprimir', 'mesa', 'menú', 'menu'],
-    roles: ['owner', 'editor'],
+    need: 'menu',
   },
   {
     // Pestaña de Estadísticas (antes, ítem del menú).
@@ -990,7 +961,6 @@ export const commandEntries: CommandEntry[] = [
       'reservar',
       'mesa',
     ],
-    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'reservations',
@@ -1000,7 +970,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/reservas`,
     keywords: ['reserva', 'mesa', 'reservar', 'lista', 'pasar lista'],
-    roles: ['owner', 'host', 'cashier', 'waiter'],
   },
   {
     id: 'menu',
@@ -1010,7 +979,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/menu`,
     keywords: ['menu', 'carta', 'productos', 'items', 'fotos'],
-    roles: ['owner', 'editor'],
   },
   {
     // Carta › Precios: cambiar un precio buscando, o subir toda la carta un porcentaje.
@@ -1021,7 +989,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/menu/precios`,
     keywords: ['precio', 'precios', 'aumento', 'aumentar', 'subir', 'inflación', 'porcentaje'],
-    roles: ['owner', 'editor'],
     feature: 'pos',
   },
   {
@@ -1043,7 +1010,6 @@ export const commandEntries: CommandEntry[] = [
       'extras',
       'sin',
     ],
-    roles: ['owner', 'editor'],
     feature: 'pos',
   },
   {
@@ -1099,7 +1065,7 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/menu?etiquetas=1`,
     keywords: ['etiquetas', 'tags'],
-    roles: ['owner', 'editor'],
+    need: 'menu',
   },
   {
     id: 'pos-today',
@@ -1126,7 +1092,6 @@ export const commandEntries: CommandEntry[] = [
       'medios de pago',
       'caja',
     ],
-    roles: ['owner'],
     feature: 'pos',
   },
   {
@@ -1137,7 +1102,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/local/sucursales`,
     keywords: ['sucursal', 'local', 'locales', 'apertura', 'abrir', 'cerro'],
-    roles: ['owner'],
     feature: 'pos',
   },
   {
@@ -1158,7 +1122,6 @@ export const commandEntries: CommandEntry[] = [
       'caja',
       'cobro',
     ],
-    roles: ['owner'],
     feature: 'pos',
   },
   {
@@ -1169,7 +1132,6 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/local/mesas`,
     keywords: ['mesas', 'floor', 'plano', 'salón', 'sector', 'maqueta'],
-    roles: ['owner'],
     feature: 'pos',
   },
   {

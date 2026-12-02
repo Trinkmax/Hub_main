@@ -2,7 +2,6 @@ import 'server-only'
 
 import { z } from 'zod'
 import { getCatalog, getOrder, getOrders, getPanelData } from '@/lib/purchasing/queries'
-import { PURCHASING_MANAGE_ROLES } from '@/lib/tenant/roles'
 import { isAllBranches, rowBranchTag, withViewedBranch } from '../../branch'
 import { defineTool, type TexToolNeed, type TexToolResult } from '../types'
 import {
@@ -23,7 +22,7 @@ import {
  * compra (`/compras`), que es del dueño: la RLS lo vuelve a decidir al leer. Los pedidos y los conteos son de
  * la sucursal que mira Tex (en «Todas», todos, cada uno con su sucursal); insumos y proveedores, del bar.
  */
-export const PEDIDOS_NEED: TexToolNeed = { roles: PURCHASING_MANAGE_ROLES, feature: 'purchasing' }
+export const PEDIDOS_NEED: TexToolNeed = { can: 'purchasing', feature: 'purchasing' }
 
 const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 

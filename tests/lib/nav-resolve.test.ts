@@ -14,11 +14,13 @@ import {
   getTenantFeatures,
   type TenantFeatures,
 } from '@/lib/platform/features'
-import { canAccessManagerPath, SCOPED_MANAGER_ROLES } from '@/lib/tenant/roles'
-import type { AccountingAccess } from '@/lib/tenant/types'
+import { canOpenPanelPath, canOpenSalonPath, PERMISSIONS } from '@/lib/tenant/permissions'
+import { type AccountingAccess, TENANT_ROLES } from '@/lib/tenant/types'
+import { factoryPermissions, viewerAs } from './_permissions'
 
 const SLUG = 'hub'
 const allOff: TenantFeatures = getTenantFeatures({ feature_flags: {} })
+const ALL_ON = Object.fromEntries(FEATURE_KEYS.map((key) => [key, true])) as TenantFeatures
 const withFeature = (key: FeatureKey): TenantFeatures => ({ ...allOff, [key]: true })
 /** Lo que tiene prendido HUB hoy. */
 const HUB: TenantFeatures = getTenantFeatures({ feature_flags: { reviews: true } })
@@ -112,10 +114,12 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
     expect(entry(groups, 'Mis números')?.href).toBe('/hub/mis-numeros')
   })
 
-  it('editor (contenido): Carta («Ver carta» vive en la página) y Tareas', () => {
+  it('editor (contenido): Carta («Ver carta» vive en la página) y Marketing, sin las entradas', () => {
     const groups = resolveNavGroups('editor', SLUG, HUB, false)
-    expect(entries(groups)).toEqual(['Carta', 'Tareas'])
-    expect(entry(groups, 'Tareas')?.href).toBe('/hub/tareas')
+    expect(entries(groups)).toEqual(['Carta', 'Marketing'])
+    expect(entry(groups, 'Marketing')?.href).toBe('/hub/tareas')
+    // «Entradas» (Mercado Pago) es del dueño: ni como pestaña ni para resaltar.
+    expect(entry(groups, 'Marketing')?.activePaths).toEqual(['/hub/enlaces', '/hub/paginas'])
     expect(entry(groups, 'Carta')?.href).toBe('/hub/menu')
   })
 
@@ -126,6 +130,34 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
 
   it('la cocina no ve el workspace manager (el proxy la manda a /salon)', () => {
     expect(resolveNavGroups('kitchen', SLUG, HUB, true, OWNER_WITH_ACCESS)).toEqual([])
+  })
+
+  it('una sección lleva a la primera pestaña que esa persona tiene, y se llama como ella si tiene una sola', () => {
+    const mine = (permissions: (typeof PERMISSIONS)[number][], features = ALL_ON) =>
+      resolveNavGroups('editor', SLUG, features, false, undefined, permissions)
+        .flatMap((g) => g.items)
+        .map((item) => [item.label, item.href])
+    expect(mine(['event_results'])).toEqual([['Cómo nos fue', '/hub/estadisticas/como-nos-fue']])
+    expect(mine(['event_results', 'stats'])).toEqual([['Estadísticas', '/hub/estadisticas']])
+    expect(mine(['club'])).toEqual([['Club', '/hub/club']])
+    expect(mine(['customers', 'club'])).toEqual([['Clientes', '/hub/clientes']])
+    expect(mine(['online_sales'])).toEqual([['Ventas online', '/hub/ventas-online']])
+    expect(mine(['publishing'])).toEqual([['Marketing', '/hub/enlaces']])
+    expect(mine(['reviews'])).toEqual([['Reseñas', '/hub/reviews']])
+    expect(mine(['reviews'], allOff)).toEqual([])
+    expect(mine(['purchasing'])).toEqual([['Compras', '/hub/compras']])
+  })
+
+  it('la Encargada que además hace Contenido ve lo de los dos', () => {
+    const groups = resolveNavGroups(
+      'cashier',
+      SLUG,
+      HUB_WITH_ACCOUNTING,
+      false,
+      { ...OWNER_WITH_ACCESS, read: false, write: false, admin: false, buyRead: true },
+      [...factoryPermissions('cashier'), ...factoryPermissions('editor')],
+    )
+    expect(entries(groups)).toEqual(['Reservas', 'Carta', 'Marketing', 'Administración', 'Salón'])
   })
 
   it('el mozo, Reservas (como el encargado) y la vuelta al salón (01/12/2026)', () => {
@@ -318,7 +350,7 @@ describe('resolveNavGroups — bloque Salón (el punto de venta)', () => {
   it('ningún rol acotado ve el bloque Salón ni las secciones del dueño', () => {
     for (const role of ['editor', 'host'] as const) {
       const all = entries(resolveNavGroups(role, SLUG, allOff, true))
-      for (const ownerOnly of ['Mensajería', 'Clientes', 'Club', 'Marketing', 'Estadísticas']) {
+      for (const ownerOnly of ['Mensajería', 'Clientes', 'Club', 'Estadísticas']) {
         expect(all).not.toContain(ownerOnly)
       }
       expect(all).not.toContain('Salón en vivo')
@@ -330,21 +362,40 @@ describe('resolveNavGroups — bloque Salón (el punto de venta)', () => {
 // ── Lo que el menú muestra se puede abrir ──────────────────────────────────
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
-const ALL_ON = Object.fromEntries(FEATURE_KEYS.map((key) => [key, true])) as TenantFeatures
 /** Los segmentos después del slug (`/hub/eventos/programados` → ['eventos', 'programados']). */
 const rest = (href: string) => (href.split('?')[0] ?? href).split('/').filter(Boolean).slice(1)
 
 describe('resolveNavGroups — cada entrada lleva a una página que ese rol puede abrir', () => {
-  it('host, editor y contadora: el proxy les abre todo lo que ven (nunca rebotan a su home)', () => {
-    for (const role of SCOPED_MANAGER_ROLES) {
+  const opens = (viewer: ReturnType<typeof viewerAs>, href: string) => {
+    const [first, ...more] = rest(href)
+    return first === 'salon' ? canOpenSalonPath(viewer, more) : canOpenPanelPath(viewer, rest(href))
+  }
+
+  it('cada rol: el proxy le abre todo lo que ve (nunca rebota a su inicio)', () => {
+    for (const role of TENANT_ROLES) {
       // El peor caso: todo prendido, superadmin y acceso total a Administración.
       const items = resolveNavGroups(role, SLUG, ALL_ON, true, OWNER_WITH_ACCESS).flatMap(
         (g) => g.items,
       )
-      expect(items.length, role).toBeGreaterThan(0)
+      // La cocina, de fábrica, no tiene nada en el panel.
+      expect(items.length > 0, role).toBe(role !== 'kitchen')
       for (const item of items) {
         for (const href of [item.href, ...(item.activePaths ?? [])]) {
-          expect(canAccessManagerPath(role, rest(href)), `${role} → ${href}`).toBe(true)
+          expect(opens(viewerAs(role), href), `${role} → ${href}`).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('y cada permiso suelto, también: lo que abre el menú lo abre el proxy', () => {
+    for (const permission of PERMISSIONS) {
+      const viewer = viewerAs('editor', [permission])
+      const items = resolveNavGroups('editor', SLUG, ALL_ON, true, OWNER_WITH_ACCESS, [
+        permission,
+      ]).flatMap((g) => g.items)
+      for (const item of items) {
+        for (const href of [item.href, ...(item.activePaths ?? [])]) {
+          expect(opens(viewer, href), `${permission} → ${href}`).toBe(true)
         }
       }
     }
@@ -366,18 +417,22 @@ describe('resolveNavGroups — cada entrada lleva a una página que ese rol pued
 
 describe('gateAllows — la puerta que comparten el menú y las pestañas de sección', () => {
   const v = (over: Partial<NavViewer> = {}): NavViewer => ({
-    role: 'owner',
+    ...viewerAs('owner'),
     features: allOff,
     isPlatformAdmin: false,
     accounting: { ...OWNER_WITH_ACCESS, enabled: false, read: false },
     ...over,
   })
 
-  it('sin puertas pasa siempre; con roles (también readonly) mira el rol', () => {
-    expect(gateAllows({}, v({ role: 'kitchen' }))).toBe(true)
-    const roles: readonly ('owner' | 'host')[] = ['owner', 'host']
-    expect(gateAllows({ roles }, v({ role: 'host' }))).toBe(true)
-    expect(gateAllows({ roles }, v({ role: 'editor' }))).toBe(false)
+  it('sin puertas pasa siempre; con un permiso, quien lo tiene (el dueño, siempre)', () => {
+    expect(gateAllows({}, v(viewerAs('kitchen')))).toBe(true)
+    expect(gateAllows({ need: 'reservations' }, v(viewerAs('host')))).toBe(true)
+    expect(gateAllows({ need: 'reservations' }, v(viewerAs('editor')))).toBe(false)
+    expect(gateAllows({ need: ['menu', 'menu_availability'] }, v(viewerAs('cashier')))).toBe(true)
+    expect(gateAllows({ need: 'stats' }, v())).toBe(true)
+    expect(gateAllows({ need: 'owner' }, v())).toBe(true)
+    expect(gateAllows({ need: 'owner' }, v(viewerAs('cashier', PERMISSIONS)))).toBe(false)
+    expect(gateAllows({ when: () => false }, v())).toBe(false)
   })
 
   it('el superadmin saltea las features, salvo Administración', () => {

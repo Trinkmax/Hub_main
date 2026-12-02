@@ -8,7 +8,7 @@ import { getAppUrl } from '@/lib/app-url'
 import { getPublicLinkPage, listPublicLinks } from '@/lib/public-links/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -25,7 +25,7 @@ export default async function EnlacesPage({ params }: { params: Promise<{ tenant
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'publishing')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

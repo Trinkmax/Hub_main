@@ -8,7 +8,7 @@ import type { DepositBasis } from '@/lib/salon/deposits'
 import { getDepositsBounds, getDepositsByDay } from '@/lib/salon/queries'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -51,7 +51,7 @@ export default async function SenasPage({
     access = await requireTenantAccess(tenantSlug)
     // Explícito: la RLS de `salon_reservations` deja leer a cualquier miembro
     // del tenant (mozo y cocina incluidos). Acá se ve plata: solo el dueño.
-    requireRole(access.role, ['owner'])
+    requirePermission(access, 'stats')
   } catch (error) {
     if (error instanceof TenantNotFoundError) notFound()
     if (error instanceof RoleRequiredError) notFound()

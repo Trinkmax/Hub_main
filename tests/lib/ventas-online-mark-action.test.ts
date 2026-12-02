@@ -96,6 +96,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
   requireTenantAccess: vi.fn(async () => ({
     tenant: { id: TENANT, name: 'Bar', slug: 'bar', feature_flags: {} },
     role: state.role,
+    permissions: factoryPermissions(state.role),
     isPlatformAdmin: false,
     user: { id: USER },
   })),
@@ -104,6 +105,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
 import { logAudit } from '@/lib/audit'
 import { confirmTicketTransfer, markTicketOrder } from '@/lib/ticketing/actions'
 import { applyPayment } from '@/lib/ticketing/settle'
+import { factoryPermissions } from './_permissions'
 
 /** Sin pagar, con el lugar vencido hace rato y la función en 2027. */
 const UNPAID: OrderRow = {

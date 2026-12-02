@@ -5,12 +5,11 @@ import { logAudit } from '@/lib/audit'
 import { createClient } from '@/lib/supabase/server'
 import {
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
-import { REDEMPTION_STAFF_ROLES } from '@/lib/tenant/roles'
 import { loadWalletPunchCards, type WalletPunchCard } from '@/lib/wallet/punch-cards'
 import { customerIdSchema, redeemTokenInputSchema } from './schemas'
 
@@ -43,9 +42,9 @@ export type DeliverRedemptionResult =
 
 async function authorizeStaff(slug: string) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, REDEMPTION_STAFF_ROLES)
-    return { tenant, role }
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'loyalty')
+    return { tenant: access.tenant, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||

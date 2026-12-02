@@ -7,9 +7,8 @@ import { NOTICE_EVENTS, type PosNotice, parseNotice } from '@/lib/pos/notices/ty
 import { isAllowedPushEndpoint } from '@/lib/push/allowed'
 import { createClient } from '@/lib/supabase/server'
 import {
-  POS_VIEW_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -32,7 +31,7 @@ type Access = { tenantId: string; userId: string; supabase: SupabaseClient }
 async function authorize(slug: string): Promise<Access | { ok: false; message: string }> {
   try {
     const access = await requireTenantAccess(slug)
-    requireRole(access.role, POS_VIEW_ROLES)
+    requirePermission(access, 'floor', 'kitchen')
     return {
       tenantId: access.tenant.id,
       userId: access.user.id,

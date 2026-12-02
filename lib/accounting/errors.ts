@@ -97,11 +97,11 @@ export const ACC_ERRORS = {
     message:
       'Solo quien administra los accesos de Administración puede sumar o cambiar a la contadora.',
   },
-  // El encargado entra a Compras y pagos por su rol (01/12/2026).
+  // Un rol con «Compras y pagos» entra ahí por su rol (el Encargado, de fábrica).
   encargado_requires_acc_admin: {
     code: 'forbidden',
     message:
-      'Los encargados entran a Compras y pagos de Administración: solo quien administra los accesos puede sumarlos o cambiarlos.',
+      'Ese rol entra a Compras y pagos de Administración: solo quien administra los accesos puede darlo o sacarlo.',
   },
   protected_accounting_member: {
     code: 'forbidden',

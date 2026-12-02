@@ -29,7 +29,9 @@ import {
 } from '@/lib/salon/segment-rows'
 import { createClient } from '@/lib/supabase/server'
 import { requireTenantAccess } from '@/lib/tenant'
+import type { AccessNeed, PermissionViewer } from '@/lib/tenant/permissions'
 import type { TenantRole } from '@/lib/tenant/types'
+import { factoryPermissions } from './_permissions'
 
 // ──────────────────────────────────────────────────────────
 // Mocks de la capa server (solo afectan a las actions; segment-rows es puro)
@@ -43,16 +45,18 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }))
 // sucursal (la principal, con plantas); los casos de sucursales la cambian.
 vi.mock('@/lib/branches/scope', () => ({ getBranchScope: vi.fn() }))
 vi.mock('@/lib/tenant', async () => {
-  // Roles y errores reales: el test tiene que fallar si alguien cambia el set
-  // de roles de una action. Solo se reemplaza la lectura de la membership.
-  const roles = await vi.importActual<typeof import('@/lib/tenant/roles')>('@/lib/tenant/roles')
+  // Permisos y errores reales: el test tiene que fallar si alguien cambia lo que pide
+  // una action. Solo se reemplaza la lectura de la membership.
+  const permissions = await vi.importActual<typeof import('@/lib/tenant/permissions')>(
+    '@/lib/tenant/permissions',
+  )
   const errors = await vi.importActual<typeof import('@/lib/tenant/errors')>('@/lib/tenant/errors')
   return {
-    ...roles,
+    ...permissions,
     ...errors,
     requireTenantAccess: vi.fn(),
-    requireRole: (role: TenantRole, allowed: ReadonlyArray<TenantRole>) => {
-      if (!allowed.includes(role)) throw new errors.RoleRequiredError()
+    requireNeed: (viewer: PermissionViewer, need: AccessNeed) => {
+      if (!permissions.meetsNeed(viewer, need)) throw new errors.RoleRequiredError()
     },
   }
 })
@@ -106,6 +110,7 @@ function asRole(role: TenantRole) {
   vi.mocked(requireTenantAccess).mockResolvedValue({
     tenant: { id: TENANT },
     role,
+    permissions: factoryPermissions(role),
     user: { id: USER },
   } as unknown as Awaited<ReturnType<typeof requireTenantAccess>>)
 }

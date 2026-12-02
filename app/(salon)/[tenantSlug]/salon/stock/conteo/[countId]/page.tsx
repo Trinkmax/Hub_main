@@ -5,7 +5,6 @@ import { todayInCordoba } from '@/lib/dates'
 import { requirePurchasingPage } from '@/lib/purchasing/access'
 import { getCountContext } from '@/lib/purchasing/queries'
 import { routeComparator } from '@/lib/purchasing/suggest'
-import { PURCHASING_KITCHEN_ROLES } from '@/lib/tenant/roles'
 
 export const metadata = { title: 'Salón · Conteo' }
 export const dynamic = 'force-dynamic'
@@ -19,7 +18,7 @@ export default async function CountPage({
 }) {
   const { tenantSlug, countId } = await params
   if (!UUID.test(countId)) notFound()
-  const { tenant } = await requirePurchasingPage(tenantSlug, PURCHASING_KITCHEN_ROLES)
+  const { tenant } = await requirePurchasingPage(tenantSlug, 'stock')
   const ctx = await getCountContext(tenant.id, countId)
   if (!ctx) notFound()
 

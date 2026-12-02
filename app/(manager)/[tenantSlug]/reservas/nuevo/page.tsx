@@ -33,9 +33,8 @@ import {
 import { SEGMENT_LABELS } from '@/lib/salon/segments-copy'
 import {
   getCurrentUser,
-  RESERVATION_STAFF_ROLES,
   RoleRequiredError,
-  requireRole,
+  requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
@@ -82,7 +81,7 @@ export default async function NuevaReservaPage({
   let access: Awaited<ReturnType<typeof requireTenantAccess>>
   try {
     access = await requireTenantAccess(tenantSlug)
-    requireRole(access.role, RESERVATION_STAFF_ROLES)
+    requirePermission(access, 'reservations')
   } catch (e) {
     if (e instanceof TenantNotFoundError) notFound()
     if (e instanceof RoleRequiredError) notFound()

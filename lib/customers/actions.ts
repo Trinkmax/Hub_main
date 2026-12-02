@@ -7,8 +7,9 @@ import { logAudit } from '@/lib/audit'
 import { getRequestIp } from '@/lib/ip'
 import { createClient } from '@/lib/supabase/server'
 import {
+  type AccessNeed,
   RoleRequiredError,
-  requireRole,
+  requireNeed,
   requireTenantAccess,
   TenantNotFoundError,
   UnauthenticatedError,
@@ -26,11 +27,18 @@ export type CustomerActionState =
   | { ok: true; message?: string; customerId?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> }
 
-async function authorize(slug: string, allowed: ReadonlyArray<'owner' | 'cashier' | 'waiter'>) {
+/**
+ * Registrar a alguien lo hace quien maneja Clientes y también el salón (sumar puntos, sentar una mesa); editar la ficha y
+ * sus etiquetas, quien maneja Clientes o la caja, como siempre; borrar y unir fichas, quien maneja Clientes.
+ */
+const REGISTER: AccessNeed = ['customers', 'loyalty', 'floor', 'reservations']
+const EDIT: AccessNeed = ['customers', 'cash']
+
+async function authorize(slug: string, need: AccessNeed) {
   try {
-    const { tenant, role } = await requireTenantAccess(slug)
-    requireRole(role, allowed)
-    return { tenant, role }
+    const access = await requireTenantAccess(slug)
+    requireNeed(access, need)
+    return { tenant: access.tenant, role: access.role }
   } catch (error) {
     if (
       error instanceof RoleRequiredError ||
@@ -57,7 +65,7 @@ export async function createCustomer(
   _prev: CustomerActionState,
   formData: FormData,
 ): Promise<CustomerActionState> {
-  const access = await authorize(slug, ['owner', 'cashier', 'waiter'])
+  const access = await authorize(slug, REGISTER)
   if (!access) return { ok: false, message: 'No tenés permiso.' }
 
   const parsed = createCustomerSchema.safeParse({
@@ -165,7 +173,7 @@ export async function updateCustomer(
   _prev: CustomerActionState,
   formData: FormData,
 ): Promise<CustomerActionState> {
-  const access = await authorize(slug, ['owner', 'cashier'])
+  const access = await authorize(slug, EDIT)
   if (!access) return { ok: false, message: 'No tenés permiso.' }
 
   const parsed = updateCustomerSchema.safeParse({
@@ -251,8 +259,8 @@ export async function rotateQrToken(
   slug: string,
   customerId: string,
 ): Promise<{ ok: true; token: string } | { ok: false; message: string }> {
-  const access = await authorize(slug, ['owner'])
-  if (!access) return { ok: false, message: 'Solo el owner puede rotar el QR.' }
+  const access = await authorize(slug, 'customers')
+  if (!access) return { ok: false, message: 'No tenés permiso para regenerar el QR.' }
 
   const parsed = customerIdSchema.safeParse({ id: customerId })
   if (!parsed.success) return { ok: false, message: 'ID inválido.' }
@@ -281,8 +289,8 @@ export async function softDeleteCustomer(
   slug: string,
   customerId: string,
 ): Promise<CustomerActionState> {
-  const access = await authorize(slug, ['owner'])
-  if (!access) return { ok: false, message: 'Solo el owner puede eliminar.' }
+  const access = await authorize(slug, 'customers')
+  if (!access) return { ok: false, message: 'No tenés permiso para borrar clientes.' }
 
   const parsed = customerIdSchema.safeParse({ id: customerId })
   if (!parsed.success) return { ok: false, message: 'ID inválido.' }
@@ -315,7 +323,7 @@ export async function assignTag(
   slug: string,
   payload: { customer_id: string; tag_id: string },
 ): Promise<CustomerActionState> {
-  const access = await authorize(slug, ['owner', 'cashier'])
+  const access = await authorize(slug, EDIT)
   if (!access) return { ok: false, message: 'No tenés permiso.' }
 
   const parsed = tagAssignmentSchema.safeParse(payload)
@@ -340,7 +348,7 @@ export async function removeTag(
   slug: string,
   payload: { customer_id: string; tag_id: string },
 ): Promise<CustomerActionState> {
-  const access = await authorize(slug, ['owner', 'cashier'])
+  const access = await authorize(slug, EDIT)
   if (!access) return { ok: false, message: 'No tenés permiso.' }
 
   const parsed = tagAssignmentSchema.safeParse(payload)
@@ -372,7 +380,7 @@ export async function createAndAssignTag(
   slug: string,
   payload: { customer_id: string; name: string; color?: string },
 ): Promise<{ ok: true; tag: CustomerTag } | { ok: false; message: string }> {
-  const access = await authorize(slug, ['owner', 'cashier'])
+  const access = await authorize(slug, EDIT)
   if (!access) return { ok: false, message: 'No tenés permiso.' }
 
   const parsed = createAndAssignTagSchema.safeParse(payload)
