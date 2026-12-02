@@ -162,6 +162,8 @@ type DiscountRow = {
   created_by_name: string | null
   approved_by_name: string | null
   created_at: string
+  /** Los renglones a los que va; null = toda la mesa. */
+  item_ids: string[] | null
 }
 
 /** Un descuento se pone antes de cerrar la mesa: se leen desde un día y medio antes de la ventana. */
@@ -337,7 +339,7 @@ export async function getToday(
       supabase
         .from('pos_discounts')
         .select(
-          'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at',
+          'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at, item_ids',
         )
         .eq('tenant_id', tenantId)
         .eq('status', 'active')
@@ -543,6 +545,7 @@ export async function getToday(
               byName: row.created_by_name,
               approvedByName: row.approved_by_name,
               createdAt: row.created_at,
+              onItems: row.item_ids !== null,
             },
           ]
         : [],

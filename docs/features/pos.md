@@ -356,20 +356,32 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   encima es lo que bonifica todo lo que falta («No se cobra»), que deja la mesa en cero. La hoja del
   descuento muestra arriba el que ya tiene y el botón dice «Cambiar el descuento». El pedido que espera el
   OK dice qué cambia («15 % · Demora (cambia 10 % · Reclamo)»).
-- **Descuento por producto (01/12/2026).** En el Cerro, con «2x1 en hamburguesas esta semana», no había cómo
-  descontar un producto: la caja daba de baja las hamburguesas y cargaba la mitad (quedaban como «salió sin
-  venderse») o calculaba a mano el monto. Primero salió un «2x1» dentro del descuento de la mesa, pero al ponerlo
-  producto por producto el de las Clásicas reemplazaba al de las Triple (un descuento por mesa). Nacho:
-  «simplificalo, que se pueda aplicar descuento por items, en porcentajes, como pasa cuando apretás el botón
-  descuento». Ahora se **toca el producto en la cuenta** y arriba de la baja aparece «Descuento a este producto»:
-  2x1 (con 2 o más; en cada par va gratis la más barata), 10, 15, 20, 50 % u «Otro %», con su motivo (el 2x1
-  queda «Promo 2x1»). Los de productos distintos **se suman**; uno nuevo sobre el mismo producto reemplaza al que
-  tenía; el descuento de la mesa sigue siendo uno solo y va sobre lo que queda. En la cuenta se lee «Descuento
-  2x1 · Bacon burger TRIPLE». Base: `pos_discounts.item_ids` (a qué renglones va) e `item_bp` (el porcentaje, para
-  mostrarlo; null = 2x1); se guarda como monto calculado al ponerlo y nunca baja más de lo que hoy suman esos
-  renglones (`private.pos_item_discounts_cents`). Lo pone `pos_add_item_discount` (o lo pide, y lo aprueba
-  `pos_decide_approval`). Al dividir por producto, cada producto lleva su descuento (`byProductAmount`). La regla
-  pura y sus pruebas: `lib/pos/pay/item-discount.ts`, `lib/pos/cash/bill.ts`.
+- **Descuento a productos y a grupos (01 y 02/12/2026).** En el Cerro, con «2x1 en hamburguesas esta semana», no
+  había cómo descontar un producto: la caja daba de baja las hamburguesas y cargaba la mitad (quedaban como «salió
+  sin venderse») o calculaba a mano el monto. Nacho: «que se pueda aplicar descuento por items, en porcentajes, como
+  pasa cuando apretás el botón descuento» y, al otro día, «por items o grupos, no que sea solo por mesa».
+  - El botón **«Descuento»** pregunta **a qué, cuánto y por qué**. «¿A qué?» ofrece «Toda la mesa», cada **grupo de
+    la carta** que hay en la cuenta («Hamburguesas», «Tragos HUB!») y «Elegir productos», que abre la lista para
+    marcarlos de a uno. Se pueden juntar varios grupos y productos en un solo descuento. «2x1» desde «Toda la mesa»
+    abre la lista. Con ancho son dos columnas; cómo queda la cuenta y el botón van siempre a la vista, abajo.
+  - Para uno solo, el camino corto: **tocar el producto en la cuenta** («Descuento a este producto»). «Con otros
+    productos» abre «Descuento» con ese ya marcado.
+  - Un 2x1 o un porcentaje (10, 15, 20, 50 u «Otro %»). En el 2x1, de la unidad más cara a la más barata, va gratis
+    una de cada dos, aunque sean productos distintos, y queda con el motivo «Promo 2x1».
+  - **Cada producto tiene un solo descuento.** Los de productos distintos se suman. Uno nuevo reemplaza al que
+    tenían esos productos, y los que lo compartían conservan el suyo: con 20 % en toda la comida, el 2x1 de las
+    hamburguesas no le saca el 20 % a las papas. El de la mesa sigue siendo uno solo y va sobre lo que queda.
+  - **Se calcula sobre lo que sigue en la cuenta:** si dan de baja una de las dos del 2x1, la otra no queda gratis.
+    Nunca baja más que el monto con el que se puso (o se aprobó).
+  - En la cuenta y en el papel se lee «Descuento 2x1 · Hamburguesas» si están todas las que se pidieron, o con los
+    productos.
+  - Base: `pos_discounts.item_ids` (a qué renglones va), `item_bp` (el porcentaje; null = 2x1) y `value` (el monto
+    con el que se puso). La regla es `private.pos_item_rule_cents`; lo que baja cada descuento,
+    `private.pos_discount_amount` (la usan la cuenta, la factura y el resumen del turno); sacarle productos a los
+    que ya estaban, `private.pos_trim_item_discounts`. Lo pone `pos_add_item_discount` (o lo pide, y lo aprueba
+    `pos_decide_approval`). `pos_bill` trae `category` en cada renglón.
+  - Al dividir por producto, cada uno lleva su descuento (`byProductAmount`). La regla pura y sus pruebas:
+    `lib/pos/pay/item-discount.ts` y `lib/pos/cash/bill.ts`; contra la base, `tests/rls/pos-item-discounts.test.ts`.
 - **Liberar una mesa abierta sin querer (28/11/2026).** Existía, pero escondido en «¿Cuántos son?» adentro
   de la mesa, y la primera noche nadie lo encontró: para cerrar la mesa 86, abierta a las 21:03, a las
   04:44 le cargaron un agua y se la descontaron. Ahora una mesa abierta sin nada vivo cargado se libera

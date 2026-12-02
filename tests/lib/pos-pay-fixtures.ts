@@ -107,6 +107,7 @@ export function makeBill(input: {
   const numbers = computeBill({
     subtotalCents: subtotal,
     discounts,
+    lines: input.lines,
     depositAvailableCents: pesos(input.depositPesos ?? 0),
     payments,
   })

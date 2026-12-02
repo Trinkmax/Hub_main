@@ -105,6 +105,9 @@ export type BillLine = {
   notes: string | null
   /** Unidades de este renglón que ya cubrió algún cobro por producto. */
   paid_units: number
+  /** El grupo de la carta («Hamburguesas»), para descontarlo de una (02/12/2026). */
+  category_id?: string | null
+  category?: string | null
 }
 
 export type BillVoid = {
@@ -129,7 +132,8 @@ export type BillDiscount = {
   amount_cents: number
   /**
    * Descuento a productos de la cuenta (01/12/2026): los renglones a los que va. `null` (o ausente) = a toda
-   * la mesa. Se guarda como monto (`kind: 'amount'`) y nunca baja más de lo que hoy suman esos renglones.
+   * la mesa. `value` es el monto con el que se puso; hoy baja lo que dé su regla sobre los que siguen en la
+   * cuenta (`amount_cents`), nunca más que eso.
    */
   item_ids?: string[] | null
   /** El porcentaje elegido para esos productos (puntos básicos). `null` con `item_ids` = 2x1. */
@@ -285,6 +289,8 @@ export type DiscountResult = SessionResult & {
   same?: boolean
   /** Los descuentos que este reemplazó (quedaron quitados). Vacío si no había o si bonificó lo que faltaba. */
   replaced?: ReplacedDiscount[]
+  /** De producto: los que compartían productos con este y siguen, pero solo en los que les quedan. */
+  trimmed?: { id: string }[]
 }
 export type ReplacedDiscount = { id: string; kind: DiscountKind; value: number; reason: string }
 export type RemoveDiscountResult = SessionResult & { removed: boolean; duplicate: boolean }

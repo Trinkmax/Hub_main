@@ -12,7 +12,7 @@ import {
   Star,
 } from 'lucide-react'
 import { type ApprovalRow, ApprovalSlip } from '@/components/pos/approvals/approvals-sheet'
-import { perPerson } from '@/lib/pos/cash/bill'
+import { isItemDiscount, perPerson } from '@/lib/pos/cash/bill'
 import {
   type Bill,
   type BillDiscount,
@@ -23,7 +23,7 @@ import {
 } from '@/lib/pos/cash/types'
 import { clockAt, minutesSince } from '@/lib/pos/order/clock'
 import { isVoidPayload } from '@/lib/pos/pay/approvals'
-import { discountTitle } from '@/lib/pos/pay/item-discount'
+import { discountTitle, itemScopeLabel } from '@/lib/pos/pay/item-discount'
 import type { Chosen, LineGroup } from '@/lib/pos/pay/lines'
 import { type BillMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import { dayAt } from '@/lib/pos/pay/when'
@@ -42,7 +42,8 @@ import { minus, money } from './pay-types'
  * con el lápiz qué paga cada uno.
  */
 
-function extrasText(extras: LineGroup['extras']): string {
+/** «Extra cheddar + $ 1.500»: las aclaraciones que cambian el precio. */
+export function extrasText(extras: LineGroup['extras']): string {
   return extras
     .map((extra) =>
       extra.delta_cents > 0 ? `${extra.label} + ${money(extra.delta_cents)}` : extra.label,
@@ -291,6 +292,9 @@ export function BillPaper({
         </p>
 
         {bill.discounts.map((discount) => {
+          const onItems = isItemDiscount(discount)
+          // Dieron de baja todo lo que descontaba: ya no hay nada que mostrar.
+          if (onItems && itemScopeLabel(discount.item_ids ?? [], bill.lines) === '') return null
           const body = (
             <>
               <span>
@@ -298,6 +302,7 @@ export function BillPaper({
                 <small>
                   {discount.reason} · {discount.by_name}
                   {discount.approved_by_name ? ` · OK de ${discount.approved_by_name}` : ''}
+                  {onItems && discount.amount_cents === 0 ? ' · queda una sola: no descuenta' : ''}
                 </small>
               </span>
               <i className="pay-dots" aria-hidden />

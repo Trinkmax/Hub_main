@@ -1,37 +1,106 @@
 /**
- * El descuento a un producto de la cuenta — PURO y testeado (`tests/lib/pos-pay-item-discount.test.ts`).
+ * El descuento a productos de la cuenta — PURO y testeado (`tests/lib/pos-pay-item-discount.test.ts`).
  *
  * Nacho, 01/12/2026, con «2x1 en hamburguesas esta semana» en el Cerro: «que se pueda aplicar descuento por
- * items, en porcentajes, como pasa cuando apretás el botón descuento». El descuento de la mesa es uno solo
- * (28/11/2026) y el 2x1 de las Clásicas reemplazaba al de las Triple: la caja terminaba dando de baja
+ * items, en porcentajes, como pasa cuando apretás el botón descuento». Y el 02/12: «por items o grupos, no que
+ * sea solo por mesa». El descuento de la mesa es uno solo (28/11/2026) y la caja terminaba dando de baja
  * hamburguesas y volviéndolas a cargar.
  *
- * Se toca el producto en la cuenta y se elige 2x1 o un porcentaje. Los de productos distintos se suman; uno
- * nuevo sobre el mismo producto reemplaza al que tenía; el de la mesa va sobre lo que queda. La base lo guarda
- * como un monto sobre esos renglones (`pos_add_item_discount`), que nunca baja más de lo que hoy suman.
+ * Se elige a qué va (un producto, varios o un grupo entero de la carta) y un 2x1 o un porcentaje. Cada producto
+ * tiene un solo descuento: uno nuevo reemplaza al que tenía, y los que lo compartían conservan el suyo. Los de
+ * productos distintos se suman, y el de la mesa va sobre lo que queda. La base hace las mismas cuentas
+ * (`pos_add_item_discount`); esto es para mostrar antes cómo queda.
  */
-import { discountAmount, isItemDiscount, percentToBp } from '@/lib/pos/cash/bill'
+import { joinNames } from '@/lib/menu/prices/batch'
+import {
+  type BillDiscountLike,
+  type DiscountLine,
+  isItemDiscount,
+  itemDiscountCents,
+  itemRuleCents,
+  percentToBp,
+} from '@/lib/pos/cash/bill'
 import type { BillDiscount, BillLine } from '@/lib/pos/cash/types'
 import { bpLabel } from '@/lib/pos/pay/charge'
 import type { LineGroup } from '@/lib/pos/pay/lines'
-import { twoForOne } from '@/lib/pos/pay/two-for-one'
 
 export type ItemDiscountChoice =
   | { rule: '2x1' }
   | { rule: 'percent'; percent: number; reason: string }
 
-type GroupLike = Pick<LineGroup, 'name' | 'quantity' | 'unitCents' | 'totalCents'>
+/** Lo que importa para la cuenta: el motivo no la cambia. */
+type Rule = { rule: '2x1' } | { rule: 'percent'; percent: number }
 
-/** Lo que bajaría ese descuento sobre ese producto: lo mismo que calcula la base al ponerlo. */
+const ruleBp = (choice: Rule): number | null =>
+  choice.rule === '2x1' ? null : percentToBp(choice.percent)
+
+/** Los renglones de verdad de esos productos (los que viajan a la base). */
+export function groupLineIds(
+  groups: ReadonlyArray<{ lines: ReadonlyArray<{ id: string }> }>,
+): string[] {
+  return groups.flatMap((group) => group.lines.map((line) => line.id))
+}
+
+/** Lo que bajaría ese descuento sobre esos productos: lo mismo que calcula la base al ponerlo. */
 export function itemDiscountPreview(
-  group: GroupLike,
-  choice: { rule: '2x1' } | { rule: 'percent'; percent: number },
+  groups: ReadonlyArray<{ lines: ReadonlyArray<DiscountLine> }>,
+  choice: Rule,
 ): number {
-  const cents =
-    choice.rule === '2x1'
-      ? twoForOne([group]).cents
-      : discountAmount(group.totalCents, 'percent', percentToBp(choice.percent))
-  return Math.max(0, Math.min(cents, group.totalCents))
+  return itemRuleCents(
+    groups.flatMap((group) => [...group.lines]),
+    ruleBp(choice),
+  )
+}
+
+/**
+ * Cómo quedan los descuentos de la mesa si se pone ese en esos renglones, igual que la base: el nuevo reemplaza
+ * al que tenían, y los productos que compartían descuento con ellos conservan el suyo (recalculado: un 2x1 que
+ * queda con una sola unidad se va).
+ */
+export function discountsWithItems(
+  lines: ReadonlyArray<DiscountLine>,
+  discounts: ReadonlyArray<BillDiscountLike>,
+  itemIds: ReadonlyArray<string>,
+  choice: Rule,
+): BillDiscountLike[] {
+  const taken = new Set(itemIds)
+  const after: BillDiscountLike[] = []
+  for (const discount of discounts) {
+    const ids = discount.item_ids ?? []
+    if (!isItemDiscount(discount) || !ids.some((id) => taken.has(id))) {
+      after.push(discount)
+      continue
+    }
+    const rest = { ...discount, item_ids: ids.filter((id) => !taken.has(id)) }
+    const value = itemDiscountCents(lines, rest)
+    if (value > 0) after.push({ ...rest, value })
+  }
+  const bp = ruleBp(choice)
+  const value = itemRuleCents(
+    lines.filter((line) => taken.has(line.id)),
+    bp,
+  )
+  if (value > 0) after.push({ kind: 'amount', value, item_ids: [...taken], item_bp: bp })
+  return after
+}
+
+/** Esos productos ya tienen exactamente ese descuento: la base no lo pone otra vez. */
+export function hasItemDiscount(
+  discounts: ReadonlyArray<Pick<BillDiscount, 'item_ids' | 'item_bp'>>,
+  itemIds: ReadonlyArray<string>,
+  choice: Rule,
+): boolean {
+  const wanted = new Set(itemIds)
+  const bp = ruleBp(choice)
+  return discounts.some((discount) => {
+    const ids = discount.item_ids ?? []
+    return (
+      isItemDiscount(discount) &&
+      (discount.item_bp ?? null) === bp &&
+      ids.length === wanted.size &&
+      ids.every((id) => wanted.has(id))
+    )
+  })
 }
 
 /** El descuento que ya tiene ese producto (uno que va a alguno de sus renglones), si tiene. */
@@ -48,28 +117,84 @@ export function groupDiscount<T extends Pick<BillDiscount, 'item_ids'>>(
   )
 }
 
-/** «2x1» / «50 %»: cómo se lee el descuento de un producto. */
+// ─── Los grupos de la carta ──────────────────────────────────────────────────
+
+/** Un grupo de la carta que está en la cuenta: «Hamburguesas», con sus productos. */
+export type LineCategory = {
+  key: string
+  name: string
+  groups: LineGroup[]
+  totalCents: number
+}
+
+/**
+ * Los grupos de la carta que hay en la cuenta, en el orden en que se pidieron. Los productos ya cobrados por
+ * completo no cuentan: no hay nada que descontarles.
+ */
+export function lineCategories(groups: ReadonlyArray<LineGroup>): LineCategory[] {
+  const found = new Map<string, LineCategory>()
+  for (const group of groups) {
+    if (group.freeUnits < 1) continue
+    const line = group.lines[0]
+    const name = line?.category?.trim()
+    if (!name) continue
+    const key = line?.category_id ?? name
+    const category = found.get(key)
+    if (category) {
+      category.groups.push(group)
+      category.totalCents += group.totalCents
+    } else {
+      found.set(key, { key, name, groups: [group], totalCents: group.totalCents })
+    }
+  }
+  return [...found.values()]
+}
+
+// ─── Cómo se lee ─────────────────────────────────────────────────────────────
+
+/** «2x1» / «50 %»: cómo se lee el descuento de unos productos. */
 export function itemDiscountLabel(discount: Pick<BillDiscount, 'item_bp'>): string {
   return discount.item_bp ? bpLabel(discount.item_bp) : '2x1'
 }
 
-/** Los productos a los que va, como se leen en la cuenta: «Bacon burger TRIPLE». */
-export function itemDiscountNames(
-  discount: Pick<BillDiscount, 'item_ids'>,
-  lines: ReadonlyArray<Pick<BillLine, 'id' | 'name'>>,
+type NamedLine = Pick<BillLine, 'id' | 'name' | 'category_id' | 'category'>
+
+/**
+ * A qué productos va, como se lee en la cuenta: «Bacon burger TRIPLE», «Hamburguesas» (si están todas las que se
+ * pidieron y son más de una), «Papas cheddar, Nachos y 2 más».
+ */
+export function itemScopeLabel(
+  itemIds: ReadonlyArray<string>,
+  lines: ReadonlyArray<NamedLine>,
 ): string {
-  const ids = new Set(discount.item_ids ?? [])
-  return [...new Set(lines.filter((line) => ids.has(line.id)).map((line) => line.name))].join(', ')
+  const ids = new Set(itemIds)
+  const byCategory = new Map<string, { names: Set<string>; whole: boolean }>()
+  const keyOf = (line: NamedLine): string | null => line.category_id ?? line.category ?? null
+  for (const line of lines) {
+    const key = keyOf(line)
+    if (!key) continue
+    const entry = byCategory.get(key) ?? { names: new Set<string>(), whole: true }
+    entry.names.add(line.name)
+    if (!ids.has(line.id)) entry.whole = false
+    byCategory.set(key, entry)
+  }
+  const names = new Set<string>()
+  for (const line of lines) {
+    if (!ids.has(line.id)) continue
+    const entry = byCategory.get(keyOf(line) ?? '')
+    names.add(entry?.whole && entry.names.size > 1 && line.category ? line.category : line.name)
+  }
+  return joinNames([...names], 3)
 }
 
-/** «Descuento 10 %», «Descuento», «Descuento 2x1 · Bacon burger TRIPLE»: el título en la cuenta. */
+/** «Descuento 10 %», «Descuento», «Descuento 2x1 · Hamburguesas»: el título en la cuenta. */
 export function discountTitle(
   discount: Pick<BillDiscount, 'kind' | 'value' | 'item_ids' | 'item_bp'>,
-  lines: ReadonlyArray<Pick<BillLine, 'id' | 'name'>>,
+  lines: ReadonlyArray<NamedLine>,
 ): string {
   if (isItemDiscount(discount)) {
-    const names = itemDiscountNames(discount, lines)
-    return `Descuento ${itemDiscountLabel(discount)}${names ? ` · ${names}` : ''}`
+    const scope = itemScopeLabel(discount.item_ids ?? [], lines)
+    return `Descuento ${itemDiscountLabel(discount)}${scope ? ` · ${scope}` : ''}`
   }
   return `Descuento${discount.kind === 'percent' ? ` ${bpLabel(discount.value)}` : ''}`
 }
