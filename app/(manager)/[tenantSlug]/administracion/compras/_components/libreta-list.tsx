@@ -172,7 +172,7 @@ export function LibretaList({
           </span>
           {/* En el celular no está la columna: lo pagado se dice acá. */}
           {showPaid && paid > 0 ? (
-            <span className="block truncate text-xs text-success sm:hidden">
+            <span className="block whitespace-normal text-xs leading-snug text-success text-pretty sm:hidden">
               Pagado esta semana {formatCentsShort(paid)}
             </span>
           ) : null}

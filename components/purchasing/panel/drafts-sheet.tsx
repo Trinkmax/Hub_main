@@ -293,8 +293,13 @@ export function DraftsSheet({
                   events={group.order ? (eventRows[group.order.id] ?? []) : []}
                   onOk={() => {
                     const problem = okProblem(group)
-                    if (problem) toast.error(problem)
-                    else setApproving(group.key)
+                    if (problem) {
+                      toast.error(problem)
+                      return
+                    }
+                    // Lo recién escrito se guarda ya, para que no llegue después de mandarlo.
+                    void flush()
+                    setApproving(group.key)
                   }}
                   onSkip={() => setSkipping(group)}
                 />
