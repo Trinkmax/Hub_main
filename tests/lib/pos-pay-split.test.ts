@@ -15,6 +15,7 @@ describe('cuánto es este cobro', () => {
       label: null,
       title: 'toda la cuenta',
       itemIds: [],
+      even: false,
       closes: true,
     })
   })

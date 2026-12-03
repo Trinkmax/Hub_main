@@ -199,7 +199,7 @@ describe('lo que viaja a la base', () => {
     expect(
       toChargeInput('session-1', charge, {
         key: 'clave-de-prueba',
-        portion: { label: 'Parte 1 de 4', itemIds: [] },
+        portion: { label: 'Parte 1 de 4', itemIds: [], even: true },
       }),
     ).toEqual({
       sessionId: 'session-1',
@@ -213,13 +213,14 @@ describe('lo que viaja a la base', () => {
       reference: null,
       shiftId: null,
       promoLostCents: 0,
+      even: true,
     })
   })
 
   it('por producto lleva los renglones; la referencia va recortada', () => {
     const input = toChargeInput('session-1', charge, {
       key: 'clave-de-prueba',
-      portion: { label: '2 Mojito', itemIds: ['a', 'a'] },
+      portion: { label: '2 Mojito', itemIds: ['a', 'a'], even: false },
       reference: `  ${'x'.repeat(120)}  `,
       shiftId: 'shift-2',
     })

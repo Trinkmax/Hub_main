@@ -1,0 +1,410 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  createTenant,
+  createUserClient,
+  deleteUser,
+  getAnonClient,
+  getServiceClient,
+  RLS_TESTS_ENABLED,
+  uniqueEmail,
+  uniqueSlug,
+} from './setup'
+
+const describeIfRls = RLS_TESTS_ENABLED ? describe : describe.skip
+
+type User = Awaited<ReturnType<typeof createUserClient>>
+type Bill = {
+  bill: {
+    subtotal_cents: number
+    discount_cents: number
+    due_cents: number
+    remaining_cents: number
+  }
+  lines: {
+    id: string
+    name: string
+    quantity: number
+    line_total_cents: number
+    promo_use: string | null
+    promo_refill: boolean
+  }[]
+  discounts: {
+    id: string
+    promo_id: string | null
+    amount_cents: number
+    methods: string[] | null
+  }[]
+  payments: { id: string; method: string; amount_cents: number; status: string }[]
+}
+
+const EMPTY = { all: false, categories: [], items: [], except: [] }
+
+/**
+ * Promos (migración `promos`, 03/12/2026) con sesiones de verdad: quién las arma, quién las ve y quién las carga; un combo con
+ * su parte libre, un 2x1 en el que se paga la más cara, y lo que pasa con la cuenta cuando pagan con otro medio. Los cálculos
+ * finos (35.000 casos al azar contra la pantalla) están en `tests/lib/promo-methods.test.ts`.
+ */
+describeIfRls('Promos del salón', () => {
+  let owner: User
+  let cashier: User
+  let waiter: User
+  let stranger: User
+  let tenantId: string
+  let branchId: string
+  let tables: string[]
+  let categories: Record<string, string>
+  let items: Record<string, string>
+  let lomito: string
+  let burgers: string
+
+  const scope = (over: Partial<typeof EMPTY>) => ({ ...EMPTY, ...over })
+  const lomitoPayload = () => ({
+    name: 'Lomito + fernet libre',
+    kind: 'combo',
+    price_cents: 2_700_000,
+    other_price_cents: 3_300_000,
+    parts: [
+      {
+        label: 'Lomito',
+        qty: 1,
+        free: false,
+        free_max: null,
+        scope: scope({ items: [items.Chef, items.Veggie] as never }),
+      },
+      {
+        label: 'Fernet',
+        qty: 1,
+        free: true,
+        free_max: 3,
+        scope: scope({ items: [items.Fernet] as never }),
+      },
+    ],
+    methods: ['cash', 'qr'],
+  })
+  const save = (user: User, payload: Record<string, unknown>, id: string | null = null) =>
+    user.client.rpc('save_promo', { p_tenant_id: tenantId, p_promo_id: id, p_payload: payload })
+
+  const open = async (index: number): Promise<string> => {
+    const { data, error } = await waiter.client.rpc('pos_open_table', {
+      p_table_id: tables[index],
+      p_party_size: 2,
+    })
+    if (error) throw new Error(`open failed: ${error.message}`)
+    return (data as { session_id: string }).session_id
+  }
+  const send = (user: User, sessionId: string, entries: Record<string, unknown>[]) =>
+    user.client.rpc('pos_send_order', { p_session_id: sessionId, p_items: entries })
+  const combo = (promoId: string, lomo: string) => ({
+    promo_id: promoId,
+    quantity: 1,
+    picks: [
+      { part: 0, menu_item_id: lomo },
+      { part: 1, menu_item_id: items.Fernet },
+    ],
+  })
+  const bill = async (sessionId: string): Promise<Bill> => {
+    const { data, error } = await owner.client.rpc('pos_bill', { p_session_id: sessionId })
+    if (error) throw new Error(`pos_bill failed: ${error.message}`)
+    return data as Bill
+  }
+  const charge = (sessionId: string, method: string, cents: number, lost = 0) =>
+    owner.client.rpc('pos_charge', {
+      p_session_id: sessionId,
+      p_method: method,
+      p_amount_cents: cents,
+      p_promo_lost_cents: lost,
+    })
+
+  beforeAll(async () => {
+    owner = await createUserClient({ email: uniqueEmail('promoDueno') })
+    cashier = await createUserClient({ email: uniqueEmail('promoCaja') })
+    waiter = await createUserClient({ email: uniqueEmail('promoMozo') })
+    stranger = await createUserClient({ email: uniqueEmail('promoOtro') })
+    const svc = getServiceClient()
+    // El punto de venta prendido va en el INSERT: el UPDATE de `feature_flags` lo bloquea el guard.
+    const { data: tenant, error } = await svc
+      .from('tenants')
+      .insert({ name: 'Promos A', slug: uniqueSlug('promos-a'), feature_flags: { pos: true } })
+      .select('id')
+      .single()
+    if (error || !tenant) throw new Error(`tenant failed: ${error?.message}`)
+    tenantId = tenant.id
+    const members = await svc.from('memberships').insert([
+      { tenant_id: tenantId, user_id: owner.userId, role: 'owner' },
+      { tenant_id: tenantId, user_id: cashier.userId, role: 'cashier' },
+      { tenant_id: tenantId, user_id: waiter.userId, role: 'waiter' },
+    ])
+    if (members.error) throw new Error(`memberships failed: ${members.error.message}`)
+    await createTenant({ name: 'Promos B', slug: uniqueSlug('promos-b'), ownerId: stranger.userId })
+
+    const { data: branch } = await svc
+      .from('branches')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .order('is_default', { ascending: false })
+      .limit(1)
+      .single()
+    if (!branch) throw new Error('sin sucursal')
+    branchId = branch.id
+
+    const cats = await svc
+      .from('menu_categories')
+      .insert(['Hamburguesas', 'Lomitos', 'Tragos'].map((name) => ({ tenant_id: tenantId, name })))
+      .select('id, name')
+    if (cats.error) throw new Error(`categories failed: ${cats.error.message}`)
+    categories = Object.fromEntries(cats.data.map((row) => [row.name, row.id]))
+    const rows = await svc
+      .from('menu_items')
+      .insert(
+        (
+          [
+            ['Bacon', 'Hamburguesas', 1_750_000],
+            ['Clasica', 'Hamburguesas', 1_550_000],
+            ['Chef', 'Lomitos', 2_100_000],
+            ['Veggie', 'Lomitos', 1_450_000],
+            ['Fernet', 'Tragos', 1_200_000],
+            ['Mojito', 'Tragos', 900_000],
+          ] as const
+        ).map(([name, category, price]) => ({
+          tenant_id: tenantId,
+          category_id: categories[category],
+          name,
+          price_cents: price,
+        })),
+      )
+      .select('id, name')
+    if (rows.error) throw new Error(`items failed: ${rows.error.message}`)
+    items = Object.fromEntries(rows.data.map((row) => [row.name, row.id]))
+    const plan = await svc
+      .from('physical_tables')
+      .insert(
+        ['P1', 'P2', 'P3', 'P4', 'P5', 'P6'].map((label) => ({
+          tenant_id: tenantId,
+          branch_id: branchId,
+          label,
+        })),
+      )
+      .select('id, label')
+    if (plan.error) throw new Error(`tables failed: ${plan.error.message}`)
+    tables = [...plan.data].sort((a, b) => a.label.localeCompare(b.label)).map((row) => row.id)
+
+    const shift = await owner.client.rpc('pos_open_shift', {
+      p_branch_id: branchId,
+      p_opening_float_cents: 0,
+    })
+    if (shift.error) throw new Error(`shift failed: ${shift.error.message}`)
+  })
+
+  afterAll(async () => {
+    if (tenantId) await getServiceClient().from('tenants').delete().eq('id', tenantId)
+    for (const user of [owner, cashier, waiter, stranger]) {
+      if (user) await deleteUser(user.userId)
+    }
+  })
+
+  it('de fábrica las arman solo los dueños: ni la caja, ni el mozo, ni otro bar, ni alguien sin sesión', async () => {
+    for (const user of [cashier, waiter, stranger]) {
+      const { error } = await save(user, lomitoPayload())
+      expect(error?.code).toBe('42501')
+    }
+    const anon = await getAnonClient().rpc('save_promo', {
+      p_tenant_id: tenantId,
+      p_promo_id: null,
+      p_payload: lomitoPayload(),
+    })
+    expect(anon.error).not.toBeNull()
+
+    const saved = await save(owner, lomitoPayload())
+    expect(saved.error).toBeNull()
+    lomito = (saved.data as { id: string }).id
+    const second = await save(owner, {
+      name: '2x1 en hamburguesas',
+      kind: 'nxm',
+      take: 2,
+      bp: 10_000,
+      pays: 'highest',
+      scope: scope({ categories: [categories.Hamburguesas] as never }),
+      methods: ['cash'],
+    })
+    expect(second.error).toBeNull()
+    burgers = (second.data as { id: string }).id
+  })
+
+  it('la tabla no se escribe a mano, y cada bar ve las suyas', async () => {
+    const insert = await owner.client
+      .from('promos')
+      .insert({ tenant_id: tenantId, name: 'A mano', kind: 'percent', bp: 5_000 })
+    expect(insert.error?.code).toBe('42501')
+    const update = await owner.client.from('promos').update({ active: false }).eq('id', lomito)
+    expect(update.error?.code).toBe('42501')
+    const mine = await waiter.client.from('promos').select('id').eq('tenant_id', tenantId)
+    expect(mine.data).toHaveLength(2)
+    const foreign = await stranger.client.from('promos').select('id').eq('tenant_id', tenantId)
+    expect(foreign.data ?? []).toEqual([])
+    const anon = await getAnonClient().from('promos').select('id')
+    expect(anon.data ?? []).toEqual([])
+  })
+
+  it('un producto de otro bar no entra en una promo', async () => {
+    const { data: other } = await stranger.client
+      .from('tenants')
+      .select('id')
+      .neq('id', tenantId)
+      .limit(1)
+      .single()
+    const saved = await stranger.client.rpc('save_promo', {
+      p_tenant_id: (other as { id: string }).id,
+      p_promo_id: null,
+      p_payload: {
+        name: 'Robada',
+        kind: 'percent',
+        bp: 5_000,
+        scope: scope({ items: [items.Bacon] as never }),
+      },
+    })
+    expect(saved.error?.message).toBe('promo_scope_empty')
+  })
+
+  it('el mozo carga el combo: dos renglones a su precio, y la vuelta libre no se cobra', async () => {
+    const session = await open(0)
+    expect((await send(waiter, session, [combo(lomito, items.Chef as string)])).error).toBeNull()
+    let now = await bill(session)
+    expect(now.lines.map((line) => line.name).sort()).toEqual(['Chef', 'Fernet'])
+    // Se anota al precio con otro medio; la diferencia vale solo con efectivo o QR.
+    expect(now.bill).toMatchObject({ subtotal_cents: 3_300_000, due_cents: 2_700_000 })
+    expect(now.discounts[0]).toMatchObject({ promo_id: lomito, methods: ['cash', 'qr'] })
+
+    const use = now.lines[0]?.promo_use
+    const pour = (quantity: number) =>
+      send(waiter, session, [{ promo_use: use, menu_item_id: items.Fernet, quantity }])
+    expect((await pour(2)).error).toBeNull()
+    now = await bill(session)
+    expect(now.bill.due_cents).toBe(2_700_000)
+    expect(now.lines.filter((line) => line.promo_refill)).toMatchObject([
+      { quantity: 2, line_total_cents: 0 },
+    ])
+    // Tres por promo, contando la primera: la cuarta no entra. Y lo libre es fernet, no un mojito.
+    expect((await pour(1)).error?.message).toBe('promo_refill_limit')
+    const mojito = await send(waiter, session, [
+      { promo_use: use, menu_item_id: items.Mojito, quantity: 1 },
+    ])
+    expect(mojito.error?.message).toBe('promo_not_available')
+    // Con débito se cobra la diferencia: si la pantalla no la calculó, no se cobra nada.
+    expect((await charge(session, 'debit', 2_700_000)).error?.message).toBe('promo_method')
+    expect((await charge(session, 'debit', 3_300_000, 600_000)).error).toBeNull()
+  })
+
+  it('el 2x1 se aplica solo y se paga la más cara; con otro medio, la carta; al anular, vuelve', async () => {
+    const session = await open(1)
+    const sent = await send(waiter, session, [
+      { menu_item_id: items.Bacon, quantity: 1 },
+      { menu_item_id: items.Clasica, quantity: 1 },
+      { menu_item_id: items.Mojito, quantity: 1 },
+    ])
+    expect(sent.error).toBeNull()
+    expect((await bill(session)).bill).toMatchObject({
+      discount_cents: 1_550_000,
+      due_cents: 1_750_000 + 900_000,
+    })
+    // El mojito no es de la promo: quien lo paga con crédito no pierde nada.
+    expect((await charge(session, 'credit', 900_000)).error).toBeNull()
+    // Lo que queda es la promo: con débito salen las dos hamburguesas.
+    const paid = await charge(session, 'debit', 1_000_000 + 885_700, 885_700)
+    expect(paid.error?.message ?? null).toBeNull()
+    const before = await bill(session)
+    expect(before.discounts[0]?.amount_cents).toBe(1_550_000 - 885_700)
+    const debit = before.payments.find((payment) => payment.method === 'debit')
+    const voided = await owner.client.rpc('pos_void_payment', {
+      p_payment_id: debit?.id,
+      p_reason: 'Se equivocaron de medio',
+    })
+    expect(voided.error).toBeNull()
+    const after = await bill(session)
+    expect(after.discounts[0]?.amount_cents).toBe(1_550_000)
+    expect(after.bill.remaining_cents).toBe(1_750_000)
+    expect((await charge(session, 'cash', 1_750_000)).error).toBeNull()
+  })
+
+  it('en partes iguales cada una sale lo mismo: la mitad en efectivo, la mitad con débito a precio de carta', async () => {
+    const session = await open(5)
+    await send(waiter, session, [
+      { menu_item_id: items.Bacon, quantity: 1 },
+      { menu_item_id: items.Clasica, quantity: 1 },
+    ])
+    const half = (method: string, cents: number, lost: number) =>
+      owner.client.rpc('pos_charge', {
+        p_session_id: session,
+        p_method: method,
+        p_amount_cents: cents,
+        p_promo_lost_cents: lost,
+        p_payer_label: method === 'cash' ? 'Parte 1 de 2' : 'Parte 2 de 2',
+        p_even: true,
+      })
+    expect((await half('cash', 875_000, 0)).error).toBeNull()
+    const second = await half('debit', 1_650_000, 775_000)
+    expect(second.error?.message ?? null).toBeNull()
+    expect((second.data as { closed: boolean }).closed).toBe(true)
+  })
+
+  it('el dueño puede elegir que se pague la más barata, o que valga solo con iguales', async () => {
+    const payload = {
+      name: '2x1 en hamburguesas',
+      kind: 'nxm',
+      take: 2,
+      bp: 10_000,
+      scope: scope({ categories: [categories.Hamburguesas] as never }),
+      methods: ['cash'],
+    }
+    const due = async (pays: string, table: number) => {
+      expect((await save(owner, { ...payload, pays }, burgers)).error).toBeNull()
+      const session = await open(table)
+      await send(waiter, session, [
+        { menu_item_id: items.Bacon, quantity: 1 },
+        { menu_item_id: items.Clasica, quantity: 1 },
+      ])
+      return (await bill(session)).bill.due_cents
+    }
+    expect(await due('lowest', 2)).toBe(1_550_000)
+    expect(await due('same', 3)).toBe(3_300_000)
+  })
+
+  it('una promo solo para la caja no le aparece al mozo y no la puede cargar; apagada, nadie', async () => {
+    expect((await save(owner, { ...lomitoPayload(), loaded_by: 'cash' }, lomito)).error).toBeNull()
+    const session = await open(4)
+    expect(
+      (await send(waiter, session, [combo(lomito, items.Chef as string)])).error?.message,
+    ).toBe('promo_needs_cash')
+    expect((await send(cashier, session, [combo(lomito, items.Chef as string)])).error).toBeNull()
+
+    const off = await owner.client.rpc('set_promo_active', {
+      p_tenant_id: tenantId,
+      p_promo_id: lomito,
+      p_on: false,
+    })
+    expect(off.error).toBeNull()
+    expect(
+      (await send(cashier, session, [combo(lomito, items.Chef as string)])).error?.message,
+    ).toBe('promo_not_available')
+    // La mesa que ya la pidió la sigue teniendo.
+    expect((await bill(session)).bill.due_cents).toBe(2_700_000)
+  })
+
+  it('otro bar no carga la promo ni lee los números; quedan en la auditoría los cambios', async () => {
+    const stats = await stranger.client.rpc('promos_stats', {
+      p_tenant_id: tenantId,
+      p_from: '2026-01-01',
+      p_to: '2026-12-31',
+      p_branch_id: null,
+    })
+    expect(stats.error?.code).toBe('42501')
+    const { data: log } = await getServiceClient()
+      .from('audit_log')
+      .select('action')
+      .eq('tenant_id', tenantId)
+      .eq('entity', 'promo')
+    const actions = (log ?? []).map((row) => row.action)
+    expect(actions.filter((action) => action === 'promo.created')).toHaveLength(2)
+    expect(actions).toContain('promo.updated')
+    expect(actions).toContain('promo.off')
+  })
+})

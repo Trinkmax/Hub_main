@@ -142,7 +142,7 @@ export function PayStub(props: StubProps) {
 function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInvoice }: StubProps) {
   const surcharge = bill.settings.credit_surcharge_bp
   // Con promos atadas a un medio, cada tecla dice cuánto sale así: el mozo lo lee, no lo calcula.
-  const prices = methodPrices(bill, portion.amountCents, portion.itemIds)
+  const prices = methodPrices(bill, portion.amountCents, portion)
   const varies = prices !== null && new Set(Object.values(prices)).size > 1
   return (
     <div className="pay-step" data-testid="pay-step-method">

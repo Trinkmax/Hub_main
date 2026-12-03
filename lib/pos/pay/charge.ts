@@ -113,6 +113,8 @@ export type ChargeInput = {
   invoice: boolean
   payerLabel: string | null
   itemIds?: string[]
+  /** Es una de varias partes iguales (cambia lo que se pierde de las promos con otro medio). */
+  even: boolean
   reference: string | null
   shiftId: string | null
 }
@@ -122,7 +124,7 @@ export function toChargeInput(
   charge: Charge,
   extra: {
     key: string
-    portion: Pick<Portion, 'label' | 'itemIds'>
+    portion: Pick<Portion, 'label' | 'itemIds' | 'even'>
     reference?: string | null
     shiftId?: string | null
   },
@@ -138,6 +140,7 @@ export function toChargeInput(
     tipCents: charge.tipCents,
     invoice: charge.invoice,
     payerLabel: extra.portion.label,
+    even: extra.portion.even,
     ...(extra.portion.itemIds.length > 0 ? { itemIds: extra.portion.itemIds } : {}),
     reference,
     shiftId: extra.shiftId ?? null,

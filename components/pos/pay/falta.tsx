@@ -40,7 +40,10 @@ export function Falta({
   const each = perPerson(numbers.due_cents, people)
   const extra = numbers.surcharge_cents + numbers.tip_cents
   // Con una promo atada a un medio hay más de un precio: el grande es el de la promo, y al lado el de siempre.
-  const prices = mode.kind === 'charging' ? methodPrices(bill, numbers.remaining_cents) : null
+  const prices =
+    mode.kind === 'charging'
+      ? methodPrices(bill, numbers.remaining_cents, { even: split.kind === 'equal' })
+      : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   const last = tiers.length > 1 ? tiers[tiers.length - 1] : undefined
 

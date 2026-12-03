@@ -274,6 +274,8 @@ const paySchema = z.object({
   payerLabel: z.string().trim().max(60).nullish(),
   /** División por producto: el renglón repetido una vez por unidad (`picksToItemIds`). */
   itemIds: z.array(id).max(400).optional(),
+  /** Una de varias partes iguales: cada una pierde la misma porción de las promos. */
+  even: z.boolean().default(false),
   reference: z.string().trim().max(80).nullish(),
   /** Solo si hay más de una caja abierta en la sucursal. */
   shiftId: id.nullish(),
@@ -300,6 +302,7 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
     p_item_ids: data.itemIds?.length ? data.itemIds : null,
     p_reference: data.reference || null,
     p_shift_id: data.shiftId ?? null,
+    p_even: data.even,
   })
   if (!result.ok) return result
 

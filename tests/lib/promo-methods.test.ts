@@ -21,6 +21,7 @@ type Case = {
   method: PayMethod
   cover: number
   items: string[]
+  even: boolean
   extra: number
   lost: [string, number][]
 }
@@ -125,8 +126,77 @@ describe('quoteMethod — con qué se paga una promo', () => {
 
   it('por producto: pierde la promo quien paga lo de la promo, no el que pagó otra cosa', () => {
     const bill = lomito(2_000_000)
-    expect(quoteMethod(bill, 'debit', 2_000_000, ['otra']).extraCents).toBe(0)
-    expect(quoteMethod(bill, 'debit', 2_700_000, ['lomo', 'fernet']).extraCents).toBe(600_000)
+    expect(quoteMethod(bill, 'debit', 2_000_000, { itemIds: ['otra'] }).extraCents).toBe(0)
+    expect(quoteMethod(bill, 'debit', 2_700_000, { itemIds: ['lomo', 'fernet'] }).extraCents).toBe(
+      600_000,
+    )
+  })
+
+  /** El lomito ($ 33.000 o $ 27.000) y dos hamburguesas en 2x1 ($ 33.000 o $ 17.500): $ 66.000 en la carta, $ 44.500 en efectivo. */
+  function twoPromos() {
+    const bill = lomito()
+    bill.bill = {
+      subtotal_cents: 6_600_000,
+      due_cents: 4_450_000,
+      remaining_cents: 4_450_000,
+    } as BillNumbers
+    bill.lines.push(
+      { id: 'bacon', quantity: 1, line_total_cents: 1_750_000 },
+      { id: 'clasica', quantity: 1, line_total_cents: 1_550_000 },
+    )
+    bill.discounts.push({
+      ...(bill.discounts[0] as BillDiscount),
+      id: 'burgers',
+      item_ids: ['bacon', 'clasica'],
+      methods: ['cash'],
+      value: 1_550_000,
+      amount_cents: 1_550_000,
+      rule_cents: 1_550_000,
+    })
+    return bill
+  }
+  /** Cobrar una parte: la cuenta como la devuelve la base después. */
+  function pay(
+    bill: ReturnType<typeof twoPromos>,
+    method: PayMethod,
+    cover: number,
+    even: boolean,
+  ) {
+    const quote = quoteMethod(bill, method, cover, { even })
+    for (const { d, c } of quote.lost) {
+      const discount = bill.discounts.find((each) => each.id === d)
+      if (!discount) throw new Error(d)
+      discount.lost_cents = (discount.lost_cents ?? 0) + c
+      discount.amount_cents -= c
+    }
+    bill.bill.due_cents += quote.extraCents
+    bill.bill.remaining_cents -= cover
+    bill.payments.push({ method, amount_cents: cover + quote.extraCents, status: 'ok' })
+    return cover + quote.extraCents
+  }
+
+  it('con dos promos en la mesa, pagar la mitad con débito cuesta la mitad de las dos', () => {
+    // La mitad de los $ 66.000 de la carta. Si una promo pusiera antes que la otra, saldría más que la mitad.
+    expect(2_225_000 + quoteMethod(twoPromos(), 'debit', 2_225_000).extraCents).toBe(3_300_000)
+    // Con QR, el lomito conserva la suya: solo pierde el 2x1, y solo lo que el lomito no alcanza a cubrir.
+    expect(quoteMethod(twoPromos(), 'qr', 2_225_000)).toEqual({ extraCents: 0, lost: [] })
+  })
+
+  it('en partes iguales, cada parte sale lo mismo con cada medio, pague quien pague primero', () => {
+    const half = 2_225_000
+    for (const order of [
+      ['debit', 'cash'],
+      ['cash', 'debit'],
+      ['credit', 'debit'],
+    ] as PayMethod[][]) {
+      const bill = twoPromos()
+      const paid = order.map((method) => pay(bill, method, half, true))
+      expect(paid).toEqual(order.map((method) => (method === 'cash' ? 2_225_000 : 3_300_000)))
+      expect(bill.bill.remaining_cents).toBe(0)
+      expect(bill.payments.reduce((sum, payment) => sum + payment.amount_cents, 0)).toBe(
+        bill.bill.due_cents,
+      )
+    }
   })
 
   it('sin promos atadas a un medio no hay nada que calcular', () => {
@@ -137,10 +207,13 @@ describe('quoteMethod — con qué se paga una promo', () => {
   })
 
   it('da exactamente lo mismo que la base (`private.pos_promo_loss`)', () => {
-    // 40 mesas sorteadas de las 400 con las que se ensayó la migración: cobros mezclados, divisiones por producto, un
-    // porcentaje a la mesa y promos que ya se habían perdido en parte.
+    // 48 cuentas sorteadas de las 140.000 con las que se ensayó la migración: cobros mezclados, divisiones por producto y en
+    // partes iguales, un porcentaje a la mesa y promos que ya se habían perdido en parte.
     for (const item of parity as unknown as Case[]) {
-      const quote = quoteMethod(billOf(item), item.method, item.cover, item.items)
+      const quote = quoteMethod(billOf(item), item.method, item.cover, {
+        itemIds: item.items,
+        even: item.even,
+      })
       expect(quote).toEqual({
         extraCents: item.extra,
         lost: item.lost.map(([d, c]) => ({ d, c })),

@@ -598,9 +598,13 @@ $$;
 -- su hamburguesa con débito pierde la promo de su hamburguesa, no la de otro.
 --
 -- El medio más usado de la mesa no importa: cuentan los cobros vigentes de cada uno. Para cada conjunto de medios S, lo
--- cobrado con ellos no puede pasar de lo que falta menos lo reservado a promos que no aceptan ninguno de S.
+-- cobrado con ellos no puede pasar de lo que falta menos lo reservado a promos que no aceptan ninguno de S. Si hay más de
+-- una promo, todas ponen en proporción.
+--
+-- `p_even`: es una parte de una división en partes iguales. Cada parte lleva la misma porción de todo: «13.250 en efectivo o
+-- 21.000 con débito cada uno» vale para todos, en cualquier orden.
 create function private.pos_promo_loss(
-  p_session_id uuid, p_method text, p_cover_cents bigint, p_item_ids uuid[] default null,
+  p_session_id uuid, p_method text, p_cover_cents bigint, p_item_ids uuid[] default null, p_even boolean default false,
   out extra_cents bigint, out lost jsonb
 )
 language plpgsql
@@ -626,9 +630,18 @@ declare
   v_was bigint;
   v_whole bigint;
   v_picked numeric;
-  v_need bigint;
+  v_net bigint[] := '{}';   -- lo que sale lo de la promo, con la promo
+  v_base0 bigint;           -- el consumo con todas las promos puestas, sin nada perdido
+  v_fixed boolean[];
   v_set integer;
+  v_need bigint;
+  v_left bigint;
+  v_want bigint;
+  v_free bigint;
   v_room bigint;
+  v_rest bigint;
+  v_more bigint;
+  v_share bigint[] := '{}';
   v_lost bigint;
   v_sum bigint := 0;
   i integer;
@@ -657,6 +670,7 @@ begin
   if v_base <= 0 or v_bill.due_cents <= 0 then
     return;
   end if;
+  v_base0 := v_base;
   for v_row in
     select array_position(v_methods, p.method) as at, sum(p.amount_cents)::bigint as cents
       from public.pos_payments p
@@ -674,6 +688,7 @@ begin
   loop
     v_rule := private.pos_discount_rule_cents(v_row.discount);
     v_was := private.pos_promo_lost_cents(p_session_id, (v_row.discount).id);
+    v_base0 := v_base0 - least(v_was, v_rule);
     if v_rule <= 0 or v_was >= v_rule then
       continue;
     end if;
@@ -683,6 +698,7 @@ begin
     v_masks[n] := (
       select bit_or(1 << (array_position(v_methods, m) - 1)) from unnest((v_row.discount).methods) as m);
     v_now[n] := v_rule - v_was;
+    v_net[n] := v_gross - v_rule;
     v_hold[n] := private.pos_peso(
       (v_gross - v_rule)::numeric * (v_rule - v_was) * v_bill.due_cents, v_rule::numeric * v_base);
     v_give[n] := 0;
@@ -698,30 +714,73 @@ begin
   end loop;
   n := coalesce(cardinality(v_ids), 0);
 
-  -- Lo que hace falta sacarle a cada promo para que el cobro entre, empezando por las de menos medios.
-  for i in 1..n loop
-    if v_masks[i] & v_bit <> 0 then
-      continue;
-    end if;
+  -- Partes iguales: cada parte lleva la misma porción de todo, así que pierde la misma porción de cada promo. Sale lo mismo
+  -- sin importar quién paga primero ni con qué pagan los demás.
+  if p_even and coalesce(cardinality(p_item_ids), 0) = 0 then
+    for i in 1..n loop
+      if v_masks[i] & v_bit = 0 then
+        v_give[i] := least(v_hold[i], private.pos_peso(v_net[i]::numeric * p_cover_cents, v_base0));
+        -- El redondeo de cada parte no deja una promo de un peso colgada en la cuenta.
+        if v_hold[i] - v_give[i] < 1000 then
+          v_give[i] := v_hold[i];
+        end if;
+      end if;
+    end loop;
+  end if;
+
+  -- Lo que hace falta sacarles para que el cobro entre. En cada vuelta se mira qué conjunto de medios aprieta más (cuánto
+  -- falta contra lo que tienen sus promos), esas ponen en proporción a lo que les queda y salen de la cuenta. Así se pierde lo
+  -- menos posible y parejo: con un lomito y un 2x1 en promo, pagar la mitad con débito cuesta la mitad de las dos.
+  v_fixed := array_fill(false, array[n]);
+  loop
+    v_set := null;
     v_need := 0;
-    for v_set in 1..63 loop
-      if v_set & v_bit = 0 or v_set & v_masks[i] <> 0 then
+    v_left := 1;
+    for v_try in 1..63 loop
+      if v_try & v_bit = 0 then
         continue;
       end if;
       v_room := v_bill.due_cents;
       for j in 1..6 loop
-        if v_set & (1 << (j - 1)) <> 0 then
+        if v_try & (1 << (j - 1)) <> 0 then
           v_room := v_room - v_paid[j];
         end if;
       end loop;
+      v_free := 0;
       for j in 1..n loop
-        if v_set & v_masks[j] = 0 then
+        if v_try & v_masks[j] = 0 then
           v_room := v_room - v_hold[j] + v_give[j];
+          if not v_fixed[j] then
+            v_free := v_free + v_hold[j] - v_give[j];
+          end if;
         end if;
       end loop;
-      v_need := greatest(v_need, p_cover_cents - v_room);
+      v_want := least(p_cover_cents - v_room, v_free);
+      if v_want > 0 and (v_want::numeric * v_left > v_need::numeric * v_free
+                         or (v_want::numeric * v_left = v_need::numeric * v_free and v_free > v_left)) then
+        v_set := v_try;
+        v_need := v_want;
+        v_left := v_free;
+      end if;
     end loop;
-    v_give[i] := v_give[i] + least(v_hold[i] - v_give[i], v_need);
+    exit when v_set is null;
+    -- Hacia abajo, y los centavos que sobran, a las primeras: la suma es exacta.
+    v_rest := v_need;
+    for j in 1..n loop
+      v_share[j] := 0;
+      if v_set & v_masks[j] = 0 and not v_fixed[j] then
+        v_share[j] := div((v_hold[j] - v_give[j])::numeric * v_need, v_left::numeric)::bigint;
+        v_rest := v_rest - v_share[j];
+      end if;
+    end loop;
+    for j in 1..n loop
+      if v_set & v_masks[j] = 0 and not v_fixed[j] then
+        v_more := least(v_rest, v_hold[j] - v_give[j] - v_share[j]);
+        v_give[j] := v_give[j] + v_share[j] + v_more;
+        v_rest := v_rest - v_more;
+        v_fixed[j] := true;
+      end if;
+    end loop;
   end loop;
 
   for i in 1..n loop
@@ -1379,7 +1438,7 @@ begin
   v_old := v_new;
   v_new := replace(v_new,
     'CREATE OR REPLACE FUNCTION public.pos_pay(p_session_id uuid, p_method text, p_amount_cents bigint, p_idempotency_key text DEFAULT NULL::text, p_tendered_cents bigint DEFAULT NULL::bigint, p_tip_cents bigint DEFAULT 0, p_invoice boolean DEFAULT NULL::boolean, p_payer_label text DEFAULT NULL::text, p_item_ids uuid[] DEFAULT NULL::uuid[], p_reference text DEFAULT NULL::text, p_shift_id uuid DEFAULT NULL::uuid)',
-    'CREATE OR REPLACE FUNCTION private.pos_pay_core(p_session_id uuid, p_method text, p_amount_cents bigint, p_idempotency_key text, p_tendered_cents bigint, p_tip_cents bigint, p_invoice boolean, p_payer_label text, p_item_ids uuid[], p_reference text, p_shift_id uuid, p_promo_lost_cents bigint)');
+    'CREATE OR REPLACE FUNCTION private.pos_pay_core(p_session_id uuid, p_method text, p_amount_cents bigint, p_idempotency_key text, p_tendered_cents bigint, p_tip_cents bigint, p_invoice boolean, p_payer_label text, p_item_ids uuid[], p_reference text, p_shift_id uuid, p_promo_lost_cents bigint, p_even boolean)');
   if v_new = v_old then raise exception 'pos_pay: no está la firma esperada'; end if;
 
   v_old := v_new;
@@ -1405,7 +1464,7 @@ begin$b$);
 
   -- Después de validar los productos de la división, antes de anotar el cobro.
   v_old := v_new;
-  v_new := replace(v_new, $a$  insert into public.pos_payments ($a$, $b$  select * into v_loss from private.pos_promo_loss(p_session_id, p_method, v_cover, v_items);
+  v_new := replace(v_new, $a$  insert into public.pos_payments ($a$, $b$  select * into v_loss from private.pos_promo_loss(p_session_id, p_method, v_cover, v_items, coalesce(p_even, false));
   if v_loss.extra_cents <> v_extra then
     raise exception 'promo_method' using errcode = '22023', detail = v_loss.extra_cents::text;
   end if;
@@ -1432,7 +1491,7 @@ begin$b$);
   execute v_new;
 end
 $patch$;
-revoke all on function private.pos_pay_core(uuid, text, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid, bigint)
+revoke all on function private.pos_pay_core(uuid, text, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid, bigint, boolean)
   from public, anon, authenticated;
 
 -- La de siempre, para una app que quedó abierta con la versión anterior: con una promo que no va con ese medio, avisa.
@@ -1448,14 +1507,14 @@ security definer
 set search_path to ''
 as $$
   select private.pos_pay_core(p_session_id, p_method, p_amount_cents, p_idempotency_key, p_tendered_cents, p_tip_cents,
-                              p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, 0)
+                              p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, 0, false)
 $$;
 
 create function public.pos_charge(
   p_session_id uuid, p_method text, p_amount_cents bigint, p_promo_lost_cents bigint default 0,
   p_idempotency_key text default null, p_tendered_cents bigint default null, p_tip_cents bigint default 0,
   p_invoice boolean default null, p_payer_label text default null, p_item_ids uuid[] default null,
-  p_reference text default null, p_shift_id uuid default null
+  p_reference text default null, p_shift_id uuid default null, p_even boolean default false
 )
 returns jsonb
 language sql
@@ -1463,7 +1522,7 @@ security definer
 set search_path to ''
 as $$
   select private.pos_pay_core(p_session_id, p_method, p_amount_cents, p_idempotency_key, p_tendered_cents, p_tip_cents,
-                              p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, p_promo_lost_cents)
+                              p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, p_promo_lost_cents, p_even)
 $$;
 
 select pg_temp.promo_patch('private.pos_payment_json(uuid)'::regprocedure,
@@ -1933,7 +1992,7 @@ revoke all on function
   private.promo_scope_items(uuid, jsonb), private.promo_rule(public.promos), private.pos_running_promos(uuid, uuid),
   private.pos_promo_rule_cents(uuid, uuid[], jsonb), private.pos_discount_rule_cents(public.pos_discounts),
   private.pos_promo_lost_cents(uuid, uuid), private.pos_item_discount_cents(public.pos_discounts),
-  private.pos_refresh_promos(uuid), private.pos_peso(numeric, numeric), private.pos_promo_loss(uuid, text, bigint, uuid[]),
+  private.pos_refresh_promos(uuid), private.pos_peso(numeric, numeric), private.pos_promo_loss(uuid, text, bigint, uuid[], boolean),
   private.pos_order_item(public.table_sessions, date, jsonb),
   private.pos_order_promo(public.table_sessions, uuid, date, jsonb),
   private.pos_order_refill(public.table_sessions, uuid, date, jsonb), private.pos_merge_promos(uuid),
@@ -1941,13 +2000,13 @@ revoke all on function
   from public, anon, authenticated;
 
 revoke all on function
-  public.pos_charge(uuid, text, bigint, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid),
+  public.pos_charge(uuid, text, bigint, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid, boolean),
   public.pos_restore_promo(uuid), public.pos_void_promo(uuid, uuid, text), public.save_promo(uuid, uuid, jsonb),
   public.set_promo_active(uuid, uuid, boolean), public.archive_promo(uuid, uuid, boolean),
   public.order_promos(uuid, uuid[]), public.promos_stats(uuid, date, date, uuid)
   from public, anon;
 grant execute on function
-  public.pos_charge(uuid, text, bigint, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid),
+  public.pos_charge(uuid, text, bigint, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid, boolean),
   public.pos_restore_promo(uuid), public.pos_void_promo(uuid, uuid, text), public.save_promo(uuid, uuid, jsonb),
   public.set_promo_active(uuid, uuid, boolean), public.archive_promo(uuid, uuid, boolean),
   public.order_promos(uuid, uuid[]), public.promos_stats(uuid, date, date, uuid)

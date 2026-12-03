@@ -7,7 +7,7 @@
  * eso; recién lo que sobra se cobra sin la promo**. No importa el orden en que paga cada uno ni cómo se divida.
  *
  * Para cada conjunto de medios S, lo cobrado con ellos no puede pasar de la cuenta menos lo reservado a las promos que no
- * aceptan ninguno de S. Lo que haga falta sacarle a cada promo para que el cobro entre, se pierde en proporción.
+ * aceptan ninguno de S. Lo que haga falta sacarles para que el cobro entre es lo menos posible y sale de todas en proporción.
  *
  * Todo en enteros exactos (`bigint` donde hay productos grandes) y al peso, la mitad hacia arriba, como la base.
  */
@@ -30,6 +30,23 @@ export type MethodQuote = {
 }
 
 export const NO_LOSS: MethodQuote = { extraCents: 0, lost: [] }
+
+/** Qué parte de la cuenta es: unos productos (el renglón repetido una vez por unidad) o una de varias partes iguales. */
+export type Share = { itemIds?: ReadonlyArray<string>; even?: boolean }
+
+type Row = {
+  id: string
+  /** Los medios que acepta, en bits. */
+  mask: number
+  /** Lo que baja hoy. */
+  now: number
+  /** Lo que sale lo de la promo, con la promo. */
+  net: bigint
+  /** Lo que falta cobrar de ella y solo se puede pagar con sus medios. */
+  hold: number
+  /** Cuánto de eso se paga con este medio. */
+  give: number
+}
 
 type BillLike = {
   bill: BillNumbers
@@ -61,15 +78,20 @@ export function restrictedDiscounts(discounts: ReadonlyArray<BillDiscount>): Bil
 
 /**
  * Lo que se pierde de las promos si con `method` se paga una parte de `coverCents` de lo que falta (contada al precio de la
- * promo). Con `itemIds` (división por producto) se miran esos productos: quien paga su hamburguesa con débito pierde la
- * promo de su hamburguesa, no la de otro.
+ * promo).
+ *
+ * - `share.itemIds` (división por producto): se miran esos productos. Quien paga su hamburguesa con débito pierde la promo de
+ *   su hamburguesa, no la de otro.
+ * - `share.even` (partes iguales): cada parte lleva la misma porción de todo. «13.250 en efectivo o 21.000 con débito cada uno»
+ *   vale para todos, en cualquier orden.
  */
 export function quoteMethod(
   bill: BillLike,
   method: PayMethod,
   coverCents: number,
-  itemIds: ReadonlyArray<string> = [],
+  share: Share = {},
 ): MethodQuote {
+  const itemIds = share.itemIds ?? []
   const promos = restrictedDiscounts(bill.discounts)
   const bit = bitOf(method)
   if (coverCents <= 0 || !promos.some((promo) => !promo.methods?.includes(method))) return NO_LOSS
@@ -81,6 +103,16 @@ export function quoteMethod(
   )
   const base = Math.max(subtotal - itemOff, 0)
   if (base <= 0 || due <= 0) return NO_LOSS
+  // El consumo con todas las promos puestas, sin nada perdido.
+  const base0 =
+    base -
+    bill.discounts.reduce(
+      (sum, discount) =>
+        Array.isArray(discount.methods)
+          ? sum + Math.min(discount.lost_cents ?? 0, discount.rule_cents ?? 0)
+          : sum,
+      0,
+    )
   const percent = Math.min(
     bill.discounts.reduce(
       (sum, discount) =>
@@ -99,7 +131,7 @@ export function quoteMethod(
   )
   const byId = new Map(bill.lines.map((line) => [line.id, line]))
 
-  const rows = [...promos]
+  const rows: Row[] = [...promos]
     .sort(
       (a, b) =>
         (a.methods?.length ?? 0) - (b.methods?.length ?? 0) ||
@@ -125,21 +157,61 @@ export function quoteMethod(
         }, 0)
         give = Math.min(hold, coverCents, toPeso(BigInt(whole) * BigInt(picked), BigInt(gross)))
       }
-      return { id: promo.id, mask, now, hold, give }
+      return { id: promo.id, mask, now, net, hold, give }
     })
 
-  // Lo que hace falta sacarle a cada una para que el cobro entre, empezando por las de menos medios.
-  for (const row of rows) {
-    if ((row.mask & bit) !== 0) continue
-    let need = 0
-    for (let set = 1; set < 64; set++) {
-      if ((set & bit) === 0 || (set & row.mask) !== 0) continue
-      let room = due
-      for (let i = 0; i < paid.length; i++) if (set & (1 << i)) room -= paid[i] ?? 0
-      for (const other of rows) if ((set & other.mask) === 0) room += other.give - other.hold
-      need = Math.max(need, coverCents - room)
+  // Partes iguales: cada parte lleva la misma porción de todo, así que pierde la misma porción de cada promo. Sale lo mismo sin
+  // importar quién paga primero ni con qué pagan los demás.
+  if (share.even && itemIds.length === 0) {
+    for (const row of rows) {
+      if ((row.mask & bit) !== 0) continue
+      row.give = Math.min(row.hold, toPeso(row.net * BigInt(coverCents), BigInt(base0)))
+      // El redondeo de cada parte no deja una promo de un peso colgada en la cuenta.
+      if (row.hold - row.give < 1_000) row.give = row.hold
     }
-    row.give += Math.min(row.hold - row.give, need)
+  }
+
+  // Lo que hace falta sacarles para que el cobro entre. En cada vuelta se mira qué conjunto de medios aprieta más (cuánto falta
+  // contra lo que tienen sus promos), esas ponen en proporción a lo que les queda y salen de la cuenta. Así se pierde lo menos
+  // posible y parejo: con un lomito y un 2x1 en promo, pagar la mitad con débito cuesta la mitad de las dos.
+  const fixed = new Set<Row>()
+  for (;;) {
+    let set = 0
+    let need = 0
+    let left = 1
+    for (let candidate = 1; candidate < 64; candidate++) {
+      if ((candidate & bit) === 0) continue
+      let room = due
+      for (let i = 0; i < paid.length; i++) if (candidate & (1 << i)) room -= paid[i] ?? 0
+      let free = 0
+      for (const row of rows) {
+        if ((candidate & row.mask) !== 0) continue
+        room -= row.hold - row.give
+        if (!fixed.has(row)) free += row.hold - row.give
+      }
+      const want = Math.min(coverCents - room, free)
+      if (want <= 0) continue
+      const tighter = BigInt(want) * BigInt(left) - BigInt(need) * BigInt(free)
+      if (tighter > 0n || (tighter === 0n && free > left)) {
+        set = candidate
+        need = want
+        left = free
+      }
+    }
+    if (set === 0) break
+    // Hacia abajo, y los centavos que sobran, a las primeras: la suma es exacta.
+    const stuck = rows.filter((row) => (set & row.mask) === 0 && !fixed.has(row))
+    const shares = stuck.map((row) =>
+      Number((BigInt(row.hold - row.give) * BigInt(need)) / BigInt(left)),
+    )
+    let rest = need - shares.reduce((sum, each) => sum + each, 0)
+    stuck.forEach((row, index) => {
+      const part = shares[index] ?? 0
+      const more = Math.min(rest, row.hold - row.give - part)
+      row.give += part + more
+      rest -= more
+      fixed.add(row)
+    })
   }
 
   const lost: PromoLost[] = []
@@ -163,12 +235,12 @@ export function quoteMethod(
 export function methodPrices(
   bill: BillLike,
   coverCents: number,
-  itemIds: ReadonlyArray<string> = [],
+  share: Share = {},
 ): Record<PayMethod, number> | null {
   if (restrictedDiscounts(bill.discounts).length === 0) return null
   const out = {} as Record<PayMethod, number>
   for (const method of PAY_METHODS) {
-    out[method] = coverCents + quoteMethod(bill, method, coverCents, itemIds).extraCents
+    out[method] = coverCents + quoteMethod(bill, method, coverCents, share).extraCents
   }
   return out
 }

@@ -41,6 +41,8 @@ export type Portion = {
   title: string
   /** División por producto: el renglón repetido una vez por unidad. */
   itemIds: string[]
+  /** Es una de varias partes iguales: con promos atadas a un medio, cada parte sale lo mismo (`lib/promos/methods.ts`). */
+  even: boolean
   /** Con este cobro no queda nada por cobrar: la mesa se cierra sola. */
   closes: boolean
 }
@@ -48,17 +50,24 @@ export type Portion = {
 /** Cuánto es este cobro, según cómo se divide. */
 export function portionOf(split: Split, bill: BillLike, groups: ReadonlyArray<LineGroup>): Portion {
   const remaining = Math.max(0, bill.bill.remaining_cents)
-  const done = (amountCents: number, label: string | null, title: string, itemIds: string[]) => ({
+  const done = (
+    amountCents: number,
+    label: string | null,
+    title: string,
+    itemIds: string[],
+    even = false,
+  ) => ({
     amountCents,
     label,
     title,
     itemIds,
+    even,
     closes: amountCents > 0 && amountCents === remaining,
   })
 
   if (split.kind === 'equal') {
     const part = nextPart(split.parts, bill.payments, remaining)
-    return done(part.amountCents, part.label, part.label, [])
+    return done(part.amountCents, part.label, part.label, [], true)
   }
   if (split.kind === 'items') {
     const picks = expandChosen(groups, split.chosen)

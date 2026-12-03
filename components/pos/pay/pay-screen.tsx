@@ -353,7 +353,7 @@ export function PayScreen({
             invoice,
             settings: bill.settings,
             remainingCents: bill.bill.remaining_cents,
-            quote: quoteMethod(bill, method, portion.amountCents, portion.itemIds),
+            quote: quoteMethod(bill, method, portion.amountCents, portion),
           }),
     [method, portion, tip, tender, invoice, bill],
   )

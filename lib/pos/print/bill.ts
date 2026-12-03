@@ -18,6 +18,7 @@ import {
   isComboDiscount,
   shownSubtotalCents,
 } from '@/lib/pos/pay/lines'
+import { resumeParts } from '@/lib/pos/pay/plan'
 import { methodPrices } from '@/lib/promos/methods'
 import { priceGroups, priceGroupWords } from '@/lib/promos/prices'
 import { type PrintDoc, type PrintLine, p, ticketDateTime, ticketMoney } from './doc'
@@ -107,8 +108,12 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
   }
   if (numbers.deposit_cents > 0) lines.push(p.row('Seña', ticketMoney(-numbers.deposit_cents)))
   const paid = bill.payments.filter((payment) => payment.status === 'ok')
+  // Si ya venían pagando en partes iguales, lo que falta sigue ese plan (igual que en la pantalla).
+  const even = resumeParts(bill.payments, numbers.remaining_cents) !== null
   const prices =
-    numbers.remaining_cents > 0 ? methodPrices({ ...bill }, numbers.remaining_cents) : null
+    numbers.remaining_cents > 0
+      ? methodPrices({ ...bill }, numbers.remaining_cents, { even })
+      : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   if (tiers.length > 1 && paid.length === 0) {
     // Dos precios: ninguno es «el» total. El más bajo primero y grande, con qué se consigue.
