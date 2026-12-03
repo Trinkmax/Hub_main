@@ -36,6 +36,7 @@ lo prende un superadmin por bar).
 | La caja por turno | `/[bar]/salon/caja`, `components/pos/cash/*` | hecho |
 | Sucursales, lista de apertura y ajustes del punto de venta | `/[bar]/local/sucursales`, `lib/pos/branches/*`, `lib/pos/settings/*` | hecho |
 | Cocina y aclaraciones (estaciones y a dónde va cada cosa; aclaraciones de cada producto) | `/[bar]/menu/cocina`, `lib/menu/kitchen/*` | hecho |
+| Promos: con precio propio, 2x1, porcentaje y precio especial, con medios de pago y horarios (ver `promos.md`) | `/[bar]/menu/promos`, `lib/promos/*`, migración `promos` | hecho (03/12) |
 | «En vivo» para los socios (Resumen › En vivo) | `/[bar]/local/hoy`, `lib/pos/today/*` | hecho (rediseño 28/11) |
 | Modo práctica por sucursal | `pos_set_practice`, Sucursales › Modo práctica, la franja del salón | hecho |
 | Liberar una mesa abierta por error | `pos_release_table`, la hoja de la mesa en la comanda | hecho |
@@ -382,6 +383,9 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
     `pos_decide_approval`). `pos_bill` trae `category` en cada renglón.
   - Al dividir por producto, cada uno lleva su descuento (`byProductAmount`). La regla pura y sus pruebas:
     `lib/pos/pay/item-discount.ts` y `lib/pos/cash/bill.ts`; contra la base, `tests/rls/pos-item-discounts.test.ts`.
+- **Las promos del bar (03/12/2026)** ya no se ponen a mano: el 2x1 de las hamburguesas se aplica solo mientras corre, y la
+  cuenta dice cuánto sale con cada medio (`promos.md`). «Descuento» queda para lo que decide alguien en el momento. Un producto
+  con un descuento puesto a mano no entra en ninguna promo.
 - **Liberar una mesa abierta sin querer (28/11/2026).** Existía, pero escondido en «¿Cuántos son?» adentro
   de la mesa, y la primera noche nadie lo encontró: para cerrar la mesa 86, abierta a las 21:03, a las
   04:44 le cargaron un agua y se la descontaron. Ahora una mesa abierta sin nada vivo cargado se libera

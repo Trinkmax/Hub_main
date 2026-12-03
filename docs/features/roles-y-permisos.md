@@ -41,7 +41,7 @@ resto de Administración.
 
 ## Cómo está hecho
 
-- **El permiso es la unidad.** Son 24, con su texto, en `lib/tenant/permissions.ts`: `floor`, `cash`, `reservations`,
+- **El permiso es la unidad.** Son 25 (el último, `promos`, del 03/12), con su texto, en `lib/tenant/permissions.ts`: `floor`, `cash`, `reservations`,
   `menu_availability`… Cada pantalla, cada pestaña, cada botón y cada action preguntan por un permiso (`can`, `meetsNeed`,
   `requirePermission`, `requireNeed`), no por un rol.
 - **`memberships.role` sigue siendo el de siempre** (el enum `tenant_role`): es la *identidad*, de quién se trata. Dice a

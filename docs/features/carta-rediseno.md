@@ -73,6 +73,9 @@ brindis, café, frappé, huevo frito, medialuna, torta y espiga sin TACC.
 - Los rubros de arriba (Comida, Bebidas, Vinos…) son un **mosaico de colores**, cada uno con su dibujo: uno
   ancho (con lo que tiene adentro), dos chicos, uno ancho, dos chicos (`tileSpots`). En un celular se ve
   casi toda la carta sin bajar. El último, si queda solo, ocupa el ancho: nunca hay un hueco.
+- «Promo de hoy» / «Promos de hoy»: las que el dueño marcó para los clientes, en esa sucursal y a esta hora (y las que
+  arrancan más tarde, con «Desde las 19»). Vales de papel, en las dos cartas (`_components/promos-band.tsx`, `promos.md`). Sin
+  ninguna marcada, no aparece.
 - «Los elegidos de la casa»: una tira con los productos marcados como **recomendados** en el editor.
   Sin ninguno marcado, no aparece.
 - La franja de los **sponsors** y, para quien no entró al club en ese celular, la invitación.

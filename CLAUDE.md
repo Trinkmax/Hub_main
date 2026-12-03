@@ -70,7 +70,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /reservas /operativo /eventos/programados /ventas-online   ← Reservas (pestañas)
     /clientes /club                ← Clientes (Personas · Club)
     /mensajeria                    ← WhatsApp e Instagram: bandeja, difusiones, flows, plantillas
-    /menu                          ← Carta
+    /menu                          ← Carta (Carta · Promos · Precios · Cocina y aclaraciones)
     /tareas /enlaces /paginas /entradas   ← Marketing
     /estadisticas /reviews         ← Estadísticas (/mis-numeros para los roles acotados)
     /compras /administracion       ← por interruptor (`purchasing`, `accounting`)
@@ -110,6 +110,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
   /meta       whatsapp instagram templates webhook-parser signature crypto oauth …
   /points /punch-cards /redemptions /wallet /welcome-reward        ← club
   /salon /floor-plan /tables /pos /ticketing /commissions          ← reservas, plano, punto de venta, entradas
+  /promos                                                          ← promos: comanda, cuenta, carta y armador
   /broadcasts /flows /audiences /bandeja /marketing /public-links /landings
   /accounting /arca /fiscal /imports /purchasing /mercadopago      ← Administración y Compras
   /stats /onboarding /tex /customers /menu /capture /visits /reviews /jobs /email /realtime /theme

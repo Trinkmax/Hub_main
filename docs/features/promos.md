@@ -1,0 +1,109 @@
+# Promos
+
+> Pedido de Nacho (03/12/2026): «Lomito + fernet libre, 27.000 pesos en efectivo y QR», que la carguen los mozos y los
+> encargados; «que haya una sección para los socios de crear promos, para que se pueda jugar con promos, precios y medios de
+> pago», el dos por uno y demás. Y: «si piden dos hamburguesas distintas, el precio que pagan es el de la más alta; todo eso
+> también debe poder configurarse».
+
+Hasta el 02/12 una promo era un descuento que alguien ponía a mano al cobrar (`pos.md` › Descuento a productos y a grupos):
+el mozo tenía que acordarse, y la cuenta no sabía con qué medio valía.
+
+## Dónde
+
+**Carta › Promos** (`/[bar]/menu/promos`), con el permiso `promos` (de fábrica, solo los dueños; se lo puede dar a otro rol en
+Configuración › Equipo › Roles). Necesita el punto de venta (`pos`).
+
+- Cada promo es un **vale**: cuánto, qué hace, con qué se paga, cuándo corre y cómo viene en 30 días (mesas, lo vendido,
+  cuántos fernets por promo, lo que se dejó de cobrar). Se prende y se apaga de un toque, y vale en el momento: la comanda
+  abierta de cada mozo se entera sola.
+- **El armador** pregunta en el orden en que un dueño la cuenta: qué trae o en qué va, a cuánto, qué se paga si piden
+  distintas, con qué se paga, cuándo corre, en qué sucursal y quién la ve. Al lado, **cómo la ve el mozo** y **cómo queda una
+  cuenta** con productos de la carta y con cada medio («Otro ejemplo» prueba con otros). El nombre se propone solo.
+- El orden de la lista importa solo si dos rebajas van a lo mismo: gana la de arriba, y la otra lo dice.
+
+## Las cuatro clases
+
+| | Ejemplo | Cómo entra en la mesa |
+|---|---|---|
+| **Varias cosas a un precio** (`combo`) | Lomito + fernet libre a $ 27.000 | La carga quien atiende, como un producto |
+| **2x1, 3x2, la segunda al 50 %** (`nxm`) | 2x1 en hamburguesas | Se aplica sola |
+| **Un porcentaje menos** (`percent`) | 20 % pagando en efectivo | Se aplica sola |
+| **Un precio especial** (`price`) | Happy hour: tragos a $ 5.000 de 19 a 21 | Se aplica sola |
+
+- **Combo.** Cada parte es un renglón de verdad: el lomito sale a la plancha y el fernet a la barra, y las ventas por producto
+  dicen la verdad (el precio se reparte según lo que vale cada cosa en la carta). Una parte puede ser **libre**: después de la
+  primera, cada vuelta se sirve con un toque, sin cargo y contada; con límite por promo, si se quiere. Lo libre sigue valiendo
+  para esa mesa aunque la promo ya no corra.
+- **Si piden distintas** en un 2x1 (`pays`): se paga la más cara (así viene), la más barata, o vale solo con iguales.
+- **Tiene que venir con algo** (`needs`): «la Coca de litro y cuarto a $ 7.000, una por cada 2 hamburguesas».
+- **A qué va** (`scope`): toda la carta, grupos enteros (lo nuevo que se cargue ahí entra solo), productos sueltos, menos los
+  que se saquen.
+- **Cuándo**: días, horas y fechas. Los días son de servicio: la noche llega hasta las 5. Un combo se puede cargar hasta media
+  hora después de que termina (lo que pidieron antes vale, aunque la tanda salga después o el celular se haya quedado sin señal).
+- **Quién**: los clientes la ven en la carta del QR solo si se marca; un combo lo cargan todos los que atienden, o solo quien
+  tiene la caja.
+
+## Con qué se paga
+
+Una promo puede valer con cualquier medio o solo con algunos. Quien paga con otro **paga su parte a precio normal**, y la
+cuenta lo calcula: cada tecla de «¿Cómo paga?» dice cuánto sale así, el papel dice los dos precios y, si se anula ese cobro, la
+promo vuelve sola. La regla:
+
+1. Lo que no es de una promo se puede pagar con cualquier medio, así que primero se usa eso. «27.000 en efectivo y el resto con
+   débito» no pierde nada: el efectivo cubrió el lomito.
+2. Si hace falta tocar las promos, se pierde lo menos posible y de todas en proporción: pagar la mitad de la mesa con débito
+   cuesta la mitad a precio de carta, no más.
+3. **Por producto**: pierde la promo quien paga lo de la promo, no el que pagó otra cosa.
+4. **En partes iguales**, cada parte lleva la misma porción de todo: «13.250 en efectivo o 21.000 con débito cada uno» vale para
+   todos, en cualquier orden.
+
+Un combo con medios tiene dos precios: el de la promo y el de «con otro medio» (si no se escribe, lo que suma la carta). Sus
+renglones se anotan al segundo, y la diferencia es un descuento que vale solo con los medios de la promo.
+
+## Cómo está hecho
+
+Migración `promos`.
+
+- **`promos`**: se lee con `floor`, `cash`, `menu`, `menu_availability` o `promos`; se escribe solo por `save_promo`,
+  `set_promo_active`, `archive_promo` y `order_promos`, que miran el permiso, confirman que cada producto sea del bar, dejan el
+  renglón en la auditoría y avisan a las comandas. Borrar es archivar: las mesas que la usaron la siguen teniendo.
+- **Lo que baja una promo es un `pos_discounts`** como cualquier otro, con de cuál salió (`promo_id`), la regla con la que entró
+  (`promo_rule`, una foto: cambiar la promo no cambia una mesa abierta) y sus medios (`methods`). Así la cuenta, el papel, la
+  factura y los informes de siempre ya la entienden.
+- **Las rebajas**: al mandar una tanda cada renglón anota qué promos corrían (`ticket_items.promo_ids`) y
+  `private.pos_refresh_promos` pone al día los descuentos con todo lo de la mesa a la vista. Cada producto queda en una sola: la
+  primera de la lista que le baja algo. No toca un producto con un descuento puesto a mano ni una promo que alguien quitó (se
+  puede volver a poner, `pos_restore_promo`).
+- **Los combos**: `pos_send_order` entiende dos renglones nuevos, `{ promo_id, quantity, picks }` y `{ promo_use,
+  menu_item_id, quantity }` (otra vuelta de lo libre). Los renglones de una promo comparten `promo_use`; `pos_void_promo` la da
+  de baja entera.
+- **El cobro** es `pos_charge`: lleva cuánto de lo que se cobra es por pagar una promo con otro medio (`p_promo_lost_cents`) y si
+  es una de varias partes iguales (`p_even`). La base hace la cuenta de nuevo con `private.pos_promo_loss` y, si no da lo mismo,
+  no cobra y la pantalla se pone al día. `pos_pay` quedó para una app abierta con la versión anterior: cobra igual que siempre
+  y, si hay una promo que no va con ese medio, avisa.
+- **La misma cuenta en la pantalla**: `lib/promos/methods.ts`. Se ensayó con 800 mesas al azar y 140.430 cuentas contra la base,
+  sin una diferencia; 48 quedaron en `tests/fixtures/promo-methods-parity.json`. Tocar una es tocar las dos.
+- `lib/promos/`: `types` (el contrato), `scope`, `schedule`, `rule`, `methods`, `combo`, `running`, `session`, `words` (la misma
+  frase en todos lados), `draft` (el armador y su ejemplo), `menu` (la carta del cliente), `queries` y `actions`. Todo lo que no
+  toca la base es puro y tiene pruebas (`tests/lib/promo-*.test.ts`); con usuarios de verdad, `tests/rls/pos-promos.test.ts`.
+
+## Los informes
+
+- **El cierre de caja** dice cada promo con su nombre, cuánto bajó y en cuántas mesas, al lado del consumo. Los descuentos que
+  puso alguien siguen en «Para mirar».
+- **«En vivo»** y lo que salió sin venderse cuentan lo que la promo bajó de verdad: si se pagó con otro medio, no bajó nada.
+- **Tex** las cuenta con sus números (`ver_promos`) y las prende o apaga con un tique (`preparar_prender_promo`). Armarlas es en
+  la pantalla.
+
+## Smoke
+
+En el bar de ejemplo (`demo-administracion`), nunca en el salón de HUB.
+
+1. Dueño › Carta › Promos › Nueva promo › «Varias cosas a un precio»: elegir los lomitos, el fernet y marcarlo libre, $ 27.000,
+   Efectivo y QR. El ejemplo dice $ 27.000 y «con otro medio» lo que suma la carta. Guardar y prender.
+2. Mozo › una mesa › Agregar: el vale está arriba. Elegir un lomito, mandar. «Fernet libre» sirve otro sin cargo.
+3. Cobrar: las teclas dicen un precio en efectivo y QR y otro en débito. Cobrar la mitad con débito y anular ese cobro: la promo
+   vuelve.
+4. «2x1 en hamburguesas» con dos distintas: se paga la más cara. Cambiarla a «La más barata» y pedir en otra mesa.
+5. Marcar una «Los clientes, en la carta del QR»: aparece en `/carta/<bar>` de esa sucursal; al desmarcarla, la carta queda
+   igual que antes.
