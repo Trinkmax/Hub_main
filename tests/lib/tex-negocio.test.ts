@@ -659,9 +659,12 @@ describe('las herramientas', () => {
     )
   })
 
-  it('el dueño usa todo, y las reseñas solo si el bar las tiene', () => {
-    expect(allowedFor('owner', { reviews: true }).length).toBe(tools.length)
+  it('el dueño usa todo; las reseñas y las promos, solo si el bar las tiene', () => {
+    expect(allowedFor('owner', { reviews: true, pos: true }).length).toBe(tools.length)
     expect(allowedFor('owner')).not.toContain('ver_resenas')
+    // Las promos las aplica el punto de venta, y de fábrica son solo de los dueños.
+    expect(allowedFor('owner')).not.toContain('ver_promos')
+    expect(allowedFor('editor', { pos: true })).not.toContain('ver_promos')
   })
 
   it('el área la ven el dueño, Contenido y el encargado', () => {
@@ -2277,8 +2280,9 @@ describe('el manual', () => {
   it('es lo que dice el área y entra en lo que se pidió', () => {
     expect(negocioArea.manual).toBe(negocioManual)
     // 6250 hasta el 06/11/2026: Ventas online y Compras sumaron su lugar en el menú lateral. 6600 desde el
-    // 01/12/2026: el encargado entra a Compras y pagos. 6700 desde el 02/12/2026: cómo se cambian los roles.
-    expect(negocioManual.length).toBeLessThanOrEqual(6700)
+    // 01/12/2026: el encargado entra a Compras y pagos. 6700 desde el 02/12/2026: cómo se cambian los roles. 7400 desde
+    // el 03/12/2026: Promos.
+    expect(negocioManual.length).toBeLessThanOrEqual(7400)
   })
 
   it('orienta por todo el menú lateral', () => {

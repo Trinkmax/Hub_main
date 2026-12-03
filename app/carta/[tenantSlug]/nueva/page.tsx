@@ -49,6 +49,7 @@ export default async function CartaNuevaPage({
         tenantName={data.tenant.name}
         logoUrl={data.tenant.logoUrl}
         tree={data.tree}
+        promos={data.promos}
         tenantSlug={tenantSlug}
         captureLinkSlug={data.captureLinkSlug}
         walletContent={data.walletContent}

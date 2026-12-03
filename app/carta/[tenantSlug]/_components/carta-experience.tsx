@@ -7,6 +7,7 @@ import type { CartaBranchView } from '@/lib/menu/carta-branch'
 import type { MenuItem } from '@/lib/menu/queries'
 import type { CartaSponsor } from '@/lib/menu/sponsors'
 import type { MenuTreeNode } from '@/lib/menu/tree'
+import type { MenuPromo } from '@/lib/promos/menu'
 import { CartaBrand } from './carta-brand'
 import { CartaSearch } from './carta-search'
 import { CategoryHubCard } from './category-hub-card'
@@ -16,6 +17,7 @@ import { ClubSheet } from './club-sheet'
 import { FeaturedCarousel } from './featured-carousel'
 import { ItemCard } from './item-card'
 import { ItemDetailSheet } from './item-detail-sheet'
+import { PromosBand } from './promos-band'
 import { SponsorsBand, SponsorsLine } from './sponsors'
 import { useOpeningShower } from './use-opening-shower'
 import { WalletDrawer, type WalletSummary } from './wallet-drawer'
@@ -66,6 +68,8 @@ export function CartaExperience(props: {
   tenantName: string
   logoUrl: string | null
   tree: MenuTreeNode[]
+  /** Las promos que el bar le muestra al cliente. Sin ninguna, la carta no cambia en nada. */
+  promos?: MenuPromo[]
   tenantSlug: string
   captureLinkSlug: string | null
   walletContent: React.ReactNode | null
@@ -157,6 +161,28 @@ export function CartaExperience(props: {
     setPath((p) => [...p, id])
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 })
   }, [])
+  const goPromo = useCallback(
+    (go: NonNullable<MenuPromo['go']>) => {
+      if ('itemId' in go) {
+        const item = allItems.find((each) => each.id === go.itemId)
+        if (item) setActiveItem(item)
+        return
+      }
+      // El camino hasta ese grupo, para que «volver» y las migas anden igual que entrando de a uno.
+      const trail: string[] = []
+      for (let id: string | null = go.categoryId; id && trail.length < 10; ) {
+        const node = nodeById.get(id)
+        if (!node) break
+        trail.unshift(id)
+        id = node.parent_id
+      }
+      if (trail.length > 0) {
+        setPath(trail)
+        window.scrollTo({ top: 0 })
+      }
+    },
+    [allItems, nodeById],
+  )
   const goHome = useCallback(() => setPath([]), [])
   const goBack = useCallback(() => setPath((p) => p.slice(0, -1)), [])
   const jumpTo = useCallback((index: number) => setPath((p) => p.slice(0, index + 1)), [])
@@ -251,6 +277,7 @@ export function CartaExperience(props: {
                 {isOpeningDay && branch ? (
                   <OpeningBanner branchName={branch.name} color={branch.color} />
                 ) : null}
+                <PromosBand promos={props.promos ?? []} onGo={goPromo} className="-mx-4 sm:-mx-6" />
                 <FeaturedCarousel items={featured} onOpen={openItem} />
                 {rootNodes.length === 0 ? (
                   <EmptyMenu />

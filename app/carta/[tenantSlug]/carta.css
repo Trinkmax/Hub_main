@@ -118,6 +118,90 @@
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
   }
 
+  /* ── Las promos: vales de papel (docs/features/promos.md) ────────────────── */
+
+  /* El talón va en el verde de la marca, con el precio; el cuerpo, en papel manteca. Las dos muescas y la
+     línea de corte los separan. La sombra va en el que envuelve: la máscara recortaría la del vale. */
+  .carta-vale-wrap {
+    --vale: oklch(0.905 0.064 88);
+    --vale-soft: color-mix(in oklch, var(--foreground) 74%, var(--vale));
+    --vale-cut: 7rem;
+    --vale-notch: 0.5rem;
+    display: flex;
+    width: 100%;
+    text-align: left;
+    /* Corta: la tira que se corre con el dedo recortaría una sombra larga. */
+    filter: drop-shadow(0 1px 1.5px oklch(0.2 0.04 88 / 0.2));
+  }
+
+  .carta-vale {
+    display: flex;
+    width: 100%;
+    min-height: 7.5rem;
+    border-radius: 1.25rem;
+    background: var(--vale);
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+    -webkit-mask:
+      radial-gradient(circle var(--vale-notch) at var(--vale-cut) 0, transparent 97%, #000) top /
+      100% 51% no-repeat,
+      radial-gradient(circle var(--vale-notch) at var(--vale-cut) 100%, transparent 97%, #000)
+      bottom / 100% 51% no-repeat;
+    mask:
+      radial-gradient(circle var(--vale-notch) at var(--vale-cut) 0, transparent 97%, #000) top /
+      100% 51% no-repeat,
+      radial-gradient(circle var(--vale-notch) at var(--vale-cut) 100%, transparent 97%, #000)
+      bottom / 100% 51% no-repeat;
+  }
+
+  .carta-vale-stub {
+    position: relative;
+    display: grid;
+    flex: none;
+    width: var(--vale-cut);
+    place-items: center;
+    padding: 0.75rem 0.625rem;
+    border-radius: 1.25rem 0 0 1.25rem;
+    background: var(--carta-green);
+    color: var(--carta-on-green);
+    text-align: center;
+  }
+
+  .carta-vale-stub::after {
+    content: "";
+    position: absolute;
+    inset: 1rem -1px 1rem auto;
+    border-right: 2px dashed var(--vale);
+  }
+
+  .carta-vale-stub span {
+    font-family: var(--font-serif), Georgia, serif;
+    font-size: 2.375rem;
+    font-weight: 560;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+
+  .carta-vale-stub span[data-size="md"] {
+    font-size: 1.3125rem;
+  }
+
+  .carta-vale-stub span[data-size="sm"] {
+    font-size: 1.125rem;
+    line-height: 1.15;
+  }
+
+  .carta-vale-body {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.9375rem 0.9375rem 0.9375rem 1.25rem;
+  }
+
   /* ── La entrada del inicio (una vez, al abrir la carta) ──────────────────── */
 
   .carta-intro [data-rise] {

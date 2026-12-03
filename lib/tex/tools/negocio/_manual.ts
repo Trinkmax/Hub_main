@@ -12,6 +12,11 @@ export const negocioManual = `## La Carta
 - Subir precios (de una categoría con sus subcategorías, de varios productos o de toda la carta): en % o en pesos, con redondeo si lo pide. Se aplica de a un producto: la pantalla no tiene aumento en bloque. Si un precio cambió mientras tanto no se toca, y los de $ 0 quedan igual. Si se corta a la mitad, el resultado dice cuáles faltan: se completa con preparar_precios y productos, solo esos, para no aumentar dos veces. No tiene «Deshacer».
 - Solo en la pantalla: fotos y videos, ordenar arrastrando, borrar productos, categorías o etiquetas, mover o desetiquetar varios a la vez y un precio en $ 0.
 
+## Promos (Carta › Promos; de fábrica, solo los dueños)
+- Dos familias. Con precio propio («Lomito + fernet libre»): la carga quien atiende y cada cosa va a su estación; lo «libre» se repite sin cargo. Rebajas (2x1, %, precio especial): se aplican solas a lo que se pide mientras corren.
+- Si se paga con un medio que no es de la promo, esa parte se cobra a precio normal: la cuenta lo calcula sola, también si pagan mezclado. Si dos van al mismo producto, gana la de más arriba.
+- Cambiar o apagar una no toca las mesas que ya la pidieron. Con tique: prender y apagar. Armarlas y cambiarlas, en la pantalla.
+
 ## Resumen (la portada)
 Hoy en el salón: reservas en pie, personas y pico estimado (asume 1h30 por reserva). Clientes, activos, visitas y facturación, contra el período anterior. El top de clientes es por consumo de toda su historia, aunque la tarjeta diga «del mes». Y lo que falta de los primeros pasos.
 
@@ -51,7 +56,7 @@ Las deja el cliente desde su panel del club: de 1 a 5 estrellas y un comentario.
 - Reservas: lista, alta y ficha; pestañas Operativo (el tablero de la noche), Calendario (eventos y formatos) y Ventas online (las compras de la cartelera, día por día, y «Confirmar transferencia»).
 - Clientes: Personas y Club (puntos y niveles, aliados, bienvenida, sellos y el QR del club). Sumar puntos es un botón.
 - Mensajería: bandeja, difusiones, flows, audiencias y plantillas.
-- Carta.
+- Carta: los productos, Promos, Precios y Cocina y aclaraciones.
 - Marketing: Tareas, Link de Instagram, Páginas y Entradas (la cartelera, Mercado Pago y las películas).
 - Estadísticas: Resumen, Cómo nos fue, Señas, Comisiones y Reseñas.
 - Mis números: lo que va ganando quien gestiona reservas.

@@ -7,10 +7,12 @@ import { type ArtKey, type ArtTone, artFor, type TileSpot, tileSpots } from '@/l
 import type { CartaBranchView } from '@/lib/menu/carta-branch'
 import type { MenuItem } from '@/lib/menu/queries'
 import type { CartaSponsor } from '@/lib/menu/sponsors'
+import type { MenuPromo } from '@/lib/promos/menu'
 import { cn } from '@/lib/utils'
 import { CartaBrand } from '../../_components/carta-brand'
 import { OpeningBanner } from '../../_components/celebration'
 import { formatARS } from '../../_components/format'
+import { PromosBand } from '../../_components/promos-band'
 import { SponsorsBand } from '../../_components/sponsors'
 import { Art } from './art'
 import { BranchPill } from './branch-pill'
@@ -29,6 +31,7 @@ export function CartaHome({
   greeting,
   roots,
   featured,
+  promos,
   artOf,
   sponsors,
   member,
@@ -36,6 +39,7 @@ export function CartaHome({
   titleFor,
   onOpenRoot,
   onOpenItem,
+  onPromo,
   onSearch,
   onClub,
 }: {
@@ -47,6 +51,7 @@ export function CartaHome({
   greeting: string
   roots: CartaRoot[]
   featured: MenuItem[]
+  promos: MenuPromo[]
   /** El dibujo de un producto. */
   artOf: (itemId: string) => ArtKey
   sponsors: CartaSponsor[]
@@ -58,6 +63,8 @@ export function CartaHome({
   titleFor: string | null
   onOpenRoot: (slug: string) => void
   onOpenItem: OpenDish
+  /** Ir a lo que va una promo. */
+  onPromo: (go: NonNullable<MenuPromo['go']>, from: HTMLElement) => void
   onSearch: () => void
   onClub: () => void
 }): React.JSX.Element {
@@ -98,6 +105,8 @@ export function CartaHome({
           </button>
         </div>
       </div>
+
+      <PromosBand promos={promos} onGo={onPromo} className="mt-7" />
 
       {featured.length > 0 ? (
         <FeaturedStrip items={featured} artOf={artOf} onOpen={onOpenItem} />

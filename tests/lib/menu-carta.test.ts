@@ -7,6 +7,7 @@ import {
   describe as describeDish,
   foldText,
   parseCartaHash,
+  placeOfCategory,
   resolveCartaPlace,
   rootSummary,
   slugify,
@@ -79,6 +80,47 @@ describe('los rubros y sus secciones', () => {
     expect(rootSummary(roots[0] ?? { sections: [], itemCount: 0 })).toBe('4 secciones')
     expect(rootSummary(roots[3] ?? { sections: [], itemCount: 0 })).toBe('3 opciones')
     expect(rootSummary({ sections: [{} as never], itemCount: 1 })).toBe('1 opción')
+  })
+})
+
+describe('placeOfCategory — a dónde lleva una promo', () => {
+  const tree = [
+    node('Comida', {
+      children: [
+        node('Para picar', { children: [node('Tablas', { items: [item('Tabla crunch')] })] }),
+        node('Hamburguesas', { items: [item('Clásica')] }),
+        node('Vacío'),
+      ],
+    }),
+  ]
+  const roots = buildCartaRoots(tree)
+  const idOf = (name: string): string => {
+    const find = (nodes: typeof tree): string | null => {
+      for (const each of nodes) {
+        if (each.name === name) return each.id
+        const inside = find(each.children)
+        if (inside) return inside
+      }
+      return null
+    }
+    return find(tree) ?? ''
+  }
+
+  it('a su sección, al rubro entero, o a la primera sección que cuelga de un grupo', () => {
+    expect(placeOfCategory(tree, roots, idOf('Hamburguesas'))).toEqual({
+      root: 'comida',
+      section: 'hamburguesas',
+    })
+    expect(placeOfCategory(tree, roots, idOf('Comida'))).toEqual({ root: 'comida', section: null })
+    expect(placeOfCategory(tree, roots, idOf('Para picar'))).toEqual({
+      root: 'comida',
+      section: 'tablas',
+    })
+  })
+
+  it('lo que hoy no se ve no lleva a ningún lado', () => {
+    expect(placeOfCategory(tree, roots, idOf('Vacío'))).toBeNull()
+    expect(placeOfCategory(tree, roots, 'otro')).toBeNull()
   })
 })
 

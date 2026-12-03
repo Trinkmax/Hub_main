@@ -11,6 +11,7 @@ import {
   cartaHash,
   type Daypart,
   parseCartaHash,
+  placeOfCategory,
   resolveCartaPlace,
 } from '@/lib/menu/carta'
 import { type ArtKey, artFor } from '@/lib/menu/carta-art'
@@ -18,6 +19,7 @@ import type { CartaBranchView } from '@/lib/menu/carta-branch'
 import type { MenuItem } from '@/lib/menu/queries'
 import type { CartaSponsor } from '@/lib/menu/sponsors'
 import type { MenuTreeNode } from '@/lib/menu/tree'
+import type { MenuPromo } from '@/lib/promos/menu'
 import { useOpeningShower } from '../../_components/use-opening-shower'
 import { CartaCategory, sectionDomId } from './carta-category'
 import { CartaDock } from './carta-dock'
@@ -59,6 +61,8 @@ export function CartaExperience(props: {
   tenantName: string
   logoUrl: string | null
   tree: MenuTreeNode[]
+  /** Las promos que el bar le muestra al cliente. Sin ninguna, la carta no cambia en nada. */
+  promos: MenuPromo[]
   tenantSlug: string
   captureLinkSlug: string | null
   walletContent: React.ReactNode | null
@@ -71,7 +75,7 @@ export function CartaExperience(props: {
   branch: CartaBranchView | null
 }): React.JSX.Element {
   const { tenantName, logoUrl, tree, tenantSlug, captureLinkSlug, walletContent } = props
-  const { walletSummary, sponsors, daypart, branch } = props
+  const { walletSummary, sponsors, daypart, branch, promos } = props
   const member = Boolean(walletContent && walletSummary)
 
   const roots = useMemo(() => buildCartaRoots(tree), [tree])
@@ -290,6 +294,19 @@ export function CartaExperience(props: {
     (item: MenuItem, from: HTMLElement) => openItem(item, from, featured),
     [featured, openItem],
   )
+  // Una promo que va a un grupo o a un producto lleva ahí. Si hoy no se ve (por su horario), no hace nada.
+  const goPromo = useCallback(
+    (go: NonNullable<MenuPromo['go']>, from: HTMLElement) => {
+      if ('itemId' in go) {
+        const item = itemsById.get(go.itemId)
+        if (item) openItem(item, from, [item])
+        return
+      }
+      const target = placeOfCategory(tree, roots, go.categoryId)
+      if (target?.root) openRoot(target.root, target.section)
+    },
+    [itemsById, openItem, openRoot, roots, tree],
+  )
   const closeStage = useCallback(() => setStage(null), [])
   const openSearch = useCallback(() => searchRef.current?.open(), [])
   const openClub = useCallback(() => {
@@ -330,6 +347,7 @@ export function CartaExperience(props: {
             greeting={cartaGreeting(daypart, walletSummary?.firstName)}
             roots={roots}
             featured={featured}
+            promos={promos}
             artOf={artOf}
             sponsors={sponsors}
             member={member}
@@ -337,6 +355,7 @@ export function CartaExperience(props: {
             titleFor={travelRoot}
             onOpenRoot={openRoot}
             onOpenItem={openFeatured}
+            onPromo={goPromo}
             onSearch={openSearch}
             onClub={openClub}
           />

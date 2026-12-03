@@ -68,6 +68,7 @@ export default async function CartaPage({
     tenantName: data.tenant.name,
     logoUrl: data.tenant.logoUrl,
     tree: data.tree,
+    promos: data.promos,
     tenantSlug,
     captureLinkSlug: data.captureLinkSlug,
     walletContent: data.walletContent,

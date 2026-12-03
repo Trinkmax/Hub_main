@@ -34,6 +34,8 @@ import type { CartaSponsor } from '@/lib/menu/sponsors'
 import { parseCartaSponsors } from '@/lib/menu/sponsors-schema'
 import { buildCategoryTree, type MenuTreeNode } from '@/lib/menu/tree'
 import { isFeatureEnabled } from '@/lib/platform/features'
+import { type MenuPromo, promosForMenu } from '@/lib/promos/menu'
+import { listMenuPromos } from '@/lib/promos/public'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getWalletByToken, type WalletData } from '@/lib/wallet/queries'
 import { CartaFreshness } from '../_components/carta-freshness'
@@ -61,6 +63,8 @@ export type CartaData = {
   /** La sucursal de esta carta, si el bar tiene para elegir (la pastilla de arriba y la fiesta). */
   branch: CartaBranchView | null
   tree: MenuTreeNode[]
+  /** Las promos que el bar le muestra al cliente (docs/features/promos.md). Sin ninguna marcada, vacío. */
+  promos: MenuPromo[]
   sponsors: CartaSponsor[]
   /** La parte del día en el reloj del bar (para el saludo de la carta nueva). */
   daypart: Daypart
@@ -104,6 +108,9 @@ export type CartaEntry =
   | { kind: 'carta'; branch: BranchRef | null; choosable: boolean }
 
 export type CartaSearchParams = { club?: string; wallet?: string; sucursal?: string }
+
+const soonest = (a: number | null, b: number | null): number | null =>
+  a === null ? b : b === null ? a : Math.min(a, b)
 
 /** La hora del bar si la fila viniera sin zona. */
 const DEFAULT_TIME_ZONE = 'America/Argentina/Cordoba'
@@ -203,10 +210,13 @@ export async function loadCarta(
   // La versión de la carta (docs/features/carta-al-dia.md) va en el mismo viaje y primera: si un
   // cambio cae justo mientras se arma la página, lo probable es número viejo con carta nueva (un
   // refresh de más en el celular) y no al revés.
-  const [menuRev, menu, overrides, wallet, captureLinkSlug] = await Promise.all([
+  const flags = { feature_flags: tenant.feature_flags ?? {} }
+  const [menuRev, menu, overrides, menuPromos, wallet, captureLinkSlug] = await Promise.all([
     getMenuRev(tenant.id),
     listActiveMenuPublic({ tenantId: tenant.id }),
     branch ? listItemBranchOverrides(tenant.id, branch.id) : Promise.resolve([]),
+    // Las promos las aplica el punto de venta: sin él, no hay quien las cobre.
+    isFeatureEnabled(flags, 'pos') ? listMenuPromos(tenant.id) : Promise.resolve([]),
     resolveWallet(tenant.id),
     getCanonicalCaptureLink(tenant.id),
   ])
@@ -221,6 +231,12 @@ export async function loadCarta(
   const renderedAt = Date.now()
   const timeZone = tenant.timezone || DEFAULT_TIME_ZONE
   const visible = visibleNow({ categories, items }, renderedAt, timeZone)
+  const promos = promosForMenu(menuPromos, {
+    branchId: branch?.id ?? null,
+    at: renderedAt,
+    timeZone,
+    menu: { categories, items },
+  })
 
   let walletContent: React.ReactNode = null
   if (wallet) {
@@ -255,13 +271,15 @@ export async function loadCarta(
           }
         : null,
     tree: buildCategoryTree(visible.categories, visible.items),
+    promos: promos.promos,
     sponsors: parseCartaSponsors(tenant.settings),
     // El saludo sigue el reloj del bar, igual que los horarios de los rubros: sale ya escrito del
     // servidor (el teléfono de quien mira puede estar en otra hora).
     daypart: daypartOf(localClock(renderedAt, timeZone).minutes),
     menuRev,
     renderedAt,
-    changeInMs: visible.changeInMs,
+    // Lo primero que cambie solo: un rubro con horario o una promo.
+    changeInMs: soonest(visible.changeInMs, promos.changeInMs),
     walletContent,
     // Resumen serializable para el header del sheet (logo, saludo, nivel).
     walletSummary: wallet
@@ -276,7 +294,7 @@ export async function loadCarta(
     initialSheet:
       wantsWallet && wallet ? 'wallet' : wantsClub ? (wallet ? 'wallet' : 'club') : 'none',
     captureLinkSlug,
-    nuevaParaTodos: isFeatureEnabled({ feature_flags: tenant.feature_flags ?? {} }, 'carta_nueva'),
+    nuevaParaTodos: isFeatureEnabled(flags, 'carta_nueva'),
   }
 }
 

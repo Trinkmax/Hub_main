@@ -30,6 +30,14 @@ export const negocioScreens: readonly TexScreenDef[] = [
     can: 'menu',
   },
   {
+    id: 'carta.promos',
+    label: 'Carta › Promos',
+    what: 'Las promos del salón: armar una (varias cosas a un precio, 2x1, porcentaje o precio especial), con qué se paga, cuándo corre y en qué sucursal, con el ejemplo de cómo queda una cuenta. Se prenden y se apagan de un toque y se ve cómo viene cada una.',
+    path: '/menu/promos',
+    root: true,
+    feature: 'pos',
+  },
+  {
     id: 'estadisticas.resumen',
     label: 'Estadísticas › Resumen',
     what: 'Los últimos 90 días en una página: la gente que vino (de las reservas marcadas «Llegó»), la asistencia, lo que se cargó en el club con sus horarios fuertes y los últimos eventos por asistencia.',

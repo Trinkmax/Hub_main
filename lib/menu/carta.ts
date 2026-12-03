@@ -176,6 +176,33 @@ export function resolveCartaPlace(
   return { root, section }
 }
 
+/**
+ * Dónde se ve un grupo de la carta: su sección; o, si solo agrupa a otros, la primera que cuelga de él. `null` si hoy no
+ * se ve (por su horario, o porque no tiene nada).
+ */
+export function placeOfCategory(
+  tree: ReadonlyArray<MenuTreeNode>,
+  roots: ReadonlyArray<CartaRoot>,
+  categoryId: string,
+): CartaPlace | null {
+  const inside: string[] = []
+  const visit = (node: MenuTreeNode, within: boolean, depth: number) => {
+    const here = within || node.id === categoryId
+    if (here) inside.push(node.id)
+    if (depth < 8) for (const child of node.children) visit(child, here, depth + 1)
+  }
+  for (const root of tree) visit(root, false, 0)
+  const root = roots.find((each) => each.id === categoryId)
+  if (root) return { root: root.slug, section: null }
+  for (const id of inside) {
+    for (const candidate of roots) {
+      const section = candidate.sections.find((each) => each.id === id)
+      if (section) return { root: candidate.slug, section: section.slug }
+    }
+  }
+  return null
+}
+
 // ─── El saludo ───────────────────────────────────────────────────────────────
 
 export type Daypart = 'morning' | 'afternoon' | 'night'
