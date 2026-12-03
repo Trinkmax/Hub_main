@@ -23,6 +23,8 @@ import {
 import type { BillDiscount, BillLine } from '@/lib/pos/cash/types'
 import { bpLabel } from '@/lib/pos/pay/charge'
 import type { LineGroup } from '@/lib/pos/pay/lines'
+import { promoRuleCents, type RuleLine } from '@/lib/promos/rule'
+import type { PromoRule } from '@/lib/promos/types'
 
 export type ItemDiscountChoice =
   | { rule: '2x1' }
@@ -72,6 +74,20 @@ export function discountsWithItems(
       continue
     }
     const rest = { ...discount, item_ids: ids.filter((id) => !taken.has(id)) }
+    // Una promo del bar se acomoda sola a lo que le queda (la base la vuelve a calcular al aplicar).
+    if (discount.promo_rule) {
+      const left = new Set(rest.item_ids)
+      const cents = promoRuleCents(
+        lines.flatMap((line): RuleLine[] =>
+          left.has(line.id)
+            ? [{ ...line, unit_price_cents: Math.floor(line.line_total_cents / line.quantity) }]
+            : [],
+        ),
+        discount.promo_rule as PromoRule,
+      )
+      if (cents > 0) after.push({ ...rest, value: cents, amount_cents: cents })
+      continue
+    }
     const value = itemDiscountCents(lines, rest)
     if (value > 0) after.push({ ...rest, value })
   }
@@ -134,7 +150,8 @@ export type LineCategory = {
 export function lineCategories(groups: ReadonlyArray<LineGroup>): LineCategory[] {
   const found = new Map<string, LineCategory>()
   for (const group of groups) {
-    if (group.freeUnits < 1) continue
+    // Una promo con precio propio no lleva otro descuento encima.
+    if (group.freeUnits < 1 || group.promo) continue
     const line = group.lines[0]
     const name = line?.category?.trim()
     if (!name) continue
@@ -153,7 +170,10 @@ export function lineCategories(groups: ReadonlyArray<LineGroup>): LineCategory[]
 // ─── Cómo se lee ─────────────────────────────────────────────────────────────
 
 /** «2x1» / «50 %»: cómo se lee el descuento de unos productos. */
-export function itemDiscountLabel(discount: Pick<BillDiscount, 'item_bp'>): string {
+export function itemDiscountLabel(
+  discount: Pick<BillDiscount, 'item_bp'> & Partial<Pick<BillDiscount, 'promo_rule' | 'reason'>>,
+): string {
+  if (discount.promo_rule && discount.reason) return `la promo «${discount.reason}»`
   return discount.item_bp ? bpLabel(discount.item_bp) : '2x1'
 }
 
@@ -189,9 +209,12 @@ export function itemScopeLabel(
 
 /** «Descuento 10 %», «Descuento», «Descuento 2x1 · Hamburguesas»: el título en la cuenta. */
 export function discountTitle(
-  discount: Pick<BillDiscount, 'kind' | 'value' | 'item_ids' | 'item_bp'>,
+  discount: Pick<BillDiscount, 'kind' | 'value' | 'item_ids' | 'item_bp'> &
+    Partial<Pick<BillDiscount, 'promo_rule' | 'reason'>>,
   lines: ReadonlyArray<NamedLine>,
 ): string {
+  // Una promo del bar se llama como le puso el dueño: «2x1 en hamburguesas».
+  if (discount.promo_rule && discount.reason) return discount.reason
   if (isItemDiscount(discount)) {
     const scope = itemScopeLabel(discount.item_ids ?? [], lines)
     return `Descuento ${itemDiscountLabel(discount)}${scope ? ` · ${scope}` : ''}`

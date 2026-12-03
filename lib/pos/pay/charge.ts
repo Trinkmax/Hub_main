@@ -7,6 +7,7 @@
  */
 import { cashChange, chargePreview, defaultInvoice, tipFromPct } from '@/lib/pos/cash/bill'
 import type { Bill, PayMethod } from '@/lib/pos/cash/types'
+import { type MethodQuote, NO_LOSS } from '@/lib/promos/methods'
 import type { Portion } from './split'
 
 /** Efectivo: paga justo, o entrega un monto (un billete de los sugeridos, o lo que se escribió). */
@@ -26,8 +27,10 @@ export function tipCentsOf(tip: Tip, amountCents: number): number {
 
 export type Charge = {
   method: PayMethod
-  /** Lo que baja de la cuenta. */
+  /** Lo que se cobra de la cuenta: lo que baja de lo que falta, más lo que se pierde de las promos con este medio. */
   amountCents: number
+  /** De eso, cuánto es por pagar una promo con un medio que no es el suyo. */
+  promoLostCents: number
   /** Recargo de crédito (lo vuelve a calcular la base; acá es para mostrarlo antes). */
   surchargeCents: number
   tipCents: number
@@ -53,9 +56,12 @@ export function composeCharge(input: {
   invoice: boolean | null
   settings: Pick<Bill['settings'], 'credit_surcharge_bp' | 'invoice_by_method'>
   remainingCents: number
+  /** Lo que cambia con este medio por las promos de la mesa (`quoteMethod`). Sin dato, nada. */
+  quote?: MethodQuote
 }): Charge {
   const { method, portion, settings } = input
-  const amountCents = Math.max(0, portion.amountCents)
+  const promoLostCents = input.quote?.extraCents ?? NO_LOSS.extraCents
+  const amountCents = Math.max(0, portion.amountCents) + promoLostCents
   const preview = chargePreview({
     amountCents,
     method,
@@ -78,13 +84,14 @@ export function composeCharge(input: {
   return {
     method,
     amountCents,
+    promoLostCents,
     surchargeCents: preview.surchargeCents,
     tipCents: preview.tipCents,
     totalCents: preview.totalCents,
     invoice: input.invoice ?? defaultInvoice(method, settings.invoice_by_method),
     tenderedCents,
     changeCents,
-    afterCents: Math.max(0, input.remainingCents - amountCents),
+    afterCents: Math.max(0, input.remainingCents - portion.amountCents),
     closes: portion.closes,
   }
 }
@@ -99,6 +106,7 @@ export type ChargeInput = {
   sessionId: string
   method: PayMethod
   amountCents: number
+  promoLostCents: number
   idempotencyKey: string
   tenderedCents: number | null
   tipCents: number
@@ -124,6 +132,7 @@ export function toChargeInput(
     sessionId,
     method: charge.method,
     amountCents: charge.amountCents,
+    promoLostCents: charge.promoLostCents,
     idempotencyKey: extra.key,
     tenderedCents: charge.method === 'cash' ? charge.tenderedCents : null,
     tipCents: charge.tipCents,
@@ -161,6 +170,7 @@ const REFRESH_CODES = new Set([
   'bill_overpaid',
   'nothing_to_charge',
   'close_needs_approver',
+  'promo_method',
 ])
 const FIX_CODES = new Set([
   'tendered_too_low',

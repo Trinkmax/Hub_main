@@ -43,6 +43,7 @@ import type {
   PayResult,
   RemoveDiscountResult,
   RequestVoidResult,
+  SessionResult,
   ShiftSnapshot,
   VoidPaymentResult,
 } from './types'
@@ -256,8 +257,13 @@ export async function refreshApprovals(
 const paySchema = z.object({
   sessionId: id,
   method,
-  /** Lo que este cobro baja de la cuenta. El recargo de crédito lo suma la base. */
+  /** Lo que se cobra. El recargo de crédito lo suma la base. */
   amountCents: positiveCents,
+  /**
+   * Cuánto de eso es por pagar una promo con un medio que no es el suyo (`lib/promos/methods.ts`). La base hace la misma
+   * cuenta: si no da lo mismo, no cobra.
+   */
+  promoLostCents: cents.default(0),
   idempotencyKey,
   /** Efectivo: con cuánto paga. Sin dato = paga justo. */
   tenderedCents: positiveCents.nullish(),
@@ -281,10 +287,11 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
   if (!parsed.success) return invalid
   const data = parsed.data
 
-  const result = await call<PayResult>(access, 'pos_pay', {
+  const result = await call<PayResult>(access, 'pos_charge', {
     p_session_id: data.sessionId,
     p_method: data.method,
     p_amount_cents: data.amountCents,
+    p_promo_lost_cents: data.promoLostCents,
     p_idempotency_key: data.idempotencyKey,
     p_tendered_cents: data.method === 'cash' ? (data.tenderedCents ?? null) : null,
     p_tip_cents: data.tipCents,
@@ -309,6 +316,7 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
         shift_id: payment.shift_id,
         method: payment.method,
         amount_cents: payment.amount_cents,
+        promo_lost_cents: data.promoLostCents,
         surcharge_cents: payment.surcharge_cents,
         tip_cents: payment.tip_cents,
         invoice: payment.invoice,
@@ -613,6 +621,67 @@ export async function removeDiscount(
       action: 'pos.discount_removed',
       entity: 'pos_discount',
       entityId: discountId,
+    })
+  }
+  return { ok: true, data: result.data }
+}
+
+/** Deshacer que alguien le haya quitado una promo a la mesa: vuelve a aplicarse. */
+export async function restorePromo(
+  slug: string,
+  discountId: string,
+): Promise<ActionResult<SessionResult>> {
+  const access = await authorize(slug, 'floor')
+  if (isDenied(access)) return access
+  if (!id.safeParse(discountId).success) return invalid
+  const result = await call<SessionResult>(access, 'pos_restore_promo', {
+    p_discount_id: discountId,
+  })
+  if (!result.ok) return result
+  await logAudit({
+    tenantId: access.tenantId,
+    userId: access.userId,
+    action: 'pos.promo_restored',
+    entity: 'pos_discount',
+    entityId: discountId,
+  })
+  return { ok: true, data: result.data }
+}
+
+const voidPromoSchema = z.object({
+  sessionId: id,
+  /** Cuál de las veces que se cargó (`promo_use`). */
+  use: id,
+  reason: z.string().trim().max(200).nullish(),
+})
+
+/**
+ * Dar de baja una promo con precio propio, entera: todas sus partes y las vueltas que no se sirvieron. Como una baja
+ * común, quien puede la da ahí mismo y el resto la pide.
+ */
+export async function voidPromo(
+  slug: string,
+  input: z.input<typeof voidPromoSchema>,
+): Promise<ActionResult<RequestVoidResult>> {
+  const access = await authorize(slug, 'floor')
+  if (isDenied(access)) return access
+  const parsed = voidPromoSchema.safeParse(input)
+  if (!parsed.success) return invalid
+  const { sessionId, use, reason: why } = parsed.data
+  const result = await call<RequestVoidResult>(access, 'pos_void_promo', {
+    p_session_id: sessionId,
+    p_promo_use: use,
+    p_reason: why || null,
+  })
+  if (!result.ok) return result
+  if (!result.data.duplicate) {
+    await logAudit({
+      tenantId: access.tenantId,
+      userId: access.userId,
+      action: result.data.applied ? 'pos.promo_cancelled' : 'pos.void_requested',
+      entity: result.data.applied ? 'table_session' : 'pos_approval',
+      entityId: result.data.applied ? sessionId : result.data.approval_id,
+      payload: { session_id: sessionId, promo_use: use, reason: why || null },
     })
   }
   return { ok: true, data: result.data }

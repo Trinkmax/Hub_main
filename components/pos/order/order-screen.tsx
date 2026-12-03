@@ -22,7 +22,7 @@ import {
   updateTable,
 } from '@/lib/pos/actions'
 import { freshKey, keepFreshest } from '@/lib/pos/freshest'
-import { MAX_LINES, priceDraft, quantityByItem } from '@/lib/pos/order/cart'
+import { type DraftLine, MAX_LINES, priceDraft, quantityByItem } from '@/lib/pos/order/cart'
 import { clockAt, minutesSince } from '@/lib/pos/order/clock'
 import { buildMenuIndex, needsChoice, offHoursItems } from '@/lib/pos/order/menu-index'
 import { entryStatus, entryTotalCents, makeEntry, type OutboxEntry } from '@/lib/pos/order/outbox'
@@ -42,6 +42,10 @@ import { comandaDoc } from '@/lib/pos/print/comanda'
 import { reprintCard } from '@/lib/pos/print/station'
 import type { MenuItem, PosMenu, SessionDetail, SessionItem } from '@/lib/pos/types'
 import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
+import type { ComboPick } from '@/lib/promos/combo'
+import { type ComboOffer, runningPromos } from '@/lib/promos/running'
+import { type FreePour, freePours, pourFor, tableTotals, ticketRows } from '@/lib/promos/session'
+import { parsePromos } from '@/lib/promos/types'
 import { useDebouncedRefresh } from '@/lib/realtime/use-debounced-refresh'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
 import { ActionBar, BlockedNote, SendRow } from './action-bar'
@@ -53,6 +57,8 @@ import { newId } from './order-storage'
 import { PosOutboxRunner } from './outbox-runner'
 import { PartySheet } from './party-sheet'
 import { ProductPicker } from './product-picker'
+import { PourButton, TableTotal } from './promo-bits'
+import { PourAskSheet, PromoSheet } from './promo-sheet'
 import { StockSheet } from './stock-sheet'
 import { DraftTicket, PendingTicket, SentTicket } from './ticket-card'
 import { useLocalOrder } from './use-local-order'
@@ -79,6 +85,8 @@ type Props = {
   timeZone: string
   /** Mesa recién abierta o sin pedido: derecho a cargar. */
   startAdding: boolean
+  /** Puede cargar las promos que son solo de quien tiene la caja (docs/features/promos.md). */
+  canCash?: boolean
   /** La sucursal de la mesa, para volver al mapa parado en ella («Cambiar de mesa»). */
   branchSlug?: string | null
   /** El botón de la cuenta de quien trabaja, armado en la página. */
@@ -136,6 +144,7 @@ export function OrderScreen({
   initialMenu,
   timeZone,
   startAdding,
+  canCash = false,
   branchSlug = null,
   account,
 }: Props) {
@@ -153,6 +162,8 @@ export function OrderScreen({
   const [pickerOpen, setPickerOpen] = useState(startAdding)
   const [echoes, setEchoes] = useState<Echo[]>([])
   const [options, setOptions] = useState<OptionsTarget | null>(null)
+  const [combo, setCombo] = useState<ComboOffer | null>(null)
+  const [pourAsk, setPourAsk] = useState<{ pour: FreePour; item: MenuItem } | null>(null)
   const [lineTarget, setLineTarget] = useState<LineTarget | null>(null)
   const [partyOpen, setPartyOpen] = useState(false)
   const [stockItem, setStockItem] = useState<MenuItem | null>(null)
@@ -267,7 +278,37 @@ export function OrderScreen({
   const totals = useMemo(() => priceDraft(draft, index), [draft, index])
   const quantities = useMemo(() => quantityByItem(draft), [draft])
   const summary = useMemo(() => summarizeSession(view.tickets), [view.tickets])
-  const round = useMemo(() => pickRepeatRound(view.tickets, index), [view.tickets, index])
+  // ── Promos (docs/features/promos.md) ──
+  // Las que corren ahora: se miran de a minutos, como los horarios de la carta.
+  const running = useMemo(
+    () => runningPromos(index.promos.values(), menu, minute * 60_000, timeZone, canCash),
+    [index.promos, menu, minute, timeZone, canCash],
+  )
+  // Las que ya tiene la mesa, aunque no corran más: valen hasta que se va.
+  const tablePromos = useMemo(
+    () => new Map(parsePromos(view.promos).map((promo) => [promo.id, promo])),
+    [view.promos],
+  )
+  const promoOffs = useMemo(() => view.promo_discounts ?? [], [view.promo_discounts])
+  const pours = useMemo(
+    () => freePours(view.tickets, tablePromos, menu, draft.lines),
+    [view.tickets, tablePromos, menu, draft.lines],
+  )
+  const shownPours = pours.map((pour) => ({
+    pour,
+    itemName: index.items.get(pour.lastItemId)?.name ?? pour.label,
+    unsent: draft.lines.reduce(
+      (sum, line) =>
+        line.refill?.promo_id === pour.promoId && pour.itemIds.includes(line.menu_item_id)
+          ? sum + line.quantity
+          : sum,
+      0,
+    ),
+  }))
+  const round = useMemo(
+    () => pickRepeatRound(view.tickets, index, pours),
+    [view.tickets, index, pours],
+  )
 
   const { session, table } = view
   const closed = session.status !== 'open'
@@ -291,7 +332,7 @@ export function OrderScreen({
       : null
   const empty = !summary.hasOrders && pending.length === 0 && totals.units === 0
   // Lo que ya se mandó (aunque el servidor todavía no lo haya sumado). Lo sin enviar va aparte.
-  const tableTotal = session.total_cents + pending.reduce((sum, e) => sum + entryTotalCents(e), 0)
+  const pendingCents = pending.reduce((sum, e) => sum + entryTotalCents(e), 0)
 
   // ── Comida lista: vibra y avisa (solo lo que pasó a listo con la pantalla abierta) ──
   const readySeen = useRef<Set<string> | null>(null)
@@ -502,6 +543,15 @@ export function OrderScreen({
   // ── Armar la tanda ──
   const addItem = (item: MenuItem) => {
     if (closed || item.sold_out) return
+    // La mesa tiene esto libre y lo tocaron en la carta: se pregunta si es de la promo o aparte.
+    const pour = pourFor(pours, item.id)
+    if (pour) {
+      setPourAsk({ pour, item })
+      return
+    }
+    chargeItem(item)
+  }
+  const chargeItem = (item: MenuItem) => {
     if (needsChoice(index, item.id)) {
       setOptions({ mode: 'add', item })
       return
@@ -528,6 +578,44 @@ export function OrderScreen({
     })
     buzz(10)
   }
+  /** Una promo con precio propio, con lo que se eligió para cada una. */
+  const addCombo = (offer: ComboOffer, lines: { quantity: number; picks: ComboPick[] }[]) => {
+    dispatch({
+      type: 'add_many',
+      draftKey: newId(),
+      lines: lines.map((line) => ({
+        menu_item_id: offer.promo.id,
+        quantity: line.quantity,
+        promo: { id: offer.promo.id, picks: line.picks },
+        lineKey: newId(),
+      })),
+    })
+    buzz([10, 30, 10])
+  }
+  /** Otra vuelta de lo libre: sin cargo, a nombre de la promo que menos lleva. */
+  const addPour = (pour: FreePour, itemId: string = pour.lastItemId) => {
+    if (closed) return
+    const item = index.items.get(itemId)
+    if (!item || item.sold_out) {
+      toast.error(`${item?.name ?? pour.label}: hoy no hay.`)
+      return
+    }
+    dispatch({
+      type: 'add',
+      menu_item_id: itemId,
+      refill: { use: pour.nextUse, promo_id: pour.promoId, name: pour.promoName },
+      lineKey: newId(),
+      draftKey: newId(),
+    })
+    buzz(10)
+  }
+  const savePick = (line: DraftLine, pick: number, choice: OptionsChoice) => {
+    if (!line.promo) return
+    const picks = line.promo.picks.map((each, at) =>
+      at === pick ? { ...each, option_ids: choice.option_ids, notes: choice.notes } : each,
+    )
+    dispatch({ type: 'edit', lineKey: line.key, promo: { ...line.promo, picks } })
+  }
   const decItem = (item: MenuItem) => {
     dispatch({ type: 'dec_item', menu_item_id: item.id })
     buzz(6)
@@ -542,6 +630,7 @@ export function OrderScreen({
         quantity: line.quantity,
         option_ids: line.option_ids,
         notes: line.notes,
+        ...(line.refill ? { refill: line.refill } : {}),
         lineKey: newId(),
       })),
     })
@@ -658,6 +747,7 @@ export function OrderScreen({
               <SentTicket
                 key={ticket.id}
                 ticket={ticket}
+                rows={ticketRows(ticket, tablePromos, promoOffs)}
                 number={numbers[i] ?? i + 1}
                 display={ticketDisplay(ticket, now)}
                 clock={clockAt(ticket.fired_at ?? ticket.submitted_at, timeZone)}
@@ -669,6 +759,10 @@ export function OrderScreen({
                     item,
                     tanda: numbers[i] ?? i + 1,
                     fired: ticket.fired_at !== null,
+                    promo:
+                      item.promo_use && !item.promo_refill
+                        ? (tablePromos.get(item.promo_id ?? '')?.name ?? 'la promo')
+                        : null,
                   })
                 }
                 onFire={() => fire(ticket.id)}
@@ -690,19 +784,32 @@ export function OrderScreen({
               )
             })}
 
-            {tableTotal > 0 ? (
-              <p className="cmd-grand" data-testid="order-total">
-                <span>Total de la mesa</span>
-                <i className="cmd-dots" aria-hidden />
-                <b>{formatCentsShort(tableTotal)}</b>
-              </p>
-            ) : null}
+            <TableTotal
+              totals={tableTotals(session.total_cents, promoOffs)}
+              pendingCents={pendingCents}
+            />
+            {closed
+              ? null
+              : shownPours.map(({ pour, itemName, unsent }) => (
+                  <PourButton
+                    key={`${pour.promoId}:${pour.part}`}
+                    pour={pour}
+                    itemName={itemName}
+                    unsent={unsent}
+                    onPour={addPour}
+                    onBoard
+                  />
+                ))}
 
             {totals.lines.length > 0 ? (
               <DraftTicket
                 totals={totals}
                 number={draftNumber}
                 onEdit={editLine}
+                onPart={(lineKey, pick, name) => {
+                  const line = draft.lines.find((each) => each.key === lineKey)
+                  if (line) setOptions({ mode: 'pick', line, pick, name })
+                }}
                 onInc={(lineKey) => {
                   dispatch({ type: 'inc', lineKey })
                   buzz(8)
@@ -749,6 +856,10 @@ export function OrderScreen({
           offHours={offHours}
           quantities={quantities}
           round={round}
+          running={running}
+          pours={shownPours}
+          onCombo={setCombo}
+          onPour={addPour}
           tableTitle={title}
           offline={offline}
           searchRef={searchRef}
@@ -798,10 +909,27 @@ export function OrderScreen({
         onClose={() => setOptions(null)}
         onAdd={addChosen}
         onSave={(lineKey, choice) => dispatch({ type: 'edit', lineKey, ...choice })}
+        onSavePick={savePick}
+      />
+      <PromoSheet
+        offer={combo}
+        people={session.party_size}
+        onClose={() => setCombo(null)}
+        onAdd={addCombo}
+      />
+      <PourAskSheet
+        ask={pourAsk}
+        onClose={() => setPourAsk(null)}
+        onFree={addPour}
+        onCharge={(itemId) => {
+          const item = index.items.get(itemId)
+          if (item) chargeItem(item)
+        }}
       />
       <LineSheet
         target={lineTarget}
         slug={slug}
+        sessionId={sessionId}
         onClose={() => setLineTarget(null)}
         onServe={serveLine}
         onCancelled={(item, reason) => {

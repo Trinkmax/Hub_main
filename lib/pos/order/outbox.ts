@@ -12,7 +12,7 @@
  */
 import { z } from 'zod'
 import type { OrderLineInput } from '@/lib/pos/types'
-import { type Draft, type DraftLine, EMPTY_DRAFT, type PricedLine } from './cart'
+import { type Draft, type DraftLine, EMPTY_DRAFT, type PricedLine, type PricedPart } from './cart'
 
 export const STORAGE_PREFIX = 'hub:pos:order:'
 export const STORAGE_VERSION = 1
@@ -31,6 +31,8 @@ export type OutboxLine = OrderLineInput & {
   name: string
   unit_cents: number
   modifiers: { id: string; label: string; delta_cents: number }[]
+  /** En una promo: qué lleva cada una. */
+  parts?: PricedPart[]
 }
 
 export type OutboxEntry = {
@@ -50,6 +52,18 @@ export type OutboxEntry = {
   nextAttemptAt: number
 }
 
+/** Lo que se pidió en un renglón, sin lo que es solo de la pantalla. */
+function asked(line: OrderLineInput): OrderLineInput {
+  return {
+    menu_item_id: line.menu_item_id,
+    quantity: line.quantity,
+    option_ids: [...line.option_ids],
+    notes: line.notes,
+    ...(line.promo ? { promo: line.promo } : {}),
+    ...(line.refill ? { refill: line.refill } : {}),
+  }
+}
+
 export function makeEntry(input: {
   key: string
   lines: readonly PricedLine[]
@@ -59,14 +73,12 @@ export function makeEntry(input: {
 }): OutboxEntry {
   return {
     key: input.key,
-    lines: input.lines.map(({ line, name, unit_cents, modifiers }) => ({
-      menu_item_id: line.menu_item_id,
-      quantity: line.quantity,
-      option_ids: [...line.option_ids],
-      notes: line.notes,
+    lines: input.lines.map(({ line, name, unit_cents, modifiers, parts }) => ({
+      ...asked(line),
       name,
       unit_cents,
       modifiers,
+      ...(parts ? { parts } : {}),
     })),
     fire: input.fire,
     course: input.course,
@@ -88,22 +100,12 @@ export function entryUnits(entry: Pick<OutboxEntry, 'lines'>): number {
 
 /** Lo que viaja al servidor de una tanda guardada. */
 export function entryOrderLines(entry: Pick<OutboxEntry, 'lines'>): OrderLineInput[] {
-  return entry.lines.map((line) => ({
-    menu_item_id: line.menu_item_id,
-    quantity: line.quantity,
-    option_ids: [...line.option_ids],
-    notes: line.notes,
-  }))
+  return entry.lines.map(asked)
 }
 
 /** Los renglones de una tanda rebotada, para devolverlos al borrador. */
 export function entryDraftLines(entry: Pick<OutboxEntry, 'lines'>): Omit<DraftLine, 'key'>[] {
-  return entry.lines.map((line) => ({
-    menu_item_id: line.menu_item_id,
-    quantity: line.quantity,
-    option_ids: [...line.option_ids],
-    notes: line.notes,
-  }))
+  return entry.lines.map(asked)
 }
 
 // ─── Guardar y leer ──────────────────────────────────────────────────────────
@@ -113,7 +115,30 @@ const lineSchema = z.object({
   quantity: z.number().int().min(1).max(99),
   option_ids: z.array(z.string()).max(12),
   notes: z.string().max(200).nullable(),
+  promo: z
+    .object({
+      id: z.string().min(1),
+      picks: z
+        .array(
+          z.object({
+            part: z.number().int().min(0).max(5),
+            menu_item_id: z.string().min(1),
+            option_ids: z.array(z.string()).max(12),
+            notes: z.string().max(200).nullable(),
+          }),
+        )
+        .min(1)
+        .max(36),
+    })
+    .optional(),
+  refill: z
+    .object({ use: z.string().min(1), promo_id: z.string().min(1), name: z.string() })
+    .optional(),
 })
+
+const modifiersSchema = z.array(
+  z.object({ id: z.string(), label: z.string(), delta_cents: z.number() }),
+)
 
 const storedSchema = z.object({
   v: z.literal(STORAGE_VERSION),
@@ -136,9 +161,18 @@ const storedSchema = z.object({
             lineSchema.extend({
               name: z.string(),
               unit_cents: z.number(),
-              modifiers: z.array(
-                z.object({ id: z.string(), label: z.string(), delta_cents: z.number() }),
-              ),
+              modifiers: modifiersSchema,
+              parts: z
+                .array(
+                  z.object({
+                    menu_item_id: z.string(),
+                    name: z.string(),
+                    modifiers: modifiersSchema,
+                    notes: z.string().nullable(),
+                    needs: z.string().nullish(),
+                  }),
+                )
+                .optional(),
             }),
           )
           .min(1)
@@ -269,6 +303,10 @@ const REJECT_CODES = new Set([
   'option_not_available',
   'invalid_quantity',
   'too_many_options',
+  'promo_not_available',
+  'promo_incomplete',
+  'promo_needs_cash',
+  'promo_refill_limit',
 ])
 
 export type SendOutcome =

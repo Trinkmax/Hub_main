@@ -4,6 +4,10 @@
  * si cambia una RPC, cambia acá.
  */
 
+import type { BillNumbers, PayMethod } from '@/lib/pos/cash/types'
+import type { ComboPick } from '@/lib/promos/combo'
+import type { PromoKind } from '@/lib/promos/types'
+
 export type PrepStatus = 'queued' | 'preparing' | 'ready' | 'served'
 export type TicketStatus = 'pending' | 'accepted' | 'preparing' | 'ready' | 'served' | 'cancelled'
 
@@ -187,6 +191,27 @@ export type SessionItem = {
   served_at: string | null
   cancelled_at: string | null
   cancellation_reason: string | null
+  /**
+   * Es parte de una promo con precio propio (docs/features/promos.md): cuál, cuál de las veces que se la cargó
+   * (`promo_use`, compartida por todas sus partes y sus vueltas) y cuál de sus partes. Llegan desde la migración `promos`.
+   */
+  promo_id?: string | null
+  promo_use?: string | null
+  promo_part?: number | null
+  /** Una vuelta de lo «libre»: sin cargo. */
+  promo_refill?: boolean
+}
+
+/** Lo que una promo le baja hoy a la mesa. */
+export type SessionPromoDiscount = {
+  id: string
+  promo_id: string | null
+  name: string
+  kind: PromoKind
+  /** Con qué medios vale. `null` = con cualquiera. */
+  methods: PayMethod[] | null
+  item_ids: string[]
+  amount_cents: number
 }
 
 export type SessionTicket = {
@@ -248,6 +273,11 @@ export type SessionDetail = {
     alerts: string[]
   } | null
   tickets: SessionTicket[]
+  /** Las promos que tiene la mesa (aunque ya no corran), como llegan de la base: se leen con `parsePromos`. */
+  promos?: unknown
+  /** Lo que bajan, y la cuenta con todo. Llegan desde la migración `promos`. */
+  promo_discounts?: SessionPromoDiscount[]
+  bill?: BillNumbers
 }
 
 export type MenuCategory = {
@@ -309,6 +339,8 @@ export type PosMenu = {
   modifier_groups: ModifierGroup[]
   /** Lo que más sale a esta hora, de más a menos. */
   popular_now: string[]
+  /** Las promos prendidas de la sucursal, como llegan de la base: se leen con `parsePromos`. */
+  promos?: unknown
 }
 
 export type KitchenItem = {
@@ -377,12 +409,21 @@ export type KitchenQueue = {
   tickets: KitchenTicket[]
 }
 
+/** Una promo con precio propio adentro del pedido: cuál y qué se eligió para cada una. */
+export type OrderPromo = { id: string; picks: ComboPick[] }
+
+/** Una vuelta de lo «libre» de una promo que la mesa ya tiene: sale sin cargo. */
+export type OrderRefill = { use: string; promo_id: string; name: string }
+
 /** Un renglón del pedido que el mozo está armando. */
 export type OrderLineInput = {
+  /** El producto. En una promo, el id de la promo (sus productos están en `promo.picks`). */
   menu_item_id: string
   quantity: number
   option_ids: string[]
   notes: string | null
+  promo?: OrderPromo
+  refill?: OrderRefill
 }
 
 export type PosActionResult<T = undefined> =

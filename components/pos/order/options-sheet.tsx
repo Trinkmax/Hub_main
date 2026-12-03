@@ -37,6 +37,8 @@ import { useLast } from './use-last'
 export type OptionsTarget =
   | { mode: 'add'; item: MenuItem }
   | { mode: 'edit'; line: DraftLine; name: string }
+  /** Una de las cosas que trae una promo del pedido: se aclara, no se cuenta ni se cambia. */
+  | { mode: 'pick'; line: DraftLine; pick: number; name: string }
 
 export type OptionsChoice = { quantity: number; option_ids: string[]; notes: string | null }
 
@@ -49,7 +51,12 @@ type Form = {
   quantity: number
 }
 
+function pickOf(target: Extract<OptionsTarget, { mode: 'pick' }>) {
+  return target.line.promo?.picks[target.pick]
+}
+
 function menuItemId(target: OptionsTarget): string {
+  if (target.mode === 'pick') return pickOf(target)?.menu_item_id ?? ''
   return target.mode === 'add' ? target.item.id : target.line.menu_item_id
 }
 
@@ -58,12 +65,13 @@ function startForm(target: OptionsTarget, index: MenuIndex): Form {
   if (target.mode === 'add') {
     return { source: target, optionIds: [], note: '', noteOpen: false, quantity: 1 }
   }
+  const asked = target.mode === 'pick' ? pickOf(target) : target.line
   return {
     source: target,
-    optionIds: validOptionIds(index, target.line.menu_item_id, target.line.option_ids),
-    note: target.line.notes ?? '',
+    optionIds: validOptionIds(index, menuItemId(target), asked?.option_ids ?? []),
+    note: asked?.notes ?? '',
     // Sin fichas para elegir, lo único que se puede hacer acá es escribir.
-    noteOpen: Boolean(target.line.notes) || groups.length === 0,
+    noteOpen: Boolean(asked?.notes) || groups.length === 0,
     quantity: target.line.quantity,
   }
 }
@@ -74,12 +82,15 @@ export function OptionsSheet({
   onClose,
   onAdd,
   onSave,
+  onSavePick,
 }: {
   target: OptionsTarget | null
   index: MenuIndex
   onClose: () => void
   onAdd: (item: MenuItem, choice: OptionsChoice) => void
   onSave: (lineKey: string, choice: OptionsChoice) => void
+  /** Aclarar una de las cosas de una promo. */
+  onSavePick: (line: DraftLine, pick: number, choice: OptionsChoice) => void
 }) {
   const shown = useLast(target)
   const [form, setForm] = useState<Form>({
@@ -119,11 +130,12 @@ export function OptionsSheet({
   const close = () => {
     // Editando un renglón, cerrar es guardar.
     if (target?.mode === 'edit') onSave(target.line.key, choice)
+    if (target?.mode === 'pick') onSavePick(target.line, target.pick, choice)
     onClose()
   }
   const confirm = () => {
     if (!target) return
-    if (target.mode === 'edit') {
+    if (target.mode !== 'add') {
       close()
       return
     }
@@ -156,8 +168,12 @@ export function OptionsSheet({
               <div className="cmd-sheet-head">
                 <SheetTitle className="pos-sheet-title cmd-sheet-title">{title}</SheetTitle>
                 <SheetDescription className="cmd-sheet-sub">
-                  {item ? formatCentsShort(unit) : 'Ya no está en la carta'}
-                  {item && form.quantity > 1 ? ' cada uno' : ''}
+                  {shown.mode === 'pick'
+                    ? `De la promo${unit - (item?.price_cents ?? 0) > 0 ? ` · aclaraciones + ${formatCentsShort(unit - (item?.price_cents ?? 0))}` : ''}`
+                    : item
+                      ? formatCentsShort(shown.mode === 'edit' && shown.line.refill ? 0 : unit)
+                      : 'Ya no está en la carta'}
+                  {shown.mode !== 'pick' && item && form.quantity > 1 ? ' cada uno' : ''}
                 </SheetDescription>
               </div>
 
@@ -237,31 +253,35 @@ export function OptionsSheet({
             </form>
 
             <div className="cmd-sheet-foot">
-              <div className="cmd-qty-step">
-                <button
-                  type="button"
-                  className="cmd-step"
-                  onClick={() => setForm((f) => ({ ...f, quantity: Math.max(1, f.quantity - 1) }))}
-                  disabled={form.quantity <= 1}
-                  aria-label="Uno menos"
-                >
-                  <Minus aria-hidden />
-                </button>
-                <output className="cmd-bump" key={form.quantity} aria-label="Cantidad">
-                  {form.quantity}
-                </output>
-                <button
-                  type="button"
-                  className="cmd-step"
-                  onClick={() =>
-                    setForm((f) => ({ ...f, quantity: Math.min(MAX_QUANTITY, f.quantity + 1) }))
-                  }
-                  disabled={form.quantity >= MAX_QUANTITY}
-                  aria-label="Uno más"
-                >
-                  <Plus aria-hidden />
-                </button>
-              </div>
+              {shown.mode === 'pick' ? null : (
+                <div className="cmd-qty-step">
+                  <button
+                    type="button"
+                    className="cmd-step"
+                    onClick={() =>
+                      setForm((f) => ({ ...f, quantity: Math.max(1, f.quantity - 1) }))
+                    }
+                    disabled={form.quantity <= 1}
+                    aria-label="Uno menos"
+                  >
+                    <Minus aria-hidden />
+                  </button>
+                  <output className="cmd-bump" key={form.quantity} aria-label="Cantidad">
+                    {form.quantity}
+                  </output>
+                  <button
+                    type="button"
+                    className="cmd-step"
+                    onClick={() =>
+                      setForm((f) => ({ ...f, quantity: Math.min(MAX_QUANTITY, f.quantity + 1) }))
+                    }
+                    disabled={form.quantity >= MAX_QUANTITY}
+                    aria-label="Uno más"
+                  >
+                    <Plus aria-hidden />
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 className="pos-btn pos-btn-primary"

@@ -35,10 +35,11 @@ import {
   type ItemDiscountChoice,
   itemDiscountLabel,
   itemDiscountPreview,
+  itemScopeLabel,
   type LineCategory,
   lineCategories,
 } from '@/lib/pos/pay/item-discount'
-import { freeUnits, type LineGroup } from '@/lib/pos/pay/lines'
+import { freeUnits, groupPriceCents, type LineGroup } from '@/lib/pos/pay/lines'
 import { twoForOne } from '@/lib/pos/pay/two-for-one'
 import { discountWindow } from '@/lib/pos/pay/typed'
 import {
@@ -49,6 +50,7 @@ import {
   NOT_MADE_REASONS,
   voidReasonText,
 } from '@/lib/pos/unsold/reasons'
+import { methodsWords } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
 import { extrasText } from './bill-paper'
 import { MoneyField, typedSettled } from './money-field'
@@ -1016,9 +1018,15 @@ export function DiscountInfoSheet({
                 {discountTitle(shown, lines)} · {minus(shown.amount_cents)}
               </SheetTitle>
               <SheetDescription className="pay-sheet-sub">
-                {shown.reason} · lo puso {shown.by_name}
-                {shown.approved_by_name ? ` · OK de ${shown.approved_by_name}` : ''}
+                {shown.promo_rule
+                  ? `Promo del bar: se aplica sola y vale ${methodsWords(shown.methods)}.`
+                  : `${shown.reason} · lo puso ${shown.by_name}${shown.approved_by_name ? ` · OK de ${shown.approved_by_name}` : ''}`}
               </SheetDescription>
+              {shown.promo_rule ? (
+                <p className="pay-sheet-sub is-ink">
+                  {itemScopeLabel(shown.item_ids ?? [], lines)}. Si la sacás, es solo de esta mesa.
+                </p>
+              ) : null}
             </div>
             <SheetError message={state.error} />
             <div className="pay-sheet-foot">
@@ -1030,7 +1038,7 @@ export function DiscountInfoSheet({
                 data-testid="discount-remove"
               >
                 {state.busy ? <LoaderCircle className="pay-spin size-5" aria-hidden /> : null}
-                Quitar el descuento
+                {shown.promo_rule ? 'Sacarle la promo' : 'Quitar el descuento'}
               </button>
               <button
                 type="button"
@@ -1038,7 +1046,7 @@ export function DiscountInfoSheet({
                 onClick={onClose}
                 disabled={state.busy}
               >
-                Dejarlo
+                {shown.promo_rule ? 'Dejarla' : 'Dejarlo'}
               </button>
             </div>
           </div>
@@ -1084,6 +1092,7 @@ export function BillLineSheet({
   bill,
   onClose,
   onRequest,
+  onVoidPromo,
   onItemDiscount,
   onWithOthers,
 }: {
@@ -1091,6 +1100,8 @@ export function BillLineSheet({
   bill: Bill
   onClose: () => void
   onRequest: (line: BillLine, reason: string) => SheetResult
+  /** Dar de baja una promo con precio propio, entera (`use`: cuál de las veces que se cargó). */
+  onVoidPromo: (name: string, use: string, reason: string) => SheetResult
   /** Descuento a este producto (01/12/2026). Sin esto (mesa cerrada o sin nada por cobrar), no se ofrece. */
   onItemDiscount?: (groups: LineGroup[], choice: ItemDiscountChoice) => SheetResult
   /** Sumarle otros productos: abre «Descuento» con este ya marcado. */
@@ -1105,9 +1116,13 @@ export function BillLineSheet({
   }>({ source: null, lineId: null, busy: null, error: null })
   const [deal, setDeal] = useState<ItemDraft>(EMPTY_ITEM_DRAFT)
   if (target !== null && state.source !== target) {
+    // De una promo se elige cuál de las veces que se la cargó; de un producto, cuál de sus renglones.
+    const ids = target.promo
+      ? target.promo.uses.map((each) => each.use)
+      : target.lines.map((each) => each.id)
     setState({
       source: target,
-      lineId: target.lines.length === 1 ? (target.lines[0]?.id ?? null) : null,
+      lineId: ids.length === 1 ? (ids[0] ?? null) : null,
       busy: null,
       error: null,
     })
@@ -1119,7 +1134,8 @@ export function BillLineSheet({
   // El descuento a este producto: 2x1 o un porcentaje, como el botón «Descuento» pero solo para esto.
   const dealDirect = bill.can.discount_direct
   const dealBill = deal.sent ?? bill
-  const canDeal = onItemDiscount !== undefined && shown !== null && shown.freeUnits > 0
+  const canDeal =
+    onItemDiscount !== undefined && shown !== null && shown.freeUnits > 0 && !shown.promo
   const current = shown ? groupDiscount(dealBill.discounts, shown) : null
   // Lo comparte con otros productos (un 20 % a toda la comida): cambiarlo acá no les saca el suyo.
   const shared =
@@ -1150,18 +1166,26 @@ export function BillLineSheet({
   }
 
   const direct = bill.can.void_direct
-  const line = shown?.lines.find((l) => l.id === state.lineId) ?? null
-  const pending = line
-    ? bill.pending_approvals.some(
-        (approval) => isVoidPayload(approval.payload) && approval.payload.item_id === line.id,
-      )
-    : false
-  const paid = line ? line.paid_units > 0 : false
+  const use = shown?.promo?.uses.find((each) => each.use === state.lineId) ?? null
+  const line = shown?.promo ? null : (shown?.lines.find((l) => l.id === state.lineId) ?? null)
+  const chosen = use ? use.lines : line ? [line] : []
+  const pending = bill.pending_approvals.some(
+    ({ payload }) =>
+      isVoidPayload(payload) &&
+      chosen.some(
+        (each) => each.id === payload.item_id || (payload.item_ids ?? []).includes(each.id),
+      ),
+  )
+  const paid = chosen.some((each) => each.paid_units > 0)
 
   const request = async (reason: string) => {
-    if (!line || state.busy) return
+    if (!shown || chosen.length === 0 || state.busy) return
     setState((s) => ({ ...s, busy: reason, error: null }))
-    const error = await onRequest(line, reason)
+    const error = use
+      ? await onVoidPromo(shown.name, use.use, reason)
+      : line
+        ? await onRequest(line, reason)
+        : null
     if (error) setState((s) => ({ ...s, busy: null, error }))
     else onClose()
   }
@@ -1179,11 +1203,23 @@ export function BillLineSheet({
           <div className="pos-sheet-body pay-sheet-body">
             <div className="pay-sheet-head">
               <SheetTitle className="pos-sheet-title pay-sheet-title">
-                {line ? line.quantity : shown.quantity} × {shown.name}
+                {use ? use.quantity : line ? line.quantity : shown.quantity} × {shown.name}
               </SheetTitle>
               <SheetDescription className="pay-sheet-sub">
-                {money(line ? line.line_total_cents : shown.totalCents)} en la cuenta
+                {money(
+                  shown.promo
+                    ? Math.round(
+                        (groupPriceCents(shown, bill.discounts) *
+                          (use?.quantity ?? shown.quantity)) /
+                          shown.quantity,
+                      )
+                    : line
+                      ? line.line_total_cents
+                      : shown.totalCents,
+                )}{' '}
+                en la cuenta
               </SheetDescription>
+              {shown.promo ? <p className="pay-sheet-sub is-ink">{shown.promo.detail}</p> : null}
             </div>
 
             {canDeal ? (
@@ -1298,7 +1334,30 @@ export function BillLineSheet({
               </fieldset>
             ) : null}
 
-            {shown.lines.length > 1 ? (
+            {shown.promo && shown.promo.uses.length > 1 ? (
+              <fieldset className="pay-group" disabled={state.busy !== null}>
+                <legend>
+                  <span className="pos-sheet-q">¿Cuál?</span>
+                  <small>Se cargó más de una vez.</small>
+                </legend>
+                <div className="pay-opts">
+                  {shown.promo.uses.map((each) => (
+                    <button
+                      key={each.use}
+                      type="button"
+                      className="pay-opt"
+                      aria-pressed={state.lineId === each.use}
+                      onClick={() => setState((s) => ({ ...s, lineId: each.use, error: null }))}
+                    >
+                      {each.quantity > 1 ? `${each.quantity} × ` : ''}
+                      {each.lines.map((item) => item.name).join(' + ')}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+
+            {!shown.promo && shown.lines.length > 1 ? (
               <fieldset className="pay-group" disabled={state.busy !== null}>
                 <legend>
                   <span className="pos-sheet-q">¿Cuál?</span>
@@ -1323,7 +1382,7 @@ export function BillLineSheet({
 
             <SheetError message={state.error} />
 
-            {line === null ? null : paid ? (
+            {chosen.length === 0 ? null : paid ? (
               <p className="pay-note">Ya está cobrado: no se puede dar de baja.</p>
             ) : pending ? (
               <p className="pay-note">
@@ -1337,7 +1396,7 @@ export function BillLineSheet({
                   </span>
                   <small>
                     {direct
-                      ? 'No tiene vuelta. Queda anotado quién fue.'
+                      ? `${shown.promo ? 'Se da de baja la promo entera. ' : ''}No tiene vuelta. Queda anotado quién fue.`
                       : 'El encargado da el OK desde su celular.'}
                   </small>
                 </legend>
@@ -1370,7 +1429,7 @@ export function BillLineSheet({
                 onClick={onClose}
                 disabled={state.busy !== null}
               >
-                {line && !paid && !pending && !canDeal ? 'No dar de baja' : 'Cerrar'}
+                {chosen.length > 0 && !paid && !pending && !canDeal ? 'No dar de baja' : 'Cerrar'}
               </button>
             </div>
           </div>

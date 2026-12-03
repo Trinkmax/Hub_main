@@ -47,6 +47,11 @@ export type ContextLine = {
   readonly unit_price_cents: number
   readonly line_total_cents: number
   readonly modifiers: readonly { readonly label: string; readonly delta_cents: number }[]
+  /** Parte de una promo con precio propio (docs/features/promos.md): en la factura va la promo, no sus partes. */
+  readonly promo_use?: string | null
+  readonly promo_name?: string | null
+  readonly promo_refill?: boolean
+  readonly promo_broken?: boolean
 }
 
 export type DetailRow = {
@@ -139,6 +144,45 @@ function sum(values: readonly number[]): number {
 }
 
 /**
+ * Los renglones con las promos juntas: «2 Lomito + fernet libre», no un lomo y un fernet a precios que no están en ninguna
+ * carta. Las vueltas sin cargo no se facturan.
+ */
+function withPromos(
+  units: readonly { line: ContextLine; quantity: number; cents: number }[],
+): { line: ContextLine; quantity: number; cents: number }[] {
+  const out: { line: ContextLine; quantity: number; cents: number }[] = []
+  const promos = new Map<string, { line: ContextLine; quantity: number; cents: number }>()
+  for (const unit of units) {
+    const { line } = unit
+    if (line.promo_refill && line.line_total_cents === 0) continue
+    if (!line.promo_use || line.promo_broken || line.promo_refill) {
+      out.push(unit)
+      continue
+    }
+    const found = promos.get(line.promo_use)
+    if (found) {
+      found.cents += unit.cents
+      found.line = { ...found.line, line_total_cents: found.cents }
+      continue
+    }
+    const row = {
+      ...unit,
+      line: {
+        ...line,
+        id: line.promo_use,
+        name: line.promo_name ?? 'Promo',
+        quantity: unit.quantity,
+        line_total_cents: unit.cents,
+        modifiers: [],
+      },
+    }
+    promos.set(line.promo_use, row)
+    out.push(row)
+  }
+  return out
+}
+
+/**
  * El detalle de la factura de un cobro:
  *   · cobro por producto → esos productos;
  *   · un solo cobro que paga toda la cuenta → todo lo consumido, los descuentos y la seña;
@@ -184,7 +228,13 @@ export function invoiceDetail(input: DetailInput): InvoiceDetail {
   // Toda la cuenta de una vez.
   if (input.paymentsOk === 1 && input.payment.amount_cents === input.bill.due_cents) {
     const rows = groupRows(
-      input.lines.map((line) => ({ line, quantity: line.quantity, cents: line.line_total_cents })),
+      withPromos(
+        input.lines.map((line) => ({
+          line,
+          quantity: line.quantity,
+          cents: line.line_total_cents,
+        })),
+      ),
     )
     const adjustments: DetailAdjustment[] = []
     const discounts = input.discounts.filter((d) => d.amount_cents > 0)

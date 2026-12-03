@@ -9,10 +9,14 @@
  * juntan sumando cantidades. Todo lo que hace falta inventar (claves) llega en la acción, así el
  * reductor no tiene azar adentro.
  */
-import type { OrderLineInput } from '@/lib/pos/types'
-import type { MenuIndex } from './menu-index'
+import type { PayMethod } from '@/lib/pos/cash/types'
+import type { OrderLineInput, OrderPromo, OrderRefill } from '@/lib/pos/types'
+import { comboListCents, comboRegularCents } from '@/lib/promos/combo'
+import { type MenuIndex, missingRequired } from './menu-index'
 
 export const MAX_QUANTITY = 99
+/** De una promo (o de una vuelta de lo libre) van hasta 20 juntas, como en la base. */
+export const MAX_PROMO_QUANTITY = 20
 export const MAX_LINES = 80
 export const MAX_OPTIONS = 12
 export const MAX_NOTE = 200
@@ -20,10 +24,15 @@ export const MAX_NOTE = 200
 export type DraftLine = {
   /** Identidad local del renglón (para editarlo); no viaja al servidor. */
   key: string
+  /** El producto. En una promo, el id de la promo. */
   menu_item_id: string
   quantity: number
   option_ids: string[]
   notes: string | null
+  /** Es una promo con precio propio: qué lleva cada una. */
+  promo?: OrderPromo
+  /** Es una vuelta de lo «libre» de una promo que la mesa ya tiene: sin cargo. */
+  refill?: OrderRefill
 }
 
 export type Draft = {
@@ -39,6 +48,8 @@ export type NewLine = {
   quantity?: number
   option_ids?: readonly string[]
   notes?: string | null
+  promo?: OrderPromo
+  refill?: OrderRefill
   /** Clave para el renglón si hace falta crear uno. */
   lineKey: string
 }
@@ -60,6 +71,7 @@ export type CartAction =
       quantity?: number
       option_ids?: readonly string[]
       notes?: string | null
+      promo?: OrderPromo
     }
   | { type: 'remove'; lineKey: string }
   | { type: 'clear' }
@@ -74,18 +86,30 @@ export function cleanOptions(optionIds: readonly string[] | undefined): string[]
   return [...new Set(optionIds ?? [])].slice(0, MAX_OPTIONS)
 }
 
-function clampQuantity(quantity: number): number {
+/** Hasta cuántas de ese renglón van juntas. */
+export function maxQuantityOf(line: Pick<DraftLine, 'promo' | 'refill'>): number {
+  return line.promo || line.refill ? MAX_PROMO_QUANTITY : MAX_QUANTITY
+}
+
+function clampQuantity(quantity: number, max = MAX_QUANTITY): number {
   if (!Number.isFinite(quantity)) return 1
-  return Math.min(MAX_QUANTITY, Math.max(0, Math.trunc(quantity)))
+  return Math.min(max, Math.max(0, Math.trunc(quantity)))
 }
 
 /** Lo que hace que dos renglones sean el mismo pedido. */
 export function lineSignature(
-  line: Pick<DraftLine, 'menu_item_id' | 'option_ids' | 'notes'>,
+  line: Pick<DraftLine, 'menu_item_id' | 'option_ids' | 'notes' | 'promo' | 'refill'>,
 ): string {
-  const options = [...new Set(line.option_ids)].sort().join(',')
-  const note = (cleanNote(line.notes) ?? '').toLowerCase()
-  return `${line.menu_item_id}|${options}|${note}`
+  const ask = (item: string, optionIds: readonly string[], notes: string | null) =>
+    `${item}|${[...new Set(optionIds)].sort().join(',')}|${(cleanNote(notes) ?? '').toLowerCase()}`
+  if (line.promo) {
+    const picks = line.promo.picks.map(
+      (pick) => `${pick.part}:${ask(pick.menu_item_id, pick.option_ids, pick.notes)}`,
+    )
+    return `promo:${line.promo.id}|${picks.sort().join(';')}`
+  }
+  const own = ask(line.menu_item_id, line.option_ids, line.notes)
+  return line.refill ? `vuelta:${line.refill.use}|${own}` : own
 }
 
 function finish(key: string | null, lines: DraftLine[]): Draft {
@@ -94,7 +118,8 @@ function finish(key: string | null, lines: DraftLine[]): Draft {
 }
 
 function addLine(lines: DraftLine[], incoming: NewLine): DraftLine[] {
-  const quantity = clampQuantity(incoming.quantity ?? 1)
+  const max = maxQuantityOf(incoming)
+  const quantity = clampQuantity(incoming.quantity ?? 1, max)
   if (quantity < 1) return lines
   const candidate: DraftLine = {
     key: incoming.lineKey,
@@ -102,11 +127,13 @@ function addLine(lines: DraftLine[], incoming: NewLine): DraftLine[] {
     quantity,
     option_ids: cleanOptions(incoming.option_ids),
     notes: cleanNote(incoming.notes),
+    ...(incoming.promo ? { promo: incoming.promo } : {}),
+    ...(incoming.refill ? { refill: incoming.refill } : {}),
   }
   const signature = lineSignature(candidate)
   // Se suma al renglón igual si todavía le entra; si no, va aparte (nunca se pierde una unidad).
   const twin = lines.findIndex(
-    (line) => lineSignature(line) === signature && line.quantity + quantity <= MAX_QUANTITY,
+    (line) => lineSignature(line) === signature && line.quantity + quantity <= max,
   )
   if (twin >= 0) {
     return lines.map((line, i) =>
@@ -127,7 +154,7 @@ function mergeTwin(lines: DraftLine[], lineKey: string): DraftLine[] {
     (line, i) =>
       i !== at &&
       lineSignature(line) === signature &&
-      line.quantity + edited.quantity <= MAX_QUANTITY,
+      line.quantity + edited.quantity <= maxQuantityOf(edited),
   )
   const twin = lines[twinAt]
   if (!twin) return lines
@@ -174,7 +201,7 @@ export function cartReducer(draft: Draft, action: CartAction): Draft {
     case 'inc':
       return patchLine(draft, action.lineKey, (line) => ({
         ...line,
-        quantity: Math.min(MAX_QUANTITY, line.quantity + 1),
+        quantity: Math.min(maxQuantityOf(line), line.quantity + 1),
       }))
     case 'dec':
       return patchLine(draft, action.lineKey, (line) => ({ ...line, quantity: line.quantity - 1 }))
@@ -188,7 +215,7 @@ export function cartReducer(draft: Draft, action: CartAction): Draft {
     case 'set_quantity':
       return patchLine(draft, action.lineKey, (line) => ({
         ...line,
-        quantity: clampQuantity(action.quantity),
+        quantity: clampQuantity(action.quantity, maxQuantityOf(line)),
       }))
     case 'set_options':
       return patchLine(draft, action.lineKey, (line) => ({
@@ -203,10 +230,14 @@ export function cartReducer(draft: Draft, action: CartAction): Draft {
     case 'edit':
       return patchLine(draft, action.lineKey, (line) => ({
         ...line,
-        quantity: action.quantity === undefined ? line.quantity : clampQuantity(action.quantity),
+        quantity:
+          action.quantity === undefined
+            ? line.quantity
+            : clampQuantity(action.quantity, maxQuantityOf(line)),
         option_ids:
           action.option_ids === undefined ? line.option_ids : cleanOptions(action.option_ids),
         notes: action.notes === undefined ? line.notes : cleanNote(action.notes),
+        ...(action.promo && line.promo ? { promo: action.promo } : {}),
       }))
     case 'remove':
       return patchLine(draft, action.lineKey, () => null)
@@ -226,13 +257,28 @@ export function quantityByItem(draft: Draft): Map<string, number> {
   return out
 }
 
+/** Una cosa de las que trae una promo, con su nombre de la carta. */
+export type PricedPart = {
+  menu_item_id: string
+  name: string
+  modifiers: { id: string; label: string; delta_cents: number }[]
+  notes: string | null
+  /** Falta elegir algo obligatorio de esto («punto de cocción»): sin eso no se puede mandar. */
+  needs?: string | null
+}
+
 export type PricedLine = {
   line: DraftLine
   name: string
-  /** Precio de una unidad con sus aclaraciones, en centavos. */
+  /** Precio de una unidad con sus aclaraciones, en centavos. En una promo, su precio. */
   unit_cents: number
   total_cents: number
   modifiers: { id: string; label: string; delta_cents: number }[]
+  /** En una promo: qué lleva cada una. */
+  parts?: PricedPart[]
+  /** En una promo atada a algún medio: con cuáles vale y cuánto sale cada una con otro. */
+  methods?: PayMethod[] | null
+  regular_cents?: number
   /** Ya no está en la carta (lo sacaron mientras se armaba el pedido). */
   missing: boolean
   sold_out: boolean
@@ -252,13 +298,58 @@ export function priceDraft(draft: Draft, index: MenuIndex): DraftTotals {
   let units = 0
   let total = 0
   let blocked = false
-  const lines = draft.lines.map((line): PricedLine => {
-    const item = index.items.get(line.menu_item_id)
-    const modifiers = line.option_ids.flatMap((id) => {
+  const modifiersOf = (optionIds: readonly string[]) =>
+    optionIds.flatMap((id) => {
       const found = index.options.get(id)
       return found ? [{ id, label: found.option.label, delta_cents: found.option.delta_cents }] : []
     })
-    const unit = (item?.price_cents ?? 0) + modifiers.reduce((sum, m) => sum + m.delta_cents, 0)
+  const extrasOf = (modifiers: readonly { delta_cents: number }[]) =>
+    modifiers.reduce((sum, m) => sum + m.delta_cents, 0)
+
+  const lines = draft.lines.map((line): PricedLine => {
+    if (line.promo) {
+      const promo = index.promos.get(line.promo.id)
+      const parts = line.promo.picks.map(
+        (pick): PricedPart => ({
+          menu_item_id: pick.menu_item_id,
+          name: index.items.get(pick.menu_item_id)?.name ?? 'Producto que ya no está en la carta',
+          modifiers: modifiersOf(pick.option_ids),
+          notes: pick.notes,
+          needs: missingRequired(index, pick.menu_item_id, pick.option_ids)[0]?.name ?? null,
+        }),
+      )
+      const picked = line.promo.picks.map((pick) => index.items.get(pick.menu_item_id))
+      const extras = parts.reduce((sum, part) => sum + extrasOf(part.modifiers), 0)
+      const unit = (promo?.price_cents ?? 0) + extras
+      const regular = promo
+        ? comboRegularCents(
+            promo,
+            comboListCents(line.promo.picks, (id) => index.items.get(id)?.price_cents ?? 0),
+          ) + extras
+        : unit
+      const missing = !promo || picked.some((item) => item === undefined)
+      const soldOut = picked.some((item) => item?.sold_out)
+      units += line.quantity
+      total += unit * line.quantity
+      if (missing || soldOut || parts.some((part) => part.needs)) blocked = true
+      return {
+        line,
+        name: promo?.name ?? 'Promo que ya no está',
+        unit_cents: unit,
+        total_cents: unit * line.quantity,
+        modifiers: [],
+        parts,
+        methods: promo?.methods ?? null,
+        regular_cents: regular,
+        missing,
+        sold_out: soldOut,
+      }
+    }
+
+    const item = index.items.get(line.menu_item_id)
+    const modifiers = modifiersOf(line.option_ids)
+    // Una vuelta de lo libre no se cobra (sí una aclaración con precio).
+    const unit = (line.refill ? 0 : (item?.price_cents ?? 0)) + extrasOf(modifiers)
     const lineTotal = unit * line.quantity
     units += line.quantity
     total += lineTotal
@@ -285,5 +376,7 @@ export function toOrderLines(draft: Draft): OrderLineInput[] {
     quantity: line.quantity,
     option_ids: [...line.option_ids],
     notes: line.notes,
+    ...(line.promo ? { promo: line.promo } : {}),
+    ...(line.refill ? { refill: line.refill } : {}),
   }))
 }

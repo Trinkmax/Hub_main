@@ -21,6 +21,8 @@ const MESSAGES: Record<string, string> = {
   tendered_too_low: 'Lo que entregó no alcanza para ese monto.',
   items_invalid: 'Alguno de esos productos ya no está en la mesa.',
   items_already_paid: 'Alguno de esos productos ya está cobrado: actualizá la cuenta.',
+  promo_method: 'Con ese medio la promo sale distinto: ya está la cuenta al día, volvé a cobrar.',
+  promo_has_price: 'Una promo ya tiene su precio: no lleva otro descuento encima.',
   // Cerrar la mesa
   bill_not_settled: 'Todavía falta cobrar una parte.',
   bill_overpaid: 'Quedó cobrado de más: anulá un cobro y cobralo de nuevo.',

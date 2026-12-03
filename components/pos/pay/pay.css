@@ -2414,3 +2414,60 @@ button.pay-sum:active {
   font-weight: 700;
   color: var(--pos-carbon);
 }
+
+/* ── Promos atadas a un medio de pago (docs/features/promos.md) ── */
+/* Cada tecla dice cuánto sale así: el precio de la promo va en un vale; el otro, en carbónico. */
+.pay-key small.is-price {
+  position: static;
+  padding: 0.14rem 0.4rem;
+  border-radius: 0.35rem;
+  font-size: 0.84rem;
+}
+.pay-key small.is-promo {
+  background: color-mix(in oklch, var(--pos-kraft) 48%, var(--pos-paper));
+  color: var(--pos-ink);
+}
+/* El total dice con qué sale eso, y abajo cuánto es con otro medio. */
+.pay-total > span small {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-stretch: 92%;
+  line-height: 1.2;
+  color: var(--pos-ink-soft);
+}
+.pay-tiers {
+  padding: 0.2rem 0 0.1rem;
+}
+.pay-tiers .pay-sum {
+  min-height: 1.75rem;
+  padding-block: 0.1rem;
+}
+.pay-tiers .pay-sum > b {
+  font-size: 1.12rem;
+  font-weight: 800;
+}
+@media (min-width: 900px) {
+  /* Con ancho las teclas van acostadas: el precio abajo del nombre, así «Transferencia» entra. */
+  .pay-key.has-price {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    justify-items: start;
+    gap: 0.28rem 0.8rem;
+  }
+  .pay-key.has-price > svg {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+  .pay-key.has-price small.is-price {
+    grid-column: 2;
+    margin: 0;
+    padding: 0.16rem 0.45rem 0.18rem;
+    font-size: 0.98rem;
+  }
+  .pay-key.has-price small.is-price:not(.is-promo) {
+    padding-inline: 0;
+  }
+}

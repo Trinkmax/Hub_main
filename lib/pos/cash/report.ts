@@ -18,6 +18,7 @@ import {
   type Shift,
   type ShiftSummary,
   type SummaryCorrection,
+  type SummaryDiscount,
 } from './types'
 
 export type ReportTone = 'strong' | 'good' | 'warn' | 'bad'
@@ -120,6 +121,32 @@ const CORRECTION_ORDER: Readonly<Record<SummaryCorrection['field'], number>> = {
   invoice: 2,
 }
 
+/**
+ * Lo que bajó cada promo en el turno. Se aplican solas y son a propósito: van juntas con su nombre, al lado del consumo, y
+ * no mezcladas con los descuentos que puso alguien.
+ */
+function promoLines(discounts: ReadonlyArray<SummaryDiscount>): ReportLine[] {
+  const byPromo = new Map<string, { name: string; cents: number; tables: Set<string> }>()
+  for (const discount of discounts) {
+    if (!discount.promo_id || discount.amount_cents <= 0) continue
+    const row = byPromo.get(discount.promo_id) ?? {
+      name: discount.reason,
+      cents: 0,
+      tables: new Set<string>(),
+    }
+    row.cents += discount.amount_cents
+    row.tables.add(discount.session_id)
+    byPromo.set(discount.promo_id, row)
+  }
+  return [...byPromo.values()]
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, 'es'))
+    .map((row) => ({
+      label: `Promo · ${row.name}`,
+      value: money(row.cents),
+      detail: `en ${row.tables.size} ${plural(row.tables.size, 'mesa', 'mesas')}`,
+    }))
+}
+
 export function buildShiftReport(input: {
   branchName: string
   shift: Shift
@@ -207,11 +234,15 @@ export function buildShiftReport(input: {
     }
   }
   if (summary.discount_cents > 0) {
-    tableLines.push({
-      label: 'Descuentos',
-      value: money(summary.discount_cents),
-      detail: 'ya restados del consumo',
-    })
+    const promos = promoLines(summary.discounts)
+    tableLines.push(
+      {
+        label: promos.length > 0 ? 'Descuentos y promos' : 'Descuentos',
+        value: money(summary.discount_cents),
+        detail: 'ya restados del consumo',
+      },
+      ...promos,
+    )
   }
   for (const deposit of summary.deposits) {
     tableLines.push({
@@ -320,6 +351,7 @@ export function buildShiftReport(input: {
     })
   }
   for (const discount of summary.discounts) {
+    if (discount.promo_id) continue
     watch.push({
       label: `Descuento ${discountLabel(discount.kind, discount.value)} · ${table(discount.table_label)}`,
       value: money(discount.amount_cents),

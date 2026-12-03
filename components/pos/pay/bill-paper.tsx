@@ -24,11 +24,20 @@ import {
 import { clockAt, minutesSince } from '@/lib/pos/order/clock'
 import { isVoidPayload } from '@/lib/pos/pay/approvals'
 import { discountTitle, itemScopeLabel } from '@/lib/pos/pay/item-discount'
-import type { Chosen, LineGroup } from '@/lib/pos/pay/lines'
+import {
+  type Chosen,
+  groupPriceCents,
+  isComboDiscount,
+  type LineGroup,
+  shownSubtotalCents,
+} from '@/lib/pos/pay/lines'
 import { type BillMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import { dayAt } from '@/lib/pos/pay/when'
 import { formatMinutes } from '@/lib/pos/table-state'
 import { billNotCharged } from '@/lib/pos/unsold/report'
+import { methodPrices } from '@/lib/promos/methods'
+import { priceGroups, priceGroupWords } from '@/lib/promos/prices'
+import { methodsWords } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
 import { minus, money } from './pay-types'
 
@@ -55,6 +64,7 @@ export function extrasText(extras: LineGroup['extras']): string {
 function paymentFacts(payment: Payment, timeZone: string): string {
   return [
     payment.payer_label ? METHOD_LABEL[payment.method] : null,
+    (payment.promo_lost ?? []).length > 0 ? 'sin la promo' : null,
     clockAt(payment.created_at, timeZone),
     payment.created_by_name,
     payment.surcharge_cents > 0 ? `recargo ${money(payment.surcharge_cents)}` : null,
@@ -123,9 +133,18 @@ export function BillPaper({
   const waiting = minutesSince(session.bill_requested_at, nowMs)
   const pendingVoidIds = new Set(
     bill.pending_approvals.flatMap((approval) =>
-      isVoidPayload(approval.payload) ? [approval.payload.item_id] : [],
+      isVoidPayload(approval.payload)
+        ? [approval.payload.item_id, ...(approval.payload.item_ids ?? [])]
+        : [],
     ),
   )
+  // Con una promo atada a un medio, la cuenta tiene más de un precio: se dicen todos antes de que pregunten.
+  // (Con una parte ya cobrada, los precios de lo que falta van arriba, en «Falta».)
+  const prices =
+    open && numbers.remaining_cents > 0 && numbers.paid_cents === 0
+      ? methodPrices(bill, numbers.remaining_cents)
+      : null
+  const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   const voidsTotal = bill.voids.reduce((sum, item) => sum + item.amount_cents, 0)
   const wholeDeposit = bill.reservation?.deposit_cents ?? 0
   // Con qué se cobró la seña, si la reserva lo dice («otro» no suma nada: se calla).
@@ -194,14 +213,22 @@ export function BillPaper({
                 <span className="pay-line-row">
                   <span className="pay-line-name">{group.name}</span>
                   <i className="pay-dots" aria-hidden />
-                  <b className="pay-line-amount">{money(group.totalCents)}</b>
+                  <b className="pay-line-amount">{money(groupPriceCents(group, bill.discounts))}</b>
                 </span>
+                {group.promo ? (
+                  <span className="pay-line-sub is-promo">{group.promo.detail}</span>
+                ) : null}
                 {group.extras.length > 0 ? (
                   <span className="pay-line-sub">{extrasText(group.extras)}</span>
                 ) : null}
                 {picked > 0 && group.freeUnits > 1 ? (
                   <span className="pay-line-sub">
-                    {picked} de {group.freeUnits} · {money(group.unitCents * picked)}
+                    {picked} de {group.freeUnits} ·{' '}
+                    {money(
+                      Math.round(
+                        (groupPriceCents(group, bill.discounts) * picked) / group.quantity,
+                      ),
+                    )}
                   </span>
                 ) : null}
                 {group.paidUnits > 0 ? (
@@ -288,21 +315,37 @@ export function BillPaper({
         <p className="pay-sum">
           <span>Consumo</span>
           <i className="pay-dots" aria-hidden />
-          <b>{money(numbers.subtotal_cents)}</b>
+          <b>{money(shownSubtotalCents(numbers.subtotal_cents, bill.discounts))}</b>
         </p>
 
         {bill.discounts.map((discount) => {
           const onItems = isItemDiscount(discount)
+          // El precio de una promo ya está en su renglón.
+          if (isComboDiscount(discount)) return null
           // Dieron de baja todo lo que descontaba: ya no hay nada que mostrar.
           if (onItems && itemScopeLabel(discount.item_ids ?? [], bill.lines) === '') return null
+          const lostAll = discount.promo_rule && discount.amount_cents === 0
           const body = (
             <>
               <span>
                 {discountTitle(discount, bill.lines)}
                 <small>
-                  {discount.reason} · {discount.by_name}
-                  {discount.approved_by_name ? ` · OK de ${discount.approved_by_name}` : ''}
-                  {onItems && discount.amount_cents === 0 ? ' · queda una sola: no descuenta' : ''}
+                  {discount.promo_rule ? (
+                    <>
+                      {itemScopeLabel(discount.item_ids ?? [], bill.lines)} ·{' '}
+                      {lostAll
+                        ? `vale ${methodsWords(discount.methods)}: se pagó de otra forma`
+                        : `${methodsWords(discount.methods)}${(discount.lost_cents ?? 0) > 0 ? ', lo que se pagó así' : ''}`}
+                    </>
+                  ) : (
+                    <>
+                      {discount.reason} · {discount.by_name}
+                      {discount.approved_by_name ? ` · OK de ${discount.approved_by_name}` : ''}
+                      {onItems && discount.amount_cents === 0
+                        ? ' · queda una sola: no descuenta'
+                        : ''}
+                    </>
+                  )}
                 </small>
               </span>
               <i className="pay-dots" aria-hidden />
@@ -342,7 +385,10 @@ export function BillPaper({
         ) : null}
 
         <p className="pay-total" data-testid="pay-total">
-          <span>Total</span>
+          <span>
+            Total
+            {tiers.length > 1 && tiers[0] ? <small>{tiers[0].words}</small> : null}
+          </span>
           <b>{money(numbers.due_cents)}</b>
           {closed ? (
             <span
@@ -354,6 +400,18 @@ export function BillPaper({
             </span>
           ) : null}
         </p>
+
+        {tiers.length > 1 ? (
+          <div className="pay-tiers" data-testid="pay-tiers">
+            {tiers.slice(1).map((tier) => (
+              <p key={tier.words} className="pay-sum">
+                <span>{tier.words.charAt(0).toUpperCase() + tier.words.slice(1)}</span>
+                <i className="pay-dots" aria-hidden />
+                <b>{money(tier.cents)}</b>
+              </p>
+            ))}
+          </div>
+        ) : null}
 
         {each !== null && people !== null && people > 1 && numbers.due_cents > 0 ? (
           <p className="pay-sum pay-per" data-testid="pay-per-person">

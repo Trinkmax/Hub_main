@@ -7,6 +7,7 @@
  */
 import { hiddenCategoryIds } from '@/lib/menu/availability'
 import type { MenuCategory, MenuItem, MenuStation, ModifierGroup, PosMenu } from '@/lib/pos/types'
+import { type Promo, parsePromos } from '@/lib/promos/types'
 import { nearPrefix, normalize, wordsOf } from './text'
 
 export type MenuOption = ModifierGroup['options'][number]
@@ -40,6 +41,8 @@ export type MenuIndex = {
   /** Estaciones que son la barra (por nombre). Vacío = el bar no separa la barra. */
   barStations: ReadonlySet<string>
   entries: readonly SearchEntry[]
+  /** Las promos prendidas de la sucursal, en el orden que les dio el dueño (docs/features/promos.md). */
+  promos: ReadonlyMap<string, Promo>
 }
 
 /** Una categoría no puede colgar de sí misma, pero la base no lo impide: se corta a esta profundidad. */
@@ -181,6 +184,7 @@ export function buildMenuIndex(menu: PosMenu): MenuIndex {
     groupsByItem,
     barStations,
     entries,
+    promos: new Map(parsePromos(menu.promos).map((promo) => [promo.id, promo])),
   }
 }
 

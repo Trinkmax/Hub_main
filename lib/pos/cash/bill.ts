@@ -82,6 +82,9 @@ export type BillDiscountLike = {
   item_ids?: ReadonlyArray<string> | null
   /** Con `item_ids`: el porcentaje de esos productos (puntos básicos). `null` (o ausente) = 2x1. */
   item_bp?: number | null
+  /** Salió de una promo del bar: su regla la calcula la base, y lo que baja hoy viene hecho (`amount_cents`). */
+  promo_rule?: unknown
+  amount_cents?: number
 }
 
 /** Un renglón, con lo que hace falta para calcular el descuento de unos productos. */
@@ -126,8 +129,12 @@ function linesOfDiscount<L extends { id: string }>(
  */
 export function itemDiscountCents(
   lines: ReadonlyArray<DiscountLine>,
-  discount: Pick<BillDiscountLike, 'value' | 'item_ids' | 'item_bp'>,
+  discount: Pick<
+    BillDiscountLike,
+    'value' | 'item_ids' | 'item_bp' | 'promo_rule' | 'amount_cents'
+  >,
 ): number {
+  if (discount.promo_rule) return discount.amount_cents ?? 0
   return Math.min(
     discount.value,
     itemRuleCents(linesOfDiscount(lines, discount), discount.item_bp ?? null),

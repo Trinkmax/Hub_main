@@ -71,6 +71,44 @@ describe('el turno resumido', () => {
     expect(report.sections.some((candidate) => candidate.key === 'tables')).toBe(true)
   })
 
+  it('las promos van juntas con su nombre al lado del consumo, no entre los descuentos que puso alguien', () => {
+    const snapshot = sampleNightClosed()
+    const shift = snapshot.shift as Shift
+    const summary = shift.summary as ShiftSummary
+    const promo = (session: string, cents: number) => ({
+      promo_id: 'promo-1',
+      session_id: session,
+      table_label: '7',
+      kind: 'amount' as const,
+      value: cents,
+      amount_cents: cents,
+      reason: '2x1 en hamburguesas',
+      by_name: 'Promo',
+      approved_by_name: null,
+      at: '2026-11-14T01:00:00Z',
+    })
+    const report = reportOf(snapshot, {
+      summary: {
+        ...summary,
+        discounts: [
+          ...summary.discounts,
+          promo('mesa-a', pesos(15_500)),
+          promo('mesa-b', pesos(31_000)),
+          // Se pagó con débito: no bajó nada, no cuenta.
+          promo('mesa-c', 0),
+        ],
+      } as ShiftSummary,
+    })
+    const tables = section(report, 'tables')
+    expect(line(tables, 'Descuentos y promos')?.detail).toBe('ya restados del consumo')
+    expect(line(tables, 'Promo · 2x1 en hamburguesas')).toEqual({
+      label: 'Promo · 2x1 en hamburguesas',
+      value: nb('$ 46.500'),
+      detail: 'en 2 mesas',
+    })
+    expect(section(report, 'watch').lines.some((each) => each.label.includes('2x1'))).toBe(false)
+  })
+
   it('un turno abierto dice desde cuándo y todavía no tiene arqueo', () => {
     const report = reportOf(sampleLive())
     expect(report.closed).toBe(false)

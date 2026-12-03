@@ -1,0 +1,391 @@
+/* ============================================================
+   Promos en la comanda (docs/features/promos.md)
+   ============================================================
+   Una promo con precio propio es un vale de papel madera: el talón con el precio, la línea de corte y lo que trae.
+   ============================================================ */
+
+.cmd-coupons {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+}
+.cmd-coupon {
+  --cut: 6.6rem;
+  --paper: color-mix(in oklch, var(--pos-kraft) 26%, var(--pos-paper));
+  --notch: 0.42rem;
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 4rem;
+  align-items: center;
+  padding-right: 0.65rem;
+  border-radius: 0.6rem;
+  background: var(--paper);
+  color: var(--pos-ink);
+  text-align: left;
+  transition: transform 140ms var(--pos-ease);
+  user-select: none;
+  /* Las dos muescas donde se corta el talón. */
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at var(--cut) 0, transparent 97%, #000) top / 100% 51%
+    no-repeat,
+    radial-gradient(circle var(--notch) at var(--cut) 100%, transparent 97%, #000) bottom / 100% 51%
+    no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at var(--cut) 0, transparent 97%, #000) top / 100% 51%
+    no-repeat,
+    radial-gradient(circle var(--notch) at var(--cut) 100%, transparent 97%, #000) bottom / 100% 51%
+    no-repeat;
+}
+.cmd-coupon:active {
+  transform: scale(var(--cmd-press));
+}
+.cmd-coupon-price {
+  display: grid;
+  place-items: center;
+  width: var(--cut);
+  flex: none;
+  align-self: stretch;
+  background: color-mix(in oklch, var(--pos-kraft) 55%, var(--pos-paper));
+  font-size: 1.32rem;
+  font-weight: 800;
+  font-stretch: 78%;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset -1.5px 0 0 color-mix(in oklch, var(--pos-ink) 8%, transparent);
+}
+.cmd-coupon-price::after {
+  content: "";
+  position: absolute;
+  top: 0.7rem;
+  bottom: 0.7rem;
+  left: calc(var(--cut) - 1px);
+  border-left: 2px dashed color-mix(in oklch, var(--pos-ink) 42%, transparent);
+}
+.cmd-coupon-body {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 0.2rem;
+  padding: 0.55rem 0.5rem 0.55rem 0.9rem;
+}
+.cmd-coupon-body b {
+  font-size: 1.06rem;
+  font-weight: 800;
+  font-stretch: 90%;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.cmd-coupon-body small {
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: color-mix(in oklch, var(--pos-ink) 78%, var(--paper));
+}
+.cmd-coupon > i {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  border-radius: 999px;
+  background: var(--pos-ink);
+  color: var(--pos-paper);
+}
+.cmd-auto svg {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: none;
+  color: color-mix(in oklch, var(--pos-kraft) 55%, var(--pos-ink));
+}
+.cmd-goes svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  color: color-mix(in oklch, var(--pos-kraft) 45%, var(--pos-ink));
+}
+.cmd-coupon > i svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.cmd-coupon .cmd-badge {
+  min-width: 2.5rem;
+  height: 2.5rem;
+  font-size: 1.2rem;
+}
+.cmd-coupon.has-qty {
+  --paper: color-mix(in oklch, var(--pos-kraft) 42%, var(--pos-paper));
+}
+.cmd-coupon.is-out {
+  --paper: var(--pos-paper-2);
+}
+.cmd-coupon.is-out .cmd-coupon-price {
+  background: var(--pos-rule);
+  color: var(--pos-ink-soft);
+}
+.cmd-coupon.is-out b {
+  color: var(--pos-ink-soft);
+}
+.cmd-coupon.is-out small {
+  font-weight: 700;
+  color: var(--cmd-late-ink);
+}
+
+/* Las que se aplican solas: una línea cada una, para ofrecerlas. */
+.cmd-autos-h {
+  margin-top: 0.65rem;
+  color: var(--pos-ink-soft);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.cmd-autos {
+  display: grid;
+}
+.cmd-auto {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.3rem 0.1rem;
+  border-radius: 0.5rem;
+  color: var(--pos-ink-soft);
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+}
+.cmd-auto b {
+  font-weight: 800;
+  color: var(--pos-ink);
+}
+.cmd-promotag {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.12rem 0.42rem 0.14rem;
+  border-radius: 0.35rem;
+  background: color-mix(in oklch, var(--pos-kraft) 45%, var(--pos-paper));
+  color: var(--pos-ink);
+  font-size: 0.78rem;
+  font-weight: 800;
+  font-stretch: 88%;
+  line-height: 1.1;
+  vertical-align: 0.08em;
+  white-space: nowrap;
+}
+.cmd-tile .cmd-promotag {
+  justify-self: start;
+  margin: 0;
+}
+
+/* Lo que la mesa tiene libre: el mismo papel madera que el vale de donde sale. */
+.cmd-round.cmd-pour {
+  background: color-mix(in oklch, var(--pos-kraft) 26%, var(--pos-paper));
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--pos-kraft) 72%, var(--pos-paper));
+}
+.cmd-round.cmd-pour > svg,
+.cmd-round.cmd-pour small {
+  color: color-mix(in oklch, var(--pos-kraft) 34%, var(--pos-ink));
+}
+.cmd-pour .cmd-badge {
+  min-width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  color: var(--pos-paper);
+}
+.cmd-round.cmd-pour:disabled {
+  background: var(--pos-paper-2);
+  box-shadow: inset 0 0 0 1.5px var(--pos-rule);
+}
+.cmd-round.cmd-pour:disabled > svg,
+.cmd-round.cmd-pour:disabled small {
+  color: var(--pos-ink-soft);
+}
+.cmd-round.cmd-pour.is-board {
+  width: 100%;
+  margin: 0;
+}
+/* Con ancho, la carta está al lado: ahí ya está el mismo botón. */
+@media (min-width: 900px) {
+  .cmd-round.cmd-pour.is-board {
+    display: none;
+  }
+}
+
+/* ── Una promo adentro de una tanda: un renglón, con sus partes ── */
+.cmd-combo {
+  padding: 0.55rem 0 0.35rem;
+}
+.cmd-combo-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0 0.15rem;
+}
+.cmd-combo-price {
+  flex: none;
+  padding-top: 0.3rem;
+  color: var(--pos-carbon);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.cmd-combo-parts {
+  margin-left: 0.85rem;
+  padding-left: 0.85rem;
+  border-left: 2px dashed color-mix(in oklch, var(--pos-kraft) 80%, var(--pos-ink));
+}
+.cmd-combo-parts .cmd-line {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.15rem 0.4rem;
+}
+.cmd-combo-parts .cmd-line-name {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.cmd-combo-parts .cmd-line-body {
+  padding-top: 0.02rem;
+}
+.cmd-line-tag {
+  justify-self: start;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: color-mix(in oklch, var(--pos-kraft) 38%, var(--pos-ink));
+}
+.cmd-dcombo {
+  padding: 0.3rem 0 0.45rem;
+}
+.cmd-dcombo .cmd-dline {
+  padding-bottom: 0;
+}
+.cmd-dcombo .cmd-dline-main {
+  cursor: default;
+}
+.cmd-dpart {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.6rem;
+  padding: 0.5rem 0.3rem 0.45rem;
+  border-radius: 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+}
+.cmd-dpart:active {
+  background: color-mix(in oklch, var(--pos-rule) 55%, var(--paper));
+}
+.cmd-dpart.is-out {
+  color: var(--pos-ink-soft);
+  text-decoration: line-through;
+}
+
+/* ── El total, con las promos ── */
+.cmd-sum {
+  display: grid;
+  gap: 0.1rem;
+}
+.cmd-grand.is-promo b,
+.cmd-grand.is-other b {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--pos-board-soft);
+}
+
+/* ── Elegir lo de la promo ── */
+.cmd-choose {
+  display: grid;
+}
+.cmd-choose > li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 3.5rem;
+}
+.cmd-choose > li + li {
+  border-top: 1px solid color-mix(in oklch, var(--pos-rule) 75%, transparent);
+}
+.cmd-choose-name {
+  display: grid;
+  min-width: 0;
+  min-height: 3rem;
+  flex: 1;
+  align-content: center;
+  gap: 0.1rem;
+  padding: 0.3rem 0.3rem 0.3rem 0;
+  border-radius: 0.5rem;
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cmd-choose > li.has-qty .cmd-choose-name {
+  font-weight: 800;
+}
+.cmd-choose-name small {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--cmd-late-ink);
+}
+.cmd-choose-name:disabled {
+  color: var(--pos-ink-soft);
+}
+.cmd-choose output {
+  min-width: 1.7rem;
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-stretch: 78%;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cmd-goes {
+  display: grid;
+  gap: 0.35rem;
+}
+.cmd-goes li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.cmd-goes small {
+  color: var(--pos-ink-soft);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.cmd-ask {
+  display: grid;
+  gap: 0.5rem;
+}
+.cmd-ask .cmd-opt {
+  min-height: 4rem;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.6rem 1rem;
+}
+.cmd-ask .cmd-opt > span {
+  display: grid;
+  gap: 0.15rem;
+}
+.cmd-ask .cmd-opt small {
+  white-space: normal;
+}
+.cmd-ask .cmd-opt.is-free {
+  background: color-mix(in oklch, var(--pos-kraft) 30%, var(--pos-paper));
+  box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--pos-kraft) 85%, var(--pos-ink));
+}
+.cmd-coupons.is-results {
+  margin: 0.7rem 0.9rem 0.4rem;
+}

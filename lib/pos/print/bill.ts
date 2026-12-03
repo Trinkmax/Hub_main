@@ -4,12 +4,22 @@
  * Es lo que se le lleva a la mesa cuando la piden: los productos juntos como en la cuenta de la
  * pantalla («4 Mojito»), lo que se descuenta, el total y, si ya se cobró una parte, cuánto falta.
  * No es una factura y lo dice.
+ *
+ * Con una promo que vale con algunos medios (docs/features/promos.md), el papel dice cuánto es con cada
+ * uno: el cliente elige cómo paga mirando la cuenta, y nadie se entera en la caja.
  */
 import { isItemDiscount } from '@/lib/pos/cash/bill'
 import type { Bill } from '@/lib/pos/cash/types'
 import { METHOD_LABEL } from '@/lib/pos/cash/types'
 import { discountTitle } from '@/lib/pos/pay/item-discount'
-import { groupLines } from '@/lib/pos/pay/lines'
+import {
+  groupLines,
+  groupPriceCents,
+  isComboDiscount,
+  shownSubtotalCents,
+} from '@/lib/pos/pay/lines'
+import { methodPrices } from '@/lib/promos/methods'
+import { priceGroups, priceGroupWords } from '@/lib/promos/prices'
 import { type PrintDoc, type PrintLine, p, ticketDateTime, ticketMoney } from './doc'
 
 export type BillPrintContext = {
@@ -60,25 +70,31 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
   lines.push(p.rule('double'))
 
   for (const group of groupLines(bill.lines)) {
-    lines.push(
-      p.row(`${group.quantity} ${group.name}`, ticketMoney(group.totalCents), { dots: true }),
-    )
+    const cents = groupPriceCents(group, bill.discounts)
+    lines.push(p.row(`${group.quantity} ${group.name}`, ticketMoney(cents), { dots: true }))
     for (const extra of group.extras) {
       lines.push(p.text(`+ ${extra.label}`, { size: 'sm', indent: true }))
     }
-    if (group.quantity > 1) {
-      lines.push(p.text(`${ticketMoney(group.unitCents)} c/u`, { size: 'sm', indent: true }))
+    if (group.promo) lines.push(p.text(group.promo.detail, { size: 'sm', indent: true }))
+    // Si una se pagó con un medio y otra con otro, no hay un precio «cada una» que decir.
+    if (group.quantity > 1 && cents % group.quantity === 0) {
+      lines.push(p.text(`${ticketMoney(cents / group.quantity)} c/u`, { size: 'sm', indent: true }))
     }
   }
   lines.push(p.rule('solid'))
 
   const { bill: numbers } = bill
-  const reductions = numbers.discount_cents > 0 || numbers.deposit_cents > 0
-  if (reductions) lines.push(p.row('Consumo', ticketMoney(numbers.subtotal_cents)))
+  // El precio de una promo ya está en su renglón: no es un descuento aparte.
+  const shown = shownSubtotalCents(numbers.subtotal_cents, bill.discounts)
+  const off = numbers.discount_cents - (numbers.subtotal_cents - shown)
+  const reductions = off > 0 || numbers.deposit_cents > 0
+  if (reductions) lines.push(p.row('Consumo', ticketMoney(shown)))
   // Cada descuento con su motivo, si la suma da lo que se descontó; si no, una sola línea que no mienta.
-  const applied = bill.discounts.filter((discount) => discount.amount_cents > 0)
+  const applied = bill.discounts.filter(
+    (discount) => discount.amount_cents > 0 && !isComboDiscount(discount),
+  )
   const itemized = applied.reduce((sum, discount) => sum + discount.amount_cents, 0)
-  if (numbers.discount_cents > 0 && itemized === numbers.discount_cents) {
+  if (off > 0 && itemized === off) {
     for (const discount of applied) {
       // El de un producto dice a cuál va: «Descuento 2x1 · Bacon burger TRIPLE».
       const title = isItemDiscount(discount)
@@ -86,13 +102,31 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
         : `Descuento · ${discount.reason}`
       lines.push(p.row(title, ticketMoney(-discount.amount_cents)))
     }
-  } else if (numbers.discount_cents > 0) {
-    lines.push(p.row('Descuentos', ticketMoney(-numbers.discount_cents)))
+  } else if (off > 0) {
+    lines.push(p.row('Descuentos', ticketMoney(-off)))
   }
   if (numbers.deposit_cents > 0) lines.push(p.row('Seña', ticketMoney(-numbers.deposit_cents)))
-  lines.push(p.row('TOTAL', ticketMoney(numbers.due_cents), { bold: true, size: 'lg' }))
-
   const paid = bill.payments.filter((payment) => payment.status === 'ok')
+  const prices =
+    numbers.remaining_cents > 0 ? methodPrices({ ...bill }, numbers.remaining_cents) : null
+  const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
+  if (tiers.length > 1 && paid.length === 0) {
+    // Dos precios: ninguno es «el» total. El más bajo primero y grande, con qué se consigue.
+    tiers.forEach((tier, i) => {
+      lines.push(
+        p.row(
+          i === 0
+            ? `TOTAL ${tier.words}`
+            : tier.words.charAt(0).toUpperCase() + tier.words.slice(1),
+          ticketMoney(tier.cents),
+          i === 0 ? { bold: true, size: 'lg' } : { bold: true },
+        ),
+      )
+    })
+  } else {
+    lines.push(p.row('TOTAL', ticketMoney(numbers.due_cents), { bold: true, size: 'lg' }))
+  }
+
   if (paid.length > 0) {
     lines.push(p.rule('dashed'))
     for (const payment of paid) {
@@ -102,7 +136,18 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
       lines.push(p.row(`Pagado · ${label}`, ticketMoney(payment.amount_cents), { size: 'sm' }))
     }
     if (numbers.remaining_cents > 0) {
-      lines.push(p.row('FALTA', ticketMoney(numbers.remaining_cents), { bold: true, size: 'lg' }))
+      lines.push(
+        p.row(
+          tiers.length > 1 && tiers[0] ? `FALTA ${tiers[0].words}` : 'FALTA',
+          ticketMoney(numbers.remaining_cents),
+          { bold: true, size: 'lg' },
+        ),
+      )
+      for (const tier of tiers.slice(1)) {
+        lines.push(
+          p.row(tier.words.charAt(0).toUpperCase() + tier.words.slice(1), ticketMoney(tier.cents)),
+        )
+      }
     } else {
       lines.push(p.center('Cuenta paga', { bold: true, upper: true }))
     }

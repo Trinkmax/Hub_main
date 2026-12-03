@@ -14,6 +14,7 @@ import {
   buildUnsold,
   discountAmountCents,
   isComp,
+  promoLostByDiscount,
   type UnsoldBill,
   type UnsoldDiscount,
   type UnsoldLine,
@@ -304,6 +305,27 @@ describe('lo que salió sin venderse', () => {
       lines: [],
     })
     expect(report.discountCents).toBe(pesos(10_000))
+  })
+
+  it('lo que una promo perdió por pagarse con otro medio se resta de lo que dice su regla', () => {
+    const lost = promoLostByDiscount([
+      {
+        status: 'ok',
+        promo_lost: [
+          { d: 'd-1', c: 620_000 },
+          { d: 'd-2', c: 100_000 },
+        ],
+      },
+      { status: 'ok', promo_lost: [{ d: 'd-1', c: 80_000 }] },
+      // Un cobro anulado devuelve lo que había hecho perder.
+      { status: 'voided', promo_lost: [{ d: 'd-1', c: 900_000 }] },
+      { status: 'ok', promo_lost: [] },
+      { status: 'ok', promo_lost: null },
+    ])
+    expect([...lost]).toEqual([
+      ['d-1', 700_000],
+      ['d-2', 100_000],
+    ])
   })
 
   it('una mesa sin descuentos no aparece, aunque haya cerrado en cero por la seña', () => {

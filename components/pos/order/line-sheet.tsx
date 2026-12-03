@@ -9,7 +9,7 @@ import {
   SheetGrabber,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { requestVoid } from '@/lib/pos/cash/actions'
+import { requestVoid, voidPromo } from '@/lib/pos/cash/actions'
 import { posFont } from '@/lib/pos/font'
 import { LINE_WORD, lineState } from '@/lib/pos/order/tickets'
 import type { SessionItem } from '@/lib/pos/types'
@@ -54,11 +54,14 @@ export type LineTarget = {
   tanda: number
   /** La tanda ya salió a cocina (si está en espera, no hay nada que servir). */
   fired: boolean
+  /** Es una de las cosas de una promo: cómo se llama. Se da de baja la promo entera, o solo eso. */
+  promo?: string | null
 }
 
 export function LineSheet({
   target,
   slug,
+  sessionId,
   onClose,
   onServe,
   onCancelled,
@@ -66,6 +69,7 @@ export function LineSheet({
 }: {
   target: LineTarget | null
   slug: string
+  sessionId: string
   onClose: () => void
   onServe: (item: SessionItem) => void
   onCancelled: (item: SessionItem, reason: string) => void
@@ -76,12 +80,16 @@ export function LineSheet({
   const [state, setState] = useState<{
     source: LineTarget | null
     asking: boolean
+    /** De una promo: se da de baja entera, o solo este producto. */
+    whole: boolean
     busy: string | null
     error: string | null
-  }>({ source: null, asking: false, busy: null, error: null })
+  }>({ source: null, asking: false, whole: true, busy: null, error: null })
   if (target !== null && state.source !== target) {
-    setState({ source: target, asking: false, busy: null, error: null })
+    setState({ source: target, asking: false, whole: true, busy: null, error: null })
   }
+  const promoName = shown?.promo ?? null
+  const whole = promoName !== null && state.whole
 
   const cancel = async (reason: string) => {
     if (!target || state.busy) return
@@ -89,7 +97,10 @@ export function LineSheet({
     setState((s) => ({ ...s, busy: reason, error: null }))
     let result: Awaited<ReturnType<typeof requestVoid>>
     try {
-      result = await requestVoid(slug, item.id, reason)
+      result =
+        whole && item.promo_use
+          ? await voidPromo(slug, { sessionId, use: item.promo_use, reason })
+          : await requestVoid(slug, item.id, reason)
     } catch {
       result = {
         ok: false,
@@ -102,7 +113,8 @@ export function LineSheet({
       setState((s) => ({ ...s, busy: null, error: message }))
       return
     }
-    if (result.data.applied) onCancelled(item, reason)
+    // «Se terminó» de una promo entera no dice qué se terminó: ahí no se ofrece marcar agotado.
+    if (result.data.applied) onCancelled(item, whole ? '' : reason)
     else onRequested(item)
     onClose()
   }
@@ -133,6 +145,7 @@ export function LineSheet({
               </SheetTitle>
               <SheetDescription className="cmd-sheet-sub is-ink">
                 Tanda {shown.tanda} · {shown.fired ? LINE_WORD[status] : 'En espera'}
+                {promoName ? ` · de ${promoName}` : ''}
               </SheetDescription>
               {item.modifiers.length > 0 || item.notes ? (
                 <p className="cmd-sheet-sub">
@@ -147,6 +160,37 @@ export function LineSheet({
               <p className="cmd-sheet-error" role="alert">
                 {state.error}
               </p>
+            ) : null}
+
+            {state.asking && promoName ? (
+              <div className="cmd-group">
+                <p className="pos-sheet-q">¿Qué se da de baja?</p>
+                <div className="cmd-reasons">
+                  <button
+                    type="button"
+                    className="cmd-opt"
+                    aria-pressed={state.whole}
+                    onClick={() => setState((s) => ({ ...s, whole: true }))}
+                    data-testid="void-whole"
+                  >
+                    La promo entera
+                  </button>
+                  <button
+                    type="button"
+                    className="cmd-opt"
+                    aria-pressed={!state.whole}
+                    onClick={() => setState((s) => ({ ...s, whole: false }))}
+                    data-testid="void-one"
+                  >
+                    Solo {item.name}
+                  </button>
+                </div>
+                {state.whole ? null : (
+                  <p className="cmd-sheet-sub is-ink">
+                    Lo que queda deja de ser la promo y se cobra a precio de carta.
+                  </p>
+                )}
+              </div>
             ) : null}
 
             {state.asking ? (

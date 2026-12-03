@@ -89,6 +89,25 @@ export type UnsoldReport = {
   entries: UnsoldEntry[]
 }
 
+/**
+ * Cuánto se perdió de cada descuento de promo porque alguien pagó con un medio que no es de la promo
+ * (`pos_payments.promo_lost = [{ d: descuento, c: centavos }]`, docs/features/promos.md). Cuentan los cobros vigentes.
+ */
+export function promoLostByDiscount(
+  payments: ReadonlyArray<{ status: string; promo_lost: unknown }>,
+): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const payment of payments) {
+    if (payment.status !== 'ok' || !Array.isArray(payment.promo_lost)) continue
+    for (const entry of payment.promo_lost as Array<{ d?: unknown; c?: unknown } | null>) {
+      const cents = Number(entry?.c)
+      if (typeof entry?.d !== 'string' || !Number.isFinite(cents)) continue
+      out.set(entry.d, (out.get(entry.d) ?? 0) + cents)
+    }
+  }
+  return out
+}
+
 /** Lo que vale un descuento sobre una cuenta: igual que la base (el porcentaje, redondeado al peso). */
 export function discountAmountCents(
   discount: Pick<UnsoldDiscount, 'kind' | 'value'>,

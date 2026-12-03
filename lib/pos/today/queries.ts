@@ -2,6 +2,7 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isPayMethod } from '@/lib/pos/cash/types'
 import { stationKind } from '@/lib/pos/kitchen/station-kind'
+import { promoLostByDiscount } from '@/lib/pos/unsold/report'
 import { createClient } from '@/lib/supabase/server'
 import { serviceDayWindow, shiftDay } from './summary'
 import type {
@@ -81,6 +82,8 @@ type PaymentRow = {
   invoice: boolean
   status: string
   created_at: string
+  /** Lo que este cobro perdió de cada promo por pagarse con otro medio: `[{ d: descuento, c: centavos }]`. */
+  promo_lost: unknown
   edits: Array<{ id: string }> | null
 }
 type TableLabelEmbed = { label: string } | Array<{ label: string }> | null
@@ -164,6 +167,8 @@ type DiscountRow = {
   created_at: string
   /** Los renglones a los que va; null = toda la mesa. */
   item_ids: string[] | null
+  /** De qué promo salió (docs/features/promos.md); null = lo puso alguien. */
+  promo_id: string | null
 }
 
 /** Un descuento se pone antes de cerrar la mesa: se leen desde un día y medio antes de la ventana. */
@@ -263,7 +268,7 @@ export async function getToday(
       supabase
         .from('pos_payments')
         .select(
-          'id, branch_id, session_id, shift_id, method, amount_cents, surcharge_cents, tip_cents, invoice, status, created_at, edits:pos_payment_edits(id)',
+          'id, branch_id, session_id, shift_id, method, amount_cents, surcharge_cents, tip_cents, invoice, status, created_at, promo_lost, edits:pos_payment_edits(id)',
         )
         .eq('tenant_id', tenantId)
         .gte('created_at', since)
@@ -339,7 +344,7 @@ export async function getToday(
       supabase
         .from('pos_discounts')
         .select(
-          'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at, item_ids',
+          'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at, item_ids, promo_id',
         )
         .eq('tenant_id', tenantId)
         .eq('status', 'active')
@@ -520,7 +525,9 @@ export async function getToday(
           }),
         }
 
-  // Lo que salió sin venderse: las cuentas cerradas, sus descuentos y los renglones con su motivo.
+  // Lo que salió sin venderse: las cuentas cerradas, sus descuentos y los renglones con su motivo. Una promo que se pagó con
+  // otro medio no bajó nada: lo que se perdió se resta de lo que decía su regla.
+  const lostByDiscount = promoLostByDiscount(paymentRows)
   const closedSessions = new Set(billRows.map((row) => row.session_id))
   const unsold: TodayData['unsold'] = {
     bills: billRows.map((row) => ({
@@ -540,9 +547,10 @@ export async function getToday(
               id: row.id,
               sessionId: row.session_id,
               kind: row.kind,
-              value: num(row.value),
+              value: Math.max(0, num(row.value) - (lostByDiscount.get(row.id) ?? 0)),
               reason: row.reason,
-              byName: row.created_by_name,
+              // Una promo se aplica sola: no la puso nadie.
+              byName: row.promo_id ? null : row.created_by_name,
               approvedByName: row.approved_by_name,
               createdAt: row.created_at,
               onItems: row.item_ids !== null,

@@ -45,6 +45,10 @@ const MESSAGES: Record<string, string> = {
   waiter_not_found: 'Esa persona no atiende mesas en este bar.',
   station_not_found: 'Esa estación ya no existe o está apagada.',
   too_many_tickets: 'Son demasiadas comandas juntas: probá de a menos.',
+  promo_not_available: 'esa promo ya no está corriendo.',
+  promo_incomplete: 'falta elegir algo de la promo. Sacala y volvé a cargarla.',
+  promo_needs_cash: 'esa promo la carga el encargado.',
+  promo_refill_limit: 'Ya se sirvieron todas las vueltas que entran en la promo.',
 }
 
 export type PosError = { code: string; message: string; detail: string | null }
@@ -55,6 +59,14 @@ export function toPosError(error: { message?: string; details?: string | null } 
   const code = Object.keys(MESSAGES).find((key) => raw.includes(key)) ?? 'unknown'
   const detail = error?.details?.trim() || null
   const base = MESSAGES[code] ?? 'No se pudo completar. Probá de nuevo.'
+  if (
+    code === 'promo_not_available' ||
+    code === 'promo_incomplete' ||
+    code === 'promo_needs_cash'
+  ) {
+    const what = detail ? `${detail}: ${base}` : `${base.charAt(0).toUpperCase()}${base.slice(1)}`
+    return { code, message: what, detail }
+  }
   const message =
     detail &&
     (code === 'item_sold_out' || code === 'item_not_available' || code === 'option_not_available')

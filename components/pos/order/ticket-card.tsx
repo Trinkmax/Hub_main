@@ -18,7 +18,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { formatCentsShort } from '@/lib/money/format'
-import type { DraftTotals } from '@/lib/pos/order/cart'
+import type { DraftTotals, PricedLine } from '@/lib/pos/order/cart'
 import {
   ENTRY_WORD,
   type EntryStatus,
@@ -35,6 +35,7 @@ import {
 } from '@/lib/pos/order/tickets'
 import { formatMinutes } from '@/lib/pos/table-state'
 import type { SessionItem, SessionTicket } from '@/lib/pos/types'
+import type { TicketRow } from '@/lib/promos/session'
 import { cn } from '@/lib/utils'
 
 /**
@@ -88,12 +89,21 @@ function StageChip({ display }: { display: TicketDisplay }) {
   )
 }
 
-function TicketTotal({ label, cents }: { label: string; cents: number }) {
+function TicketTotal({
+  label,
+  cents,
+  free = false,
+}: {
+  label: string
+  cents: number
+  /** Solo vueltas de lo que la mesa tiene libre: no es que falte el precio. */
+  free?: boolean
+}) {
   return (
     <p className="cmd-total">
       <span>{label}</span>
       <i className="cmd-dots" aria-hidden />
-      <b>{formatCentsShort(cents)}</b>
+      <b>{free && cents === 0 ? 'Sin cargo' : formatCentsShort(cents)}</b>
     </p>
   )
 }
@@ -130,6 +140,7 @@ function LineBody({
 
 export function SentTicket({
   ticket,
+  rows,
   number,
   display,
   clock,
@@ -141,6 +152,8 @@ export function SentTicket({
   onPrint,
 }: {
   ticket: SessionTicket
+  /** Los renglones como se leen: una promo es uno solo, con sus partes adentro. */
+  rows: ReadonlyArray<TicketRow>
   number: number
   display: TicketDisplay
   /** «21:34»: cuándo se cargó. */
@@ -155,6 +168,67 @@ export function SentTicket({
   onPrint?: () => void
 }) {
   const held = display.stage === 'held'
+  // Con las promos a su precio: lo que se lee arriba suma lo que dice abajo.
+  const cents = rows.reduce(
+    (sum, row) =>
+      row.kind === 'promo'
+        ? sum + row.cents
+        : row.item.cancelled_at === null
+          ? sum + row.item.line_total_cents
+          : sum,
+    0,
+  )
+
+  const line = (item: SessionItem, tag: string | null = null) => {
+    const state = lineState(item)
+    if (state === 'cancelled') {
+      return (
+        <div className="cmd-line is-cancelled">
+          <LineBody
+            quantity={item.quantity}
+            name={item.name}
+            modifiers={item.modifiers}
+            notes={item.notes}
+          >
+            <span className="cmd-line-why">{item.cancellation_reason ?? LINE_WORD.cancelled}</span>
+          </LineBody>
+          <span className="cmd-void">Anulado</span>
+        </div>
+      )
+    }
+    const Icon = LINE_ICON[state]
+    const body = (
+      <>
+        <LineBody
+          quantity={item.quantity}
+          name={item.name}
+          modifiers={item.modifiers}
+          notes={item.notes}
+        >
+          {tag ? <span className="cmd-line-tag">{tag}</span> : null}
+        </LineBody>
+        {held ? null : (
+          <span className="cmd-line-state">
+            <Icon aria-hidden strokeWidth={2.5} />
+            <span className={display.mixed ? undefined : 'sr-only'}>{LINE_WORD[state]}</span>
+          </span>
+        )}
+      </>
+    )
+    return readOnly ? (
+      <div className={cn('cmd-line', `is-${state}`)}>{body}</div>
+    ) : (
+      <button
+        type="button"
+        className={cn('cmd-line', `is-${state}`)}
+        onClick={() => onLine(item)}
+        data-testid={`line-${item.id}`}
+      >
+        {body}
+      </button>
+    )
+  }
+
   return (
     <article
       className={cn('cmd-ticket', `is-${display.stage}`)}
@@ -180,61 +254,26 @@ export function SentTicket({
       </header>
 
       <ul className="cmd-lines">
-        {ticket.items.map((item) => {
-          const state = lineState(item)
-          if (state === 'cancelled') {
-            return (
-              <li key={item.id}>
-                <div className="cmd-line is-cancelled">
-                  <LineBody
-                    quantity={item.quantity}
-                    name={item.name}
-                    modifiers={item.modifiers}
-                    notes={item.notes}
-                  >
-                    <span className="cmd-line-why">
-                      {item.cancellation_reason ?? LINE_WORD.cancelled}
-                    </span>
-                  </LineBody>
-                  <span className="cmd-void">Anulado</span>
-                </div>
-              </li>
-            )
-          }
-          const Icon = LINE_ICON[state]
-          const body = (
-            <>
-              <LineBody
-                quantity={item.quantity}
-                name={item.name}
-                modifiers={item.modifiers}
-                notes={item.notes}
-              />
-              {held ? null : (
-                <span className="cmd-line-state">
-                  <Icon aria-hidden strokeWidth={2.5} />
-                  <span className={display.mixed ? undefined : 'sr-only'}>{LINE_WORD[state]}</span>
+        {rows.map((row) =>
+          row.kind === 'item' ? (
+            <li key={row.item.id}>{line(row.item, row.tag)}</li>
+          ) : (
+            <li key={row.use} className="cmd-combo" data-testid={`combo-${row.use}`}>
+              <p className="cmd-combo-head">
+                <span className="cmd-qty">{row.quantity}</span>
+                <span className="cmd-line-body">
+                  <span className="cmd-line-name">{row.name}</span>
                 </span>
-              )}
-            </>
-          )
-          return (
-            <li key={item.id}>
-              {readOnly ? (
-                <div className={cn('cmd-line', `is-${state}`)}>{body}</div>
-              ) : (
-                <button
-                  type="button"
-                  className={cn('cmd-line', `is-${state}`)}
-                  onClick={() => onLine(item)}
-                  data-testid={`line-${item.id}`}
-                >
-                  {body}
-                </button>
-              )}
+                <span className="cmd-combo-price">{formatCentsShort(row.cents)}</span>
+              </p>
+              <ul className="cmd-combo-parts">
+                {row.items.map((item) => (
+                  <li key={item.id}>{line(item)}</li>
+                ))}
+              </ul>
             </li>
-          )
-        })}
+          ),
+        )}
       </ul>
 
       {held && !readOnly ? (
@@ -250,7 +289,11 @@ export function SentTicket({
         </button>
       ) : null}
 
-      <TicketTotal label="Total de la tanda" cents={ticket.total_cents} />
+      <TicketTotal
+        label="Total de la tanda"
+        cents={cents}
+        free={ticket.items.some((item) => item.promo_refill && item.cancelled_at === null)}
+      />
     </article>
   )
 }
@@ -333,13 +376,26 @@ export function PendingTicket({
                 name={line.name}
                 modifiers={line.modifiers}
                 notes={line.notes}
-              />
+              >
+                {line.parts ? (
+                  <span className="cmd-line-mods">
+                    {line.parts.map((part) => part.name).join(' · ')}
+                  </span>
+                ) : null}
+                {line.refill ? (
+                  <span className="cmd-line-tag">{line.refill.name} · sin cargo</span>
+                ) : null}
+              </LineBody>
             </div>
           </li>
         ))}
       </ul>
 
-      <TicketTotal label="Total de la tanda" cents={entryTotalCents(entry)} />
+      <TicketTotal
+        label="Total de la tanda"
+        cents={entryTotalCents(entry)}
+        free={entry.lines.some((line) => line.refill !== undefined)}
+      />
     </article>
   )
 }
@@ -350,12 +406,15 @@ export function DraftTicket({
   totals,
   number,
   onEdit,
+  onPart,
   onInc,
   onDec,
 }: {
   totals: DraftTotals
   number: number
   onEdit: (lineKey: string) => void
+  /** Aclarar una de las cosas que trae una promo. */
+  onPart: (lineKey: string, pick: number, name: string) => void
   onInc: (lineKey: string) => void
   onDec: (lineKey: string) => void
 }) {
@@ -374,7 +433,20 @@ export function DraftTicket({
       </header>
 
       <ul className="cmd-lines">
-        {totals.lines.map(({ line, name, modifiers, sold_out, missing }) => {
+        {totals.lines.map((priced) => {
+          const { line, name, modifiers, sold_out, missing } = priced
+          if (priced.parts) {
+            return (
+              <DraftCombo
+                key={line.key}
+                priced={priced}
+                parts={priced.parts}
+                onPart={onPart}
+                onInc={onInc}
+                onDec={onDec}
+              />
+            )
+          }
           const out = sold_out || missing
           const plain = modifiers.length === 0 && !line.notes
           return (
@@ -394,6 +466,9 @@ export function DraftTicket({
                     <span className="cmd-line-mods">{modifiers.map(modifierText).join(' · ')}</span>
                   ) : null}
                   {line.notes ? <span className="cmd-line-note">«{line.notes}»</span> : null}
+                  {line.refill ? (
+                    <span className="cmd-line-tag">{line.refill.name} · sin cargo</span>
+                  ) : null}
                   {out ? (
                     <span className="cmd-line-out">
                       {missing ? 'Ya no está en la carta' : 'Agotado'}: sacalo para enviar
@@ -428,7 +503,96 @@ export function DraftTicket({
         })}
       </ul>
 
-      <TicketTotal label="Total sin enviar" cents={totals.total_cents} />
+      <TicketTotal
+        label="Total sin enviar"
+        cents={totals.total_cents}
+        free={totals.lines.some((priced) => priced.line.refill !== undefined)}
+      />
     </section>
+  )
+}
+
+/** Una promo sin enviar: cuántas, y adentro lo que trae cada una, para aclararlo. */
+function DraftCombo({
+  priced,
+  parts,
+  onPart,
+  onInc,
+  onDec,
+}: {
+  priced: PricedLine
+  parts: NonNullable<PricedLine['parts']>
+  onPart: (lineKey: string, pick: number, name: string) => void
+  onInc: (lineKey: string) => void
+  onDec: (lineKey: string) => void
+}) {
+  const { line, name, sold_out, missing } = priced
+  const out = sold_out || missing
+  return (
+    <li className="cmd-dcombo">
+      <div className={cn('cmd-dline', out && 'is-out')}>
+        <span className="cmd-dline-main">
+          <span className="cmd-qty cmd-bump" key={line.quantity}>
+            {line.quantity}
+          </span>
+          <span className="cmd-line-body">
+            <span className="cmd-line-name">{name}</span>
+            <span className="cmd-line-mods">{formatCentsShort(priced.total_cents)}</span>
+            {out ? (
+              <span className="cmd-line-out">
+                {missing ? 'Ya no se puede cargar' : 'Se agotó algo de lo que trae'}: sacala para
+                enviar
+              </span>
+            ) : null}
+          </span>
+        </span>
+        <button
+          type="button"
+          className="cmd-step"
+          onClick={() => onDec(line.key)}
+          aria-label={line.quantity === 1 ? `Quitar ${name}` : `Una menos de ${name}`}
+        >
+          {line.quantity === 1 ? <Trash2 aria-hidden /> : <Minus aria-hidden />}
+        </button>
+        <button
+          type="button"
+          className="cmd-step is-plus"
+          onClick={() => onInc(line.key)}
+          disabled={out}
+          aria-label={`Una más de ${name}`}
+        >
+          <Plus aria-hidden strokeWidth={2.6} />
+        </button>
+      </div>
+      <ul className="cmd-combo-parts">
+        {parts.map((part, index) => (
+          // Lo que trae una promo no cambia de lugar mientras está en el pedido.
+          // biome-ignore lint/suspicious/noArrayIndexKey: lista fija
+          <li key={index}>
+            <button
+              type="button"
+              className="cmd-dpart"
+              onClick={() => onPart(line.key, index, part.name)}
+            >
+              {part.name}
+              {part.modifiers.length > 0 || part.notes ? (
+                <span className="cmd-line-mods">
+                  {[...part.modifiers.map(modifierText), part.notes ? `«${part.notes}»` : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              ) : part.needs ? (
+                <span className="cmd-line-out">Falta elegir: {part.needs.toLowerCase()}</span>
+              ) : (
+                <span className="cmd-dline-hint">
+                  <PencilLine aria-hidden />
+                  Aclarar
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </li>
   )
 }

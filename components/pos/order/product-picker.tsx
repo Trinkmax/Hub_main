@@ -26,11 +26,17 @@ import {
 } from '@/lib/pos/order/menu-index'
 import { type Round, roundLabel } from '@/lib/pos/order/repeat-round'
 import type { MenuItem } from '@/lib/pos/types'
+import { type ComboOffer, type RunningPromos, searchCombos } from '@/lib/promos/running'
+import type { FreePour } from '@/lib/promos/session'
+import type { Promo } from '@/lib/promos/types'
 import { cn } from '@/lib/utils'
+import { PourButton, PromoCoupon, PromoShelf, PromoTag } from './promo-bits'
 import { useLongPress } from './use-long-press'
 
 /**
  * La carta para cargar: lo que hace rápida a la pantalla.
+ *
+ * Arriba de todo, lo que la mesa tiene libre y las promos que corren ahora (docs/features/promos.md).
  *
  * Primero el buscador (sin acentos, por nombre o por categoría; Enter agrega el primero). Sin
  * escribir nada: lo que más sale a esta hora, repetir la última ronda de un toque y las fichas de
@@ -60,9 +66,14 @@ type Props = RowActions & {
   /** Cuántos hay de cada producto en la tanda que se está armando. */
   quantities: ReadonlyMap<string, number>
   round: Round | null
+  /** Las promos que corren ahora, y lo que la mesa tiene libre. */
+  running: RunningPromos
+  pours: ReadonlyArray<{ pour: FreePour; itemName: string; unsent: number }>
   tableTitle: string
   offline: boolean
   searchRef: React.RefObject<HTMLInputElement | null>
+  onCombo: (offer: ComboOffer) => void
+  onPour: (pour: FreePour) => void
   onRepeat: () => void
   /** Volver a la comanda (en el celular, donde la carta la tapa). */
   onClose: () => void
@@ -75,12 +86,16 @@ export function ProductPicker({
   offHours,
   quantities,
   round,
+  running,
+  pours,
   tableTitle,
   offline,
   searchRef,
   onAdd,
   onDec,
   onMenu,
+  onCombo,
+  onPour,
   onRepeat,
   onClose,
   tray,
@@ -99,6 +114,7 @@ export function ProductPicker({
     [index, deferred, offHours],
   )
   const enterTarget = useMemo(() => firstAddable(results), [results])
+  const combos = useMemo(() => searchCombos(running.combos, deferred), [running.combos, deferred])
   const picks = useMemo(() => quickPicks(index, QUICK_COUNT, offHours), [index, offHours])
   const tree = useMemo(() => buildBrowseTree(index), [index])
 
@@ -136,11 +152,29 @@ export function ProductPicker({
     pinCategories()
   }
 
+  /** De una rebaja a sus productos, si es un solo grupo de la carta (o uno adentro de otro). */
+  const showAuto = (promo: Promo) => {
+    const [only] = promo.scope.categories
+    if (!only || promo.scope.categories.length > 1) return
+    for (const node of tree) {
+      const inside = node.children.find((child) => child.categoryIds.includes(only))
+      if (!inside && !node.categoryIds.includes(only)) continue
+      setRootKey(node.key)
+      setSubKey(inside?.key ?? null)
+      pinCategories()
+      return
+    }
+  }
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     // Con lo que está escrito AHORA (la lista puede venir un instante atrás de los dedos).
     const first = firstAddable(searchMenu(index, query, RESULT_LIMIT, offHours))
-    if (!first) return
+    if (!first) {
+      const combo = searchCombos(running.combos, query).find((offer) => offer.blocked === null)
+      if (combo) onCombo(combo)
+      return
+    }
     onAdd(first)
     // Lo escrito queda seleccionado: lo próximo que se escriba lo reemplaza.
     searchRef.current?.select()
@@ -229,7 +263,7 @@ export function ProductPicker({
         // Tocar un producto no le saca el foco al buscador: el teclado no se cierra y se abre en cada uno.
         onMouseDown={(event) => {
           const target = event.target instanceof Element ? event.target : null
-          if (typing() && target?.closest('.cmd-prod, .cmd-tile, .cmd-round'))
+          if (typing() && target?.closest('.cmd-prod, .cmd-tile, .cmd-round, .cmd-coupon'))
             event.preventDefault()
         }}
         // Arrastrar la lista sí lo cierra, para ver lo que tapaba.
@@ -237,6 +271,19 @@ export function ProductPicker({
           if (typing()) searchRef.current?.blur()
         }}
       >
+        {searching && combos.length > 0 ? (
+          <ul className="cmd-coupons is-results" aria-label="Promos que coinciden">
+            {combos.map((offer) => (
+              <li key={offer.promo.id}>
+                <PromoCoupon
+                  offer={offer}
+                  quantity={quantities.get(offer.promo.id) ?? 0}
+                  onPick={onCombo}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {searching ? (
           results.length > 0 ? (
             <ul className="cmd-rows" aria-label="Resultados" data-testid="picker-results">
@@ -244,6 +291,7 @@ export function ProductPicker({
                 <ProductRow
                   key={item.id}
                   item={item}
+                  tag={running.tags.get(item.id)}
                   quantity={quantities.get(item.id) ?? 0}
                   path={categoryLabel(index, item.category_id)}
                   enter={item.id === enterTarget?.id}
@@ -252,7 +300,7 @@ export function ProductPicker({
                 />
               ))}
             </ul>
-          ) : (
+          ) : combos.length > 0 ? null : (
             <div className="cmd-hint" data-testid="picker-empty">
               <p>
                 No encontré <b>«{deferred.trim()}»</b> en la carta.
@@ -262,6 +310,22 @@ export function ProductPicker({
           )
         ) : (
           <>
+            {pours.map(({ pour, itemName, unsent }) => (
+              <PourButton
+                key={`${pour.promoId}:${pour.part}`}
+                pour={pour}
+                itemName={itemName}
+                unsent={unsent}
+                onPour={onPour}
+              />
+            ))}
+            <PromoShelf
+              running={running}
+              quantities={quantities}
+              onPick={onCombo}
+              onAuto={showAuto}
+            />
+
             {picks.items.length > 0 ? (
               <section className="cmd-sec" aria-labelledby="cmd-quick-h">
                 <h2 className="cmd-h" id="cmd-quick-h">
@@ -272,6 +336,7 @@ export function ProductPicker({
                     <QuickTile
                       key={item.id}
                       item={item}
+                      tag={running.tags.get(item.id)}
                       quantity={quantities.get(item.id) ?? 0}
                       offHours={offHours.has(item.id)}
                       {...actions}
@@ -351,6 +416,7 @@ export function ProductPicker({
                               <ProductRow
                                 key={row.item.id}
                                 item={row.item}
+                                tag={running.tags.get(row.item.id)}
                                 quantity={quantities.get(row.item.id) ?? 0}
                                 path={null}
                                 enter={false}
@@ -426,6 +492,7 @@ function CategoryChip({
 
 function ProductRow({
   item,
+  tag,
   quantity,
   path,
   enter,
@@ -435,6 +502,8 @@ function ProductRow({
   onMenu,
 }: RowActions & {
   item: MenuItem
+  /** Lo que dice su cartelito si tiene una promo que se aplica sola: «2x1». */
+  tag: string | undefined
   quantity: number
   /** «Comida › Pizza»: solo en los resultados de la búsqueda. */
   path: string | null
@@ -468,6 +537,7 @@ function ProductRow({
       >
         <span className="cmd-prod-name">
           {item.name}
+          {tag && !item.sold_out ? <PromoTag label={tag} /> : null}
           {enter ? (
             <span className="cmd-enter" aria-hidden>
               <CornerDownLeft strokeWidth={2.6} />
@@ -620,12 +690,18 @@ function SizeButton({
 
 function QuickTile({
   item,
+  tag,
   quantity,
   offHours,
   onAdd,
   onDec,
   onMenu,
-}: RowActions & { item: MenuItem; quantity: number; offHours: boolean }) {
+}: RowActions & {
+  item: MenuItem
+  tag: string | undefined
+  quantity: number
+  offHours: boolean
+}) {
   const press = useLongPress(() => onMenu(item))
   const tap = () => {
     if (press.consume()) return
@@ -649,6 +725,7 @@ function QuickTile({
         data-testid={`tile-${item.id}`}
       >
         <span className="cmd-tile-name">{item.name}</span>
+        {tag && !item.sold_out ? <PromoTag label={tag} /> : null}
         {item.sold_out ? (
           <em className="cmd-out">Agotado</em>
         ) : offHours ? (

@@ -5,6 +5,8 @@
  * Toda la plata viaja en CENTAVOS enteros; la pantalla muestra pesos (`formatCentsShort`).
  */
 
+import type { PromoRule } from '@/lib/promos/types'
+
 export type PayMethod = 'cash' | 'transfer' | 'qr' | 'debit' | 'credit' | 'other'
 
 /** En el orden en que se muestran siempre: en la cuenta, en la caja y en el resumen. */
@@ -80,6 +82,8 @@ export type Payment = {
   total_cents: number
   invoice: boolean
   payer_label: string | null
+  /** Lo que se perdió de las promos por pagar con un medio que no es el suyo: descuento y centavos. */
+  promo_lost?: { d: string; c: number }[]
   /** División por producto: renglones cubiertos; repetido = varias unidades. */
   item_ids: string[]
   reference: string | null
@@ -108,6 +112,15 @@ export type BillLine = {
   /** El grupo de la carta («Hamburguesas»), para descontarlo de una (02/12/2026). */
   category_id?: string | null
   category?: string | null
+  /** Es parte de una promo con precio propio: cuál, cuál de las veces que se cargó y cuál de sus partes. */
+  promo_id?: string | null
+  promo_use?: string | null
+  promo_part?: number | null
+  promo_name?: string | null
+  /** Una vuelta de lo «libre»: sin cargo. */
+  promo_refill?: boolean
+  /** Le dieron de baja una parte: lo que queda son productos sueltos, a su precio. */
+  promo_broken?: boolean
 }
 
 export type BillVoid = {
@@ -138,6 +151,13 @@ export type BillDiscount = {
   item_ids?: string[] | null
   /** El porcentaje elegido para esos productos (puntos básicos). `null` con `item_ids` = 2x1. */
   item_bp?: number | null
+  /** Salió de una promo del bar (docs/features/promos.md): cuál, con qué regla y con qué medios vale (`null` = todos). */
+  promo_id?: string | null
+  promo_rule?: PromoRule | null
+  methods?: PayMethod[] | null
+  /** Lo que baja por su regla, y lo que se perdió porque alguien pagó su parte con otro medio. */
+  rule_cents?: number | null
+  lost_cents?: number | null
   by_name: string
   approved_by_name: string | null
   at: string
@@ -158,6 +178,8 @@ export type DiscountPayload = {
 }
 export type VoidItemPayload = {
   item_id: string
+  /** La baja es de una promo entera: todos sus renglones. */
+  item_ids?: string[]
   reason: string
   name: string
   quantity: number
@@ -353,6 +375,8 @@ export type CashMovement = {
 }
 
 export type SummaryDiscount = {
+  /** De qué promo salió (docs/features/promos.md). Vacío = lo puso alguien. */
+  promo_id?: string | null
   session_id: string
   table_label: string | null
   kind: DiscountKind

@@ -17,6 +17,7 @@ import type {
   PayResult,
   RemoveDiscountResult,
   RequestVoidResult,
+  SessionResult,
   VoidPaymentResult,
 } from '@/lib/pos/cash/types'
 import type { SessionInvoices } from '@/lib/pos/invoice/model'
@@ -38,6 +39,14 @@ export type PayActions = {
   addDiscount: (input: AddDiscountInput) => Promise<ActionResult<DiscountResult>>
   addItemDiscount: (input: AddItemDiscountInput) => Promise<ActionResult<DiscountResult>>
   removeDiscount: (discountId: string) => Promise<ActionResult<RemoveDiscountResult>>
+  /** Deshacer que le hayan quitado una promo a la mesa (docs/features/promos.md). */
+  restorePromo: (discountId: string) => Promise<ActionResult<SessionResult>>
+  /** Dar de baja una promo con precio propio, entera, o pedir la baja. */
+  voidPromo: (input: {
+    sessionId: string
+    use: string
+    reason: string | null
+  }) => Promise<ActionResult<RequestVoidResult>>
   /** Dar de baja un renglón, o pedir la baja si hace falta el OK. */
   requestVoid: (itemId: string, why: string | null) => Promise<ActionResult<RequestVoidResult>>
   /** «Todavía no la pidieron»: le saca a la mesa el aviso de cuenta. */

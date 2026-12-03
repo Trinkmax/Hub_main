@@ -14,7 +14,9 @@ import {
   refreshBill,
   removeDiscount,
   requestVoid,
+  restorePromo,
   voidPayment,
+  voidPromo,
 } from '@/lib/pos/cash/actions'
 import { getBill } from '@/lib/pos/cash/queries'
 import { posFont } from '@/lib/pos/font'
@@ -91,6 +93,8 @@ export default async function PosBillPage({
           addDiscount: addDiscount.bind(null, tenantSlug),
           addItemDiscount: addItemDiscount.bind(null, tenantSlug),
           removeDiscount: removeDiscount.bind(null, tenantSlug),
+          restorePromo: restorePromo.bind(null, tenantSlug),
+          voidPromo: voidPromo.bind(null, tenantSlug),
           requestVoid: requestVoid.bind(null, tenantSlug),
           unrequestBill: requestBill.bind(null, tenantSlug, sessionId, false),
           releaseTable: releaseTable.bind(null, tenantSlug, sessionId),

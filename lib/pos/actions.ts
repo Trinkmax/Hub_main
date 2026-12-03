@@ -526,6 +526,25 @@ const orderSchema = z.object({
         quantity: z.number().int().min(1).max(99),
         option_ids: z.array(id).max(12).default([]),
         notes: z.string().trim().max(200).nullish(),
+        /** Una promo con precio propio, con lo que se eligió para cada una. */
+        promo: z
+          .object({
+            id,
+            picks: z
+              .array(
+                z.object({
+                  part: z.number().int().min(0).max(5),
+                  menu_item_id: id,
+                  option_ids: z.array(id).max(12).default([]),
+                  notes: z.string().trim().max(200).nullish(),
+                }),
+              )
+              .min(1)
+              .max(36),
+          })
+          .optional(),
+        /** Una vuelta de lo «libre» de una promo que la mesa ya tiene. */
+        refill: z.object({ use: id }).optional(),
       }),
     )
     .min(1)
@@ -556,12 +575,21 @@ export async function sendOrder(
     duplicate: boolean
   }>(access, 'pos_send_order', {
     p_session_id: parsed.data.sessionId,
-    p_items: parsed.data.items.map((item) => ({
-      menu_item_id: item.menu_item_id,
-      quantity: item.quantity,
-      option_ids: item.option_ids,
-      notes: item.notes || null,
-    })),
+    p_items: parsed.data.items.map((item) =>
+      item.promo
+        ? {
+            promo_id: item.promo.id,
+            quantity: item.quantity,
+            picks: item.promo.picks.map((pick) => ({ ...pick, notes: pick.notes || null })),
+          }
+        : {
+            ...(item.refill ? { promo_use: item.refill.use } : {}),
+            menu_item_id: item.menu_item_id,
+            quantity: item.quantity,
+            option_ids: item.option_ids,
+            notes: item.notes || null,
+          },
+    ),
     p_fire: parsed.data.fire,
     p_course: parsed.data.course,
     p_idempotency_key: parsed.data.idempotencyKey,

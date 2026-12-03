@@ -212,6 +212,7 @@ describe('lo que viaja a la base', () => {
       payerLabel: 'Parte 1 de 4',
       reference: null,
       shiftId: null,
+      promoLostCents: 0,
     })
   })
 

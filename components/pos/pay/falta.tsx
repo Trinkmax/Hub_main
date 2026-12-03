@@ -5,6 +5,8 @@ import type { BillMode } from '@/lib/pos/pay/mode'
 import { nextPart, partStubs } from '@/lib/pos/pay/plan'
 import type { Split } from '@/lib/pos/pay/split'
 import { billNotCharged } from '@/lib/pos/unsold/report'
+import { methodPrices } from '@/lib/promos/methods'
+import { priceGroups, priceGroupWords } from '@/lib/promos/prices'
 import { cn } from '@/lib/utils'
 import { money } from './pay-types'
 
@@ -37,18 +39,24 @@ export function Falta({
   const overpaid = mode.kind === 'overpaid'
   const each = perPerson(numbers.due_cents, people)
   const extra = numbers.surcharge_cents + numbers.tip_cents
+  // Con una promo atada a un medio hay más de un precio: el grande es el de la promo, y al lado el de siempre.
+  const prices = mode.kind === 'charging' ? methodPrices(bill, numbers.remaining_cents) : null
+  const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
+  const last = tiers.length > 1 ? tiers[tiers.length - 1] : undefined
 
-  const meta: [string, string] | [string] | null = closed
-    ? extra > 0
-      ? ['más recargo y propina', money(extra)]
-      : null
-    : numbers.paid_cents > 0
-      ? [`Cobrado ${money(numbers.paid_cents)}`, `de ${money(numbers.due_cents)}`]
-      : mode.kind === 'settled'
-        ? [mode.by === 'discount' ? 'El descuento cubre todo' : 'La seña cubre todo']
-        : people && each !== null && people > 1
-          ? [`${people} personas`, `${money(each)} c/u`]
-          : null
+  const meta: [string, string] | [string] | null = last
+    ? [money(last.cents), last.words]
+    : closed
+      ? extra > 0
+        ? ['más recargo y propina', money(extra)]
+        : null
+      : numbers.paid_cents > 0
+        ? [`Cobrado ${money(numbers.paid_cents)}`, `de ${money(numbers.due_cents)}`]
+        : mode.kind === 'settled'
+          ? [mode.by === 'discount' ? 'El descuento cubre todo' : 'La seña cubre todo']
+          : people && each !== null && people > 1
+            ? [`${people} personas`, `${money(each)} c/u`]
+            : null
 
   const dividing = mode.kind === 'charging' && split.kind === 'equal'
   const stubs = dividing ? partStubs(split.parts, bill.payments) : []
@@ -63,6 +71,7 @@ export function Falta({
       <p className="pay-falta-main" aria-live="polite" aria-atomic="true" data-testid="pay-falta">
         <span className="pay-falta-word">
           {comp ? 'No se cobró' : closed ? 'Cobrado' : overpaid ? 'De más' : 'Falta'}
+          {last && tiers[0] ? ` ${tiers[0].words}` : ''}
         </span>
         <b className="pay-falta-amount">
           {money(

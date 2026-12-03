@@ -9,8 +9,12 @@
  * Se repite tal cual salió: mismas cantidades, mismas aclaraciones (las que sigan existiendo) y misma
  * nota. Lo que hoy está agotado o ya no está en la carta se saltea; si no queda nada, no hay ronda
  * (no se va a buscar una más vieja: «la ronda» es la última, no cualquiera).
+ *
+ * Lo que la mesa tiene libre (docs/features/promos.md) se repite como una vuelta, sin cargo: repetir la
+ * ronda de una mesa con fernet libre no le puede cobrar el segundo fernet.
  */
-import type { SessionTicket } from '@/lib/pos/types'
+import type { OrderRefill, SessionTicket } from '@/lib/pos/types'
+import { type FreePour, pourFor } from '@/lib/promos/session'
 import { isDrink, type MenuIndex, validOptionIds } from './menu-index'
 
 export type RoundLine = {
@@ -19,6 +23,7 @@ export type RoundLine = {
   quantity: number
   option_ids: string[]
   notes: string | null
+  refill?: OrderRefill
 }
 
 export type Round = {
@@ -30,7 +35,11 @@ export type Round = {
   skipped: string[]
 }
 
-export function pickRepeatRound(tickets: readonly SessionTicket[], index: MenuIndex): Round | null {
+export function pickRepeatRound(
+  tickets: readonly SessionTicket[],
+  index: MenuIndex,
+  pours: readonly FreePour[] = [],
+): Round | null {
   const sent = tickets
     .filter((ticket) => ticket.fired_at !== null)
     .sort((a, b) => Date.parse(b.fired_at ?? '') - Date.parse(a.fired_at ?? ''))
@@ -52,6 +61,12 @@ export function pickRepeatRound(tickets: readonly SessionTicket[], index: MenuIn
         skipped.push(line.name)
         continue
       }
+      // Si venía de lo libre, sigue siendo libre. Si ya no quedan vueltas, no se repite: se cobraría.
+      const free = line.promo_use ? pourFor(pours, item.id) : null
+      if (line.promo_refill && !free) {
+        skipped.push(line.name)
+        continue
+      }
       lines.push({
         menu_item_id: item.id,
         name: item.name,
@@ -62,6 +77,9 @@ export function pickRepeatRound(tickets: readonly SessionTicket[], index: MenuIn
           line.modifiers.map((m) => m.id),
         ),
         notes: line.notes,
+        ...(free
+          ? { refill: { use: free.nextUse, promo_id: free.promoId, name: free.promoName } }
+          : {}),
       })
     }
     if (lines.length === 0) return null

@@ -30,6 +30,8 @@ import { freeUnits, type LineGroup } from '@/lib/pos/pay/lines'
 import { defaultParts, equalProgress, MAX_PARTS, minParts, nextPart } from '@/lib/pos/pay/plan'
 import type { Portion, Split } from '@/lib/pos/pay/split'
 import { amountWindow, tenderWindow, tipWindow } from '@/lib/pos/pay/typed'
+import { methodPrices, restrictedDiscounts } from '@/lib/promos/methods'
+import { methodsWords } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
 import { InvoiceToggle } from './invoice-bits'
 import { MoneyField, typedSettled } from './money-field'
@@ -139,6 +141,9 @@ export function PayStub(props: StubProps) {
 
 function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInvoice }: StubProps) {
   const surcharge = bill.settings.credit_surcharge_bp
+  // Con promos atadas a un medio, cada tecla dice cuánto sale así: el mozo lo lee, no lo calcula.
+  const prices = methodPrices(bill, portion.amountCents, portion.itemIds)
+  const varies = prices !== null && new Set(Object.values(prices)).size > 1
   return (
     <div className="pay-step" data-testid="pay-step-method">
       {receipt ? (
@@ -184,12 +189,19 @@ function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInv
               <button
                 key={method}
                 type="button"
-                className="pay-key"
+                className={cn('pay-key', varies && 'has-price')}
                 onClick={() => onMethod(method)}
                 data-testid={`pay-method-${method}`}
               >
                 <Icon aria-hidden strokeWidth={2.1} />
-                {METHOD_LABEL[method]}
+                <span>{METHOD_LABEL[method]}</span>
+                {varies ? (
+                  <small
+                    className={cn('is-price', prices[method] === portion.amountCents && 'is-promo')}
+                  >
+                    {money(prices[method])}
+                  </small>
+                ) : null}
                 {method === 'credit' && surcharge > 0 ? (
                   <small>
                     +{bpLabel(surcharge)}
@@ -435,8 +447,17 @@ function DetailStep({
     typedSettled(tender.cents, range, kept)
   const needsShift = shifts.length > 1 && shiftId === null
   const ready = chargeReady(charge) && tenderOk && !needsShift
-  const showMath = method !== 'cash' || charge.tipCents > 0
-  const itemized = charge.surchargeCents > 0 || charge.tipCents > 0
+  const lost = charge.promoLostCents
+  const showMath = method !== 'cash' || charge.tipCents > 0 || lost > 0
+  const itemized = charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0
+  // Con qué vale la promo que se pierde, para explicarlo sin ir a buscarlo.
+  const lostPromos = restrictedDiscounts(bill.discounts).filter(
+    (discount) => !discount.methods?.includes(method),
+  )
+  const lostWords =
+    new Set(lostPromos.map((discount) => discount.methods?.join())).size === 1
+      ? `Sin la promo: vale ${methodsWords(lostPromos[0]?.methods)}`
+      : 'Sin las promos'
 
   const copyAlias = async () => {
     if (!settings.transfer_alias) return
@@ -587,7 +608,14 @@ function DetailStep({
             <p>
               <span>{capital(portion.title)}</span>
               <i className="pay-dots" aria-hidden />
-              <b>{money(charge.amountCents)}</b>
+              <b>{money(charge.amountCents - lost)}</b>
+            </p>
+          ) : null}
+          {lost > 0 ? (
+            <p data-testid="pay-promo-lost">
+              <span>{lostWords}</span>
+              <i className="pay-dots" aria-hidden />
+              <b>+ {money(lost)}</b>
             </p>
           ) : null}
           {charge.surchargeCents > 0 ? (

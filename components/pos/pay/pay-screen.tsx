@@ -69,6 +69,7 @@ import { billDoc } from '@/lib/pos/print/bill'
 import { paymentDoc } from '@/lib/pos/print/payment'
 import { useLiveReload } from '@/lib/pos/use-live-reload'
 import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
+import { quoteMethod } from '@/lib/promos/methods'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
 import { BillPaper } from './bill-paper'
 import { Falta } from './falta'
@@ -352,8 +353,9 @@ export function PayScreen({
             invoice,
             settings: bill.settings,
             remainingCents: bill.bill.remaining_cents,
+            quote: quoteMethod(bill, method, portion.amountCents, portion.itemIds),
           }),
-    [method, portion, tip, tender, invoice, bill.settings, bill.bill.remaining_cents],
+    [method, portion, tip, tender, invoice, bill],
   )
   // Sin nada elegido para cobrar (por producto, o un monto en blanco) la única pregunta posible es
   // cómo se divide.
@@ -761,7 +763,34 @@ export function PayScreen({
       discounts: previous.discounts.filter((item) => item.id !== discount.id),
     })
     void reload()
-    toast('Descuento quitado')
+    if (discount.promo_rule) {
+      toast(`${discount.reason}: esta mesa ya no la tiene`, {
+        action: { label: 'Deshacer', onClick: () => void restorePromo(discount.id) },
+      })
+    } else toast('Descuento quitado')
+    return null
+  }
+
+  const restorePromo = async (discountId: string) => {
+    const result = await attempt(() => actions.restorePromo(discountId))
+    if (!result.ok) toast.error(result.message)
+    else toast('Volvió la promo')
+    void reload()
+  }
+
+  /** Dar de baja una promo con precio propio, entera. */
+  const voidPromo = async (name: string, use: string, reason: string): Promise<string | null> => {
+    const result = await attempt(() => actions.voidPromo({ sessionId, use, reason }))
+    if (!result.ok) return result.message
+    await reload()
+    if (result.data.applied) {
+      toast.success(`${name}: dada de baja`)
+    } else {
+      setApprovalsTick((n) => n + 1)
+      toast('Baja pedida', {
+        description: 'El encargado la ve en su celular. Hasta que conteste, sigue en la cuenta.',
+      })
+    }
     return null
   }
 
@@ -1231,7 +1260,8 @@ export function PayScreen({
       <DiscountSheet
         open={sheet?.kind === 'discount'}
         bill={bill}
-        groups={groups}
+        // Una promo con precio propio no lleva otro descuento encima.
+        groups={groups.filter((group) => !group.promo)}
         pick={sheet?.kind === 'discount' ? sheet.pick : undefined}
         onClose={() => setSheet(null)}
         onSubmit={submitDiscount}
@@ -1254,6 +1284,7 @@ export function PayScreen({
         bill={bill}
         onClose={() => setSheet(null)}
         onRequest={requestVoid}
+        onVoidPromo={voidPromo}
         onItemDiscount={canDiscount ? submitItemDiscount : undefined}
         onWithOthers={(group) => setSheet({ kind: 'discount', pick: [group.key] })}
       />
