@@ -40,7 +40,7 @@ function Hills() {
     <>
       <Layer n={1}>
         <path
-          d="M-240 210c50-30 90-40 130-22 40 16 70 26 110 18 34-44 68-72 102-60 30 11 44 46 74 42 38-5 60-74 104-70 36 3 58 40 80 62 40 26 80 10 120-14s80-20 120 4v130h-840Z"
+          d="M-240 210c50-30 90-40 130-22 34 16 70 70 110 18 34-44 68-72 102-60 30 11 44 46 74 42 38-5 60-74 104-70 36 3 58 40 80 62 30 30 70 22 120-14s80-20 120 4v130h-840Z"
           fill="var(--far)"
         />
       </Layer>
@@ -51,7 +51,7 @@ function Hills() {
         <path d="M196 182h34v34h-34Z" fill={CREAM} />
         <path d="M190 184l23-18 23 18Z" fill="var(--near)" />
         <path
-          d="M-240 250c60-20 120-26 240-10 44-32 86-42 128-24 40 17 62 18 102-6 44-27 92-30 130-8 60 26 150 34 240 10v88h-840Z"
+          d="M-240 250c70-24 130 70 240-10 44-32 86-42 128-24 40 17 62 18 102-6 44-27 92-30 130-8 52 30 150 34 240 10v88h-840Z"
           fill="var(--mid)"
         />
       </Layer>
@@ -60,12 +60,12 @@ function Hills() {
         <Cypress x={66} y={260} tall={32} />
         <Cypress x={318} y={258} tall={38} />
         <path
-          d="M-240 262c80 20 160 24 240 6 60-28 120-22 176-8s124 8 184-22c70-10 160 0 240 22v40h-840Z"
+          d="M-240 262c70 24 150 48 240 6 60-28 120-22 176-8s124 8 184-22c50-25 150-6 240 22v40h-840Z"
           fill="var(--near)"
         />
       </Layer>
       <Lit n={10}>
-        <rect x="207" y="190" width="12" height="12" rx="1.5" fill="var(--lamp-on)" />
+        <rect x="207" y="190" width="12" height="12" rx="1.5" fill="var(--door)" />
       </Lit>
     </>
   )
@@ -108,16 +108,16 @@ function Town() {
       </Layer>
       {ARCHES.map((x, index) => (
         <Lit key={x} n={9 + index}>
-          <path d={`M${x} 270v-30a12 12 0 0 1 24 0v30Z`} fill="var(--lamp-on)" />
+          <path d={`M${x} 270v-30a12 12 0 0 1 24 0v30Z`} fill="var(--window)" />
         </Lit>
       ))}
       <Lit n={14}>
-        <path d="M166 270v-36a14 14 0 0 1 28 0v36Z" fill="var(--lamp-on)" />
+        <path d="M166 270v-36a14 14 0 0 1 28 0v36Z" fill="var(--window)" />
       </Lit>
       <Lit n={15}>
         <path
           d="M108 160h9v11h-9ZM108 180h9v11h-9ZM267 158h9v11h-9ZM267 178h9v11h-9ZM14 206h9v11h-9ZM334 212h9v11h-9Z"
-          fill="var(--lamp-on)"
+          fill="var(--window)"
         />
       </Lit>
     </>
@@ -155,7 +155,6 @@ export function BranchLandscape({
         {
           '--i': index,
           '--art-delay': `${180 + index * 160}ms`,
-          '--lamp-on': 'var(--lamp)',
         } as CSSProperties
       }
       className={cn('carta-sky overflow-hidden', className)}

@@ -429,33 +429,32 @@ html:has(.carta)::view-transition-new(root) {
    El selector de sucursal y la fiesta del día que abre una. Sin capa, como lo de arriba: las utilidades de
    Tailwind ponen el lugar y el tamaño; acá va solo lo que ellas no tienen (el paisaje, la cinta, el sello). */
 
-/* El cielo de la tarjeta de una sucursal, en su color: de noche se hunde arriba, de día se aclara abajo. */
+/* El cielo de la tarjeta de una sucursal, en su color, y las tres distancias del paisaje sacadas de él. De día
+   el horizonte se aclara y lo de lejos es más oscuro que el cielo; de noche es al revés: el cielo se hunde
+   arriba, lo de lejos se recorta en claro y se prenden las ventanas. */
 .carta-sky {
+  --far: color-mix(in oklab, var(--branch) 92%, oklch(0.93 0.07 82));
+  --mid: color-mix(in oklab, var(--branch) 78%, black);
+  --near: color-mix(in oklab, var(--branch) 54%, black);
+  --window: oklch(0.975 0.018 88 / 0.5);
+  --door: var(--mid);
   background: linear-gradient(
     to bottom,
     var(--branch),
-    color-mix(in oklab, var(--branch) 80%, white)
+    color-mix(in oklab, var(--branch) 66%, oklch(0.93 0.07 82)) 78%
   );
 }
 
 .carta-sky[data-night] {
+  --far: color-mix(in oklab, var(--branch) 80%, oklch(0.95 0.06 80));
+  --mid: color-mix(in oklab, var(--branch) 80%, black);
+  --window: oklch(0.855 0.13 88);
+  --door: oklch(0.855 0.13 88);
   background: linear-gradient(
     to bottom,
     color-mix(in oklab, var(--branch) 74%, black),
     var(--branch) 72%
   );
-}
-
-/* Las tres distancias del paisaje, sacadas del mismo color. */
-.carta-sky {
-  --far: color-mix(in oklab, var(--branch) 80%, oklch(0.95 0.06 80));
-  --mid: color-mix(in oklab, var(--branch) 80%, black);
-  --near: color-mix(in oklab, var(--branch) 54%, black);
-  --lamp: oklch(0.975 0.018 88 / 0.42);
-}
-
-.carta-sky[data-night] {
-  --lamp: oklch(0.855 0.13 88);
 }
 
 /* El sol o la luna sube despacio mientras el paisaje se arma abajo. */
