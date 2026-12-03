@@ -23,8 +23,8 @@ export async function generateMetadata({
 }
 
 /**
- * La carta nueva (`docs/features/carta-rediseno.md`), en su propia dirección: para verla y seguir
- * trabajándola mientras los clientes siguen con la de siempre en `/carta/<bar>`. No pasa por el selector
+ * La carta nueva (`docs/features/carta-rediseno.md`), en su propia dirección: para verla también en un bar
+ * que tiene puesta la de siempre en `/carta/<bar>`. No pasa por el selector
  * de sucursal: con `?sucursal=<slug>` muestra la carta de esa sucursal y, sin él, la del bar entera.
  */
 export default async function CartaNuevaPage({

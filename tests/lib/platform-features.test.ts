@@ -14,10 +14,16 @@ describe('getTenantFeatures — merge de defaults + overrides', () => {
     for (const key of FEATURE_KEYS) {
       expect(f[key]).toBe(FEATURE_REGISTRY[key].defaultEnabled)
     }
-    // todas arrancan apagadas: cada bar prende lo suyo
+    // los módulos arrancan apagados: cada bar prende lo suyo
     expect(f.pos).toBe(false)
     expect(f.purchasing).toBe(false)
     expect(f.reviews).toBe(false)
+  })
+
+  it('la carta nueva viene prendida, y un bar puede volver a la de siempre', () => {
+    expect(getTenantFeatures({ feature_flags: {} }).carta_nueva).toBe(true)
+    expect(getTenantFeatures({ feature_flags: { pos: true } }).carta_nueva).toBe(true)
+    expect(getTenantFeatures({ feature_flags: { carta_nueva: false } }).carta_nueva).toBe(false)
   })
 
   it('respeta un override booleano', () => {
@@ -64,7 +70,7 @@ describe('el servicio de mesa anterior ya no existe', () => {
   it('guardados en un bar, se ignoran', () => {
     const stored = Object.fromEntries(OLD.map((key) => [key, true]))
     const f = getEffectiveFeatures({ feature_flags: stored })
-    expect(Object.values(f).every((on) => on === false)).toBe(true)
+    expect(f).toEqual(getEffectiveFeatures({ feature_flags: {} }))
     for (const key of OLD) expect((f as Record<string, boolean>)[key]).toBeUndefined()
   })
 

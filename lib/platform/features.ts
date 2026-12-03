@@ -40,15 +40,15 @@ export const FEATURE_REGISTRY: Readonly<Record<FeatureKey, FeatureDef>> = {
     group: 'Fidelización',
     defaultEnabled: false,
   },
-  // Apagado, los clientes ven la carta de siempre y la nueva solo se ve en `/carta/<bar>/nueva`.
-  // Prenderlo la pasa a la dirección del QR (`/carta/<bar>`) en el acto, sin publicar nada.
+  // La carta de la dirección del QR (`/carta/<bar>`). Viene prendida desde el 02/12/2026 (pedido de Nacho):
+  // apagarla en un bar le devuelve la de siempre, con fotos, en el acto y sin publicar nada.
   carta_nueva: {
     key: 'carta_nueva',
     label: 'Carta nueva',
     description:
-      'Los clientes ven la carta rediseñada (portadas, ficha a pantalla completa, buscador). Apagado, ven la de siempre.',
+      'Los clientes ven la carta rediseñada, con dibujos en lugar de fotos. Apagado, ven la de siempre, con fotos.',
     group: 'Fidelización',
-    defaultEnabled: false,
+    defaultEnabled: true,
   },
   ticket_door: {
     key: 'ticket_door',

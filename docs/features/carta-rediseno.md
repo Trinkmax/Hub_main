@@ -15,11 +15,12 @@ y elige):
 
 | | Dirección | Código |
 |---|---|---|
-| **La nueva** (la de HUB desde el 02/12/2026) | `/carta/<bar>` con el interruptor prendido; siempre en `/carta/<bar>/nueva` | `nueva/_components/` |
-| **La de siempre** (los bares con el interruptor apagado) | `/carta/<bar>` | `_components/` |
+| **La nueva** (la de todos desde el 02/12/2026) | `/carta/<bar>`; y siempre en `/carta/<bar>/nueva` | `nueva/_components/` |
+| **La de siempre**, con fotos (los bares con el interruptor apagado) | `/carta/<bar>` | `_components/` |
 
-- El interruptor es **«Carta nueva»** (`carta_nueva`, en `/admin`, grupo Fidelización). Prenderlo o
-  apagarlo cambia `/carta/<bar>` en el acto, sin publicar nada. El QR no cambia.
+- El interruptor es **«Carta nueva»** (`carta_nueva`, en `/admin`, grupo Fidelización) y **viene prendido**
+  (`lib/platform/features.ts`). Apagarlo en un bar le devuelve la de siempre en el acto, sin publicar nada.
+  El QR no cambia.
 - El selector de sucursal es uno solo para las dos (`docs/features/carta-por-sucursal.md`).
 - `/carta/<bar>/nueva` no se indexa en buscadores. Usa la misma billetera y el mismo club: al sumarse o
   entrar desde ahí se queda ahí (`club-sheet.tsx` vuelve a la carta desde la que se abrió); cerrar sesión

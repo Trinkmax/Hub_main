@@ -43,10 +43,10 @@ import '../carta.css'
 /**
  * La carta pública de un bar, del lado del servidor. Hay **dos cartas** sobre los mismos datos:
  *
- * - la **clásica** (`../_components/`), que es la que ven los clientes en `/carta/<bar>`;
- * - la **nueva** (`../nueva/_components/`, `docs/features/carta-rediseno.md`), el rediseño de noviembre
- *   de 2026. Vive en `/carta/<bar>/nueva` para seguir viéndola y trabajándola, y pasa a ser la de todos
- *   cuando al bar se le prende el interruptor «Carta nueva» (`carta_nueva`, en `/admin`).
+ * - la **nueva** (`../nueva/_components/`, `docs/features/carta-rediseno.md`), el rediseño de noviembre de
+ *   2026, sin fotos. Es la de `/carta/<bar>`, y se la ve siempre en `/carta/<bar>/nueva`;
+ * - la **clásica** (`../_components/`), con fotos: la de los bares que tienen apagado el interruptor «Carta
+ *   nueva» (`carta_nueva`, en `/admin`).
  *
  * Las dos rutas leen por acá (`loadCarta`): una sola forma de traer el bar, su menú a esta hora, la
  * billetera de quien mira y los sponsors. Qué pantalla dibuja cada una lo decide su `page.tsx`, y cada
@@ -71,7 +71,7 @@ export type CartaData = {
   walletSummary: WalletSummary | null
   initialSheet: 'none' | 'club' | 'wallet'
   captureLinkSlug: string | null
-  /** El bar tiene prendido «Carta nueva»: la dirección del QR muestra la nueva. */
+  /** «Carta nueva» prendida (viene así): la dirección del QR muestra la nueva. */
   nuevaParaTodos: boolean
 }
 

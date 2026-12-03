@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
 import nextDynamic from 'next/dynamic'
 import { BranchPicker } from './_components/branch-picker'
-import { CartaExperience } from './_components/carta-experience'
 import {
   CartaFrame,
   CartaPickerFrame,
@@ -10,13 +9,14 @@ import {
   loadCarta,
   resolveCarta,
 } from './_lib/carta-page'
+import { CartaExperience } from './nueva/_components/carta-experience'
 
 export const dynamic = 'force-dynamic'
 
-// La carta nueva solo se baja en esta dirección si el bar la tiene prendida («Carta nueva»): mientras
-// tanto, quien abre la de siempre no carga con su código.
-const CartaNueva = nextDynamic(() =>
-  import('./nueva/_components/carta-experience').then((module) => module.CartaExperience),
+// La de siempre solo se baja en los bares que tienen apagada la nueva: quien abre la nueva no carga con
+// su código.
+const CartaClasica = nextDynamic(() =>
+  import('./_components/carta-experience').then((module) => module.CartaExperience),
 )
 
 export async function generateMetadata({
@@ -34,7 +34,7 @@ export async function generateMetadata({
 /**
  * La carta del bar: la dirección del QR. Si el bar tiene dos o más sucursales, primero se elige la
  * sucursal y cada una muestra su carta (`?sucursal=<slug>`, docs/features/carta-por-sucursal.md).
- * Muestra la de siempre, o la nueva si el bar tiene prendido el interruptor «Carta nueva»
+ * Muestra la nueva, o la de siempre si el bar tiene apagado el interruptor «Carta nueva»
  * (`docs/features/carta-rediseno.md`).
  */
 export default async function CartaPage({
@@ -79,9 +79,9 @@ export default async function CartaPage({
   return (
     <CartaFrame data={data}>
       {data.nuevaParaTodos ? (
-        <CartaNueva {...shared} daypart={data.daypart} />
+        <CartaExperience {...shared} daypart={data.daypart} />
       ) : (
-        <CartaExperience {...shared} />
+        <CartaClasica {...shared} />
       )}
     </CartaFrame>
   )
