@@ -77,6 +77,32 @@ export type CartaBranchView = {
   pickerHref: string
 }
 
+/** El paisaje de la tarjeta de una sucursal en el selector: las sierras o el barrio con su estación. */
+export type BranchScene = 'hills' | 'town'
+
+/** «Cerro», «Villa Sierra», «Monte Grande»: sierras. Lo demás es barrio. */
+export function sceneOf(branchName: string): BranchScene {
+  const folded = branchName
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+  return /\b(cerros?|sierras?|montes?|montanas?|lomas?|colinas?|valles?)\b/.test(folded)
+    ? 'hills'
+    : 'town'
+}
+
+/** La dirección sin el nombre de la sucursal repetido al final: en su tarjeta ya está escrito arriba. */
+export function shortAddress(address: string | null, branchName: string): string | null {
+  const clean = address?.trim()
+  if (!clean) return null
+  const cut = clean.lastIndexOf(',')
+  if (cut <= 0) return clean
+  const tail = clean.slice(cut + 1).trim()
+  return tail.localeCompare(branchName.trim(), 'es', { sensitivity: 'base' }) === 0
+    ? clean.slice(0, cut).trim()
+    : clean
+}
+
 /** Una sucursal en el selector de la carta. */
 export type CartaPickerBranch = {
   id: string

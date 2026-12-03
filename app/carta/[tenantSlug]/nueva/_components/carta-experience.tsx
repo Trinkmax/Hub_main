@@ -13,9 +13,12 @@ import {
   parseCartaHash,
   resolveCartaPlace,
 } from '@/lib/menu/carta'
+import { type ArtKey, artFor } from '@/lib/menu/carta-art'
+import type { CartaBranchView } from '@/lib/menu/carta-branch'
 import type { MenuItem } from '@/lib/menu/queries'
 import type { CartaSponsor } from '@/lib/menu/sponsors'
 import type { MenuTreeNode } from '@/lib/menu/tree'
+import { useOpeningShower } from '../../_components/use-opening-shower'
 import { CartaCategory, sectionDomId } from './carta-category'
 import { CartaDock } from './carta-dock'
 import { CartaHome } from './carta-home'
@@ -64,19 +67,28 @@ export function CartaExperience(props: {
   sponsors: CartaSponsor[]
   /** La parte del día en el reloj del bar, para el saludo. */
   daypart: Daypart
+  /** La sucursal de esta carta, si el bar tiene para elegir (docs/features/carta-por-sucursal.md). */
+  branch: CartaBranchView | null
 }): React.JSX.Element {
   const { tenantName, logoUrl, tree, tenantSlug, captureLinkSlug, walletContent } = props
-  const { walletSummary, sponsors, daypart } = props
+  const { walletSummary, sponsors, daypart, branch } = props
   const member = Boolean(walletContent && walletSummary)
 
   const roots = useMemo(() => buildCartaRoots(tree), [tree])
-  const itemsById = useMemo(() => {
-    const map = new Map<string, MenuItem>()
+  const { itemsById, artById } = useMemo(() => {
+    const items = new Map<string, MenuItem>()
+    const arts = new Map<string, ArtKey>()
     for (const root of roots) {
-      for (const section of root.sections) for (const item of section.items) map.set(item.id, item)
+      for (const section of root.sections) {
+        for (const item of section.items) {
+          items.set(item.id, item)
+          arts.set(item.id, artFor(item.name, section.title, root.name))
+        }
+      }
     }
-    return map
+    return { itemsById: items, artById: arts }
   }, [roots])
+  const artOf = useCallback((id: string): ArtKey => artById.get(id) ?? 'plate', [artById])
   const featured = useMemo(
     () => [...itemsById.values()].filter((item) => item.featured),
     [itemsById],
@@ -269,13 +281,13 @@ export function CartaExperience(props: {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }, [props.initialSheet])
 
-  const openItem = useCallback((item: MenuItem, from: HTMLElement | null, list: MenuItem[]) => {
+  const openItem = useCallback((item: MenuItem, from: HTMLElement, list: MenuItem[]) => {
     hapticTick()
     setStageUsed(true)
     setStage({ item, from, list })
   }, [])
   const openFeatured = useCallback(
-    (item: MenuItem, from: HTMLElement | null) => openItem(item, from, featured),
+    (item: MenuItem, from: HTMLElement) => openItem(item, from, featured),
     [featured, openItem],
   )
   const closeStage = useCallback(() => setStage(null), [])
@@ -291,14 +303,17 @@ export function CartaExperience(props: {
 
   const overlay = stage !== null || searchOpen
 
+  useOpeningShower(branch)
+
   return (
     <div className="carta">
       {/* Con la ficha o el buscador encima, la página de atrás no recibe foco ni la lee el lector de pantalla. */}
-      <div data-art-scope inert={overlay}>
+      <div data-dish-scope inert={overlay}>
         {resolved.root ? (
           <CartaCategory
             key={resolved.root.id}
             tenantName={tenantName}
+            branch={branch}
             roots={roots}
             root={resolved.root}
             startSection={resolved.section}
@@ -311,9 +326,11 @@ export function CartaExperience(props: {
           <CartaHome
             tenantName={tenantName}
             logoUrl={logoUrl}
+            branch={branch}
             greeting={cartaGreeting(daypart, walletSummary?.firstName)}
             roots={roots}
             featured={featured}
+            artOf={artOf}
             sponsors={sponsors}
             member={member}
             intro={!introDone}
@@ -338,13 +355,20 @@ export function CartaExperience(props: {
       <CartaSearch
         ref={searchRef}
         roots={roots}
+        artOf={artOf}
         onOpenItem={openItem}
         onGo={openRoot}
         onOpenChange={setSearchOpen}
       />
 
       {stageUsed ? (
-        <ItemStage request={stage} resolve={resolveItem} sponsors={sponsors} onClose={closeStage} />
+        <ItemStage
+          request={stage}
+          resolve={resolveItem}
+          artOf={artOf}
+          sponsors={sponsors}
+          onClose={closeStage}
+        />
       ) : null}
 
       {walletContent && walletSummary ? (

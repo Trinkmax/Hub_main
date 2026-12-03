@@ -88,6 +88,8 @@ type TenantRow = {
 
 export type CartaPickerData = {
   tenant: { name: string; logoUrl: string | null; brandAccent: string | null }
+  /** La parte del día en el reloj del bar: el saludo, y si en las tarjetas hay sol o luna. */
+  daypart: Daypart
   branches: CartaPickerBranch[]
 }
 
@@ -130,12 +132,14 @@ export async function resolveCarta(tenantSlug: string, sp: CartaSearchParams): P
   const chosen = findBranchBySlug(branches, sp.sucursal)
   if (chosen) return { kind: 'carta', branch: chosen, choosable: true }
 
-  const serviceDay = serviceDayInCordoba(Date.now())
+  const now = Date.now()
+  const serviceDay = serviceDayInCordoba(now)
   const extra = { club: sp.club != null, wallet: sp.wallet != null }
   return {
     kind: 'picker',
     data: {
       tenant: { name: tenant.name, logoUrl: tenant.logo_url, brandAccent: tenant.brand_accent },
+      daypart: daypartOf(localClock(now, tenant.timezone || DEFAULT_TIME_ZONE).minutes),
       branches: branches.map((branch) => ({
         id: branch.id,
         name: branch.name,

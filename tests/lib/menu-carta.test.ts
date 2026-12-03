@@ -4,12 +4,11 @@ import {
   cartaGreeting,
   cartaHash,
   daypartOf,
+  describe as describeDish,
   foldText,
-  hasMedia,
   parseCartaHash,
   resolveCartaPlace,
   rootSummary,
-  sectionLayout,
   slugify,
 } from '@/lib/menu/carta'
 import { item, node, sampleTree } from './menu-carta-fixtures'
@@ -83,34 +82,34 @@ describe('los rubros y sus secciones', () => {
   })
 })
 
-describe('galería o lista', () => {
-  it('con la mayoría con foto, galería', () => {
-    expect(sectionLayout([item('a'), item('b'), item('c', { photo: false })])).toBe('gallery')
+describe('la descripción de un producto', () => {
+  it('el renglón de datos de un vino va aparte de sus notas', () => {
+    expect(
+      describeDish('Malbec · Mendoza, Valle de Uco\nNotas de ciruela. Maridaje: cordero.'),
+    ).toEqual({
+      lead: 'Malbec · Mendoza, Valle de Uco',
+      body: 'Notas de ciruela. Maridaje: cordero.',
+    })
   })
 
-  it('una carta de vinos con dos fotos entre quince, lista', () => {
-    const wines = Array.from({ length: 15 }, (_, index) =>
-      item(`Vino ${index}`, { photo: index < 2 }),
+  it('un salto en medio de una frase se junta', () => {
+    expect(
+      describeDish('Café con leche vaporizada y un toque salsa de \ncaramelo. Pura indulgencia.'),
+    ).toEqual({
+      lead: null,
+      body: 'Café con leche vaporizada y un toque salsa de caramelo. Pura indulgencia.',
+    })
+  })
+
+  it('un salto entre dos frases queda como lo escribió el bar', () => {
+    expect(describeDish('Jarra de limonada.\nAzúcar y menta a elección.').body).toBe(
+      'Jarra de limonada.\nAzúcar y menta a elección.',
     )
-    expect(sectionLayout(wines)).toBe('list')
   })
 
-  it('un video cuenta como foto (trae su cuadro de portada)', () => {
-    expect(hasMedia(item('Trago', { photo: false, video: true }))).toBe(true)
-    expect(hasMedia(item('Trago', { photo: false }))).toBe(false)
-  })
-
-  it('sin productos no hay galería', () => {
-    expect(sectionLayout([])).toBe('list')
-  })
-
-  it('lo decide por sección', () => {
-    const bebidas = buildCartaRoots(sampleTree())[1]
-    expect(bebidas?.sections.map((section) => section.layout)).toEqual([
-      'gallery',
-      'gallery',
-      'list',
-    ])
+  it('sin descripción no hay nada', () => {
+    expect(describeDish(null)).toEqual({ lead: null, body: null })
+    expect(describeDish('  \n ')).toEqual({ lead: null, body: null })
   })
 })
 

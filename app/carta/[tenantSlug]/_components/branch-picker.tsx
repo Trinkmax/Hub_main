@@ -3,9 +3,16 @@
 import { ArrowRight, Loader2, Scissors } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState, useTransition } from 'react'
-import { type CartaPickerBranch, celebrationSeenKey } from '@/lib/menu/carta-branch'
+import { type CSSProperties, useState, useTransition } from 'react'
+import { cartaGreeting, type Daypart } from '@/lib/menu/carta'
+import {
+  type CartaPickerBranch,
+  celebrationSeenKey,
+  sceneOf,
+  shortAddress,
+} from '@/lib/menu/carta-branch'
 import { cn } from '@/lib/utils'
+import { BranchLandscape } from './branch-landscape'
 import { CartaBrand } from './carta-brand'
 import { OpeningRibbon, OpeningStamp, stampText } from './celebration'
 import { confettiBurst } from './confetti'
@@ -14,17 +21,21 @@ import { confettiBurst } from './confetti'
 const CUT_MS = 620
 
 /**
- * Lo primero que se ve al escanear el QR de un bar con varias sucursales (docs/features/carta-por-sucursal.md):
- * una tarjeta por sucursal, en su color, y cada una abre su carta. La que se inaugura hoy tiene la cinta: el toque
- * la corta, tira papel picado y entra.
+ * Lo primero que se ve al escanear el QR de un bar con varias sucursales (docs/features/carta-por-sucursal.md).
+ * Es la puerta de la carta y habla su mismo idioma: el saludo de la hora, la misma letra y los mismos dibujos
+ * recortados. Cada sucursal es una tarjeta con su paisaje en su color, que ocupa todo lo que queda de pantalla:
+ * no hay nada más que elegir. La que se inaugura hoy tiene la cinta: el toque la corta, tira papel picado y entra.
  */
 export function BranchPicker({
   tenantName,
   logoUrl,
+  daypart,
   branches,
 }: {
   tenantName: string
   logoUrl: string | null
+  /** La parte del día en el reloj del bar: el saludo, y si hay sol o luna. */
+  daypart: Daypart
   branches: CartaPickerBranch[]
 }): React.JSX.Element {
   const router = useRouter()
@@ -62,99 +73,108 @@ export function BranchPicker({
   }
 
   return (
-    <main className="carta-pick mx-auto flex min-h-[100dvh] w-full max-w-md flex-col px-5 pb-[max(env(safe-area-inset-bottom),28px)] pt-[max(env(safe-area-inset-top),18px)]">
-      <div className="flex justify-center py-3">
-        <CartaBrand tenantName={tenantName} logoUrl={logoUrl} className="h-12 max-w-[180px]" />
-      </div>
+    <div className="carta">
+      <main className="carta-intro mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 pb-[max(env(safe-area-inset-bottom),1rem)] pt-[max(env(safe-area-inset-top),1rem)] sm:px-6 lg:max-w-5xl lg:pb-12 lg:pt-10">
+        <header>
+          <CartaBrand tenantName={tenantName} logoUrl={logoUrl} className="h-11 max-w-[11rem]" />
+        </header>
 
-      <div className="carta-pick-in mt-7" style={{ animationDelay: '40ms' }}>
-        <h1 className="font-serif text-[2.35rem] font-semibold leading-[1.02] tracking-[-0.03em] text-balance">
-          ¿Dónde estás hoy?
+        <h1
+          data-rise
+          style={{ '--i': 0 } as CSSProperties}
+          className="pt-7 font-serif text-[2.5rem] font-medium leading-[1.02] tracking-[-0.032em] text-balance sm:text-[3.25rem] lg:pt-12 lg:text-[4rem]"
+        >
+          {cartaGreeting(daypart)}.
+          <span className="block text-(--carta-green)">¿Dónde estás hoy?</span>
         </h1>
-        <p className="mt-2.5 text-[15px] leading-snug text-muted-foreground">
-          Elegí la sucursal y te mostramos su carta.
-        </p>
-      </div>
 
-      <ul className="mt-7 flex flex-col gap-3.5">
-        {branches.map((branch, index) => {
-          const isOpening = branch.celebration === 'opening'
-          const isCut = cutId === branch.id
-          const isOpeningNow = isCut || (openingId === branch.id && isPending)
-          return (
-            <li
-              key={branch.id}
-              className="carta-pick-in"
-              style={{ animationDelay: `${120 + index * 80}ms` }}
-            >
-              <Link
-                href={branch.href}
-                prefetch
-                onClick={(event) => onOpen(event, branch)}
-                aria-label={
-                  isOpening
-                    ? `Cortar la cinta y ver la carta de ${branch.name}`
-                    : `Ver la carta de ${branch.name}`
-                }
-                data-cut={isCut || undefined}
-                className={cn(
-                  'carta-pick-card group relative isolate flex w-full flex-col justify-end overflow-hidden rounded-[28px] p-6 text-[#fbf7ef] shadow-[0_22px_40px_-24px_rgba(20,28,24,0.75)] outline-none transition-transform duration-200 ease-out focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.985]',
-                  isOpening ? 'min-h-[244px]' : 'min-h-[150px]',
-                )}
-                style={{ backgroundColor: branch.color }}
+        <ul className="mt-6 grid flex-1 auto-rows-fr gap-3 lg:mt-10 lg:max-h-[30rem] lg:grid-cols-2 lg:gap-5">
+          {branches.map((branch, index) => {
+            const isOpening = branch.celebration === 'opening'
+            const isCut = cutId === branch.id
+            const chosen = isCut || (openingId === branch.id && isPending)
+            const passed = !chosen && (cutId !== null || (openingId !== null && isPending))
+            return (
+              <li
+                key={branch.id}
+                data-rise
+                style={{ '--i': index + 1 } as CSSProperties}
+                className="flex"
               >
-                <span aria-hidden className="carta-pick-light absolute inset-0 -z-10" />
-
-                {isOpening ? (
-                  <OpeningRibbon cut={isCut} className="absolute inset-x-0 top-[58px]" />
-                ) : branch.celebration === 'new' ? (
-                  <span className="absolute left-6 top-6 rounded-full bg-[#f3d98b] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4a2414]">
-                    Nuevo
-                  </span>
-                ) : null}
-
-                {isOpening ? (
-                  <OpeningStamp
-                    text={stampText('Inauguramos hoy')}
-                    className="absolute bottom-5 right-5 size-[92px] text-[#fbf7ef]"
-                  />
-                ) : (
-                  <span
-                    aria-hidden
-                    className="absolute right-5 top-5 flex size-10 items-center justify-center rounded-full bg-[#fbf7ef]/15 transition-transform duration-200 ease-out group-hover:translate-x-0.5"
-                  >
-                    <ArrowRight className="size-[18px]" />
-                  </span>
-                )}
-
-                <span
+                <Link
+                  href={branch.href}
+                  prefetch
+                  onClick={(event) => onOpen(event, branch)}
+                  aria-label={
+                    isOpening
+                      ? `Cortar la cinta y ver la carta de ${branch.name}`
+                      : `Ver la carta de ${branch.name}`
+                  }
+                  data-cut={isCut || undefined}
                   className={cn(
-                    'font-serif font-semibold leading-[0.95] tracking-[-0.035em] text-balance',
-                    isOpening ? 'max-w-[62%] text-[2.9rem]' : 'max-w-[80%] text-[2.5rem]',
+                    'group relative isolate flex min-h-[13.5rem] w-full flex-col items-start overflow-hidden rounded-[1.75rem] p-5 text-[#fbf7ef] outline-none transition-[transform,opacity] duration-300 ease-(--carta-ease) focus-visible:ring-2 focus-visible:ring-(--carta-green) focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.985] sm:p-6',
+                    passed && 'opacity-45',
                   )}
+                  style={
+                    { '--branch': branch.color, backgroundColor: branch.color } as CSSProperties
+                  }
                 >
-                  {branch.name}
-                </span>
-                <span className="mt-2 flex min-h-5 items-center gap-1.5 text-[14px] leading-snug text-[#fbf7ef]/85">
-                  {isOpeningNow ? (
+                  <BranchLandscape
+                    scene={sceneOf(branch.name)}
+                    night={daypart === 'night'}
+                    index={index}
+                    className="absolute inset-0 -z-10"
+                  />
+
+                  <span className="flex max-w-[calc(100%-4.5rem)] flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <span className="font-serif text-[2.375rem] font-medium leading-none tracking-[-0.034em] text-balance sm:text-[3rem]">
+                      {branch.name}
+                    </span>
+                    {branch.celebration === 'new' ? (
+                      <span className="rounded-full bg-[#f3d98b] px-2.5 py-1 text-[0.75rem] font-semibold leading-none text-[#4a2414]">
+                        Nuevo
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="mt-2.5 flex min-h-5 max-w-[calc(100%-5rem)] items-center gap-1.5 text-[0.9375rem] leading-snug text-[#fbf7ef]/88">
+                    {chosen ? (
+                      'Abriendo la carta…'
+                    ) : isOpening ? (
+                      <>
+                        <Scissors aria-hidden className="size-4 shrink-0" />
+                        Tocá para cortar la cinta
+                      </>
+                    ) : (
+                      shortAddress(branch.address, branch.name)
+                    )}
+                  </span>
+
+                  {isOpening ? (
                     <>
-                      <Loader2 aria-hidden className="size-4 animate-spin" />
-                      Abriendo la carta…
-                    </>
-                  ) : isOpening ? (
-                    <>
-                      <Scissors aria-hidden className="size-4" />
-                      Tocá para cortar la cinta
+                      <OpeningRibbon cut={isCut} className="absolute inset-x-0 top-[46%]" />
+                      <OpeningStamp
+                        text={stampText('Inauguramos hoy')}
+                        className="absolute bottom-4 right-4 size-[5.75rem] text-[#fbf7ef]"
+                      />
                     </>
                   ) : (
-                    branch.address
+                    <span
+                      aria-hidden
+                      className="absolute bottom-5 right-5 flex size-12 items-center justify-center rounded-full bg-[#fbf7ef] text-[#14281f] transition-transform duration-500 ease-(--carta-ease) group-hover:translate-x-1"
+                    >
+                      {chosen ? (
+                        <Loader2 className="size-5 animate-spin" />
+                      ) : (
+                        <ArrowRight className="size-5" />
+                      )}
+                    </span>
                   )}
-                </span>
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
-    </main>
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      </main>
+    </div>
   )
 }

@@ -3,7 +3,7 @@
 import { ArrowLeftRight, ChevronLeft, ChevronRight, SearchX, UtensilsCrossed } from 'lucide-react'
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { type CartaBranchView, celebrationSeenKey } from '@/lib/menu/carta-branch'
+import type { CartaBranchView } from '@/lib/menu/carta-branch'
 import type { MenuItem } from '@/lib/menu/queries'
 import type { CartaSponsor } from '@/lib/menu/sponsors'
 import type { MenuTreeNode } from '@/lib/menu/tree'
@@ -13,11 +13,11 @@ import { CategoryHubCard } from './category-hub-card'
 import { OpeningBanner } from './celebration'
 import { ClubLip } from './club-lip'
 import { ClubSheet } from './club-sheet'
-import { confettiShower } from './confetti'
 import { FeaturedCarousel } from './featured-carousel'
 import { ItemCard } from './item-card'
 import { ItemDetailSheet } from './item-detail-sheet'
 import { SponsorsBand, SponsorsLine } from './sponsors'
+import { useOpeningShower } from './use-opening-shower'
 import { WalletDrawer, type WalletSummary } from './wallet-drawer'
 
 /** Estado de apertura pasado por deep-link (?club / ?wallet). */
@@ -82,7 +82,6 @@ export function CartaExperience(props: {
   const { tenantName, logoUrl, tree, tenantSlug, captureLinkSlug, walletContent } = props
   const { walletSummary, sponsors } = props
   const branch = props.branch ?? null
-  const branchSlug = branch?.slug ?? null
   const isOpeningDay = branch?.celebration === 'opening'
 
   const [storedPath, setPath] = useState<string[]>([])
@@ -101,27 +100,7 @@ export function CartaExperience(props: {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }, [props.initialSheet])
 
-  // El día que abre la sucursal, la carta recibe con papel picado una vez por pestaña. Quien cortó la cinta
-  // en el selector ya tuvo el suyo (y le sigue cayendo encima mientras abre esto).
-  useEffect(() => {
-    if (!isOpeningDay || !branchSlug) return
-    const key = celebrationSeenKey(branchSlug)
-    try {
-      if (sessionStorage.getItem(key)) return
-    } catch {
-      // Sin almacenamiento: festeja igual.
-    }
-    // La marca va cuando sale el papel y no antes: si el efecto se desarma antes de tiempo, la próxima vez festeja.
-    const timer = window.setTimeout(() => {
-      try {
-        sessionStorage.setItem(key, '1')
-      } catch {
-        // Sin almacenamiento: a lo sumo, otra lluvia al recargar.
-      }
-      confettiShower()
-    }, 350)
-    return () => window.clearTimeout(timer)
-  }, [isOpeningDay, branchSlug])
+  useOpeningShower(branch)
 
   const openItem = useCallback((item: MenuItem) => setActiveItem(item), [])
 

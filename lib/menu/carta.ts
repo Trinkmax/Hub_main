@@ -15,9 +15,6 @@
 import type { MenuItem } from './queries'
 import type { MenuTreeNode } from './tree'
 
-/** Cómo se dibuja una sección: con fotos grandes, o como lista (una carta de vinos sin fotos). */
-export type SectionLayout = 'gallery' | 'list'
-
 export type CartaSection = {
   /** El id del rubro del que salen estos productos. */
   id: string
@@ -25,7 +22,6 @@ export type CartaSection = {
   slug: string
   title: string
   items: MenuItem[]
-  layout: SectionLayout
 }
 
 export type CartaRoot = {
@@ -33,13 +29,9 @@ export type CartaRoot = {
   /** Único en la carta. */
   slug: string
   name: string
-  imageUrl: string | null
   sections: CartaSection[]
   itemCount: number
 }
-
-/** Desde cuánta parte con foto una sección se muestra como galería. */
-export const GALLERY_MIN_COVERAGE = 0.6
 
 /** Minúsculas, sin tildes ni signos: para comparar y para armar direcciones. */
 export function foldText(text: string): string {
@@ -65,23 +57,6 @@ function uniqueSlug(name: string, used: Set<string>, fallback: string): string {
   return slug
 }
 
-/** ¿Tiene algo para mostrar en su recuadro? Una foto, o un video (que trae su cuadro de portada). */
-export function hasMedia(item: Pick<MenuItem, 'image_url' | 'video_url'>): boolean {
-  return Boolean(item.image_url || item.video_url)
-}
-
-/**
- * Galería si la mayoría tiene foto; lista si no. Una sección de vinos con dos fotos entre quince se
- * lee mejor como carta de vinos que como una grilla de recuadros vacíos.
- */
-export function sectionLayout(
-  items: ReadonlyArray<Pick<MenuItem, 'image_url' | 'video_url'>>,
-): SectionLayout {
-  if (items.length === 0) return 'list'
-  const withMedia = items.filter(hasMedia).length
-  return withMedia / items.length >= GALLERY_MIN_COVERAGE ? 'gallery' : 'list'
-}
-
 /**
  * Los rubros de la carta con sus secciones, listos para dibujar. Recorre el árbol en orden y aplana
  * todo lo que cuelga de cada rubro: un rubro con productos propios y además subrubros muestra primero
@@ -104,7 +79,6 @@ export function buildCartaRoots(tree: ReadonlyArray<MenuTreeNode>): CartaRoot[] 
           slug: uniqueSlug(node.name, sectionSlugs, 'seccion'),
           title,
           items: node.items,
-          layout: sectionLayout(node.items),
         })
       }
       // Un árbol mal armado (muy hondo) no cuelga la carta.
@@ -118,7 +92,6 @@ export function buildCartaRoots(tree: ReadonlyArray<MenuTreeNode>): CartaRoot[] 
       id: root.id,
       slug: uniqueSlug(root.name, rootSlugs, 'rubro'),
       name: root.name,
-      imageUrl: root.image_url,
       sections,
       itemCount: sections.reduce((total, section) => total + section.items.length, 0),
     })
@@ -130,6 +103,27 @@ export function buildCartaRoots(tree: ReadonlyArray<MenuTreeNode>): CartaRoot[] 
 export function rootSummary(root: Pick<CartaRoot, 'sections' | 'itemCount'>): string {
   if (root.sections.length > 1) return `${root.sections.length} secciones`
   return `${root.itemCount} ${root.itemCount === 1 ? 'opción' : 'opciones'}`
+}
+
+/**
+ * La descripción de un producto, lista para leer. Las cartas de vinos traen un primer renglón de datos
+ * («Malbec · Mendoza, Valle de Uco») y abajo las notas: ese renglón va aparte (`lead`). En lo demás, un
+ * salto de línea en medio de una frase es de cómo se tipeó, no de cómo se lee: se junta.
+ */
+export function describe(text: string | null | undefined): {
+  lead: string | null
+  body: string | null
+} {
+  const clean = (text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n(?=[a-záéíóúüñ])/g, ' ')
+    .trim()
+  if (!clean) return { lead: null, body: null }
+  const cut = clean.indexOf('\n')
+  const first = cut > 0 ? clean.slice(0, cut).trim() : ''
+  if (!first.includes('·') || first.length > 80) return { lead: null, body: clean }
+  return { lead: first, body: clean.slice(cut + 1).trim() || null }
 }
 
 // ─── La dirección (el `#` de la URL) ─────────────────────────────────────────

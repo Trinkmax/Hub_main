@@ -4,6 +4,11 @@ Un bar con dos o más sucursales activas abre su carta (la dirección del QR, `/
 una tarjeta por sucursal, en su color. Cada sucursal tiene **su carta** en `/carta/<bar>?sucursal=<slug>`
 (el mismo `?sucursal=` que usan los links del resto del sistema).
 
+El selector (rediseñado el 02/12/2026 con el idioma de la carta nueva) es el saludo de la hora, «¿Dónde estás
+hoy?» y las tarjetas, que ocupan todo lo que queda de pantalla. Cada una lleva su **paisaje** en el color de la
+sucursal: las sierras para el Cerro, el barrio con su estación para las demás (`sceneOf`, por el nombre). De noche
+hay luna y ventanas prendidas; de día, sol. La hora es la del bar.
+
 Con una sola sucursal (o ninguna cargada) no hay selector: la carta se abre directo, como siempre.
 
 ## Qué cambia en la carta de una sucursal
@@ -82,7 +87,7 @@ la noche de la inauguración sigue siendo la inauguración después de las 12.
     la cinta se corta, sale papel picado y se abre su carta;
   - arriba de su carta va la bienvenida «¡Hoy inauguramos!» con su sello;
   - quien entra sin pasar por el selector recibe una lluvia de papel picado, una vez por pestaña.
-- **Los 14 días siguientes** (`new`): solo la etiqueta «Nuevo» en el selector.
+- **Los 14 días siguientes** (`new`): solo la etiqueta «Nuevo» al lado del nombre, en el selector.
 - Después, nada: no hay que apagar nada a mano.
 
 Con «reducir movimiento» no hay papel picado ni animaciones: el toque abre la carta directo.
@@ -98,9 +103,10 @@ La fecha de apertura no tiene pantalla todavía; la carga soporte (`branches.ope
   selector: nunca se rompe por esto.
 - `app/carta/[tenantSlug]/_lib/carta-page.tsx`: `resolveCarta` decide entre el selector y la carta; `loadCarta`
   arma la carta de la sucursal.
-- `app/carta/[tenantSlug]/_components/`: `branch-picker.tsx` (el selector), `celebration.tsx` (cinta, sello y
-  bienvenida), `confetti.ts` (papel picado en un lienzo propio, que sigue cayendo al cambiar de página). Las
-  animaciones están en `carta.css`.
-- La carta nueva (`/carta/<bar>/nueva`) no pasa por el selector: con `?sucursal=<slug>` muestra la carta de esa
-  sucursal y, sin él, la del bar entera. Si el bar tiene prendida «Carta nueva», el selector se ve igual y cada
-  sucursal abre la nueva con lo suyo (sin la pastilla ni la bienvenida, que son de la clásica).
+- `app/carta/[tenantSlug]/_components/`: `branch-picker.tsx` (el selector), `branch-landscape.tsx` (los
+  paisajes), `celebration.tsx` (cinta, sello y bienvenida), `confetti.ts` (papel picado en un lienzo propio, que
+  sigue cayendo al cambiar de página) y `use-opening-shower.ts` (la lluvia de bienvenida, una vez por pestaña).
+  Las animaciones están en `carta.css`.
+- Las dos cartas llevan arriba la pastilla de la sucursal, que vuelve al selector, y la bienvenida del día que
+  abre. `/carta/<bar>/nueva` no pasa por el selector: con `?sucursal=<slug>` muestra la carta de esa sucursal y,
+  sin él, la del bar entera.

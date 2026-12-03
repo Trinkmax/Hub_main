@@ -6,6 +6,8 @@ import {
   celebrationOf,
   findBranchBySlug,
   NEW_BRANCH_DAYS,
+  sceneOf,
+  shortAddress,
 } from '@/lib/menu/carta-branch'
 
 const item = (id: string, price_cents: number) => ({ id, price_cents, name: `Plato ${id}` })
@@ -98,5 +100,30 @@ describe('las direcciones de la carta', () => {
 
   it('el selector es la dirección del QR', () => {
     expect(cartaPickerHref('hub')).toBe('/carta/hub')
+  })
+})
+
+describe('la tarjeta de una sucursal en el selector', () => {
+  it('el Cerro lleva las sierras; las demás, el barrio', () => {
+    expect(sceneOf('Cerro')).toBe('hills')
+    expect(sceneOf('Cerro de las Rosas')).toBe('hills')
+    expect(sceneOf('Villa Sierra')).toBe('hills')
+    expect(sceneOf('Alta Córdoba')).toBe('town')
+    expect(sceneOf('Montevideo')).toBe('town')
+  })
+
+  it('la dirección no repite el nombre de la sucursal', () => {
+    expect(shortAddress('Mariano Fragueiro 2151, Alta Córdoba', 'Alta Córdoba')).toBe(
+      'Mariano Fragueiro 2151',
+    )
+    expect(shortAddress('Mariano Fragueiro 2151, alta cordoba', 'Alta Córdoba')).toBe(
+      'Mariano Fragueiro 2151',
+    )
+    expect(shortAddress('Av. Rafael Nuñez 4507', 'Cerro')).toBe('Av. Rafael Nuñez 4507')
+    expect(shortAddress('Av. Rafael Nuñez 4507, Córdoba', 'Cerro')).toBe(
+      'Av. Rafael Nuñez 4507, Córdoba',
+    )
+    expect(shortAddress('  ', 'Cerro')).toBeNull()
+    expect(shortAddress(null, 'Cerro')).toBeNull()
   })
 })

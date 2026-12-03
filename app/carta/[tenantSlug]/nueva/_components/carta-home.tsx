@@ -1,29 +1,35 @@
 'use client'
 
 import { ArrowRight, Search } from 'lucide-react'
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
-import { StorageImage } from '@/components/media/storage-image'
+import type { CSSProperties } from 'react'
 import { type CartaRoot, rootSummary } from '@/lib/menu/carta'
+import { type ArtKey, type ArtTone, artFor, type TileSpot, tileSpots } from '@/lib/menu/carta-art'
+import type { CartaBranchView } from '@/lib/menu/carta-branch'
 import type { MenuItem } from '@/lib/menu/queries'
 import type { CartaSponsor } from '@/lib/menu/sponsors'
 import { cn } from '@/lib/utils'
 import { CartaBrand } from '../../_components/carta-brand'
+import { OpeningBanner } from '../../_components/celebration'
 import { formatARS } from '../../_components/format'
 import { SponsorsBand } from '../../_components/sponsors'
+import { Art } from './art'
+import { BranchPill } from './branch-pill'
 import { CartaFooter } from './carta-footer'
-import { type OpenDish, photoOf } from './dish'
+import type { OpenDish } from './dish'
 
 /**
- * El inicio de la carta: el saludo según la hora del bar, el buscador, los recomendados (si el bar marcó
- * alguno) y los rubros como portadas grandes. Tocar una portada abre el rubro; su nombre viaja hasta el
- * título de la página que se abre.
+ * El inicio de la carta: la sucursal, el saludo según la hora del bar, el buscador y los rubros como un
+ * mosaico de colores, cada uno con su dibujo. En un celular se ve casi toda la carta sin bajar. Tocar un
+ * rubro lo abre; su nombre viaja hasta el título de la página que se abre.
  */
 export function CartaHome({
   tenantName,
   logoUrl,
+  branch,
   greeting,
   roots,
   featured,
+  artOf,
   sponsors,
   member,
   intro,
@@ -35,10 +41,14 @@ export function CartaHome({
 }: {
   tenantName: string
   logoUrl: string | null
+  /** La sucursal de esta carta, si el bar tiene para elegir. */
+  branch: CartaBranchView | null
   /** «Buenas noches» / «Buenas noches, Nacho». */
   greeting: string
   roots: CartaRoot[]
   featured: MenuItem[]
+  /** El dibujo de un producto. */
+  artOf: (itemId: string) => ArtKey
   sponsors: CartaSponsor[]
   /** Este celular ya tiene una sesión del club. */
   member: boolean
@@ -51,18 +61,27 @@ export function CartaHome({
   onSearch: () => void
   onClub: () => void
 }): React.JSX.Element {
+  const spots = tileSpots(roots.length)
+
   return (
     <div className={cn('pb-(--carta-dock-space)', intro && 'carta-intro')}>
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <header className="flex items-center justify-between pt-[max(env(safe-area-inset-top),1.25rem)]">
+        <header className="flex items-center justify-between gap-4 pt-[max(env(safe-area-inset-top),1rem)]">
           <CartaBrand tenantName={tenantName} logoUrl={logoUrl} className="h-11 max-w-[11rem]" />
+          {branch ? <BranchPill branch={branch} /> : null}
         </header>
 
-        <div className="pb-2 pt-9 lg:pt-14">
+        {branch?.celebration === 'opening' ? (
+          <div className="pt-5">
+            <OpeningBanner branchName={branch.name} color={branch.color} />
+          </div>
+        ) : null}
+
+        <div className="pt-7 lg:pt-14">
           <h1
             data-rise
             style={{ '--i': 0 } as CSSProperties}
-            className="font-serif text-[2.625rem] font-medium leading-[1.02] tracking-[-0.032em] text-balance sm:text-[3.25rem] lg:text-[4rem]"
+            className="font-serif text-[2.5rem] font-medium leading-[1.02] tracking-[-0.032em] text-balance sm:text-[3.25rem] lg:text-[4rem]"
           >
             {greeting}.<span className="block text-(--carta-green)">¿Qué vas a pedir?</span>
           </h1>
@@ -72,7 +91,7 @@ export function CartaHome({
             onClick={onSearch}
             data-rise
             style={{ '--i': 1 } as CSSProperties}
-            className="carta-press carta-focus mt-7 flex h-[3.375rem] w-full max-w-xl items-center gap-3 rounded-full bg-card pl-5 pr-6 text-left text-[1rem] text-(--carta-soft) shadow-sm ring-1 ring-(--carta-line)"
+            className="carta-press carta-focus mt-5 flex h-[3.25rem] w-full max-w-xl items-center gap-3 rounded-full bg-card pl-5 pr-6 text-left text-[1rem] text-(--carta-soft) shadow-sm ring-1 ring-(--carta-line)"
           >
             <Search className="size-5 text-(--carta-green)" aria-hidden />
             Buscar un plato o una bebida
@@ -80,48 +99,43 @@ export function CartaHome({
         </div>
       </div>
 
-      {featured.length > 0 ? <FeaturedStrip items={featured} onOpen={onOpenItem} /> : null}
+      {featured.length > 0 ? (
+        <FeaturedStrip items={featured} artOf={artOf} onOpen={onOpenItem} />
+      ) : null}
 
       <nav
         aria-label="Rubros de la carta"
-        className="mx-auto mt-9 grid w-full max-w-6xl gap-x-6 gap-y-11 px-4 sm:px-6 md:grid-cols-2 lg:mt-14 lg:grid-cols-3"
+        className="mx-auto mt-5 grid w-full max-w-6xl grid-cols-2 gap-3 px-4 sm:px-6 md:grid-cols-4 md:gap-4 lg:mt-10"
       >
-        {roots.map((root, index) => (
-          <RootCover
-            key={root.id}
-            root={root}
-            index={index}
-            travels={titleFor === root.slug}
-            onOpen={() => onOpenRoot(root.slug)}
-          />
-        ))}
+        {roots.map((root, index) => {
+          const spot = spots[index]
+          return spot ? (
+            <RootTile
+              key={root.id}
+              root={root}
+              spot={spot}
+              index={index}
+              intro={intro}
+              travels={titleFor === root.slug}
+              onOpen={() => onOpenRoot(root.slug)}
+            />
+          ) : null
+        })}
       </nav>
 
       {roots.length === 0 ? <EmptyCarta /> : null}
 
-      <SponsorsBand sponsors={sponsors} className="mt-16" />
+      <SponsorsBand sponsors={sponsors} className="mt-12" />
 
       {member ? null : (
-        <div className="mx-auto mt-14 w-full max-w-6xl px-4 sm:px-6">
+        <div className="mx-auto mt-12 w-full max-w-6xl px-4 sm:px-6">
           <ClubInvite tenantName={tenantName} onJoin={onClub} />
         </div>
       )}
 
-      <CartaFooter tenantName={tenantName} className="mt-14" />
+      <CartaFooter tenantName={tenantName} className="mt-12" />
     </div>
   )
-}
-
-/** La foto de un rubro: la que le cargó el bar o, si no tiene, la del primero de sus productos con foto. */
-function coverOf(root: CartaRoot): string | null {
-  if (root.imageUrl) return root.imageUrl
-  for (const section of root.sections) {
-    for (const item of section.items) {
-      const photo = photoOf(item)
-      if (photo) return photo
-    }
-  }
-  return null
 }
 
 /** Lo que hay adentro, en una línea: los nombres de sus secciones, o cuántas opciones tiene. */
@@ -130,105 +144,85 @@ function insideOf(root: CartaRoot): string {
   return root.sections.map((section) => section.title).join(' · ')
 }
 
-function RootCover({
+function RootTile({
   root,
+  spot,
   index,
+  intro,
   travels,
   onOpen,
 }: {
   root: CartaRoot
+  spot: TileSpot
   index: number
+  intro: boolean
   travels: boolean
   onOpen: () => void
 }): React.JSX.Element {
-  const ref = useRef<HTMLButtonElement>(null)
-  // Todas nacen a la vista (si el JavaScript no llega, la carta se lee igual). Al montar, las que
-  // quedaron debajo de la pantalla esperan tapadas y se descubren cuando se llega a ellas.
-  const [waiting, setWaiting] = useState(false)
-  const cover = coverOf(root)
-
-  useEffect(() => {
-    const element = ref.current
-    if (!element) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    if (element.getBoundingClientRect().top < window.innerHeight * 0.92) return
-    setWaiting(true)
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setWaiting(false)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '0px 0px -10% 0px' },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
+  const wide = spot.span !== 'half'
   return (
     <button
-      ref={ref}
       type="button"
       onClick={onOpen}
-      data-cover={waiting ? 'waiting' : 'in'}
-      data-rise={index < 2 ? '' : undefined}
-      style={{ '--i': index + 2 } as CSSProperties}
-      className="carta-press carta-focus group flex w-full flex-col rounded-[1.75rem] text-left"
+      data-tone={spot.tone}
+      data-rise
+      style={{ '--i': index + 2, '--art-delay': `${220 + index * 90}ms` } as CSSProperties}
+      className={cn(
+        'carta-press carta-focus group relative isolate flex flex-col overflow-hidden rounded-[1.75rem] p-5 text-left',
+        wide ? 'col-span-2 min-h-[11rem] md:min-h-[15rem]' : 'min-h-[12rem] md:min-h-[15rem]',
+        spot.span === 'row' && 'md:col-span-4',
+      )}
     >
-      {cover ? (
-        <div className="carta-cover-art relative aspect-[5/4] w-full overflow-hidden rounded-[1.75rem] bg-(--carta-paper-2)">
-          <StorageImage
-            src={cover}
-            // Un poco menos que su ancho real (casi toda la pantalla): así un celular de pantalla densa
-            // elige la variante de 800 px, que se ve igual de bien y pesa un tercio que la de 1600.
-            sizes="(min-width: 1024px) 360px, (min-width: 768px) 44vw, 64vw"
-            priority={index === 0}
-          />
-        </div>
-      ) : null}
-      {/* Sin ninguna foto (un bar que recién arranca) el rubro es su nombre y lo que tiene adentro: queda
-          un índice de carta impresa, sin recuadros vacíos. */}
-      <div
+      <Art
+        art={artFor(root.name, ...root.sections.map((section) => section.title))}
+        play={intro}
         className={cn(
-          'carta-cover-text flex items-start justify-between gap-4 px-1',
-          cover ? 'mt-4' : 'border-t border-(--carta-line) pt-5',
+          'absolute -z-10 transition-transform duration-500 ease-(--carta-ease) group-hover:scale-[1.04]',
+          wide
+            ? '-bottom-3 -right-2 size-[11.25rem] md:-bottom-4 md:right-2 md:size-[15rem]'
+            : '-bottom-4 -right-2 size-[9.25rem] md:size-[11.5rem]',
+        )}
+      />
+      <h2
+        className={cn(
+          'font-serif font-medium tracking-[-0.03em] text-balance',
+          wide
+            ? 'max-w-[62%] text-[2.25rem] md:text-[2.75rem]'
+            : 'text-[1.75rem] md:text-[2.125rem]',
+          // Después del tamaño: `cn` descarta un interlineado que venga antes.
+          'leading-none md:leading-none',
         )}
       >
-        <div className="min-w-0">
-          <h2 className="font-serif text-[2.125rem] font-medium leading-none tracking-[-0.03em]">
-            <span
-              className="inline-block"
-              style={travels ? { viewTransitionName: 'carta-title' } : undefined}
-            >
-              {root.name}
-            </span>
-          </h2>
-          <p className="mt-2 line-clamp-2 text-[0.875rem] leading-[1.45] text-(--carta-soft)">
-            {insideOf(root)}
-          </p>
-        </div>
         <span
-          aria-hidden
-          className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full bg-(--carta-green) text-(--carta-on-green) transition-transform duration-500 ease-(--carta-ease) group-hover:translate-x-1"
+          className="inline-block"
+          style={travels ? { viewTransitionName: 'carta-title' } : undefined}
         >
-          <ArrowRight className="size-5" />
+          {root.name}
         </span>
-      </div>
+      </h2>
+      {/* En los chicos, el nombre y el dibujo alcanzan: un renglón más se pisaría con él. */}
+      {wide ? (
+        <p className="mt-2.5 line-clamp-4 max-w-[52%] text-[0.8125rem] leading-[1.42] text-(--tone-soft) md:text-[0.9375rem]">
+          {insideOf(root)}
+        </p>
+      ) : null}
     </button>
   )
 }
 
-/** Los recomendados del bar: una tira de fotos altas que se corre con el dedo. */
+/** Los recomendados del bar: una tira de tarjetas que se corre con el dedo. */
 function FeaturedStrip({
   items,
+  artOf,
   onOpen,
 }: {
   items: MenuItem[]
+  artOf: (itemId: string) => ArtKey
   onOpen: OpenDish
 }): React.JSX.Element {
+  const tones: readonly ArtTone[] = ['green', 'butter', 'night', 'sage']
   return (
-    <section aria-labelledby="carta-recomendados" className="mt-9">
+    <section aria-labelledby="carta-recomendados" className="mt-7">
       <h2
         id="carta-recomendados"
         className="mx-auto w-full max-w-6xl px-4 font-serif text-[1.5rem] font-medium leading-none tracking-[-0.02em] sm:px-6"
@@ -237,52 +231,27 @@ function FeaturedStrip({
       </h2>
       <ul className="carta-scroller mx-auto mt-4 flex w-full max-w-6xl snap-x snap-mandatory scroll-px-4 gap-3 px-4 pb-1 sm:scroll-px-6 sm:px-6">
         {items.map((item, index) => (
-          <li key={item.id} className="w-[62vw] max-w-[15.5rem] shrink-0 snap-start">
-            <FeaturedCard item={item} onOpen={onOpen} priority={index < 2} />
+          <li key={item.id} className="w-[58vw] max-w-[14.5rem] shrink-0 snap-start">
+            <button
+              type="button"
+              onClick={(event) => onOpen(item, event.currentTarget)}
+              data-tone={tones[index % tones.length]}
+              data-dish={item.id}
+              className="carta-press carta-focus relative isolate flex h-full min-h-[13.5rem] w-full flex-col overflow-hidden rounded-[1.5rem] p-4 text-left"
+            >
+              <Art
+                art={artOf(item.id)}
+                className="absolute -bottom-3 -right-3 -z-10 size-[8.5rem]"
+              />
+              <h3 className="font-serif text-[1.3125rem] font-medium leading-[1.1] tracking-[-0.02em] text-pretty">
+                {item.name}
+              </h3>
+              <p className="mt-1.5 text-[0.9375rem] font-semibold">{formatARS(item.price_cents)}</p>
+            </button>
           </li>
         ))}
       </ul>
     </section>
-  )
-}
-
-function FeaturedCard({
-  item,
-  onOpen,
-  priority,
-}: {
-  item: MenuItem
-  onOpen: OpenDish
-  priority: boolean
-}): React.JSX.Element {
-  const artRef = useRef<HTMLDivElement>(null)
-  const photo = photoOf(item)
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(item, photo ? artRef.current : null)}
-      className="carta-press carta-focus relative block w-full rounded-[1.5rem] text-left"
-    >
-      <div
-        ref={artRef}
-        data-art-of={photo ? item.id : undefined}
-        className="relative aspect-[3/4] w-full overflow-hidden rounded-[1.5rem] bg-(--carta-night)"
-      >
-        {photo ? (
-          <StorageImage src={photo} sizes="(min-width: 640px) 248px, 62vw" priority={priority} />
-        ) : null}
-        <div
-          aria-hidden
-          className="absolute inset-x-0 bottom-0 h-3/5 bg-linear-to-t from-black/80 via-black/35 to-transparent"
-        />
-      </div>
-      <div className="absolute inset-x-0 bottom-0 p-4 text-white">
-        <h3 className="font-serif text-[1.25rem] font-medium leading-[1.1] tracking-[-0.02em] text-pretty">
-          {item.name}
-        </h3>
-        <p className="mt-1.5 text-[0.9375rem] font-semibold">{formatARS(item.price_cents)}</p>
-      </div>
-    </button>
   )
 }
 

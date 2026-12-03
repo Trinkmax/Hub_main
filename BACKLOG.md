@@ -1961,10 +1961,6 @@ mejores fotos.
   de la billetera), ese click lo cierra en el acto. En la carta nueva se resolvió en el cajón
   (`nueva/_components/wallet-drawer.tsx`, ignora el toque pegado a la apertura); si otra hoja abierta
   desde la barra hiciera lo mismo, conviene resolverlo en la barra.
-- **`use-dismiss-on-back.ts`**: una hoja que se monta ya abierta suma su paso de «atrás» al nacer; en
-  desarrollo React monta dos veces y ese paso doble la cierra en el acto (pasa al entrar con `?wallet=1`
-  en `next dev`). La ficha nueva lo esquiva armando el paso una vuelta después; el arreglo de fondo es
-  que el hook demore su `history.back()` y lo cancele si se vuelve a montar.
 
 ### Revisión independiente de la carta nueva (26/11/2026)
 
@@ -1974,18 +1970,6 @@ al lado mientras se cerraba (`item-stage.tsx`, `go`), la barra que no volvía de
 (`carta-experience.tsx`, `hidden`), y `--prune-orphans`, que no miraba las fotos de los beneficios del
 club ni paginaba (`scripts/backfill-menu-media.ts`). Quedan, todas en la carta nueva:
 
-- **Dos hojas apiladas y el «atrás» (el más importante).** Abrir un plato desde el buscador y cerrarlo
-  cierra también el buscador; cerrándolo con «atrás» se retroceden tres pasos para dos hojas (dentro de
-  un rubro se vuelve al inicio; en el inicio se puede salir de la carta). Causa: cada hoja escucha
-  `popstate` por su cuenta en `use-dismiss-on-back.ts` y la rama `|| history.state?.cartaSheet` de su
-  cleanup. Arreglo propuesto: un único listener de módulo con la pila de hojas abiertas y un contador de
-  «atrás propios» (el `popstate` de un «atrás propio» se descuenta y no cierra nada; si no, se cierra
-  solo la última de la pila). Ojo: el hook lo usa también la carta de siempre; probar las dos.
-- **El primer toque a un plato tarda ~330 ms** aunque el código de la ficha ya esté bajado: es la demora
-  que React le pone a un `Suspense` que acaba de mostrar su reserva. Arreglo: en el efecto que
-  precalienta, `loadStage().then(() => setStageUsed(true))` (con `request={null}` no dibuja nada).
-- **Sin `error.tsx` en `app/carta/[tenantSlug]`**: si el trozo de la ficha o del club no baja (sin señal
-  justo en el primer toque), cae la pantalla entera. Sumar uno con «Reintentar».
 - **Un rubro de nombre largo no vuelve de su propia dirección** (latente: el más largo de producción
   tiene 21 letras). `slugify` corta en 48 y puede dejar un guion al final, y `parseCartaHash` lo vuelve a
   pasar por `slugify`. Arreglo: sacar los guiones finales después del corte y no volver a cortar al leer.

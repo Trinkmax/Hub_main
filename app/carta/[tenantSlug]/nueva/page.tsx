@@ -56,6 +56,7 @@ export default async function CartaNuevaPage({
         initialSheet={data.initialSheet}
         sponsors={data.sponsors}
         daypart={data.daypart}
+        branch={data.branch}
       />
     </CartaFrame>
   )

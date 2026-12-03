@@ -13,6 +13,7 @@ import {
 } from 'react'
 import type { ItemTag } from '@/lib/item-tags/queries'
 import type { CartaRoot } from '@/lib/menu/carta'
+import type { ArtKey } from '@/lib/menu/carta-art'
 import type { MenuItem } from '@/lib/menu/queries'
 import {
   buildSearchIndex,
@@ -39,13 +40,16 @@ export type CartaSearchHandle = { open: () => void }
 export function CartaSearch({
   ref,
   roots,
+  artOf,
   onOpenItem,
   onGo,
   onOpenChange,
 }: {
   ref?: Ref<CartaSearchHandle>
   roots: CartaRoot[]
-  onOpenItem: (item: MenuItem, from: HTMLElement | null, list: MenuItem[]) => void
+  /** El dibujo de un producto. */
+  artOf: (itemId: string) => ArtKey
+  onOpenItem: (item: MenuItem, from: HTMLElement, list: MenuItem[]) => void
   /** Ir a un rubro (y a una de sus secciones, si viene). */
   onGo: (rootSlug: string, sectionSlug: string | null) => void
   onOpenChange: (open: boolean) => void
@@ -243,7 +247,7 @@ export function CartaSearch({
 
       <div
         ref={listRef}
-        data-art-scope
+        data-dish-scope
         className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
         <div className="mx-auto w-full max-w-3xl px-4 pb-[max(env(safe-area-inset-bottom),2.5rem)] sm:px-6">
@@ -284,6 +288,7 @@ export function CartaSearch({
                         item={hit.entry.item}
                         ranges={hit.ranges}
                         where={hit.entry.where}
+                        art={artOf(hit.entry.item.id)}
                         onOpen={(item, from) => onOpenItem(item, from, list)}
                       />
                     </li>

@@ -2,13 +2,17 @@
 
 import { ArrowRight, ChevronLeft } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type CartaRoot, type CartaSection, foldText } from '@/lib/menu/carta'
+import { type CartaRoot, type CartaSection, foldText, rootSummary } from '@/lib/menu/carta'
+import { type ArtTone, artFor, bandTone } from '@/lib/menu/carta-art'
+import type { CartaBranchView } from '@/lib/menu/carta-branch'
 import type { MenuItem } from '@/lib/menu/queries'
 import type { CartaSponsor } from '@/lib/menu/sponsors'
 import { cn } from '@/lib/utils'
 import { SponsorsLine } from '../../_components/sponsors'
+import { Art } from './art'
+import { BranchPill } from './branch-pill'
 import { CartaFooter } from './carta-footer'
-import { DishCard, DishFeature, DishRow, type OpenDish } from './dish'
+import { DishRow, type OpenDish } from './dish'
 import { SectionRail } from './section-rail'
 
 /** El id en el DOM de una sección (para bajar hasta ella). */
@@ -23,10 +27,12 @@ const SPY_SLACK = 28
  * - Arriba, los rubros como palabras grandes: la de este es el título, las demás llevan a su página.
  * - Las pestañas de las secciones se pegan arriba y siguen el recorrido: marcan la que se está mirando
  *   y, al tocarlas, bajan hasta ella.
+ * - Cada sección abre con su franja de color y su dibujo, que se arma al llegar; abajo, sus productos.
  * - Al final, el rubro que sigue: se puede recorrer la carta entera sin volver al inicio.
  */
 export function CartaCategory({
   tenantName,
+  branch,
   roots,
   root,
   startSection,
@@ -36,6 +42,8 @@ export function CartaCategory({
   onOpenItem,
 }: {
   tenantName: string
+  /** La sucursal de esta carta, si el bar tiene para elegir. */
+  branch: CartaBranchView | null
   roots: CartaRoot[]
   root: CartaRoot
   /** La sección a la que se llegó por la dirección (`#bebidas/tragos-hub`), para arrancar ahí. */
@@ -44,7 +52,7 @@ export function CartaCategory({
   onHome: () => void
   onOpenRoot: (slug: string) => void
   /** Abre un producto, con la lista de su sección para pasar al siguiente. */
-  onOpenItem: (item: MenuItem, from: HTMLElement | null, list: MenuItem[]) => void
+  onOpenItem: (item: MenuItem, from: HTMLElement, list: MenuItem[]) => void
 }): React.JSX.Element {
   const sentinelRef = useRef<HTMLDivElement>(null)
   const [activeId, setActiveId] = useState<string | null>(
@@ -122,18 +130,21 @@ export function CartaCategory({
   return (
     <div className="pb-(--carta-dock-space)">
       <header className="mx-auto w-full max-w-6xl px-4 pt-[max(env(safe-area-inset-top),0.75rem)] sm:px-6">
-        <button
-          type="button"
-          onClick={onHome}
-          className="carta-press carta-focus -ml-2.5 inline-flex h-10 items-center gap-0.5 rounded-full pl-1.5 pr-3.5 text-[0.9375rem] font-semibold text-(--carta-soft)"
-        >
-          <ChevronLeft className="size-5" aria-hidden />
-          Inicio
-        </button>
+        <div className="flex items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={onHome}
+            className="carta-press carta-focus -ml-2.5 inline-flex h-11 items-center gap-0.5 rounded-full pl-1.5 pr-3.5 text-[0.9375rem] font-semibold text-(--carta-soft)"
+          >
+            <ChevronLeft className="size-5" aria-hidden />
+            Inicio
+          </button>
+          {branch ? <BranchPill branch={branch} className="h-10" /> : null}
+        </div>
 
         <nav
           aria-label="Rubros de la carta"
-          className="carta-scroller -mx-4 mt-2 flex items-baseline gap-x-6 px-4 pb-4 sm:-mx-6 sm:px-6"
+          className="carta-scroller -mx-4 mt-3.5 flex items-baseline gap-x-6 px-4 pb-4 sm:-mx-6 sm:px-6"
         >
           {pager.map((each) =>
             each.id === root.id ? (
@@ -188,9 +199,9 @@ export function CartaCategory({
         {root.sections.map((section, index) => (
           <SectionBlock
             key={section.id}
+            root={root}
             section={section}
-            // Un rubro de una sola sección que se llama igual ya tiene su título arriba.
-            titled={hasRail || foldText(section.title) !== foldText(root.name)}
+            tone={bandTone(index)}
             first={index === 0}
             onOpenItem={onOpenItem}
           />
@@ -198,19 +209,24 @@ export function CartaCategory({
       </div>
 
       {nextRoot && nextRoot.id !== root.id ? (
-        <div className="mx-auto mt-16 w-full max-w-6xl px-4 sm:px-6">
+        <div className="mx-auto mt-14 w-full max-w-6xl px-4 sm:px-6">
           <button
             type="button"
             onClick={() => onOpenRoot(nextRoot.slug)}
-            className="carta-press carta-focus flex w-full items-center justify-between gap-4 rounded-[1.75rem] bg-(--carta-night) px-6 py-7 text-left text-(--carta-on-night) sm:px-9 sm:py-9"
+            data-tone="green"
+            className="carta-press carta-focus group relative isolate flex min-h-[9.5rem] w-full flex-col justify-between overflow-hidden rounded-[1.75rem] p-6 text-left sm:p-8"
           >
-            <span className="font-serif text-[1.875rem] font-medium leading-[1.08] tracking-[-0.028em] sm:text-[2.25rem]">
-              <span className="text-(--carta-on-night-soft)">Seguí con </span>
+            <Art
+              art={artFor(nextRoot.name, ...nextRoot.sections.map((section) => section.title))}
+              className="absolute -bottom-4 -right-3 -z-10 size-[9.5rem]"
+            />
+            <span className="max-w-[60%] font-serif text-[1.875rem] font-medium leading-[1.06] tracking-[-0.028em] text-balance sm:text-[2.25rem]">
+              <span className="text-(--tone-soft)">Seguí con </span>
               {nextRoot.name}
             </span>
             <span
               aria-hidden
-              className="flex size-12 shrink-0 items-center justify-center rounded-full bg-(--carta-on-night) text-(--carta-night)"
+              className="mt-5 flex size-11 shrink-0 items-center justify-center rounded-full bg-(--tone-fg) text-(--tone-bg) transition-transform duration-500 ease-(--carta-ease) group-hover:translate-x-1"
             >
               <ArrowRight className="size-5" />
             </span>
@@ -231,71 +247,59 @@ function railHeight(): number {
 }
 
 function SectionBlock({
+  root,
   section,
-  titled,
+  tone,
   first,
   onOpenItem,
 }: {
+  root: CartaRoot
   section: CartaSection
-  titled: boolean
+  tone: ArtTone
   first: boolean
-  onOpenItem: (item: MenuItem, from: HTMLElement | null, list: MenuItem[]) => void
+  onOpenItem: (item: MenuItem, from: HTMLElement, list: MenuItem[]) => void
 }): React.JSX.Element {
   const open: OpenDish = useCallback(
     (item, from) => onOpenItem(item, from, section.items),
     [onOpenItem, section.items],
   )
   const headingId = `${sectionDomId(section)}-titulo`
+  // Un rubro de una sola sección que se llama igual ya tiene su nombre arriba: la franja dice cuánto hay.
+  const named = root.sections.length > 1 || foldText(section.title) !== foldText(root.name)
+  const count = rootSummary({ sections: [section], itemCount: section.items.length })
 
   return (
     <section
       id={sectionDomId(section)}
-      aria-labelledby={titled ? headingId : undefined}
-      aria-label={titled ? undefined : section.title}
-      className={first ? 'pt-5' : 'pt-12'}
+      aria-labelledby={headingId}
+      className={first ? 'pt-3' : 'pt-9'}
     >
-      {titled ? (
+      <div
+        data-tone={tone}
+        className="relative isolate flex min-h-[7.5rem] flex-col justify-end overflow-hidden rounded-[1.5rem] px-5 py-[1.125rem] md:min-h-[10rem] md:px-7 md:py-6"
+      >
+        <Art
+          art={artFor(section.title, root.name)}
+          className="absolute -bottom-5 -right-1 -z-10 size-[8.25rem] md:right-5 md:size-[11rem]"
+        />
         <h2
           id={headingId}
-          className="font-serif text-[1.875rem] font-medium leading-[1.05] tracking-[-0.026em] text-balance lg:text-[2.25rem]"
+          className="max-w-[64%] font-serif text-[1.75rem] font-medium leading-[1.04] tracking-[-0.026em] text-balance md:text-[2.375rem]"
         >
-          {section.title}
+          {named ? section.title : count}
         </h2>
-      ) : null}
+        {named ? (
+          <p className="mt-1.5 text-[0.8125rem] leading-none text-(--tone-soft)">{count}</p>
+        ) : null}
+      </div>
 
-      {section.layout === 'gallery' ? (
-        <ul
-          className={cn(
-            'grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-9',
-            titled ? 'mt-5' : 'mt-1',
-          )}
-        >
-          {section.items.map((item, index) =>
-            item.featured ? (
-              <li key={item.id} className="col-span-2">
-                <DishFeature item={item} onOpen={open} />
-              </li>
-            ) : (
-              <li key={item.id}>
-                <DishCard item={item} onOpen={open} priority={first && index < 4} />
-              </li>
-            ),
-          )}
-        </ul>
-      ) : (
-        <ul
-          className={cn(
-            'divide-y divide-(--carta-line) lg:grid lg:grid-cols-2 lg:gap-x-14 lg:divide-y-0',
-            titled ? 'mt-2' : '',
-          )}
-        >
-          {section.items.map((item) => (
-            <li key={item.id} className="lg:border-b lg:border-(--carta-line)">
-              <DishRow item={item} onOpen={open} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="mt-1 divide-y divide-(--carta-line) px-1 lg:grid lg:grid-cols-2 lg:gap-x-14 lg:divide-y-0">
+        {section.items.map((item) => (
+          <li key={item.id} className="lg:border-b lg:border-(--carta-line)">
+            <DishRow item={item} onOpen={open} />
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

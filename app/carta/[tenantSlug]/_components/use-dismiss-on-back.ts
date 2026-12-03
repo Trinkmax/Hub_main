@@ -1,12 +1,27 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import { createBackStack } from '@/lib/menu/back-stack'
+
+/** Una sola pila para toda la página: es la que sabe qué hoja está arriba. */
+let stack: ReturnType<typeof createBackStack> | null = null
+
+function pageStack(): ReturnType<typeof createBackStack> {
+  if (!stack) {
+    // Por la ventana y no por una referencia guardada: Next envuelve `pushState` para cuidar su propio estado.
+    const created = createBackStack({
+      pushState: (data, unused) => window.history.pushState(data, unused),
+      back: () => window.history.back(),
+    })
+    window.addEventListener('popstate', () => created.pop())
+    stack = created
+  }
+  return stack
+}
 
 /**
- * Cierra un overlay (Sheet) cuando el usuario toca "atrás" del teléfono, en
- * lugar de abandonar la carta. Mete una entrada en el history al abrir y la
- * consume en `popstate`. Versión local y autocontenida (sin dependencias de
- * `lib/`) porque la carta pública es read-only y vive aislada de la sesión.
+ * Cierra una hoja (la ficha, el buscador, el club) cuando se toca «atrás» en el teléfono, en lugar de
+ * abandonar la carta. Con varias abiertas, cierra la de arriba (`lib/menu/back-stack.ts`).
  */
 export function useDismissOnBack(open: boolean, onClose: () => void): void {
   const onCloseRef = useRef(onClose)
@@ -15,21 +30,7 @@ export function useDismissOnBack(open: boolean, onClose: () => void): void {
   }, [onClose])
 
   useEffect(() => {
-    if (!open || typeof window === 'undefined') return
-    let popped = false
-    const onPop = () => {
-      popped = true
-      onCloseRef.current()
-    }
-    window.history.pushState({ cartaSheet: true }, '')
-    window.addEventListener('popstate', onPop)
-    return () => {
-      window.removeEventListener('popstate', onPop)
-      // Si el sheet se cerró por UI (no por "atrás"), limpiamos la entrada
-      // que metimos para no dejar history basura. No alcanza con la marca: un
-      // `router.refresh()` (carta-freshness, la billetera) reescribe el
-      // `history.state` de la entrada y la marca se pierde.
-      if (!popped || window.history.state?.cartaSheet) window.history.back()
-    }
+    if (!open) return
+    return pageStack().open({ close: () => onCloseRef.current() })
   }, [open])
 }

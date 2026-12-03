@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, ArrowRight, Sparkles, Volume2, VolumeX, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Sparkles, X } from 'lucide-react'
 import {
   AnimatePresence,
   motion,
@@ -17,16 +17,17 @@ import {
   useRef,
   useState,
 } from 'react'
-import { StorageImage } from '@/components/media/storage-image'
 import { hapticTick } from '@/components/shell/dock/haptics'
-import { posterUrlFor } from '@/lib/menu/media-urls'
+import { describe } from '@/lib/menu/carta'
+import type { ArtKey } from '@/lib/menu/carta-art'
 import type { MenuItem } from '@/lib/menu/queries'
 import { type CartaSponsor, sponsorsForItem } from '@/lib/menu/sponsors'
 import { cn } from '@/lib/utils'
 import { formatARS } from '../../_components/format'
 import { SponsorSeal } from '../../_components/sponsors'
 import { useDismissOnBack } from '../../_components/use-dismiss-on-back'
-import { DishTags, photoOf } from './dish'
+import { Art } from './art'
+import { DishTags } from './dish'
 
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
@@ -35,8 +36,8 @@ export type StageRequest = {
   item: MenuItem
   /** La lista en la que estaba (su sección, o los resultados de la búsqueda): para pasar al siguiente. */
   list: MenuItem[]
-  /** El recuadro de su foto en la lista: la ficha la hace crecer desde ahí. `null` si no tiene foto. */
-  from: HTMLElement | null
+  /** El renglón que se tocó: la ficha crece desde ahí. */
+  from: HTMLElement
 }
 
 type Session = {
@@ -44,14 +45,12 @@ type Session = {
   key: number
   list: MenuItem[]
   index: number
-  from: HTMLElement | null
-  /** La imagen que el recuadro de origen ya tenía cargada: se ve al instante mientras llega la grande. */
-  placeholder: string | null
+  from: HTMLElement
 }
 
 const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 const OPEN_MS = 520
-const CLOSE_MS = 380
+const CLOSE_MS = 400
 /** Cuánto hay que correr (o con qué envión) para pasar al de al lado. */
 const SWIPE_PX = 64
 const SWIPE_VELOCITY = 520
@@ -61,53 +60,23 @@ let sessions = 0
 const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** ¿Algo de este recuadro está a la vista? */
+/** ¿Algo de este renglón está a la vista? */
 function onScreen(rect: DOMRect): boolean {
-  return (
-    rect.width > 0 &&
-    rect.height > 0 &&
-    rect.bottom > 0 &&
-    rect.top < window.innerHeight &&
-    rect.right > 0 &&
-    rect.left < window.innerWidth
-  )
+  return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight
 }
 
-/** El recuadro de la foto de un producto en la lista de la que salió la ficha. */
-function artOf(itemId: string, near: HTMLElement | null): HTMLElement | null {
-  const scope: ParentNode = near?.closest('[data-art-scope]') ?? document
-  return scope.querySelector<HTMLElement>(`[data-art-of="${CSS.escape(itemId)}"]`)
+/** El renglón de un producto en la lista de la que salió la ficha. */
+function rowOf(itemId: string, near: HTMLElement): HTMLElement | null {
+  const scope: ParentNode = near.closest('[data-dish-scope]') ?? document
+  return scope.querySelector<HTMLElement>(`[data-dish="${CSS.escape(itemId)}"]`)
 }
 
-/**
- * Los dos extremos del vuelo de la foto entre un recuadro de la lista (`small`) y su lugar en la ficha
- * (`big`), dichos como estilos de la foto grande. La escala es una sola (la foto no se deforma) y lo que
- * cambia de forma es el recorte: así sirve igual para una miniatura cuadrada que para una apaisada.
- */
-function flightFrames(small: HTMLElement, big: HTMLElement): [Keyframe, Keyframe] {
-  const first = small.getBoundingClientRect()
-  const last = big.getBoundingClientRect()
-  const scale = Math.max(first.width / last.width, first.height / last.height)
-  const dx = first.left + first.width / 2 - (last.left + last.width / 2)
-  const dy = first.top + first.height / 2 - (last.top + last.height / 2)
-  const insetX = Math.max(0, (last.width - first.width / scale) / 2)
-  const insetY = Math.max(0, (last.height - first.height / scale) / 2)
-  const smallRadius = Number.parseFloat(getComputedStyle(small).borderTopLeftRadius) || 0
-  const r = smallRadius / scale
-  const style = getComputedStyle(big)
-  const corners = [
-    style.borderTopLeftRadius,
-    style.borderTopRightRadius,
-    style.borderBottomRightRadius,
-    style.borderBottomLeftRadius,
-  ].join(' ')
-  return [
-    {
-      transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
-      clipPath: `inset(${insetY}px ${insetX}px round ${r}px ${r}px ${r}px ${r}px)`,
-    },
-    { transform: 'translate(0px, 0px) scale(1)', clipPath: `inset(0px 0px round ${corners})` },
-  ]
+/** La pantalla entera, y la misma pantalla recortada al lugar de un renglón: los extremos del vuelo. */
+const WHOLE = 'inset(0px 0px 0px 0px round 0px)'
+function clipTo(rect: DOMRect): string {
+  const right = window.innerWidth - rect.right
+  const bottom = window.innerHeight - rect.bottom
+  return `inset(${rect.top}px ${right}px ${bottom}px ${rect.left}px round 20px)`
 }
 
 /** Pasar de un producto al de al lado: el que se va sigue de largo y el que llega entra por el otro lado. */
@@ -129,25 +98,28 @@ const slideReduced: Variants = {
 }
 
 /**
- * La ficha de un producto: la barra de noche. Al tocar un plato la foto sale de su recuadro y crece
- * hasta ocupar la pantalla mientras todo lo demás se vuelve verde, como cuando se apagan las luces; al
- * cerrar, vuelve a su lugar en la lista.
+ * La ficha de un producto: la barra de noche. Al tocar un plato, su renglón crece hasta ocupar la pantalla
+ * mientras todo se vuelve verde, como cuando se apagan las luces, y su dibujo se arma pieza por pieza. Al
+ * cerrar, vuelve a su renglón. Con el nombre y el precio en grande, sirve también para mostrárselo al mozo.
  *
  * Adentro se pasa de un producto al siguiente de su sección deslizando hacia los costados (o con las
- * flechas del teclado, o con los botones de abajo): se recorre una sección mirando las fotos grandes,
- * sin salir y volver a entrar.
+ * flechas del teclado, o con los botones de abajo). El dibujo se queda quieto mientras es el mismo y se
+ * rearma cuando cambia.
  *
  * Es de solo lectura, como toda la carta: no hay cantidades ni «agregar».
  */
 export function ItemStage({
   request,
   resolve,
+  artOf,
   sponsors,
   onClose,
 }: {
   request: StageRequest | null
   /** El producto como está ahora en la carta (si se actualizó con la ficha abierta, muestra el precio nuevo). */
   resolve: (id: string) => MenuItem | null
+  /** El dibujo de un producto. */
+  artOf: (itemId: string) => ArtKey
   sponsors: CartaSponsor[]
   onClose: () => void
 }): React.JSX.Element | null {
@@ -161,8 +133,6 @@ export function ItemStage({
   const scrollerRef = useRef<HTMLDivElement>(null)
   const chromeRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  /** El recuadro de la lista que quedó vacío mientras su foto está en la ficha. */
-  const lifted = useRef<HTMLElement | null>(null)
   const closing = useRef(false)
   /** Las animaciones que arrancó esta ficha (las de entrada y las de salida), para poder soltarlas. */
   const running = useRef<Animation[]>([])
@@ -196,13 +166,12 @@ export function ItemStage({
         request.list.findIndex((each) => each.id === request.item.id),
       ),
       from: request.from,
-      placeholder: request.from?.querySelector('img')?.currentSrc || null,
     })
   }, [request])
 
   const sessionKey = session?.key ?? 0
 
-  // La entrada: la sala se oscurece y la foto vuela desde su recuadro.
+  // La entrada: el renglón tocado crece hasta ocupar la pantalla y adentro aparece el producto.
   // Corre una vez por ficha abierta (`sessionKey`), no cada vez que se pasa de producto.
   useIsoLayoutEffect(() => {
     if (!session) return
@@ -219,120 +188,87 @@ export function ItemStage({
       element.style.opacity = ''
       element.style.transform = ''
     }
-    if (lifted.current && lifted.current !== session.from) {
-      lifted.current.style.visibility = ''
-      lifted.current = null
-    }
-    const photo = rootRef.current?.querySelector<HTMLElement>('[data-stage-photo]') ?? null
     const reduce = reducedMotion()
-    const fade = { duration: reduce ? 140 : 320, easing: 'ease-out', fill: 'backwards' as const }
-
     const play = (element: Element | null | undefined, frames: Keyframe[], options: object) => {
-      if (element) running.current.push(element.animate(frames, options))
+      if (element) running.current.push(element.animate(frames, { fill: 'backwards', ...options }))
     }
-    play(backdrop, [{ opacity: 0 }, { opacity: 1 }], fade)
-    play(chrome, [{ opacity: 0 }, { opacity: 1 }], { ...fade, delay: reduce ? 0 : 160 })
 
-    const from = session.from
-    if (!reduce && from && photo && from.isConnected && onScreen(from.getBoundingClientRect())) {
-      const [start, end] = flightFrames(from, photo)
-      from.style.visibility = 'hidden'
-      lifted.current = from
-      play(photo, [start, end], { duration: OPEN_MS, easing: EASE, fill: 'backwards' })
-    } else if (!reduce) {
-      play(
-        scroller,
-        [
-          { opacity: 0, transform: 'translateY(32px)' },
-          { opacity: 1, transform: 'translateY(0px)' },
-        ],
-        { duration: 420, easing: EASE, fill: 'backwards' },
-      )
+    const rect = session.from.isConnected ? session.from.getBoundingClientRect() : null
+    if (!reduce && rect && onScreen(rect)) {
+      play(backdrop, [{ clipPath: clipTo(rect) }, { clipPath: WHOLE }], {
+        duration: OPEN_MS,
+        easing: EASE,
+      })
+      play(scroller, [{ opacity: 0 }, { opacity: 1 }], {
+        duration: 260,
+        delay: 110,
+        easing: 'ease-out',
+      })
+    } else {
+      const fade = { duration: reduce ? 140 : 320, easing: 'ease-out' }
+      play(backdrop, [{ opacity: 0 }, { opacity: 1 }], fade)
+      play(scroller, [{ opacity: 0 }, { opacity: 1 }], fade)
     }
+    play(chrome, [{ opacity: 0 }, { opacity: 1 }], {
+      duration: reduce ? 140 : 320,
+      delay: reduce ? 0 : 180,
+      easing: 'ease-out',
+    })
     const focus = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 60)
     return () => window.clearTimeout(focus)
   }, [sessionKey])
 
-  // Pidieron cerrar (el botón, «atrás», Escape): la foto vuelve a su recuadro y la sala se aclara.
+  // Pidieron cerrar (el botón, «atrás», Escape): la ficha vuelve a su renglón y la sala se aclara.
   useEffect(() => {
     if (request || !session || closing.current) return
     closing.current = true
     const current = session.list[session.index]
     const reduce = reducedMotion()
-    const backdrop = backdropRef.current
-    const scroller = scrollerRef.current
-    const chrome = chromeRef.current
-    const root = rootRef.current
-    const photo = root?.querySelector<HTMLElement>('[data-stage-photo]') ?? null
-    const text = root?.querySelector<HTMLElement>('[data-stage-text]') ?? null
     const duration = reduce ? 120 : CLOSE_MS
     const animations: Animation[] = []
-    const out = (element: Element | null | undefined, ms = duration) => {
-      if (!element) return
+    const out = (
+      element: Element | null | undefined,
+      ms: number,
+      frames: Keyframe[] = [{ opacity: 0 }],
+      easing = 'ease-out',
+    ) => {
       // Sin punto de partida: sale desde como esté (si la bajaron con el dedo, ya viene a medio apagar).
-      animations.push(
-        element.animate([{ opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' }),
+      if (element)
+        animations.push(element.animate(frames, { duration: ms, easing, fill: 'forwards' }))
+    }
+
+    // Adónde vuelve: el renglón del producto que quedó a la vista (puede no ser el que se abrió). Si
+    // quedó lejos, la lista se corre hasta él antes de aclararse.
+    const row = current ? rowOf(current.id, session.from) : null
+    if (row && !onScreen(row.getBoundingClientRect())) {
+      row.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
+    }
+    const rect = row?.getBoundingClientRect()
+
+    out(chromeRef.current, reduce ? 120 : 140)
+    out(scrollerRef.current, reduce ? 120 : 170)
+    if (!reduce && rect && onScreen(rect)) {
+      out(
+        backdropRef.current,
+        duration,
+        [{ clipPath: WHOLE }, { opacity: 1, offset: 0.55 }, { clipPath: clipTo(rect), opacity: 0 }],
+        EASE,
       )
-    }
-
-    // Adónde vuelve: el recuadro del producto que quedó a la vista (puede no ser el que se abrió).
-    let target: HTMLElement | null = null
-    if (!reduce && current && photo) {
-      const sameAsOpened = lifted.current?.dataset.artOf === current.id ? lifted.current : null
-      target = sameAsOpened ?? artOf(current.id, session.from)
-      if (target && !sameAsOpened) {
-        // Se pasó a otro producto: el de antes vuelve a verse y la lista se corre hasta el nuevo.
-        if (lifted.current) lifted.current.style.visibility = ''
-        if (!onScreen(target.getBoundingClientRect())) {
-          target.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior })
-        }
-        target.style.visibility = 'hidden'
-        lifted.current = target
-      }
-      if (target && !onScreen(target.getBoundingClientRect())) target = null
-    }
-
-    out(backdrop)
-    out(chrome, 140)
-    if (target && photo) {
-      out(text, 140)
-      const [small, big] = flightFrames(target, photo)
-      animations.push(photo.animate([big, small], { duration, easing: EASE, fill: 'forwards' }))
     } else {
-      out(scroller)
-      if (!reduce && scroller) {
-        animations.push(
-          scroller.animate([{ transform: 'translateY(0px)' }, { transform: 'translateY(28px)' }], {
-            duration,
-            easing: 'ease-in',
-            fill: 'forwards',
-          }),
-        )
-      }
+      out(backdropRef.current, duration)
     }
     running.current.push(...animations)
 
     let cancelled = false
     Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
       if (cancelled) return
-      if (lifted.current) lifted.current.style.visibility = ''
-      const opener = (lifted.current ?? session.from)?.closest('button')
-      lifted.current = null
       setSession(null)
-      opener?.focus({ preventScroll: true })
+      ;(row ?? session.from).focus({ preventScroll: true })
     })
     return () => {
       cancelled = true
     }
   }, [request, session])
-
-  // Si la ficha se desmonta de golpe, el recuadro de la lista no queda vacío.
-  useEffect(
-    () => () => {
-      if (lifted.current) lifted.current.style.visibility = ''
-    },
-    [],
-  )
 
   // Bajar la ficha con el dedo para cerrarla, como una foto en el teléfono. Solo desde arriba de todo
   // (si la ficha está corrida, el dedo la corre) y solo si el gesto es hacia abajo: los costados son de
@@ -433,7 +369,7 @@ export function ItemStage({
     hapticTick()
     setDirection(step)
     setFresh(false)
-    setSession({ ...current, index: next, placeholder: null })
+    setSession({ ...current, index: next })
     scrollerRef.current?.scrollTo({ top: 0 })
   }, [])
 
@@ -480,6 +416,7 @@ export function ItemStage({
   const listed = session.list[index]
   if (!listed) return null
   const item = resolve(listed.id) ?? listed
+  const art = artOf(listed.id)
   const previous = index > 0 ? session.list[index - 1] : null
   const next = index < count - 1 ? session.list[index + 1] : null
 
@@ -490,18 +427,29 @@ export function ItemStage({
       aria-modal="true"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
-      className="fixed inset-0 z-50 text-(--carta-on-night)"
+      // `data-tone` da las tintas del dibujo; el fondo lo pone la sala de abajo (es la que crece).
+      data-tone="night"
+      className="fixed inset-0 z-50 bg-transparent text-(--carta-on-night)"
     >
-      {/* La sala a oscuras, con la luz cayendo desde arriba sobre la foto. */}
+      {/* La sala a oscuras, con la luz cayendo desde arriba sobre el dibujo. */}
       <div
         ref={backdropRef}
         aria-hidden
-        className="absolute inset-0 bg-(--carta-night) bg-[radial-gradient(130%_70%_at_50%_0%,var(--carta-night-lift),transparent_70%)]"
+        className="absolute inset-0 bg-(--carta-night) bg-[radial-gradient(110%_62%_at_72%_18%,var(--carta-green),transparent_72%)]"
       />
 
       {/* El alto de más (1 px) hace que siempre haya algo que correr: así el dedo nunca mueve la carta de atrás. */}
       <div ref={scrollerRef} className="absolute inset-0 overflow-y-auto overscroll-contain">
-        <div ref={pullRef} className="relative min-h-full">
+        <div
+          ref={pullRef}
+          className="relative mx-auto flex min-h-[calc(100%+1px)] w-full max-w-[34rem] flex-col overflow-x-clip lg:max-w-5xl lg:flex-row-reverse lg:items-center lg:gap-14 lg:px-12 lg:py-20"
+        >
+          {/* El dibujo no se va con el texto: si el de al lado es de lo mismo, se queda; si no, se arma el suyo. */}
+          <Art
+            key={`${sessionKey}-${art}`}
+            art={art}
+            className="ml-auto mr-2 mt-[calc(max(env(safe-area-inset-top),0.75rem)+1.75rem)] size-[min(70vw,17.5rem,38svh)] shrink-0 [--art-delay:160ms] lg:m-0 lg:size-[26rem]"
+          />
           <AnimatePresence initial={false} custom={direction} mode="popLayout">
             <motion.div
               key={item.id}
@@ -516,16 +464,9 @@ export function ItemStage({
               dragConstraints={{ left: 0, right: 0 }}
               dragElastic={0.55}
               onDragEnd={onDragEnd}
-              className="relative mx-auto flex min-h-[calc(100%+1px)] w-full max-w-[34rem] flex-col lg:max-w-5xl lg:flex-row lg:items-center lg:gap-14 lg:px-12 lg:py-20"
+              className="relative flex w-full flex-1 flex-col"
             >
-              <StagePhoto item={item} placeholder={session.placeholder} />
-              <StageText
-                item={item}
-                titleId={titleId}
-                sponsors={sponsors}
-                rises={fresh}
-                bare={!photoOf(item) && !item.video_url}
-              />
+              <StageText item={item} titleId={titleId} sponsors={sponsors} rises={fresh} />
             </motion.div>
           </AnimatePresence>
         </div>
@@ -599,91 +540,19 @@ function NeighborButton({
   )
 }
 
-/**
- * La foto grande. Si el producto tiene video, va el video (sin sonido, en bucle; un toque le da sonido)
- * con su cuadro de portada mientras carga; si el video falla, queda la foto.
- */
-function StagePhoto({
-  item,
-  placeholder,
-}: {
-  item: MenuItem
-  placeholder: string | null
-}): React.JSX.Element | null {
-  const [muted, setMuted] = useState(true)
-  const [videoFailed, setVideoFailed] = useState(false)
-  const photo = photoOf(item)
-  const poster = item.video_url ? posterUrlFor(item.video_url) : null
-  const showVideo = Boolean(item.video_url) && !videoFailed
-
-  if (!photo && !showVideo) return null
-
-  return (
-    <div
-      data-stage-photo
-      className="relative aspect-square w-full shrink-0 overflow-hidden rounded-b-[1.75rem] bg-(--carta-night-lift) lg:w-[min(46%,32rem)] lg:rounded-[1.75rem]"
-    >
-      {showVideo ? (
-        <>
-          {/* Video del plato, de adorno: arranca sin sonido y no lleva diálogo que subtitular. */}
-          <video
-            src={item.video_url ?? undefined}
-            poster={poster ?? undefined}
-            playsInline
-            muted={muted}
-            loop
-            autoPlay
-            preload="metadata"
-            onError={() => setVideoFailed(true)}
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-          <button
-            type="button"
-            onClick={() => setMuted((value) => !value)}
-            aria-label={muted ? 'Activar el sonido' : 'Silenciar'}
-            className="carta-press absolute bottom-3 right-3 flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-          >
-            {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-          </button>
-        </>
-      ) : photo ? (
-        <>
-          {placeholder ? (
-            // biome-ignore lint/performance/noImgElement: es la misma imagen que el recuadro de la lista ya tenía cargada, para que la foto no llegue en blanco
-            <img
-              src={placeholder}
-              alt=""
-              aria-hidden
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-          ) : null}
-          <StorageImage
-            src={photo}
-            alt={item.name}
-            sizes="(min-width: 1024px) 512px, 100vw"
-            priority
-          />
-        </>
-      ) : null}
-    </div>
-  )
-}
-
 function StageText({
   item,
   titleId,
   sponsors,
   rises,
-  bare,
 }: {
   item: MenuItem
   titleId: string
   sponsors: CartaSponsor[]
   rises: boolean
-  /** Sin foto ni video: el texto es toda la ficha y arranca más abajo, con el nombre más grande. */
-  bare: boolean
 }): React.JSX.Element {
   const credits = sponsorsForItem(item, sponsors)
+  const { lead, body } = describe(item.description)
   let order = 0
   const step = () => ({ '--i': order++ }) as CSSProperties
 
@@ -691,8 +560,7 @@ function StageText({
     <div
       data-stage-text
       className={cn(
-        'min-w-0 flex-1 px-5 pb-32 lg:px-0 lg:pb-0',
-        bare ? 'pt-28 lg:pt-0' : 'pt-7 lg:pt-0',
+        'min-w-0 flex-1 px-5 pb-32 pt-6 lg:flex-none lg:px-0 lg:pb-0 lg:pt-0',
         rises && 'carta-stage-text',
       )}
     >
@@ -700,15 +568,18 @@ function StageText({
         id={titleId}
         style={step()}
         className={cn(
-          'font-serif font-medium leading-[1.03] tracking-[-0.032em] text-balance',
-          bare ? 'text-[2.75rem] lg:text-[3.5rem]' : 'text-[2.25rem] lg:text-[3rem]',
+          'font-serif font-medium tracking-[-0.034em] text-balance',
+          // Los nombres largos («Pancakes de mousse de chocolate, Nutella y oreo») bajan un cuerpo.
+          item.name.length > 34 ? 'text-[2.125rem]' : 'text-[2.75rem]',
+          // Después del tamaño: `cn` descarta un interlineado que venga antes.
+          'leading-[1.04] lg:text-[3.75rem] lg:leading-[1.02]',
         )}
       >
         {item.name}
       </h2>
       <p
         style={step()}
-        className="mt-3.5 text-[1.5rem] font-semibold leading-none tracking-[-0.02em]"
+        className="mt-4 text-[1.625rem] font-semibold leading-none tracking-[-0.022em] text-(--ink-gold)"
       >
         {formatARS(item.price_cents)}
       </p>
@@ -717,12 +588,20 @@ function StageText({
           <DishTags tags={item.tags} className="gap-x-4 [&_li]:text-[0.8125rem]" />
         </div>
       ) : null}
-      {item.description ? (
+      {lead ? (
+        <p style={step()} className="mt-5 text-[1.0625rem] font-medium leading-[1.4]">
+          {lead}
+        </p>
+      ) : null}
+      {body ? (
         <p
           style={step()}
-          className="mt-5 max-w-[34rem] whitespace-pre-line text-[1.0625rem] leading-[1.58] text-(--carta-on-night-soft) text-pretty"
+          className={cn(
+            'max-w-[34rem] whitespace-pre-line text-[1.0625rem] leading-[1.58] text-(--carta-on-night-soft) text-pretty',
+            lead ? 'mt-2' : 'mt-5',
+          )}
         >
-          {item.description}
+          {body}
         </p>
       ) : null}
       {item.points_override != null ? (

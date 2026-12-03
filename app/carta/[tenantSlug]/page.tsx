@@ -49,16 +49,22 @@ export default async function CartaPage({
   const entry = await resolveCarta(tenantSlug, sp)
 
   if (entry.kind === 'picker') {
-    const { tenant, branches } = entry.data
+    const { tenant, branches, daypart } = entry.data
     return (
       <CartaPickerFrame brandAccent={tenant.brandAccent}>
-        <BranchPicker tenantName={tenant.name} logoUrl={tenant.logoUrl} branches={branches} />
+        <BranchPicker
+          tenantName={tenant.name}
+          logoUrl={tenant.logoUrl}
+          daypart={daypart}
+          branches={branches}
+        />
       </CartaPickerFrame>
     )
   }
 
   const data = await loadCarta(tenantSlug, sp, entry)
   const shared = {
+    branch: data.branch,
     tenantName: data.tenant.name,
     logoUrl: data.tenant.logoUrl,
     tree: data.tree,
@@ -75,7 +81,7 @@ export default async function CartaPage({
       {data.nuevaParaTodos ? (
         <CartaNueva {...shared} daypart={data.daypart} />
       ) : (
-        <CartaExperience {...shared} branch={data.branch} />
+        <CartaExperience {...shared} />
       )}
     </CartaFrame>
   )
