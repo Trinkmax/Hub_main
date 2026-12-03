@@ -496,7 +496,7 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
     }
   })
 
-  it('la contadora solo llega a Administración, la reservista a Reservas y Tareas, Contenido a Marketing', () => {
+  it('la contadora solo llega a Administración, la reservista a Reservas y Tareas, Contenido a la Carta y Marketing', () => {
     const reachableSections = (role: TenantRole, accounting: AccountingAccess) =>
       (Object.keys(SECTION_TABS) as SectionKey[]).filter((key) =>
         resolveSection(key, SLUG, viewer({ role, features: allOn, accounting })).tabs.some((tab) =>
@@ -507,7 +507,24 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
     // La anfitriona llega a Reservas (sus cuatro pestañas son suyas desde siempre).
     expect(reachableSections('host', NO_ACCESS)).toEqual(['reservas', 'marketing'])
     // Tareas de marketing (15/11/2026): Contenido y la anfitriona trabajan el tablero.
-    expect(reachableSections('editor', NO_ACCESS)).toEqual(['marketing'])
+    expect(reachableSections('editor', NO_ACCESS)).toEqual(['carta', 'marketing'])
+  })
+
+  it('en la Carta: el dueño las cuatro, Contenido sin Promos, y el encargado solo la suya (una pestaña: sin barra)', () => {
+    const tabsOf = (role: TenantRole, features?: TenantFeatures) =>
+      resolveSection('carta', SLUG, viewer({ role, ...(features ? { features } : {}) }))
+    expect(labels(tabsOf('owner', allOn))).toEqual([
+      'Carta',
+      'Promos',
+      'Precios',
+      'Cocina y aclaraciones',
+    ])
+    expect(labels(tabsOf('editor', allOn))).toEqual(['Carta', 'Precios', 'Cocina y aclaraciones'])
+    const cashier = tabsOf('cashier', allOn)
+    expect(labels(cashier)).toEqual(['Carta'])
+    expect(sectionBarVisible(cashier, 'productos')).toBe(false)
+    // Sin punto de venta no hay quien aplique una promo ni a dónde mandar un plato: queda la Carta sola.
+    expect(labels(tabsOf('owner', { ...allOn, pos: false }))).toEqual(['Carta'])
   })
 
   it('en Marketing, la reservista ve solo Tareas (una pestaña: sin barra); Contenido, también lo que publica', () => {

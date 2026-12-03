@@ -176,12 +176,13 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         // El menú público: lo edita quien tiene la carta, y quien solo prende y apaga productos (el encargado) ve esa
-        // versión. «Ver carta» (como la ve el cliente) es un botón de la página.
+        // versión. «Ver carta» (como la ve el cliente) es un botón de la página. Promos, Precios y Cocina y aclaraciones son
+        // pestañas arriba (03/12/2026).
         key: 'carta',
         label: 'Carta',
         href: (s) => `/${s}/menu`,
         icon: 'UtensilsCrossed',
-        need: ['menu', 'menu_availability'],
+        section: 'carta',
       },
       {
         // Lo que el bar muestra puertas afuera y cómo se organiza el equipo

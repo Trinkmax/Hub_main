@@ -47,7 +47,7 @@ export default async function PreciosPage({ params }: { params: Promise<{ tenant
     // La lectura ya dejó el detalle en el log del servidor. La pantalla conserva su lugar.
     return (
       <AdmPage className="max-w-4xl">
-        <AdmHeader back={{ href: `/${tenantSlug}/menu`, label: 'Carta' }} title="Precios" />
+        <AdmHeader title="Precios" />
         <PanelError
           title="No pudimos leer los precios"
           message="La carta no llegó a cargarse. Tus precios están como estaban: no se cambió nada. Reintentá en un momento."

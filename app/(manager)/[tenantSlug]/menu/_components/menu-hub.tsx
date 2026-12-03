@@ -1,6 +1,6 @@
 'use client'
 
-import { ChefHat, CircleDollarSign, Eye, Plus, QrCode, Tag, UtensilsCrossed } from 'lucide-react'
+import { Eye, Plus, QrCode, Tag, UtensilsCrossed } from 'lucide-react'
 import Link from 'next/link'
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,7 @@ export type MenuHubProps = {
   role: TenantRole
   menu: Awaited<ReturnType<typeof listMenu>>
   tags: Awaited<ReturnType<typeof listItemTags>>
-  /** Mostrar los accesos a «Precios» y «Cocina y aclaraciones» (vienen con el punto de venta). */
+  /** El bar tiene «Precios» (viene con el punto de venta): para ir desde el precio propio de una sucursal. */
   showPrices?: boolean
   /**
    * Versión de la carta pública: último cambio y última actualización a mano
@@ -71,7 +71,6 @@ function MenuHubBody(props: MenuHubProps): React.JSX.Element {
     role,
     menu,
     tags,
-    showPrices = false,
     cartaStatus = null,
     openTags = false,
   } = props
@@ -128,24 +127,6 @@ function MenuHubBody(props: MenuHubProps): React.JSX.Element {
               QR de la carta
             </Link>
           </Button>
-          {/* Buscar un producto y cambiarle el precio, o subir toda la carta un porcentaje. */}
-          {showPrices ? (
-            <Button asChild variant="outline" size="sm" className="gap-1.5">
-              <Link href={`/${tenantSlug}/menu/precios`} data-testid="menu-precios-link">
-                <CircleDollarSign className="size-4" />
-                Precios
-              </Link>
-            </Button>
-          ) : null}
-          {/* A qué estación de la cocina va cada cosa, y las aclaraciones de cada producto. */}
-          {showPrices ? (
-            <Button asChild variant="outline" size="sm" className="gap-1.5">
-              <Link href={`/${tenantSlug}/menu/cocina`} data-testid="menu-cocina-link">
-                <ChefHat className="size-4" />
-                Cocina y aclaraciones
-              </Link>
-            </Button>
-          ) : null}
           <Popover>
             <PopoverTrigger asChild>
               <Button size="sm" className="gap-1.5" data-tour="menu-nueva-categoria">

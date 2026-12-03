@@ -53,10 +53,7 @@ export default async function CocinaPage({
     // La lectura ya dejó el detalle en el log del servidor. La pantalla conserva su lugar.
     return (
       <AdmPage width="comfortable">
-        <AdmHeader
-          back={{ href: `/${tenantSlug}/menu`, label: 'Carta' }}
-          title="Cocina y aclaraciones"
-        />
+        <AdmHeader title="Cocina y aclaraciones" />
         <PanelError
           title="No pudimos leer la carta"
           message="No se cambió nada: las estaciones y las aclaraciones están como estaban. Reintentá en un momento."

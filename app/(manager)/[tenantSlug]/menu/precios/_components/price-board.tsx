@@ -617,7 +617,6 @@ export function PriceBoard({
   return (
     <AdmPage className="max-w-4xl pb-28">
       <AdmHeader
-        back={{ href: `/${tenantSlug}/menu`, label: 'Carta' }}
         title="Precios"
         description="Buscá un producto y tocá su precio para cambiarlo. Se guarda solo y lo podés deshacer."
         actions={

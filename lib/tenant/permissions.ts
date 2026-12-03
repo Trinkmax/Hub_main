@@ -38,6 +38,7 @@ export const PERMISSIONS = [
   // El negocio
   'menu',
   'menu_availability',
+  'promos',
   'tasks',
   'publishing',
   'stats',
@@ -226,6 +227,7 @@ const PANEL_ROUTES: ReadonlyArray<Route> = [
   { path: 'menu', anyOf: ['menu', 'menu_availability'] },
   { path: 'menu/precios', anyOf: ['menu'] },
   { path: 'menu/cocina', anyOf: ['menu'] },
+  { path: 'menu/promos', anyOf: ['promos'] },
   { path: 'tareas', anyOf: ['tasks'] },
   { path: 'enlaces', anyOf: ['publishing'] },
   { path: 'paginas', anyOf: ['publishing'] },
@@ -331,6 +333,7 @@ const PANEL_HOMES: ReadonlyArray<readonly [Permission, string]> = [
   ['reviews', 'reviews'],
   ['own_numbers', 'mis-numeros'],
   ['menu_availability', 'menu'],
+  ['promos', 'menu/promos'],
   ['accounting_purchases', 'administracion/compras'],
 ]
 
@@ -433,6 +436,11 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     label: 'Prender y apagar productos',
     what: 'Sacar de la carta lo que no hay y volver a ponerlo. No cambia precios ni textos.',
   },
+  promos: {
+    label: 'Promos',
+    what: 'Armar promos (precio, 2x1, porcentaje), decir cuándo corren y con qué se pagan, y prenderlas o apagarlas.',
+    feature: 'pos',
+  },
   tasks: {
     label: 'Tareas',
     what: 'El tablero de tareas de marketing: las suyas y las del equipo.',
@@ -504,7 +512,7 @@ export const PERMISSION_GROUPS: ReadonlyArray<PermissionGroup> = [
     key: 'carta',
     label: 'Carta',
     where: 'panel',
-    permissions: ['menu_availability', 'menu'],
+    permissions: ['menu_availability', 'menu', 'promos'],
   },
   {
     key: 'marketing',
@@ -594,6 +602,7 @@ const SUMMARY: ReadonlyArray<{
     parts: [
       ['menu', 'la edita entera'],
       ['menu_availability', 'prende y apaga productos'],
+      ['promos', 'las promos'],
     ],
   },
   {
@@ -637,7 +646,10 @@ export function roleSummary(
     const mine = parts.filter(([permission]) => has.has(permission) && usable.has(permission))
     if (mine.length === 0) return []
     // La carta completa ya incluye prender y apagar.
-    const told = key === 'carta' ? mine.slice(0, 1) : mine
+    const told =
+      key === 'carta' && has.has('menu')
+        ? mine.filter(([permission]) => permission !== 'menu_availability')
+        : mine
     return [{ key, label, detail: joinWords(told.flatMap(([, ...words]) => words)) }]
   })
 }

@@ -12,6 +12,7 @@ import { buildCartaIndex } from '@/lib/menu/kitchen/search'
 import type { KitchenSnapshot } from '@/lib/menu/kitchen/types'
 import { buildMenuIndex, offHoursItems } from '@/lib/pos/order/menu-index'
 import type { PosMenu } from '@/lib/pos/types'
+import { NO_PROMOS } from '@/lib/promos/running'
 import {
   CATEGORIES,
   CLASICA,
@@ -221,6 +222,10 @@ describe('la carta del mozo con algo fuera de horario', () => {
         offHours: offHoursItems(index, Date.parse(`2026-11-23T${clock}:00-03:00`), TZ),
         quantities: new Map(),
         round: null,
+        running: NO_PROMOS,
+        pours: [],
+        onCombo: () => {},
+        onPour: () => {},
         tableTitle: 'Mesa 4',
         offline: false,
         searchRef: { current: null },

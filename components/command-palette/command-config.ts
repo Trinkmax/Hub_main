@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowLeftRight,
+  BadgePercent,
   Banknote,
   BarChart3,
   BookOpen,
@@ -979,6 +980,28 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/menu`,
     keywords: ['menu', 'carta', 'productos', 'items', 'fotos'],
+  },
+  {
+    // Carta › Promos: qué, a cuánto, con qué se paga y cuándo corre (docs/features/promos.md).
+    id: 'menu-promos',
+    label: 'Promos',
+    icon: BadgePercent,
+    group: 'Ir a',
+    type: 'navigate',
+    href: (s) => `/${s}/menu/promos`,
+    keywords: [
+      'promo',
+      'promos',
+      'promoción',
+      'promociones',
+      '2x1',
+      '3x2',
+      'descuento',
+      'happy hour',
+      'combo',
+      'efectivo',
+    ],
+    feature: 'pos',
   },
   {
     // Carta › Precios: cambiar un precio buscando, o subir toda la carta un porcentaje.

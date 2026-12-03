@@ -1,0 +1,132 @@
+/* ============================================================
+   Promos en el panel (docs/features/promos.md): el vale
+   ============================================================
+   Papel madera, con las dos muescas y la línea de corte del talón. Es papel: se ve claro también en modo oscuro.
+   ============================================================ */
+.promo-vale-wrap {
+  --vale: oklch(0.925 0.032 76);
+  --vale-stub: oklch(0.845 0.052 74);
+  --vale-ink: oklch(0.25 0.035 165);
+  --vale-soft: oklch(0.42 0.03 120);
+  --vale-cut: 7.5rem;
+  --vale-notch: 0.55rem;
+  filter: drop-shadow(0 1px 1px oklch(0.2 0.04 70 / 0.16))
+    drop-shadow(0 6px 14px oklch(0.2 0.04 70 / 0.07));
+}
+.promo-vale {
+  position: relative;
+  display: flex;
+  min-height: 6.75rem;
+  border-radius: 0.9rem;
+  background: var(--vale);
+  color: var(--vale-ink);
+  -webkit-mask:
+    radial-gradient(circle var(--vale-notch) at var(--vale-cut) 0, transparent 97%, #000) top / 100%
+    51% no-repeat,
+    radial-gradient(circle var(--vale-notch) at var(--vale-cut) 100%, transparent 97%, #000) bottom
+    / 100% 51% no-repeat;
+  mask:
+    radial-gradient(circle var(--vale-notch) at var(--vale-cut) 0, transparent 97%, #000) top / 100%
+    51% no-repeat,
+    radial-gradient(circle var(--vale-notch) at var(--vale-cut) 100%, transparent 97%, #000) bottom
+    / 100% 51% no-repeat;
+  transition: background-color var(--duration-base, 200ms) var(--ease-out, ease-out);
+}
+.promo-vale.is-dim {
+  --vale: oklch(0.955 0.008 88);
+  --vale-stub: oklch(0.9 0.01 88);
+  --vale-ink: oklch(0.42 0.015 160);
+  --vale-soft: oklch(0.47 0.012 160);
+}
+.promo-vale-stub {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--vale-cut);
+  flex: none;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.9rem 0 0 0.9rem;
+  background: var(--vale-stub);
+  text-align: center;
+}
+.promo-vale-stub::after {
+  content: "";
+  position: absolute;
+  top: 0.95rem;
+  right: -1px;
+  bottom: 0.95rem;
+  border-right: 2px dashed color-mix(in oklch, var(--vale-ink) 38%, transparent);
+}
+.promo-vale-stub span {
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 2.3rem;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+  text-wrap: balance;
+}
+.promo-vale-stub span[data-size="md"] {
+  font-size: 1.36rem;
+}
+.promo-vale-stub span[data-size="sm"] {
+  font-size: 1.22rem;
+  line-height: 1.1;
+}
+.promo-vale-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.9rem 0.9rem 0.9rem 1.35rem;
+}
+.promo-vale-aside {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35rem;
+}
+.promo-vale-title {
+  display: block;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.promo-vale-line {
+  margin-top: 0.2rem;
+  color: var(--vale-soft);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.promo-vale-line.is-ink {
+  color: var(--vale-ink);
+}
+@media (max-width: 639.98px) {
+  .promo-vale-wrap {
+    --vale-cut: 5.9rem;
+  }
+  .promo-vale-stub span {
+    font-size: 1.9rem;
+  }
+  .promo-vale-stub span[data-size="md"] {
+    font-size: 1.04rem;
+  }
+  .promo-vale-stub span[data-size="sm"] {
+    font-size: 0.95rem;
+  }
+  .promo-vale-body {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+    padding: 0.8rem 0.7rem 0.6rem 1.05rem;
+  }
+  .promo-vale-aside {
+    justify-content: space-between;
+  }
+}

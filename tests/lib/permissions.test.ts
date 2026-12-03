@@ -36,10 +36,27 @@ const file = readdirSync(MIGRATIONS).find((name) => name.endsWith('_roles_y_perm
 if (!file) throw new Error('falta la migración roles_y_permisos')
 const SQL = readFileSync(join(MIGRATIONS, file), 'utf8')
 
+/** Las migraciones que vinieron después y suman un permiso lo hacen por fragmento (`…_patch(función, $a$…$a$, $b$…$b$)`). */
+const LATER = readdirSync(MIGRATIONS)
+  .filter((name) => name > file && name.endsWith('.sql'))
+  .sort()
+  .map((name) => readFileSync(join(MIGRATIONS, name), 'utf8'))
+
 const body = (name: string) => {
   const start = SQL.indexOf(`create function private.${name}(`)
   expect(start, name).toBeGreaterThan(-1)
-  return SQL.slice(start, SQL.indexOf('\n$$;', start))
+  let text = SQL.slice(start, SQL.indexOf('\n$$;', start))
+  const patch = new RegExp(
+    `_patch\\('private\\.${name}\\([^']*\\)'::regprocedure,\\s*\\$a\\$([^$]*)\\$a\\$,\\s*\\$b\\$([^$]*)\\$b\\$\\)`,
+    'g',
+  )
+  for (const sql of LATER) {
+    for (const [, before = '', after = ''] of sql.matchAll(patch)) {
+      expect(text, `${name}: ${before}`).toContain(before)
+      text = text.replace(before, after)
+    }
+  }
+  return text
 }
 const words = (text: string) => [...text.matchAll(/'([a-z_]+)'/g)].map((match) => match[1] ?? '')
 

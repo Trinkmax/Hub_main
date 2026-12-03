@@ -22,6 +22,7 @@ export type SectionKey =
   | 'inicio'
   | 'reservas'
   | 'clientes'
+  | 'carta'
   | 'marketing'
   | 'estadisticas'
   | 'administracion'
@@ -164,6 +165,40 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         path: 'club',
         need: 'club',
         solo: { label: 'Club', icon: 'Users' },
+      },
+    ],
+  },
+  // Lo que se vende y a cuánto (03/12/2026: «que haya una sección para los socios de crear promos»). Los productos, las
+  // promos, los precios y a dónde va cada cosa: Precios y Cocina eran botones de la Carta. Quien solo prende y apaga
+  // productos (el encargado, de fábrica) tiene una sola pestaña, así que no ve la barra.
+  carta: {
+    label: 'Secciones de la Carta',
+    tabs: [
+      {
+        value: 'productos',
+        label: 'Carta',
+        path: 'menu',
+        exact: true,
+        need: ['menu', 'menu_availability'],
+        icon: 'UtensilsCrossed',
+      },
+      {
+        value: 'promos',
+        label: 'Promos',
+        path: 'menu/promos',
+        need: 'promos',
+        feature: 'pos',
+        icon: 'BadgePercent',
+        solo: { label: 'Promos', icon: 'BadgePercent' },
+      },
+      { value: 'precios', label: 'Precios', path: 'menu/precios', need: 'menu', feature: 'pos' },
+      {
+        value: 'cocina',
+        label: 'Cocina y aclaraciones',
+        shortLabel: 'Cocina',
+        path: 'menu/cocina',
+        need: 'menu',
+        feature: 'pos',
       },
     ],
   },

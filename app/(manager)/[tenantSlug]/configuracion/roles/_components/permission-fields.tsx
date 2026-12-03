@@ -64,6 +64,11 @@ function GroupFields({
 }) {
   const headingId = useId()
   const on = items.filter((permission) => value.includes(permission)).length
+  // La carta va por niveles; las promos, al lado, con su interruptor.
+  const rows =
+    group.key === 'carta'
+      ? items.filter((permission) => permission !== 'menu' && permission !== 'menu_availability')
+      : items
   return (
     <section aria-labelledby={headingId}>
       <h3 id={headingId} className="flex items-baseline justify-between gap-3 pb-1.5">
@@ -74,11 +79,15 @@ function GroupFields({
           </span>
         )}
       </h3>
-      {group.key === 'carta' ? (
-        <MenuLevel value={value} onChange={onChange} />
-      ) : (
-        <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card">
-          {items.map((permission) => (
+      {group.key === 'carta' ? <MenuLevel value={value} onChange={onChange} /> : null}
+      {rows.length === 0 ? null : (
+        <ul
+          className={cn(
+            'divide-y divide-border/60 rounded-xl border border-border/70 bg-card',
+            group.key === 'carta' && 'mt-2',
+          )}
+        >
+          {rows.map((permission) => (
             <PermissionRow
               key={permission}
               permission={permission}

@@ -250,7 +250,6 @@ export function KitchenBoard({
   return (
     <AdmPage width="comfortable" className={cn(tab === 'estaciones' && 'pb-36 lg:pb-8')}>
       <AdmHeader
-        back={{ href: `/${tenantSlug}/menu`, label: 'Carta' }}
         title="Cocina y aclaraciones"
         description="A qué pantalla de la cocina va cada cosa de la carta, qué se le puede aclarar a cada producto y qué sale primero."
         actions={

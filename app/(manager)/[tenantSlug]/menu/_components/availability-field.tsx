@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
   AVAILABILITY_PRESETS,
+  type Availability,
+  type AvailabilityPreset,
   availabilitySentence,
   crossesMidnight,
   dayName,
@@ -51,23 +53,36 @@ const CHIP_ON = 'border-primary bg-primary text-primary-foreground'
  * oración dice en palabras lo que va a pasar, y si ahora mismo se está mostrando.
  *
  * `drafts: null` = siempre. La forma que se guarda sale de `fromDrafts`.
+ *
+ * Las promos (docs/features/promos.md) usan el mismo campo con sus palabras: qué se pregunta, los atajos y la oración.
  */
 export function AvailabilityField({
   drafts,
   onChange,
   timeZone,
   disabled = false,
+  heading = '¿Cuándo se muestra?',
+  hint = 'En la carta que ve el cliente. Lo de adentro (subcategorías y productos) la sigue. Las horas son las del bar.',
+  presets = AVAILABILITY_PRESETS,
+  sentence = showSentence,
 }: {
   drafts: WindowDraft[] | null
   onChange: (next: WindowDraft[] | null) => void
   /** La zona horaria del bar: las horas son las suyas, no las del teléfono de quien edita. */
   timeZone: string
   disabled?: boolean
+  /** La pregunta. `null` = ya la hace quien usa el campo. */
+  heading?: string | null
+  hint?: string | null
+  presets?: ReadonlyArray<AvailabilityPreset>
+  /** La oración de abajo: lo que va a pasar, y lo que pasa ahora mismo (`now`, si ya se sabe la hora). */
+  sentence?: (value: Availability, now: number | null, timeZone: string) => [string, string | null]
 }) {
   const headingId = useId()
   const now = useMinuteNow()
   const value = drafts === null ? null : fromDrafts(drafts)
-  const preset = AVAILABILITY_PRESETS.find((each) => sameAvailability(each.value, value))
+  const preset = presets.find((each) => sameAvailability(each.value, value))
+  const [says, live] = sentence(value, now, timeZone)
   // Un horario propio: hay franjas y no coinciden con ninguno de los atajos.
   const custom = drafts !== null && !preset
 
@@ -82,22 +97,25 @@ export function AvailabilityField({
   }
 
   return (
-    <section aria-labelledby={headingId} className="grid min-w-0 gap-3" data-testid="horario">
-      <div>
-        <h3 id={headingId} className="flex items-center gap-1.5 text-sm font-medium">
-          <Clock aria-hidden className="size-4 text-muted-foreground" />
-          ¿Cuándo se muestra?
-        </h3>
-        <p className="mt-0.5 text-xs text-muted-foreground text-pretty">
-          En la carta que ve el cliente. Lo de adentro (subcategorías y productos) la sigue. Las
-          horas son las del bar.
-        </p>
-      </div>
+    <section
+      aria-labelledby={heading === null ? undefined : headingId}
+      className="grid min-w-0 gap-3"
+      data-testid="horario"
+    >
+      {heading === null ? null : (
+        <div>
+          <h3 id={headingId} className="flex items-center gap-1.5 text-sm font-medium">
+            <Clock aria-hidden className="size-4 text-muted-foreground" />
+            {heading}
+          </h3>
+          {hint ? <p className="mt-0.5 text-xs text-muted-foreground text-pretty">{hint}</p> : null}
+        </div>
+      )}
 
       {/* Un `fieldset` no se achica por debajo de su contenido salvo que se le diga (`min-w-0`). */}
       <fieldset className="flex min-w-0 flex-wrap gap-1.5" disabled={disabled}>
         <legend className="sr-only">Horarios de siempre</legend>
-        {AVAILABILITY_PRESETS.map((each) => (
+        {presets.map((each) => (
           <button
             key={each.id}
             type="button"
@@ -158,18 +176,27 @@ export function AvailabilityField({
         className="rounded-lg bg-secondary/50 px-3 py-2 text-sm text-pretty"
         data-testid="horario-oracion"
       >
-        {availabilitySentence(value)}
-        {value !== null && now !== null ? (
-          <span className="text-muted-foreground">
-            {' '}
-            {isAvailableAt(value, now, timeZone)
-              ? 'Ahora se está mostrando.'
-              : 'Ahora no se muestra.'}
-          </span>
-        ) : null}
+        {says}
+        {live ? <span className="text-muted-foreground"> {live}</span> : null}
       </p>
     </section>
   )
+}
+
+/** «Se muestra de lunes a viernes de 12 a 16 h. Ahora se está mostrando.» */
+function showSentence(
+  value: Availability,
+  now: number | null,
+  timeZone: string,
+): [string, string | null] {
+  return [
+    availabilitySentence(value),
+    value === null || now === null
+      ? null
+      : isAvailableAt(value, now, timeZone)
+        ? 'Ahora se está mostrando.'
+        : 'Ahora no se muestra.',
+  ]
 }
 
 function WindowEditor({

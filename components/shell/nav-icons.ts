@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowUpRight,
+  BadgePercent,
   BarChart3,
   CalendarCheck,
   CalendarDays,
@@ -46,6 +47,7 @@ import {
 export const NAV_ICONS = {
   Activity,
   ArrowUpRight,
+  BadgePercent,
   BarChart3,
   CalendarCheck,
   CalendarDays,
