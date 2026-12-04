@@ -406,146 +406,149 @@ export function LandingEditor({
       {/* ── Barra de la página ───────────────────────────── */}
       {/* top-16 y z-10: el topbar del shell es `sticky top-0 z-20 h-14`. Con el
           mismo z-index ganaba esta barra (va después en el DOM) y tapaba el
-          menú, el ⌘K y el avatar al scrollear. */}
-      <header className="card-hairline sticky top-16 z-10 rounded-xl border bg-card/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-card/80">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          {/* La navegación del App Router no dispara `beforeunload`: sin este
+          menú, el ⌘K y el avatar al scrollear. La tarjeta va adentro: `card-hairline` pone `position: relative` y le ganaba a
+          `sticky`; la barra quedaba corrida 64px y tapaba las solapas. */}
+      <header className="sticky top-16 z-10">
+        <div className="card-hairline rounded-xl border bg-card/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-card/80">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            {/* La navegación del App Router no dispara `beforeunload`: sin este
               guard, volver al listado con cambios sin guardar los perdía sin
               una sola pregunta. */}
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            aria-label="Volver a Páginas"
-            onClick={(event) => {
-              if (dirty) {
-                event.preventDefault()
-                setLeaving(true)
-              }
-            }}
-          >
-            <Link href={`/${tenantSlug}/paginas`}>
-              <ArrowLeft className="size-4" aria-hidden />
-            </Link>
-          </Button>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate font-serif text-xl font-semibold tracking-tight">
-                {page.title}
-              </h1>
-              {published ? (
-                <Badge variant="secondary">Publicada</Badge>
-              ) : (
-                <Badge variant="outline">Borrador</Badge>
-              )}
-              {dirty ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                  <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
-                  Sin guardar
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <code className="truncate font-mono text-xs text-muted-foreground">
-                {publicUrl.replace(/^https?:\/\//, '')}
-              </code>
-              <CopyButton
-                value={publicUrl}
-                iconOnly
-                variant="ghost"
-                size="sm"
-                label="Copiar link"
-                copiedLabel="¡Copiado!"
-              />
-            </div>
-          </div>
-
-          {/* flex-wrap + textos que se esconden abajo de sm: con la página
-              publicada, los cinco controles no entran en 360px de ancho. */}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {resultsCount > 0 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link
-                  href={`/${tenantSlug}/paginas/${page.id}/resultados`}
-                  onClick={(event) => {
-                    // Irse con cambios sin guardar los perdería: primero guardar o descartar.
-                    if (!dirty) return
-                    event.preventDefault()
-                    toast.info('Guardá o descartá los cambios antes de ir a los resultados.')
-                  }}
-                >
-                  <ClipboardList className="size-4" aria-hidden />
-                  <span className="hidden sm:inline">Resultados</span>
-                  <span className="tabular-nums">{resultsCount}</span>
-                </Link>
-              </Button>
-            ) : null}
-
-            {/* Baja lo que está en el editor, no lo último guardado: si retocaste
-                algo y se lo vas a pasar a ChatGPT, es eso lo que tiene que ver. */}
-            <DownloadHtmlButton
-              html={html}
-              fileName={() => landingFileName(page.slug, new Date())}
-              label="Descargar el código como .html"
-              onDownloaded={() => {
-                if (!dirty) return
-                toast.info('Descargado con cambios sin guardar', {
-                  description: published
-                    ? 'El archivo tiene lo que ves en el editor, pero la página en vivo todavía no.'
-                    : 'El archivo tiene lo que ves en el editor, pero acá todavía no está guardado.',
-                })
-              }}
-            />
-
-            <div className="flex items-center gap-2 rounded-lg border border-border/70 px-2.5 py-1.5 sm:px-3">
-              <Switch
-                id="published"
-                checked={published}
-                onCheckedChange={togglePublished}
-                disabled={pending}
-                aria-label="Publicar página"
-              />
-              <Label htmlFor="published" className="hidden cursor-pointer text-xs sm:inline">
-                {published ? 'En vivo' : 'Publicar'}
-              </Label>
-            </div>
-
-            {published ? (
-              <Button asChild variant="outline" size="sm">
-                <a
-                  href={publicUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Ver la página publicada"
-                >
-                  <span className="hidden sm:inline">Ver</span>
-                  <ArrowUpRight className="size-4" aria-hidden />
-                  <span className="sr-only sm:hidden">Ver la página publicada</span>
-                </a>
-              </Button>
-            ) : null}
-
             <Button
+              asChild
               variant="ghost"
               size="icon"
-              aria-label="Ajustes de la página"
-              onClick={() => {
-                setSettingsSession((n) => n + 1)
-                setSettingsOpen(true)
+              aria-label="Volver a Páginas"
+              onClick={(event) => {
+                if (dirty) {
+                  event.preventDefault()
+                  setLeaving(true)
+                }
               }}
             >
-              <Settings2 className="size-4" aria-hidden />
+              <Link href={`/${tenantSlug}/paginas`}>
+                <ArrowLeft className="size-4" aria-hidden />
+              </Link>
             </Button>
 
-            <Button onClick={() => void save()} disabled={!dirty || pending || overflow}>
-              {pending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              ) : dirty ? null : (
-                <Check className="size-4" aria-hidden />
-              )}
-              {dirty ? (published ? 'Publicar cambios' : 'Guardar') : 'Guardado'}
-            </Button>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate font-serif text-xl font-semibold tracking-tight">
+                  {page.title}
+                </h1>
+                {published ? (
+                  <Badge variant="secondary">Publicada</Badge>
+                ) : (
+                  <Badge variant="outline">Borrador</Badge>
+                )}
+                {dirty ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                    <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
+                    Sin guardar
+                  </span>
+                ) : null}
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <code className="truncate font-mono text-xs text-muted-foreground">
+                  {publicUrl.replace(/^https?:\/\//, '')}
+                </code>
+                <CopyButton
+                  value={publicUrl}
+                  iconOnly
+                  variant="ghost"
+                  size="sm"
+                  label="Copiar link"
+                  copiedLabel="¡Copiado!"
+                />
+              </div>
+            </div>
+
+            {/* flex-wrap + textos que se esconden abajo de sm: con la página
+              publicada, los cinco controles no entran en 360px de ancho. */}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {resultsCount > 0 ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link
+                    href={`/${tenantSlug}/paginas/${page.id}/resultados`}
+                    onClick={(event) => {
+                      // Irse con cambios sin guardar los perdería: primero guardar o descartar.
+                      if (!dirty) return
+                      event.preventDefault()
+                      toast.info('Guardá o descartá los cambios antes de ir a los resultados.')
+                    }}
+                  >
+                    <ClipboardList className="size-4" aria-hidden />
+                    <span className="hidden sm:inline">Resultados</span>
+                    <span className="tabular-nums">{resultsCount}</span>
+                  </Link>
+                </Button>
+              ) : null}
+
+              {/* Baja lo que está en el editor, no lo último guardado: si retocaste
+                algo y se lo vas a pasar a ChatGPT, es eso lo que tiene que ver. */}
+              <DownloadHtmlButton
+                html={html}
+                fileName={() => landingFileName(page.slug, new Date())}
+                label="Descargar el código como .html"
+                onDownloaded={() => {
+                  if (!dirty) return
+                  toast.info('Descargado con cambios sin guardar', {
+                    description: published
+                      ? 'El archivo tiene lo que ves en el editor, pero la página en vivo todavía no.'
+                      : 'El archivo tiene lo que ves en el editor, pero acá todavía no está guardado.',
+                  })
+                }}
+              />
+
+              <div className="flex items-center gap-2 rounded-lg border border-border/70 px-2.5 py-1.5 sm:px-3">
+                <Switch
+                  id="published"
+                  checked={published}
+                  onCheckedChange={togglePublished}
+                  disabled={pending}
+                  aria-label="Publicar página"
+                />
+                <Label htmlFor="published" className="hidden cursor-pointer text-xs sm:inline">
+                  {published ? 'En vivo' : 'Publicar'}
+                </Label>
+              </div>
+
+              {published ? (
+                <Button asChild variant="outline" size="sm">
+                  <a
+                    href={publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Ver la página publicada"
+                  >
+                    <span className="hidden sm:inline">Ver</span>
+                    <ArrowUpRight className="size-4" aria-hidden />
+                    <span className="sr-only sm:hidden">Ver la página publicada</span>
+                  </a>
+                </Button>
+              ) : null}
+
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Ajustes de la página"
+                onClick={() => {
+                  setSettingsSession((n) => n + 1)
+                  setSettingsOpen(true)
+                }}
+              >
+                <Settings2 className="size-4" aria-hidden />
+              </Button>
+
+              <Button onClick={() => void save()} disabled={!dirty || pending || overflow}>
+                {pending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : dirty ? null : (
+                  <Check className="size-4" aria-hidden />
+                )}
+                {dirty ? (published ? 'Publicar cambios' : 'Guardar') : 'Guardado'}
+              </Button>
+            </div>
           </div>
         </div>
       </header>

@@ -49,7 +49,7 @@ type Errors = Partial<Record<FieldName, string>>
 
 type Lookup = { id: string; loading: boolean; title: string | null; warning: string | null }
 
-/** «ya lo ve todo el equipo», «ya lo ven Mozo y Encargado», «ya lo ven los dueños». */
+/** «ya lo ve todo el equipo», «ya está para Mozo y Encargado», «ya lo ven los dueños». */
 function whoSees(
   audience: TutorialAudience,
   roleIds: string[],
@@ -57,7 +57,7 @@ function whoSees(
 ) {
   if (audience === 'everyone') return 'ya lo ve todo el equipo'
   if (audience === 'owners') return 'ya lo ven los dueños'
-  return `ya lo ven ${audienceLabel({ forEveryone: false, roleIds }, roles)}`
+  return `ya está para ${audienceLabel({ forEveryone: false, roleIds }, roles)}`
 }
 
 /**
