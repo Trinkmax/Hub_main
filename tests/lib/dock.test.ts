@@ -232,7 +232,7 @@ describe('qué va en la barra del panel', () => {
       'Ventas online',
     ])
     expect(plan?.bar.map((item) => item.short ?? item.label)[3]).toBe('Ventas')
-    expect(plan?.more.map((item) => item.label)).toEqual(['Mis números', 'Tareas'])
+    expect(plan?.more.map((item) => item.label)).toEqual(['Mis números', 'Tareas', 'Tutoriales'])
     if (!plan) throw new Error('sin barra')
     // Cada pestaña suelta se marca en su página; la lista solo en la lista (el alta no es «Reservas»).
     expect(dockActiveKey(plan, '/hub/reservas', '/hub/operativo')).toBe('reservas-operativo')
@@ -303,6 +303,55 @@ describe('qué va en la barra del panel', () => {
         null,
       ),
     ).toBeNull()
+  })
+
+  describe('los tutoriales son de consulta: no ocupan un lugar en la barra', () => {
+    it('el dueño los tiene en «Más», y los puede subir a la barra si quiere', () => {
+      expect(planDock(owner, 'owner', null)?.more.map((item) => item.key)).toContain('tutoriales')
+      const chosen = planDock(owner, 'owner', ['tutoriales', 'reservas'])
+      expect(chosen?.bar.map((item) => item.key)).toEqual([
+        'tutoriales',
+        'reservas',
+        'resumen',
+        'clientes',
+      ])
+      expect(chosen?.more.map((item) => item.key)).not.toContain('tutoriales')
+    })
+
+    it('a quien elige menos de cuatro, no se le completa la barra con ellos', () => {
+      const bar = planDock(owner, 'owner', ['configuracion'])?.bar.map((item) => item.key)
+      expect(bar).not.toContain('tutoriales')
+    })
+
+    it('el mozo conserva las pestañas de Reservas sueltas y la vuelta al salón', () => {
+      const features = { ...HUB, pos: true }
+      const viewer = {
+        ...viewerAs('waiter'),
+        features,
+        isPlatformAdmin: false,
+        accounting: NO_ACC,
+      }
+      const plan = planDock(resolveNavGroups('waiter', SLUG, features, false), 'waiter', null, {
+        reservas: resolveSection('reservas', SLUG, viewer),
+      })
+      expect(plan?.bar.map((item) => item.label)).toEqual([
+        'Reservas',
+        'Operativo',
+        'Calendario',
+        'Salón',
+      ])
+      expect(plan?.more).toEqual([])
+    })
+
+    it('en su página se marca «Más» si viven ahí; si no hay «Más», ninguna', () => {
+      const plan = planDock(owner, 'owner', null)
+      if (!plan) throw new Error('sin barra')
+      expect(dockActiveKey(plan, '/hub/tutoriales', '/hub/tutoriales')).toBe(MORE_KEY)
+      const editor = planDock(resolveNavGroups('editor', SLUG, HUB, false), 'editor', null)
+      if (!editor) throw new Error('sin barra')
+      expect(editor.more).toEqual([])
+      expect(dockActiveKey(editor, '/hub/tutoriales', '/hub/tutoriales')).toBeNull()
+    })
   })
 
   it('marca la pestaña de la página, o «Más» si la sección vive ahí', () => {

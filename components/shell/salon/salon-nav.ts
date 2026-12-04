@@ -254,7 +254,13 @@ export function splitSalonTabs(tabs: ReadonlyArray<SalonTab>): {
   }
 }
 
+/** Pantallas del salón que no son una pestaña: se abren desde «Tu cuenta». */
+const SALON_PAGES: ReadonlyArray<{ path: string; title: string }> = [
+  { path: 'tutoriales', title: 'Tutoriales' },
+]
+
 /** Título de la pantalla actual para el topbar. `null` = usar el nombre del bar. */
 export function salonTitleFor(pathname: string, slug: string): string | null {
-  return SALON_TABS.find((t) => t.match(pathname, slug))?.title ?? null
+  const page = SALON_PAGES.find(({ path }) => pathname.startsWith(`/${slug}/salon/${path}`))
+  return page?.title ?? SALON_TABS.find((t) => t.match(pathname, slug))?.title ?? null
 }

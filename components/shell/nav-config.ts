@@ -2,6 +2,7 @@ import type { TenantFeatures } from '@/lib/platform/features'
 import {
   canOpenPanelPath,
   DEFAULT_PERMISSIONS,
+  opensPanel,
   type Permission,
   seesSalonLink,
 } from '@/lib/tenant/permissions'
@@ -45,6 +46,11 @@ export type NavItem = NavGate & {
    * sección cuando la persona tiene una o dos (la reservista: las pestañas de Reservas son su barra).
    */
   section?: SectionKey
+  /**
+   * De consulta, no de trabajo (los tutoriales): en el celular no ocupa un lugar en la barra de abajo ni cambia cómo se
+   * arma. Va en «Más», si hay, y siempre está en la cuenta.
+   */
+  aside?: boolean
 }
 
 export type NavGroup = {
@@ -54,7 +60,7 @@ export type NavGroup = {
    */
   label: string
   items: NavItem[]
-  /** Se ancla al fondo del sidebar (Configuración). */
+  /** Se ancla al fondo del sidebar (Tutoriales y Configuración). */
   pinned?: boolean
 }
 
@@ -69,6 +75,7 @@ export type ResolvedNavItem = {
   newTab?: boolean
   activePaths?: string[]
   section?: SectionKey
+  aside?: boolean
 }
 
 export type ResolvedNavGroup = {
@@ -96,8 +103,8 @@ export type ResolvedNavGroup = {
  * Bloques separados por aire (en «Más», en el celular, sus nombres son los
  * títulos de cada grupo de íconos), por el trabajo del dueño: el inicio; la
  * agenda y los clientes (reservas, clientes, mensajería); el negocio (carta,
- * marketing, números); la gestión (compras, administración) y, anclada abajo,
- * la configuración. El punto de venta suma una sola entrada, «Salón en vivo»
+ * marketing, números); la gestión (compras, administración) y, anclados abajo,
+ * los tutoriales y la configuración. El punto de venta suma una sola entrada, «Salón en vivo»
  * (18/11/2026: eran seis; el servicio de mesa anterior se retiró).
  *
  * Qué ve cada uno sale de lo que puede su rol, que edita cada bar (Equipo › Roles; lib/tenant/permissions.ts). De fábrica:
@@ -107,6 +114,7 @@ export type ResolvedNavGroup = {
  *   cashier    → (vive en el salón) Reservas sin «Ventas online», Carta (prender y apagar), Administración (Compras y
  *                pagos) y la vuelta al Salón
  *   waiter     → (vive en el salón) Reservas sin «Ventas online» y la vuelta al Salón
+ * Y todos, menos la contadora, Tutoriales: los videos de su rol.
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -267,9 +275,19 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     // Anclado al fondo: siempre a un toque, nunca en el medio.
-    label: 'Ajustes',
+    label: 'Ayuda y ajustes',
     pinned: true,
     items: [
+      {
+        // Los videos de cómo se usa, cada uno los de su rol (docs/features/tutoriales.md). La ve cualquiera que use el
+        // panel; quien trabaja solo en el salón los abre desde «Tu cuenta».
+        key: 'tutoriales',
+        label: 'Tutoriales',
+        href: (s) => `/${s}/tutoriales`,
+        icon: 'CirclePlay',
+        when: (viewer) => viewer.role !== 'accountant' && opensPanel(viewer),
+        aside: true,
+      },
       {
         key: 'configuracion',
         label: 'Configuración',
@@ -335,6 +353,7 @@ function resolveItem(item: NavItem, slug: string, viewer: NavViewer): ResolvedNa
     iconKey: item.icon,
     exact: item.exact,
     newTab: item.newTab,
+    aside: item.aside,
     // Solo las que esa persona puede abrir.
     activePaths: item
       .activePaths?.(slug)

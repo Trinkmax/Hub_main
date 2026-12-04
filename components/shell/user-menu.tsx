@@ -1,6 +1,6 @@
 'use client'
 
-import { Eye, KeyRound, Loader2, LogOut, Undo2 } from 'lucide-react'
+import { CirclePlay, Eye, KeyRound, Loader2, LogOut, Undo2 } from 'lucide-react'
 import Link from 'next/link'
 import { useTransition } from 'react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -18,7 +18,16 @@ import {
 import { signOutAction } from './sign-out-action'
 import { useSwitchViewAs, useViewAs, ViewAsDot, viewAsOptions } from './view-as'
 
-export function UserMenu({ email, role }: { email: string; role: string }) {
+export function UserMenu({
+  email,
+  role,
+  tutorialsHref = null,
+}: {
+  email: string
+  role: string
+  /** Los videos de cómo se usa. `null`: a esta persona no le tocan (la contadora). */
+  tutorialsHref?: string | null
+}) {
   const [isPending, startTransition] = useTransition()
   const viewAs = useViewAs()
   const { pending: switching, switchTo } = useSwitchViewAs(viewAs?.slug ?? '')
@@ -97,6 +106,14 @@ export function UserMenu({ email, role }: { email: string; role: string }) {
           </>
         ) : null}
         <DropdownMenuSeparator />
+        {tutorialsHref ? (
+          <DropdownMenuItem asChild className="gap-2">
+            <Link href={tutorialsHref}>
+              <CirclePlay className="size-4" />
+              Tutoriales
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem asChild className="gap-2">
           <Link href="/auth/update-password">
             <KeyRound className="size-4" />

@@ -138,7 +138,8 @@ describe('la vista previa: el menú que le queda', () => {
 
   it('el Encargado: «le dejo con esas pestañitas» (Reservas, Carta, Administración y Salón)', () => {
     const preview = previewRole('cashier', DEFAULT_PERMISSIONS.cashier, bar)
-    expect(labels(preview)).toEqual(['Reservas', 'Carta', 'Administración', 'Salón'])
+    // Abajo de todo, los tutoriales de su rol: los tiene cualquiera que use el panel (04/12/2026).
+    expect(labels(preview)).toEqual(['Reservas', 'Carta', 'Administración', 'Salón', 'Tutoriales'])
     expect(preview.panel[0]?.tabs).toEqual(['Reservas', 'Operativo', 'Calendario'])
     expect(preview.salon?.home).toBe(true)
     expect(preview.salon?.bar.map((tab) => tab.label)).toEqual([

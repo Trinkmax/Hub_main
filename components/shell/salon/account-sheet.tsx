@@ -1,6 +1,13 @@
 'use client'
 
-import { ChevronRight, KeyRound, LayoutDashboard, LogOut } from 'lucide-react'
+import {
+  ChevronRight,
+  CirclePlay,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  type LucideIcon,
+} from 'lucide-react'
 import Link from 'next/link'
 import { useCallback, useState } from 'react'
 import { NoticeSettings } from '@/components/pos/notices/notice-settings'
@@ -80,21 +87,23 @@ export function AccountSheet({
 
         {posNotices ? <NoticeSettings slug={tenantSlug} /> : null}
 
-        {/* El PIN para entrar más rápido en este equipo (`lib/auth/pin.ts`). */}
         <div className="border-t border-border/60 px-4 py-3">
-          <Link
+          {/* Los videos de cómo se usa, cada uno los de su rol (docs/features/tutoriales.md). */}
+          <AccountRow
+            href={`/${tenantSlug}/salon/tutoriales`}
+            icon={CirclePlay}
+            title="Tutoriales"
+            what="Videos cortos de cómo se hace cada cosa."
+            // La hoja vive en el marco del salón: si no se cierra acá, queda abierta arriba de la pantalla nueva.
+            onGo={close}
+          />
+          {/* El PIN para entrar más rápido en este equipo (`lib/auth/pin.ts`). */}
+          <AccountRow
             href={`/auth/pin?next=${encodeURIComponent(`/${tenantSlug}/salon`)}`}
-            className="flex min-h-12 items-center gap-3 rounded-xl px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <KeyRound className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium text-sm">PIN de este equipo</span>
-              <span className="block text-muted-foreground text-xs">
-                Cuatro números para entrar sin la contraseña.
-              </span>
-            </span>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          </Link>
+            icon={KeyRound}
+            title="PIN de este equipo"
+            what="Cuatro números para entrar sin la contraseña."
+          />
         </div>
 
         <div className="space-y-2 px-4 pb-4">
@@ -133,5 +142,34 @@ export function AccountSheet({
         </div>
       </SheetContent>
     </Sheet>
+  )
+}
+
+function AccountRow({
+  href,
+  icon: Icon,
+  title,
+  what,
+  onGo,
+}: {
+  href: string
+  icon: LucideIcon
+  title: string
+  what: string
+  onGo?: () => void
+}) {
+  return (
+    <Link
+      href={href}
+      onClick={onGo}
+      className="flex min-h-12 items-center gap-3 rounded-xl px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium text-sm">{title}</span>
+        <span className="block text-muted-foreground text-xs">{what}</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    </Link>
   )
 }
