@@ -15,9 +15,6 @@ import {
  * online, a quien ve sus propias comisiones o las de todos y a quien carga la pauta.
  */
 
-// biome-ignore lint/suspicious/noExplicitAny: función nueva, sin tipos generados todavía
-type SBAny = any
-
 /**
  * El extra de varias funciones, por id. Si no se puede leer, vacío: las pantallas que lo usan siguen andando sin esa
  * línea, que es una explicación y no la plata.
@@ -28,7 +25,7 @@ export async function listEventExtras(
 ): Promise<Map<string, EventExtra>> {
   const ids = [...new Set(eventIds)]
   if (ids.length === 0) return new Map()
-  const supabase = (await createClient()) as SBAny
+  const supabase = await createClient()
   const { data, error } = await supabase.rpc('event_extras', {
     p_tenant_id: tenantId,
     p_event_ids: ids,
@@ -87,7 +84,7 @@ export async function listManagerExtras(opts: {
   const ruled = ids.filter((id) => extras.get(id)?.ruled)
   if (ruled.length === 0) return []
 
-  const supabase = (await createClient()) as SBAny
+  const supabase = await createClient()
   const { data, error } = await supabase
     .from('scheduled_events')
     .select(

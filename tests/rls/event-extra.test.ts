@@ -21,7 +21,7 @@ const TEST_TIMEOUT = 60_000
 const DATE = '2031-03-05'
 
 /**
- * El extra por función llena de lo que se vende online (20261204140100).
+ * El extra por función llena de lo que se vende online (20261204174510).
  *
  * 1. La marca de pauta la pone quien carga la pauta; la anfitriona, que es quien cobra el extra, no (ni por la función ni
  *    escribiendo la fecha, que sí puede por el cupo).

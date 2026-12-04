@@ -20,9 +20,6 @@ import { branchVisible } from '@/lib/ticketing/branches'
  * fue» (permiso `event_results`) y nunca quien cobra: la base lo controla también (`tg_event_advertised_guard`).
  */
 
-// biome-ignore lint/suspicious/noExplicitAny: función nueva, sin tipos generados todavía
-type SBAny = any
-
 const schema = z.object({
   event_id: z.string().uuid('Esa fecha no existe.'),
   advertised: z.boolean({ error: 'Decí si tuvo pauta.' }),
@@ -59,7 +56,7 @@ export async function setEventAdvertised(
   const { event_id: eventId, advertised } = parsed.data
   const tenantId = access.tenant.id
 
-  const supabase = (await createClient()) as SBAny
+  const supabase = await createClient()
   const [{ data: event, error: readError }, scope] = await Promise.all([
     supabase
       .from('scheduled_events')

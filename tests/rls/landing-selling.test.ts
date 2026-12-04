@@ -20,7 +20,7 @@ const TEST_TIMEOUT = 60_000
 const PIXEL = '1234567890123456'
 
 /**
- * Páginas que venden y el píxel de Meta (20261204140200).
+ * Páginas que venden y el píxel de Meta (20261204174538).
  *
  * 1. Una página solo se enlaza con algo de su propio bar, y lo enlaza quien maneja las páginas.
  * 2. El píxel y su token los escribe el server: el dueño los ve (menos el token), nadie los cambia desde la API, y otro bar y

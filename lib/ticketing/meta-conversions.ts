@@ -19,9 +19,6 @@ import { purchaseEventId } from './purchase-id'
  * 15 minutos.
  */
 
-// biome-ignore lint/suspicious/noExplicitAny: columnas nuevas, sin tipos generados todavía
-type SBAny = any
-
 const TIMEOUT_MS = 8_000
 /** Meta acepta eventos de hasta 7 días; pasado un margen, no se insiste. */
 const MAX_AGE_MS = 6 * 24 * 60 * 60_000
@@ -135,7 +132,7 @@ export async function sendMetaPurchase(
   now: number = Date.now(),
 ): Promise<MetaPurchaseOutcome> {
   try {
-    const service = createServiceClient() as SBAny
+    const service = createServiceClient()
     const { data: settings } = await service
       .from('ticketing_settings')
       .select('meta_pixel_id, meta_capi_token_enc')
@@ -200,7 +197,7 @@ export async function retryMetaPurchases(
   limit = 30,
   now: number = Date.now(),
 ): Promise<{ checked: number; sent: number }> {
-  const service = createServiceClient() as SBAny
+  const service = createServiceClient()
   const { data: tenants, error: tenantsError } = await service
     .from('ticketing_settings')
     .select('tenant_id')

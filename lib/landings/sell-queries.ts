@@ -10,9 +10,6 @@ import { getLandingsBase } from './urls'
 
 /** Lecturas de la venta desde las páginas: qué se puede enlazar, qué se le agrega a la página y cuánto vendió. */
 
-// biome-ignore lint/suspicious/noExplicitAny: columnas nuevas, sin tipos generados todavía
-type SBAny = any
-
 export type LandingSelling = { options: SellOption[]; context: SellContext; hasPixel: boolean }
 
 /** Para el editor: todo lo que se vende online en el bar. `null` si no se pudo leer. */
@@ -28,7 +25,7 @@ export async function getLandingSelling(tenantId: string): Promise<LandingSellin
 
 /** Solo el píxel del bar: es lo único que hace falta para la mayoría de las páginas, que no venden nada. */
 async function tenantPixelId(tenantId: string): Promise<string | null> {
-  const { data, error } = await (createServiceClient() as SBAny)
+  const { data, error } = await createServiceClient()
     .from('ticketing_settings')
     .select('meta_pixel_id')
     .eq('tenant_id', tenantId)
@@ -107,7 +104,7 @@ export async function listSalesByPage(
   tenantId: string,
   pageId?: string,
 ): Promise<Record<string, LandingSales>> {
-  const supabase = (await createClient()) as SBAny
+  const supabase = await createClient()
   const sales: Record<string, LandingSales> = {}
   // De a mil, que es lo más que devuelve la base por pedido: pedir diez mil devolvía mil, sin avisar.
   for (let from = 0; from < 20 * SALES_PAGE; from += SALES_PAGE) {
@@ -164,7 +161,7 @@ export async function listPagesSelling(
   tenantId: string,
   experienceId: string,
 ): Promise<Array<{ id: string; title: string }>> {
-  const supabase = (await createClient()) as SBAny
+  const supabase = await createClient()
   const { data, error } = await supabase
     .from('landing_pages')
     .select('id, title')

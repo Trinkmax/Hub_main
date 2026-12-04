@@ -59,7 +59,7 @@ Meta rechaza un mensaje repetido, y para eso mira el texto y el pie, no el botó
 
 - Quien cargó su cumpleaños **y** aceptó promos. Se vuelve a mirar al momento de mandar.
 - Una vez por cumpleaños: `flow_already_enrolled` no deja volver a entrar por 300 días.
-- El día lo cuenta la base con el reloj del bar (`customers_for_birthday_flow`, migración `20261204140400`; antes contaba con la hora de Londres y a las 21 de Córdoba ya era «mañana»). Quien nació un 29 de febrero lo recibe el 28 cuando no hay 29.
+- El día lo cuenta la base con el reloj del bar (`customers_for_birthday_flow`, migración `20261204174616`; antes contaba con la hora de Londres y a las 21 de Córdoba ya era «mañana»). Quien nació un 29 de febrero lo recibe el 28 cuando no hay 29.
 - La hora la cuida la app (`lib/flows/send-window.ts`): desde la elegida y hasta las 21. El proceso pasa cada 15 minutos, así que si a las 11 no pasó, sale en la que sigue. Una automatización de cumpleaños de antes, sin hora guardada, sale a las 11.
 
 ### «BAJA» ahora da de baja

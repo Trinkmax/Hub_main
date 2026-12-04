@@ -26,9 +26,6 @@ import { type MetaPixelInput, metaPixelSchema } from './meta-pixel'
  * Mercado Pago.
  */
 
-// biome-ignore lint/suspicious/noExplicitAny: columnas nuevas, sin tipos generados todavía
-type SBAny = any
-
 const NO_ACCESS: TicketingActionState = {
   ok: false,
   message: 'Solo el dueño puede cambiar el píxel.',
@@ -103,7 +100,7 @@ export async function saveMetaPixel(
     }
   }
 
-  const service = createServiceClient() as SBAny
+  const service = createServiceClient()
   const { data: current, error: readError } = await service
     .from('ticketing_settings')
     .select('meta_pixel_id, meta_capi_connected_at')
@@ -163,7 +160,7 @@ export async function saveMetaPixel(
 export async function removeMetaPixel(slug: string): Promise<TicketingActionState> {
   const access = await authorizeOwner(slug)
   if (!access) return NO_ACCESS
-  const service = createServiceClient() as SBAny
+  const service = createServiceClient()
   const { error } = await service
     .from('ticketing_settings')
     .update({
