@@ -110,7 +110,21 @@ export function pinFailureMessage(result: Exclude<PinVerify, { ok: true }>): str
   }
 }
 
-/** A dónde se puede volver después de entrar: solo direcciones de esta misma app. */
+/**
+ * A dónde se puede volver después de entrar: solo direcciones de esta misma app.
+ *
+ * Lo resuelve el mismo lector de direcciones que usa el navegador, porque hay muchas maneras de escribir otro sitio empezando con una
+ * barra: `//otro.com`, `/\otro.com`, `/<tabulador>/otro.com`. Y se mira también cómo queda después de ordenarla: `/.//otro.com` es de
+ * esta app, pero ordenada es `//otro.com`.
+ */
 export function safeNext(value: string | null | undefined): string {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/'
+  if (typeof value !== 'string' || !value.startsWith('/')) return '/'
+  try {
+    const here = 'https://app.invalid'
+    const url = new URL(value, here)
+    const path = `${url.pathname}${url.search}${url.hash}`
+    return url.origin === here && !path.startsWith('//') ? path : '/'
+  } catch {
+    return '/'
+  }
 }

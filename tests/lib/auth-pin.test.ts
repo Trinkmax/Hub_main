@@ -152,6 +152,23 @@ describe('a dónde se vuelve después de entrar', () => {
   it('solo a direcciones de esta misma app', () => {
     expect(safeNext('/hub/salon/mapa')).toBe('/hub/salon/mapa')
     expect(safeNext('//otro.sitio')).toBe('/')
+    expect(safeNext('/\\otro.sitio')).toBe('/')
+    // El navegador borra el tabulador y el salto de línea, y queda «//otro.sitio».
+    expect(safeNext('/\t/otro.sitio')).toBe('/')
+    expect(safeNext('/\n/otro.sitio/x')).toBe('/')
+    // Estas son de la app, pero ordenadas quedan «//otro.sitio».
+    for (const path of [
+      '/.//',
+      '/..//',
+      '/%2e//',
+      '/%2E%2e//',
+      '/a/..//',
+      '/a/../.\\/',
+      '/.\t//',
+    ]) {
+      expect(safeNext(`${path}otro.sitio/entrar`), path).toBe('/')
+    }
+    expect(safeNext('/hub/tutoriales?v=abc')).toBe('/hub/tutoriales?v=abc')
     expect(safeNext('https://otro.sitio')).toBe('/')
     expect(safeNext('')).toBe('/')
     expect(safeNext(null)).toBe('/')
