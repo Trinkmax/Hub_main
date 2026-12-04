@@ -199,6 +199,33 @@ describe('la comanda en papel', () => {
     expect(comandaDoc(delivery, CONTEXT).title).toBe('Comanda Delivery')
   })
 
+  it('una venta de mostrador dice que no es una mesa, con su número enorme y a nombre de quién', () => {
+    const [card] = buildCards(
+      queue([
+        ticket({
+          table_label: null,
+          area: null,
+          kind: 'quick',
+          counter_number: 205,
+          alias: 'Mostrador 205 · Martín',
+        }),
+      ]),
+      [],
+    )
+    if (!card) throw new Error('sin comanda')
+    const doc = comandaDoc(card, CONTEXT)
+    expect(doc.title).toBe('Comanda Mostrador 205')
+    expect(doc.lines.find((entry) => entry.kind === 'hero')).toEqual({
+      kind: 'hero',
+      caption: 'Mostrador',
+      text: '205',
+    })
+    const text = textOf(doc)
+    expect(text).toContain('Martín')
+    expect(text.split('Martín')).toHaveLength(2)
+    expect(text).not.toContain('Mesa')
+  })
+
   it('la reimpresión lo dice, y la comandera de una estación lleva su nombre', () => {
     const [card] = buildCards(queue([ticket()]), [PLANCHA])
     if (!card) throw new Error('sin comanda')
@@ -502,6 +529,33 @@ describe('la cuenta en papel', () => {
     expect(text).toContain('Alias: hub.cerro')
     expect(text).toContain('HUB SAS')
     expect(text).not.toContain('Entre 4')
+  })
+
+  it('la de una venta de mostrador va a su número y a nombre de quién', () => {
+    const bill = makeBill({
+      lines: [line('Fernet', 1, 10000)],
+      overrides: {
+        session: {
+          table_label: null,
+          kind: 'quick',
+          counter_number: 205,
+          alias: 'Martín',
+          party_size: null,
+        },
+      },
+    })
+    const text = textOf(billDoc(bill, context))
+    expect(text).toContain('Mostrador 205 · Martín')
+    expect(text).not.toMatch(/Mesa|personas|Entre /)
+    const pay = payment('cash', 4000)
+    const receipt = textOf(
+      paymentDoc({ ...bill, bill: { ...bill.bill, remaining_cents: pesos(6000) } }, pay, {
+        barName: 'HUB! · Cerro',
+        timeZone: TIME_ZONE,
+      }),
+    )
+    expect(receipt).toContain('Mostrador 205 · Martín')
+    expect(receipt).toContain('Falta de la venta | $ 6.000')
   })
 
   it('una mesa de práctica lo dice en una franja', () => {

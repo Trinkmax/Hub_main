@@ -59,7 +59,8 @@ export type ShiftReport = {
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 const money = (cents: number) => formatCentsShort(cents)
-const table = (label: string | null) => (label ? `mesa ${label}` : 'sin mesa')
+const table = (row: { table_label: string | null; place?: string | null }) =>
+  row.table_label ? `mesa ${row.table_label}` : row.place || 'sin mesa'
 const quote = (text: string | null | undefined) => (text?.trim() ? `«${text.trim()}»` : null)
 const join = (parts: ReadonlyArray<string | null | undefined>, glue = ' · ') =>
   parts.filter((part): part is string => Boolean(part)).join(glue) || null
@@ -126,15 +127,21 @@ const CORRECTION_ORDER: Readonly<Record<SummaryCorrection['field'], number>> = {
  * no mezcladas con los descuentos que puso alguien.
  */
 function promoLines(discounts: ReadonlyArray<SummaryDiscount>): ReportLine[] {
-  const byPromo = new Map<string, { name: string; cents: number; tables: Set<string> }>()
+  const byPromo = new Map<
+    string,
+    { name: string; cents: number; tables: Set<string>; counter: boolean }
+  >()
   for (const discount of discounts) {
     if (!discount.promo_id || discount.amount_cents <= 0) continue
     const row = byPromo.get(discount.promo_id) ?? {
       name: discount.reason,
       cents: 0,
       tables: new Set<string>(),
+      counter: false,
     }
     row.cents += discount.amount_cents
+    // Con alguna del mostrador ya no son todas mesas.
+    if (!discount.table_label) row.counter = true
     row.tables.add(discount.session_id)
     byPromo.set(discount.promo_id, row)
   }
@@ -143,7 +150,7 @@ function promoLines(discounts: ReadonlyArray<SummaryDiscount>): ReportLine[] {
     .map((row) => ({
       label: `Promo · ${row.name}`,
       value: money(row.cents),
-      detail: `en ${row.tables.size} ${plural(row.tables.size, 'mesa', 'mesas')}`,
+      detail: `en ${row.tables.size} ${row.counter ? plural(row.tables.size, 'cuenta', 'cuentas') : plural(row.tables.size, 'mesa', 'mesas')}`,
     }))
 }
 
@@ -171,11 +178,18 @@ export function buildShiftReport(input: {
   const peopleWords = `${summary.people} ${plural(summary.people, 'persona', 'personas')}`
   const tablesWords = `${summary.tables} ${plural(summary.tables, 'mesa', 'mesas')}`
   const cobros = `${summary.payments_count} ${plural(summary.payments_count, 'cobro', 'cobros')}`
+  // Lo del mostrador no tiene personas: va aparte del promedio, con su plata a la vista.
+  const counter = summary.counter?.count ? summary.counter : null
+  const counterWords = counter
+    ? `${counter.count} ${plural(counter.count, 'venta de mostrador', 'ventas de mostrador')}`
+    : ''
   const headline = hasTables
     ? `${place}: ${money(heroCents)} · ${peopleWords} · ${money(perPerson ?? 0)} por persona`
     : `${place}: ${money(heroCents)} en ${cobros}`
   const sentence = hasTables
-    ? `Es lo que consumieron ${peopleWords} en ${tablesWords}: ${money(perPerson ?? 0)} por persona.`
+    ? counter
+      ? `${money(summary.consumption_cents - counter.consumption_cents)} los consumieron ${peopleWords} en ${tablesWords} (${money(perPerson ?? 0)} por persona) y ${money(counter.consumption_cents)} son de ${counterWords}.`
+      : `Es lo que consumieron ${peopleWords} en ${tablesWords}: ${money(perPerson ?? 0)} por persona.`
     : summary.payments_count > 0
       ? `Es lo que entró en ${cobros}.`
       : 'En este turno no entró ningún cobro.'
@@ -226,12 +240,19 @@ export function buildShiftReport(input: {
   if (summary.tables > 0) {
     tableLines.push({
       label: 'Consumo de las mesas cerradas',
-      value: money(summary.consumption_cents),
+      value: money(summary.consumption_cents - (counter?.consumption_cents ?? 0)),
       detail: join([tablesWords, summary.people > 0 ? peopleWords : null]),
     })
     if (perPerson !== null) {
       tableLines.push({ label: 'Por persona', value: money(perPerson), detail: null })
     }
+  }
+  if (counter) {
+    tableLines.push({
+      label: 'Mostrador, sin mesa',
+      value: money(counter.consumption_cents),
+      detail: `${counter.count} ${plural(counter.count, 'venta', 'ventas')}`,
+    })
   }
   if (summary.discount_cents > 0) {
     const promos = promoLines(summary.discounts)
@@ -246,7 +267,7 @@ export function buildShiftReport(input: {
   }
   for (const deposit of summary.deposits) {
     tableLines.push({
-      label: `Seña ya cobrada · ${table(deposit.table_label)}`,
+      label: `Seña ya cobrada · ${table(deposit)}`,
       value: money(deposit.amount_cents),
       detail: join([deposit.name, 'no pasó por la caja hoy']),
     })
@@ -261,6 +282,14 @@ export function buildShiftReport(input: {
           ? `${money(summary.open_tables.pending_cents)} sin cobrar`
           : 'sin nada para cobrar',
       tone: closed ? 'warn' : undefined,
+    })
+  }
+  const owing = summary.open_counter?.count ?? 0
+  if (owing > 0) {
+    tableLines.push({
+      label: 'Mostrador sin cobrar',
+      value: `${owing} ${plural(owing, 'venta', 'ventas')}`,
+      detail: `${money(summary.open_counter?.pending_cents ?? 0)} sin cobrar`,
     })
   }
 
@@ -340,7 +369,7 @@ export function buildShiftReport(input: {
       .map(correctionChange)
       .join(' · ')
     watch.push({
-      label: `Corrección · ${table(head.table_label)}`,
+      label: `Corrección · ${table(head)}`,
       value: money(head.amount_cents),
       detail: join([
         changes,
@@ -353,7 +382,7 @@ export function buildShiftReport(input: {
   for (const discount of summary.discounts) {
     if (discount.promo_id) continue
     watch.push({
-      label: `Descuento ${discountLabel(discount.kind, discount.value)} · ${table(discount.table_label)}`,
+      label: `Descuento ${discountLabel(discount.kind, discount.value)} · ${table(discount)}`,
       value: money(discount.amount_cents),
       detail: join([
         quote(discount.reason),
@@ -365,7 +394,7 @@ export function buildShiftReport(input: {
   }
   for (const item of summary.item_voids) {
     watch.push({
-      label: `Baja · ${item.quantity} × ${item.name} · ${table(item.table_label)}`,
+      label: `Baja · ${item.quantity} × ${item.name} · ${table(item)}`,
       value: money(item.amount_cents),
       detail: join([
         quote(item.reason),
@@ -377,7 +406,7 @@ export function buildShiftReport(input: {
   }
   for (const voided of summary.payment_voids) {
     watch.push({
-      label: `Cobro anulado · ${table(voided.table_label)}`,
+      label: `Cobro anulado · ${table(voided)}`,
       value: money(voided.amount_cents),
       detail: join([METHOD_LABEL[voided.method], quote(voided.reason), voided.by_name]),
     })

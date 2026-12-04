@@ -133,6 +133,10 @@ describe('canOpenPanelPath: las pantallas del panel', () => {
 describe('canOpenSalonPath: la app del salón', () => {
   it('cada uno lo suyo', () => {
     expect(canOpenSalonPath(viewerAs('waiter'), ['mapa'])).toBe(true)
+    // El mostrador es de quien atiende; la cocina mira el mapa pero no vende.
+    expect(canOpenSalonPath(viewerAs('waiter'), ['mostrador'])).toBe(true)
+    expect(canOpenSalonPath(viewerAs('cashier'), ['mostrador'])).toBe(true)
+    expect(canOpenSalonPath(viewerAs('kitchen'), ['mostrador'])).toBe(false)
     expect(canOpenSalonPath(viewerAs('waiter'), ['mesa', 'abc'])).toBe(true)
     expect(canOpenSalonPath(viewerAs('waiter'), ['caja'])).toBe(false)
     expect(canOpenSalonPath(viewerAs('cashier'), ['caja'])).toBe(true)

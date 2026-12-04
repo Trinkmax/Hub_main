@@ -12,6 +12,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Store,
   TrendingDown,
   TrendingUp,
   Utensils,
@@ -29,6 +30,7 @@ import {
   type CountDraft,
   cashSince,
   countedUnits,
+  counterOwing,
   defaultLeaveFloat,
   differenceLevel,
   differenceWords,
@@ -217,7 +219,7 @@ export function CloseFlow({
       if (exact) {
         out.push({
           key: `late:${exact.id}`,
-          message: `Mientras contabas, ${exact.created_by_name} cobró ${formatCentsShort(exact.amount_cents)} en efectivo${exact.table_label ? ` en la mesa ${exact.table_label}` : ''}: ¿ya está en el cajón?`,
+          message: `Mientras contabas, ${exact.created_by_name} cobró ${formatCentsShort(exact.amount_cents)} en efectivo${exact.table_label ? ` en la mesa ${exact.table_label}` : exact.alias ? ` (${exact.alias})` : ''}: ¿ya está en el cajón?`,
           paymentId: exact.id,
         })
       } else if (late.length > 0) {
@@ -387,6 +389,12 @@ export function CloseFlow({
                       : ''}
                     . Lo que paguen después entra al turno que sigue.
                   </span>
+                </p>
+              ) : null}
+              {counterOwing(live.open_counter) ? (
+                <p className="caja-memo">
+                  <Store aria-hidden />
+                  <span>{counterOwing(live.open_counter)} Cobralas antes de cerrar.</span>
                 </p>
               ) : null}
               {pendingApprovals > 0 ? (

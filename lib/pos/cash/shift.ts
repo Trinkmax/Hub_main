@@ -33,6 +33,8 @@ export type ShiftPayment = {
   invoice: boolean
   status: 'ok' | 'voided'
   table_label?: string | null
+  /** Lo que no tiene mesa viene nombrado: «Mostrador 205 · Martín». */
+  alias?: string | null
 }
 
 /** Lo que hace falta de un movimiento de caja. */
@@ -194,7 +196,8 @@ const NON_CASH_NOUN: Readonly<Record<Exclude<PayMethod, 'cash'>, string>> = {
 }
 
 function tableOf(payment: ShiftPayment): string {
-  return payment.table_label ? ` (mesa ${payment.table_label})` : ''
+  if (payment.table_label) return ` (mesa ${payment.table_label})`
+  return payment.alias ? ` (${payment.alias})` : ''
 }
 
 /** `4500` y `5400`: los mismos dígitos con dos vecinos cambiados de lugar. */

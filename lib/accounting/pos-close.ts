@@ -11,6 +11,7 @@
  */
 
 import { formatCentsShort } from '@/lib/money'
+import { tablesAndSales } from '@/lib/pos/place'
 import { POS_METHOD_SYSTEM_KEY, type PosPayMethod } from './projection'
 
 /** Lo que cobró el punto de venta un día de servicio (de `pos_sales_days`), sin lo de práctica. */
@@ -24,6 +25,8 @@ export type PosCloseDay = {
   tipCents: number
   /** Mesas cobradas. */
   tables: number
+  /** Ventas de mostrador: van aparte de las mesas. */
+  counterSales?: number
 }
 
 /** Lo que hace falta saber de un medio del cierre para encontrarle su par. */
@@ -50,6 +53,7 @@ export type PosCloseFill = {
   depositCents: number
   tipCents: number
   tables: number
+  counterSales: number
 }
 
 /** En el orden en que se cobran y se muestran siempre. */
@@ -106,6 +110,7 @@ export function posCloseFill(
     depositCents: Math.max(0, Math.round(day.depositCents)),
     tipCents: Math.max(0, Math.round(day.tipCents)),
     tables: Math.max(0, Math.trunc(day.tables)),
+    counterSales: Math.max(0, Math.trunc(day.counterSales ?? 0)),
   }
 }
 
@@ -122,7 +127,9 @@ export type PosCloseWords = {
  */
 export function posCloseWords(fill: PosCloseFill): PosCloseWords {
   const tables =
-    fill.tables === 1 ? ' en 1 mesa' : fill.tables > 1 ? ` en ${fill.tables} mesas` : ''
+    fill.tables + fill.counterSales > 0
+      ? ` en ${tablesAndSales(fill.tables, fill.counterSales, 'mesa', 'mesas')}`
+      : ''
   const headline =
     fill.filledCents > 0
       ? `Precargado con lo que cobró el punto de venta: ${formatCentsShort(fill.filledCents)}${tables}.`

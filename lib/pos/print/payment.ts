@@ -11,6 +11,7 @@
  */
 import type { Bill, Payment } from '@/lib/pos/cash/types'
 import { METHOD_LABEL } from '@/lib/pos/cash/types'
+import { placeNoun, placeTitle, placeWithName } from '@/lib/pos/place'
 import { type PrintDoc, type PrintLine, p, ticketDateTime, ticketMoney } from './doc'
 
 export type PaymentPrintContext = {
@@ -21,14 +22,9 @@ export type PaymentPrintContext = {
 
 type BillLike = Pick<Bill, 'session' | 'bill' | 'lines'>
 
+/** «Mesa 12» (el nombre va en su renglón) o «Mostrador 205 · Martín». */
 function who(session: BillLike['session']): string {
-  if (session.table_label) return `Mesa ${session.table_label}`
-  if (session.alias) return session.alias
-  return session.kind === 'delivery'
-    ? 'Delivery'
-    : session.kind === 'quick'
-      ? 'Para llevar'
-      : 'Pedido'
+  return session.table_label ? placeTitle(session) : placeWithName(session)
 }
 
 /** Los productos que cubrió un cobro por producto: «2 Mojito», con lo que valen. */
@@ -92,7 +88,9 @@ export function paymentDoc(
 
   lines.push(p.rule('dashed'))
   if (bill.bill.remaining_cents > 0) {
-    lines.push(p.row('Falta de la mesa', ticketMoney(bill.bill.remaining_cents)))
+    lines.push(
+      p.row(`Falta de la ${placeNoun(bill.session)}`, ticketMoney(bill.bill.remaining_cents)),
+    )
   } else {
     lines.push(p.center('Cuenta paga', { bold: true, upper: true }))
   }

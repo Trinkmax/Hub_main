@@ -187,7 +187,9 @@ function PassCardImpl({
     >
       <header className="kds-card-head">
         <h2 className="kds-card-num" data-fit={card.titleFit}>
-          {numeric ? <span className="sr-only">Mesa </span> : null}
+          {numeric ? (
+            <span className="sr-only">{card.counter ? 'Mostrador ' : 'Mesa '}</span>
+          ) : null}
           {card.title}
         </h2>
         <p className="kds-card-meta">
@@ -196,8 +198,12 @@ function PassCardImpl({
             <span>{card.grew ? GREW_LABEL : CARD_STATUS_LABEL[card.status]}</span>
           </span>
           <span className="kds-card-who">
-            {card.waiter ? <span className="kds-card-waiter">{card.waiter}</span> : null}
-            {!card.waiter && card.where ? (
+            {/* Del mostrador importa que no es una mesa, no quién la cobró: se entrega en la barra, por el número. */}
+            {card.counter && numeric ? (
+              <span className="kds-card-counter">Mostrador</span>
+            ) : card.waiter ? (
+              <span className="kds-card-waiter">{card.waiter}</span>
+            ) : card.where ? (
               <span className="kds-card-where">{card.where}</span>
             ) : null}
             {glasses === null && card.partySize ? (

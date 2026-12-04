@@ -49,6 +49,10 @@ const MESSAGES: Record<string, string> = {
   promo_incomplete: 'falta elegir algo de la promo. Sacala y volvé a cargarla.',
   promo_needs_cash: 'esa promo la carga el encargado.',
   promo_refill_limit: 'Ya se sirvieron todas las vueltas que entran en la promo.',
+  promo_needs_table: 'Esa promo tiene algo libre: se carga en una mesa, no en el mostrador.',
+  counter_already_sent: 'Ese pedido ya salió a cocina: se cambia desde el pedido.',
+  counter_gone: 'Esa venta se había descartado.',
+  counter_has_payments: 'Esa venta ya tiene un cobro: terminá de cobrarla.',
 }
 
 export type PosError = { code: string; message: string; detail: string | null }

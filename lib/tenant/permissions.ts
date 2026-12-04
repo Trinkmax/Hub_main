@@ -242,6 +242,8 @@ const PANEL_ROUTES: ReadonlyArray<Route> = [
 /** Lo mismo para el salón (segmentos después de `salon/`). La raíz reparte a cada uno a su pantalla. */
 const SALON_ROUTES: ReadonlyArray<Route> = [
   { path: 'mapa', anyOf: ['floor', 'kitchen'] },
+  // Vender sin mesa, desde la barra: lo mismo que atender una (docs/features/pos.md).
+  { path: 'mostrador', anyOf: ['floor'] },
   { path: 'mesa', anyOf: ['floor', 'kitchen'] },
   { path: 'caja', anyOf: ['cash'] },
   { path: 'plano', anyOf: ['floor_plan'] },

@@ -78,7 +78,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /local/{sucursales,mesas,hoy}  ← del punto de venta (`pos`): sucursales, plano, el día cobro por cobro
   /(salon)/[tenantSlug]/salon      ← staff (bottom-tab, PWA)
     /reservas-operativo /escanear /qr-club /puerta /stock
-    /mapa /mesa /caja /tele        ← punto de venta (`pos`)
+    /mapa /mesa /mostrador /caja /tele   ← punto de venta (`pos`)
   /(platform)/admin                ← superadmin: bares e interruptores
   /onboarding                      ← primer login: crear el bar
   /auth/{callback,update-password} ← Supabase auth flow

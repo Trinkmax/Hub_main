@@ -9,6 +9,7 @@ import {
   Palette,
   PencilRuler,
   SquareDashed,
+  Store,
   UserRound,
   WifiOff,
 } from 'lucide-react'
@@ -36,6 +37,7 @@ import {
   setActiveBranch,
 } from '@/lib/pos/actions'
 import { settingsHref } from '@/lib/pos/branches/links'
+import { counterAttention } from '@/lib/pos/counter/board'
 import { prepChips } from '@/lib/pos/floor/prep'
 import {
   detailKey,
@@ -51,6 +53,7 @@ import { type TableOwner, tableOwner, waiterMoves } from '@/lib/pos/floor/waiter
 import { posFont } from '@/lib/pos/font'
 import { freshKey, keepFreshest } from '@/lib/pos/freshest'
 import { clockAt } from '@/lib/pos/order/clock'
+import { placeTitle } from '@/lib/pos/place'
 import {
   attentionRank,
   deriveFreeState,
@@ -83,6 +86,7 @@ import { PassTableSheet } from './pass-table-sheet'
 import { TableQuick } from './table-quick'
 import '../ui/pos-toast.css'
 import '../ui/pos-practice.css'
+import './floor-counter.css'
 import './plan-edit.css'
 
 /**
@@ -132,8 +136,8 @@ type Props = {
   brand?: PosBrandInfo
 }
 
-/** Una mesa levantada, esperando a dónde va. */
-type Moving = { sessionId: string; fromTableId: string; label: string }
+/** Una mesa levantada, esperando a dónde va. `fromTableId: null` = una venta del mostrador: al final se sientan. */
+type Moving = { sessionId: string; fromTableId: string | null; label: string; what: string }
 /** Dos mesas que alguien quiere juntar: se pregunta antes, porque no tiene vuelta. */
 type Merging = { from: Moving; into: { sessionId: string; label: string } }
 
@@ -441,7 +445,12 @@ export function FloorLive({
       if (!entry?.session) return
       setFocus(null)
       setPicked(null)
-      setMoving({ sessionId: entry.session.id, fromTableId: tableId, label: entry.label })
+      setMoving({
+        sessionId: entry.session.id,
+        fromTableId: tableId,
+        label: entry.label,
+        what: `Mesa ${entry.label}`,
+      })
     },
     [byId],
   )
@@ -468,10 +477,17 @@ export function FloorLive({
       if (!moving) return
       const target = byId.get(toTableId)
       if (!target || target.session || target.state.key !== 'free') return
-      const { sessionId, fromTableId, label } = moving
+      const { sessionId, fromTableId, label, what } = moving
       setMoving(null)
       const moved = await sendTo(sessionId, toTableId)
       if (!moved) return
+      if (fromTableId === null) {
+        // Del mostrador a una mesa no se vuelve: perdió su número. Falta decir cuántos son.
+        toast.success(`${what} pasó a la mesa ${target.label}`, {
+          description: 'Entrá a la mesa para decir cuántos son.',
+        })
+        return
+      }
       toast(`La mesa ${label} pasó a la ${target.label}`, {
         action: { label: 'Deshacer', onClick: () => void sendTo(sessionId, fromTableId) },
       })
@@ -493,9 +509,12 @@ export function FloorLive({
   // Si la mesa que se estaba moviendo se cerró o la movió otro, se suelta.
   useEffect(() => {
     if (!moving) return
-    const still = byId.get(moving.fromTableId)?.session?.id === moving.sessionId
+    const still =
+      moving.fromTableId === null
+        ? snapshot.sessions.some((s) => s.id === moving.sessionId && s.table_id === null)
+        : byId.get(moving.fromTableId)?.session?.id === moving.sessionId
     if (!still) setMoving(null)
-  }, [moving, byId])
+  }, [moving, byId, snapshot.sessions])
   // «Cambiar de mesa» desde la comanda: llega con la mesa ya levantada, en su sector.
   const askedMove = useRef(initialMove)
   useEffect(() => {
@@ -503,15 +522,30 @@ export function FloorLive({
     if (!sessionId || !canOperate) return
     askedMove.current = null
     const entry = entries.find((e) => e.session?.id === sessionId)
-    if (!entry) return
-    if (entry.areaId) setAreaId(entry.areaId)
+    const sale = entry ? null : snapshot.counter?.find((order) => order.id === sessionId)
+    if (!entry && !sale) return
+    if (entry?.areaId) setAreaId(entry.areaId)
     setView((current) => (current === 'list' ? 'model' : current))
-    setMoving({ sessionId, fromTableId: entry.tableId, label: entry.label })
+    setMoving(
+      entry
+        ? {
+            sessionId,
+            fromTableId: entry.tableId,
+            label: entry.label,
+            what: `Mesa ${entry.label}`,
+          }
+        : {
+            sessionId,
+            fromTableId: null,
+            label: String(sale?.number ?? ''),
+            what: placeTitle({ kind: 'quick', counter_number: sale?.number }),
+          },
+    )
     // Que al recargar no vuelva a levantarla (sin cambiar de sucursal).
     router.replace(`/${slug}/salon/mapa?sucursal=${encodeURIComponent(snapshot.branch.slug)}`, {
       scroll: false,
     })
-  }, [entries, canOperate, router, slug, snapshot.branch.slug])
+  }, [entries, canOperate, router, slug, snapshot.branch.slug, snapshot.counter])
 
   const onTable = useCallback(
     (tableId: string, at?: { x: number; y: number }) => {
@@ -737,7 +771,11 @@ export function FloorLive({
       toast.error(result.message)
     } else {
       setMoving(null)
-      toast.success(`La mesa ${from.label} se juntó con la ${into.label}`)
+      toast.success(
+        from.fromTableId === null
+          ? `${from.what} se sumó a la mesa ${into.label}`
+          : `La mesa ${from.label} se juntó con la ${into.label}`,
+      )
     }
     void reload()
   }
@@ -779,6 +817,9 @@ export function FloorLive({
     [now, timeZone],
   )
   const empty = entries.length === 0
+  // Lo que hay en el mostrador y pide algo: entregarlo o cobrarlo.
+  const counter = useMemo(() => counterAttention(snapshot.counter, now), [snapshot.counter, now])
+  const counterHref = `/${slug}/salon/mostrador?sucursal=${encodeURIComponent(snapshot.branch.slug)}`
 
   const chips = (
     [
@@ -1038,6 +1079,12 @@ export function FloorLive({
           ) : (
             <p className="text-sm opacity-80">Pedile al dueño que lo arme desde el panel.</p>
           )}
+          {/* Sin plano también se vende: el mostrador no necesita mesas. */}
+          {canOperate ? (
+            <Link href={counterHref} className="pos-btn pos-btn-quiet">
+              Vender en el mostrador
+            </Link>
+          ) : null}
         </div>
       ) : (
         <div
@@ -1148,7 +1195,7 @@ export function FloorLive({
           {moving ? (
             <div className="pos-move" role="status">
               <p className="pos-move-text">
-                <b>Mesa {moving.label}:</b>{' '}
+                <b>{moving.what}:</b>{' '}
                 {moveTargets && moveTargets.size > 0
                   ? 'arrastrala (o tocá) a una mesa libre para pasarla, o a una ocupada para juntarlas.'
                   : 'no hay ninguna libre acá. Arrastrala (o tocá) a una ocupada para juntarlas, o probá en otro sector.'}
@@ -1174,6 +1221,28 @@ export function FloorLive({
           )}
           <div className="pos-hud">
             <div className="pos-hud-chips">
+              {/* Vender sin mesa: un toque abre la carta, sin elegir mesa ni cuántos son (Nacho, 04/12/2026). */}
+              {canOperate ? (
+                <Link
+                  href={counterHref}
+                  className={cn('pos-hud-chip is-counter', counter.ready > 0 && 'is-calling')}
+                  aria-label={
+                    counter.total === 0
+                      ? 'Mostrador: vender sin mesa'
+                      : `Mostrador: ${[
+                          counter.ready > 0 ? `${counter.ready} para entregar` : null,
+                          counter.owing > 0 ? `${counter.owing} sin cobrar` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}`
+                  }
+                  data-testid="counter-open"
+                >
+                  <Store aria-hidden strokeWidth={2.2} />
+                  <span>Mostrador</span>
+                  {counter.total > 0 ? <b>{counter.total}</b> : null}
+                </Link>
+              ) : null}
               {/* Qué dice cada color y a los cuántos minutos cambia: siempre a mano, sin ocupar una franja. */}
               <button
                 type="button"
@@ -1295,12 +1364,14 @@ export function FloorLive({
           <SheetGrabber />
           <div className="pos-sheet-body">
             <SheetTitle className="pos-sheet-title">
-              ¿Juntar la mesa {merging?.from.label} con la {merging?.into.label}?
+              {merging?.from.fromTableId === null
+                ? `¿Sumar ${merging.from.what} a la mesa ${merging.into.label}?`
+                : `¿Juntar la mesa ${merging?.from.label} con la ${merging?.into.label}?`}
             </SheetTitle>
             <SheetDescription className="pos-merge-text">
-              Todo lo de la {merging?.from.label} (lo pedido, lo cobrado y los descuentos) pasa a la
-              cuenta de la {merging?.into.label}, y la {merging?.from.label} queda libre. No se
-              puede deshacer.
+              {merging?.from.fromTableId === null
+                ? `Todo lo de esa venta (lo pedido, lo cobrado y los descuentos) pasa a la cuenta de la mesa ${merging.into.label}. No se puede deshacer.`
+                : `Todo lo de la ${merging?.from.label} (lo pedido, lo cobrado y los descuentos) pasa a la cuenta de la ${merging?.into.label}, y la ${merging?.from.label} queda libre. No se puede deshacer.`}
             </SheetDescription>
             <div className="pos-merge-actions">
               <button

@@ -33,6 +33,7 @@ import {
 } from '@/lib/pos/pay/lines'
 import { type BillMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import { dayAt } from '@/lib/pos/pay/when'
+import { placeNoun } from '@/lib/pos/place'
 import { formatMinutes } from '@/lib/pos/table-state'
 import { billNotCharged } from '@/lib/pos/unsold/report'
 import { methodPrices } from '@/lib/promos/methods'
@@ -523,7 +524,7 @@ export function BillPaper({
               ? '.'
               : session.is_practice
                 ? '. En una mesa de práctica no suma puntos.'
-                : '. Sus puntos se suman solos al cerrar la mesa.'}
+                : `. Sus puntos se suman solos al cerrar la ${placeNoun(session)}.`}
           </span>
         </p>
       ) : null}

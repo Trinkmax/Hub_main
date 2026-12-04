@@ -370,6 +370,38 @@ describe('en palabras', () => {
     )
   })
 
+  it('lo del mostrador no es una mesa: ni en las cuentas ni en las palabras', () => {
+    const summary = summarizeToday(
+      data({
+        payments: [pay({ amountCents: 5000000 }), pay({ amountCents: 1000000 })],
+        bills: [
+          bill({ subtotalCents: 5000000, partySize: 2 }),
+          bill({ subtotalCents: 1000000, partySize: null, counter: true }),
+        ],
+        openTables: [
+          open({ totalCents: 9000000 }),
+          open({ totalCents: 980000, label: 'Mostrador 205', partySize: null, counter: true }),
+        ],
+      }),
+      null,
+    )
+    expect(summary).toMatchObject({
+      salesCents: 6000000,
+      tables: 1,
+      people: 2,
+      consumptionCents: 5000000,
+      perPersonCents: 2500000,
+      counterSales: 1,
+      counterCents: 1000000,
+      openTables: 1,
+      openSales: 1,
+      openCents: 9980000,
+    })
+    expect(todaySentence(summary, { isToday: true, money })).toBe(
+      'Es lo que se vendió en 2 cobros de 1 mesa y 1 venta de mostrador. Hay $ 99.800 más en 1 mesa abierta y 1 venta de mostrador.',
+    )
+  })
+
   it('la caja, en pocas palabras', () => {
     expect(shiftWords({ openShifts: 1, closedShifts: 0, shiftsOff: 0 }, true)).toBe('Caja abierta')
     expect(shiftWords({ openShifts: 2, closedShifts: 1, shiftsOff: 0 }, true)).toBe(
@@ -444,6 +476,13 @@ describe('un tramo de días', () => {
       '2026-11-13',
     ])
     expect(period.days.map((day) => day.salesCents)).toEqual([0, 4000000, 0, 8000000])
+  })
+
+  it('el promedio por persona sale sin lo del mostrador', () => {
+    const rows = [
+      sale('2026-11-13', 10000000, { people: 4, counterSales: 30, counterCents: 2000000 }),
+    ]
+    expect(salesPeriod(rows, '2026-11-13', '2026-11-13').perPersonCents).toBe(2000000)
   })
 
   it('suma, promedia sobre los días con cobros y encuentra el mejor', () => {

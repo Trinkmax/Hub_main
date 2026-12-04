@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { z } from 'zod'
 import { OrderScreen } from '@/components/pos/order/order-screen'
 import { PosViewerProvider } from '@/components/pos/ui/pos-viewer'
@@ -7,6 +7,7 @@ import { AccountSheet } from '@/components/shell/salon/account-sheet'
 import { signOutAction } from '@/components/shell/sign-out-action'
 import { requireFeature } from '@/lib/platform/guards'
 import { posFont } from '@/lib/pos/font'
+import { isCounterSale } from '@/lib/pos/place'
 import { getPosMenu, getSessionDetail, listBranches } from '@/lib/pos/queries'
 import {
   can,
@@ -54,7 +55,19 @@ export default async function PosOrderPage({
     throw new Error(`pos_session_detail: ${detail.error.code}`)
   }
   const { session, tickets } = detail.data
-  if (!branches.some((branch) => branch.id === session.branch_id)) notFound()
+  const branch = branches.find((each) => each.id === session.branch_id)
+  if (!branch) notFound()
+
+  // El aviso de «para retirar» de una venta de mostrador que ya se cobró: se entrega desde el mostrador.
+  if (
+    session.status === 'paid' &&
+    isCounterSale({ table_label: detail.data.table?.label, kind: session.kind }) &&
+    can(access, 'floor')
+  ) {
+    redirect(
+      `/${tenantSlug}/salon/mostrador?sucursal=${encodeURIComponent(branch.slug)}&venta=${session.id}`,
+    )
+  }
 
   const menu = await getPosMenu(session.branch_id)
   if (!menu.ok) {
@@ -72,7 +85,7 @@ export default async function PosOrderPage({
           timeZone={access.tenant.timezone || 'America/Argentina/Cordoba'}
           startAdding={session.status === 'open' && (nueva === '1' || tickets.length === 0)}
           canCash={can(access, 'cash')}
-          branchSlug={branches.find((branch) => branch.id === session.branch_id)?.slug ?? null}
+          branchSlug={branch.slug}
           account={
             <AccountSheet
               email={access.user.email ?? ''}

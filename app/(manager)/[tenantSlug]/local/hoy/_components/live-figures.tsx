@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Armchair, Clock3, HandCoins, Receipt, ShoppingBag, UsersRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { formatCentsShort } from '@/lib/money'
+import { spotWords } from '@/lib/pos/place'
 import type { LiveReport } from '@/lib/pos/today/live'
 import { cn } from '@/lib/utils'
 import { count, durationShort } from './words'
@@ -52,7 +53,11 @@ export function LiveFigures({ report }: { report: LiveReport }) {
     icon: Receipt,
     label: 'Por mesa',
     value: floor.averageTableCents === null ? '—' : money(floor.averageTableCents),
-    note: 'Lo que deja una mesa cobrada',
+    // Lo del mostrador no es una mesa: se dice acá, para que el total cierre con lo cobrado.
+    note:
+      floor.counterSales > 0
+        ? `Y ${money(floor.counterCents)} en ${count(floor.counterSales, 'venta', 'ventas')} de mostrador`
+        : 'Lo que deja una mesa cobrada',
   }
 
   const figures: Figure[] = report.isToday
@@ -90,7 +95,7 @@ export function LiveFigures({ report }: { report: LiveReport }) {
             floor.oldest && now !== null
               ? durationShort(now - Date.parse(floor.oldest.openedAt))
               : '—',
-          note: floor.oldest ? `Mesa ${floor.oldest.label}` : 'Sin mesas abiertas',
+          note: floor.oldest ? spotWords(floor.oldest.label) : 'Sin mesas abiertas',
         },
         { ...perPerson, icon: UsersRound },
         perTable,

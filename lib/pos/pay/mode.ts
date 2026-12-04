@@ -6,6 +6,7 @@
  * sale UN momento, y la pantalla muestra lo que se puede hacer en ese y nada más.
  */
 import type { Bill } from '@/lib/pos/cash/types'
+import { placeTitle } from '@/lib/pos/place'
 
 export type BillMode =
   /** Ya se cobró: sello, puntos y volver al salón. */
@@ -47,10 +48,11 @@ export function billMode(bill: Pick<Bill, 'session' | 'bill' | 'shifts' | 'can'>
   return { kind: 'charging' }
 }
 
-/** «Mesa 12». Lo que no es una mesa del salón se llama por lo que es. */
-export function billTitle(session: Pick<Bill['session'], 'table_label' | 'kind'>): string {
-  if (session.table_label) return `Mesa ${session.table_label}`
-  return session.kind === 'delivery' ? 'Delivery' : 'Venta rápida'
+/** «Mesa 12», «Mostrador 205». */
+export function billTitle(
+  session: Pick<Bill['session'], 'table_label' | 'kind' | 'counter_number'>,
+): string {
+  return placeTitle(session)
 }
 
 /** A nombre de quién está la mesa: el alias, la reserva o el socio. */

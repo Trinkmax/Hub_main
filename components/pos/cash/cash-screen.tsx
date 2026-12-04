@@ -39,6 +39,7 @@ import { isBlindClose } from '@/lib/pos/cash/blind'
 import { buildShiftReport, shiftPlace, shiftShareText } from '@/lib/pos/cash/report'
 import {
   cashPhase,
+  counterOwing,
   dayLabel,
   drawerSentence,
   liveSentence,
@@ -1427,6 +1428,14 @@ function LiveDesk({
               <dd>{formatCentsShort(live.per_person_cents)}</dd>
             </div>
           ) : null}
+          {live.counter?.count ? (
+            <div>
+              <dt>
+                Mostrador ({live.counter.count} {live.counter.count === 1 ? 'venta' : 'ventas'})
+              </dt>
+              <dd>{formatCentsShort(live.counter.consumption_cents)}</dd>
+            </div>
+          ) : null}
           {live.discount_cents > 0 ? (
             <div>
               <dt>Descuentos</dt>
@@ -1482,6 +1491,7 @@ function BlindDesk({
             : tables === 1
               ? 'Queda 1 mesa abierta.'
               : `Quedan ${tables} mesas abiertas.`}
+          {counterOwing(live.open_counter) ? ` ${counterOwing(live.open_counter)}` : null}
         </p>
         <p className="caja-blind-note">
           <EyeOff aria-hidden strokeWidth={2.2} />

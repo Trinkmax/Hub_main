@@ -41,6 +41,7 @@ lo prende un superadmin por bar).
 | Modo práctica por sucursal | `pos_set_practice`, Sucursales › Modo práctica, la franja del salón | hecho |
 | Liberar una mesa abierta por error | `pos_release_table`, la hoja de la mesa en la comanda | hecho |
 | Ventas día por día | `pos_sales_days`, la tira de «En vivo» | hecho |
+| Vender en el mostrador, sin mesa | `/[bar]/salon/mostrador`, `components/pos/counter/*`, `lib/pos/counter/*`, migración `venta_mostrador` | hecho (04/12) |
 | Juntar dos mesas | `pos_merge_tables`, el mapa (levantar una mesa y soltarla, o tocar, sobre una ocupada) | hecho |
 | La Proyección de Administración toma estas ventas | `withPosSales`, `projectionUsesPos` (sin cambios en la base) | hecho |
 | El cierre del día arranca precargado con lo cobrado | `posCloseFill`, `getPosCloseDay` (sin cambios en la base) | hecho |
@@ -59,7 +60,7 @@ Migraciones `pos_sucursales` y `pos_salon_en_vivo`.
   del bar; **mapa, mesas, cocina, cajas y agotados son de la sucursal** (`branch_id` en `floor_plan_areas`,
   `physical_tables`, `table_sessions`; opcional en `salon_reservations`, donde vacío = la principal).
 - **Mesa abierta** = `table_sessions` (+ `reservation_id`, `customer_id`, `bill_requested_at`, `service_day`,
-  `is_practice`, `kind`).
+  `is_practice`, `kind`). Una venta de mostrador es una sin mesa: `kind = 'quick'` con su `counter_number`.
 - **Tanda** = `tickets` (+ `course`, `held`, `fired_at`, `kitchen_seen_at`, `ready_at`). `held` = «después»:
   está cargada pero cocina no la ve hasta que se marcha.
 - **Renglón** = `ticket_items` (+ `station_id`, `prep_status` `queued → preparing → ready → served`,
@@ -296,6 +297,55 @@ ver las que él atiende; las ya atendidas por otro mozo le tienen que aparecer a
   la atienda otro: pasa a ser suya) y pasa la que atiende; el encargado (dueño, caja, anfitriona) pasa
   cualquiera y la puede dejar sin nadie (`pos_assign_waiter`). Queda en auditoría
   (`pos.table_waiter_changed`).
+
+## El mostrador: vender sin mesa (04/12/2026)
+
+`/[bar]/salon/mostrador` · `components/pos/counter/*` · `lib/pos/counter/*` · `lib/pos/place.ts` · migración
+`venta_mostrador` · pruebas `tests/lib/pos-{counter,place}.test.ts` y `tests/rls/pos-counter.test.ts`. Se entra con
+**Mostrador**, en la fila de abajo del mapa. La usa quien atiende (permiso `floor`).
+
+**De dónde sale.** La noche de la inauguración del Cerro se hicieron 111 ventas de barra usando las mesas 83 y 84 como
+mostrador: 110 las hizo la caja, 88 eran de un solo renglón, 105 se pagaron de una vez y 120 de 136 productos nadie los
+marcó como entregados. Cada una llevó un minuto y hubo horas de treinta. La pantalla está hecha para eso: tocar lo que lleva,
+**Cobrar**, cómo paga, **Otra venta**, sin cambiar de página.
+
+**Qué es una venta.** Una cuenta sin mesa (`table_sessions.kind = 'quick'`) con su **número del día** por sucursal
+(`counter_number`). Arranca en la centena que sigue a la última mesa numerada (en el Cerro, con mesas hasta la 124, en el
+201): no se confunde con una mesa ni en la cocina ni de palabra, y en el pase se teclea igual. El nombre es opcional; si
+lleva comida, la pantalla lo ofrece.
+
+**Cómo funciona:**
+
+- **Existe en la base recién al cobrarla o mandarla** (`pos_counter_order`). Mientras se arma vive en el dispositivo: entrar
+  y volver no deja nada abierto, y si se recarga la página, sigue ahí. El id lo elige el dispositivo, así que reintentar
+  nunca la carga dos veces. Volver a mandarla la rehace mientras nadie pagó y nada salió a preparar.
+- **Primero se cobra, después se prepara.** El pedido espera guardado y sale solo a cocina y barra al cerrarse la cuenta
+  (`private.pos_close_session`). **Cobrar después** lo manda ya y queda a la vista, sin cobrar.
+- **La cuenta es la de siempre** (`PayScreen`, adentro de esta pantalla): partes, medios, vuelto, descuentos, promos, factura
+  y papel son los mismos. La dirección lleva `?cobrar=<venta>`: «atrás» vuelve a lo que se armaba y recargar no la pierde.
+- **Atender a otro** la deja armada, sin cobrar y sin preparar. **No la llevan** la descarta, con «Deshacer».
+- **Arriba, lo que hay en el mostrador**: lo listo para entregar, lo que falta cobrar y lo que se está haciendo. Una bebida
+  ya cobrada no aparece hasta que la barra la marca lista: casi siempre se entrega en el momento. El botón del mapa cuenta
+  solo lo que pide algo (listo o sin cobrar).
+- **Se sientan en una mesa**: se elige en el mapa y pasa a ser una mesa común (pierde el número del mostrador).
+- **Nadie tiene que marcar «entregado».** `private.pos_counter_sweep` (cada 5 minutos) da por entregado lo cobrado: lo listo
+  a los 20 minutos, una bebida a los 30, la comida a los 90. Y descarta a las 2 horas lo que quedó armado sin mandar ni cobrar.
+- El aviso de «para retirar» le llega a quien vendió aunque ya esté cobrada, y lleva al mostrador con esa venta abierta
+  (`?venta=`).
+
+**Dónde figura.** En cocina y en el papel, con su número enorme y «Mostrador» arriba. En la caja, el resumen del turno, En
+vivo y el cierre de Administración suma a lo vendido, pero **no es una mesa**: no cuenta en las mesas, las personas ni el
+promedio por persona; va en su propio renglón («Mostrador, sin mesa»). Cómo se nombra una cuenta está en un solo lugar:
+`lib/pos/place.ts`.
+
+**Límites a propósito.** Una promo con algo libre («fernet libre») no se vende acá: no hay a quién servirle otra vuelta. Y
+sin señal se puede ir armando, pero no cobrar ni mandar (una mesa sí guarda el pedido y lo manda después).
+
+**Smoke (bar de ejemplo, sucursal Cerro):** mapa → Mostrador → un trago → Cobrar → Efectivo → paga con más → vuelto y el
+número → Otra venta. Con comida y a nombre de alguien: aparece en cocina recién al cobrar, con «Mostrador 2xx»; al marcarla
+lista, el tiquecito pasa a verde y «Entregado» la saca. Cobrar después → queda sin cobrar arriba → abrirla → Cobrar. Atender a
+otro → volver a tocarla → sigue igual. Una con «Cobrar después» → Se sientan en una mesa → es una mesa común. En Caja y en
+En vivo, las ventas van aparte de las mesas.
 
 ## La barra de abajo del salón
 

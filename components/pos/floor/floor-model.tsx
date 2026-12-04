@@ -99,7 +99,8 @@ type Props = {
   holdable?: ReadonlySet<string> | null
   onHold?: (tableId: string) => void
   move?: {
-    from: string
+    /** `null` = viene del mostrador: no está en ninguna mesa. */
+    from: string | null
     targets: ReadonlySet<string>
     joins?: ReadonlySet<string> | null
   } | null

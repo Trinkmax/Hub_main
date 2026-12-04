@@ -1190,6 +1190,10 @@ button.cmd-line:active {
   outline: none;
   appearance: none;
 }
+/* El foco lo marca el recuadro entero (`:focus-within`): el aro sobre el campo solo quedaba como otra caja adentro. */
+.cmd .cmd-search input:focus-visible {
+  outline: none;
+}
 .cmd-search input::placeholder {
   color: var(--cmd-faint);
   font-weight: 500;

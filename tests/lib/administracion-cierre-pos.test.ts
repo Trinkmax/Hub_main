@@ -129,6 +129,14 @@ describe('posCloseWords: lo que dice la pantalla', () => {
     expect(words.notes).toEqual([])
     const one = posCloseFill(day({ byMethod: { cash: p(1_000) }, tables: 1 }), METHODS)
     expect(one ? posCloseWords(one).headline : '').toContain('en 1 mesa.')
+    // Lo del mostrador se cuenta aparte: no son mesas.
+    const both = posCloseFill(
+      day({ byMethod: { cash: p(1_000) }, tables: 4, counterSales: 30 }),
+      METHODS,
+    )
+    expect(both ? posCloseWords(both).headline : '').toContain(
+      'en 4 mesas y 30 ventas de mostrador.',
+    )
   })
 
   it('dice lo que quedó afuera a propósito: un medio sin par, las señas y las propinas', () => {
@@ -190,6 +198,7 @@ describe('lo que llega de pos_sales_days para el cierre', () => {
         deposit_cents: 250_000,
         tip_cents: '120000',
         tables: 3,
+        counter: 30,
       }),
     ).toEqual({
       day: '2026-11-13',
@@ -197,6 +206,7 @@ describe('lo que llega de pos_sales_days para el cierre', () => {
       depositCents: 250_000,
       tipCents: 120_000,
       tables: 3,
+      counterSales: 30,
     })
     expect(parsePosCloseDay({ tables: 3 })).toBeNull()
   })

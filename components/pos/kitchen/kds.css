@@ -660,6 +660,21 @@ body:has(.kds) {
     flex: 0 0 100%;
   }
 }
+/* «Mostrador»: en negativo y del ancho de la palabra, para que nadie salga a buscar una mesa con ese número. */
+.kds-card-who > .kds-card-counter {
+  flex: 0 1 auto;
+  align-self: center;
+  padding: 0.1em 0.42em 0.06em;
+  border-radius: 0.28em;
+  background: oklch(0.2 0.02 165);
+  color: oklch(0.99 0.01 95);
+  font-size: 0.64em;
+  font-weight: 800;
+  font-stretch: 80%;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
 .kds-card-clock {
   display: inline-flex;
   align-items: baseline;

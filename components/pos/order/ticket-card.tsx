@@ -405,6 +405,9 @@ export function PendingTicket({
 export function DraftTicket({
   totals,
   number,
+  title = `Tanda ${number}`,
+  head = null,
+  children = null,
   onEdit,
   onPart,
   onInc,
@@ -412,6 +415,12 @@ export function DraftTicket({
 }: {
   totals: DraftTotals
   number: number
+  /** Cómo se llama el papel. En el mostrador es la venta, no una tanda. */
+  title?: string
+  /** Lo que va arriba a la derecha, en vez de «Sin enviar». */
+  head?: React.ReactNode
+  /** Lo que va al pie, en vez del total de la tanda. */
+  children?: React.ReactNode
   onEdit: (lineKey: string) => void
   /** Aclarar una de las cosas que trae una promo. */
   onPart: (lineKey: string, pick: number, name: string) => void
@@ -421,15 +430,17 @@ export function DraftTicket({
   return (
     <section
       className="cmd-ticket is-draft"
-      aria-label={`Tanda ${number}, sin enviar`}
+      aria-label={`${title}, sin enviar`}
       data-testid="draft"
     >
       <header className="cmd-ticket-head">
-        <h2 className="cmd-ticket-title">Tanda {number}</h2>
-        <span className="cmd-stage is-draft">
-          <PencilLine aria-hidden strokeWidth={2.4} />
-          Sin enviar
-        </span>
+        <h2 className="cmd-ticket-title">{title}</h2>
+        {head ?? (
+          <span className="cmd-stage is-draft">
+            <PencilLine aria-hidden strokeWidth={2.4} />
+            Sin enviar
+          </span>
+        )}
       </header>
 
       <ul className="cmd-lines">
@@ -503,11 +514,13 @@ export function DraftTicket({
         })}
       </ul>
 
-      <TicketTotal
-        label="Total sin enviar"
-        cents={totals.total_cents}
-        free={totals.lines.some((priced) => priced.line.refill !== undefined)}
-      />
+      {children ?? (
+        <TicketTotal
+          label="Total sin enviar"
+          cents={totals.total_cents}
+          free={totals.lines.some((priced) => priced.line.refill !== undefined)}
+        />
+      )}
     </section>
   )
 }

@@ -79,6 +79,11 @@ type Props = RowActions & {
   onClose: () => void
   /** Lo que va pegado abajo en el celular: el resumen del pedido y el botón de enviar. */
   tray: React.ReactNode
+  /** Cuántos productos se ofrecen antes de escribir nada, y cómo se dice. */
+  quickCount?: number
+  quickTitle?: string
+  /** Lo que va arriba de todo mientras no se busca. */
+  top?: React.ReactNode
 }
 
 export function ProductPicker({
@@ -99,6 +104,9 @@ export function ProductPicker({
   onRepeat,
   onClose,
   tray,
+  quickCount = QUICK_COUNT,
+  quickTitle = 'Lo que más sale ahora',
+  top = null,
 }: Props) {
   const [query, setQuery] = useState('')
   const [rootKey, setRootKey] = useState<string | null>(null)
@@ -115,7 +123,10 @@ export function ProductPicker({
   )
   const enterTarget = useMemo(() => firstAddable(results), [results])
   const combos = useMemo(() => searchCombos(running.combos, deferred), [running.combos, deferred])
-  const picks = useMemo(() => quickPicks(index, QUICK_COUNT, offHours), [index, offHours])
+  const picks = useMemo(
+    () => quickPicks(index, quickCount, offHours),
+    [index, quickCount, offHours],
+  )
   const tree = useMemo(() => buildBrowseTree(index), [index])
 
   const root = tree.find((node) => node.key === rootKey) ?? null
@@ -310,6 +321,7 @@ export function ProductPicker({
           )
         ) : (
           <>
+            {top}
             {pours.map(({ pour, itemName, unsent }) => (
               <PourButton
                 key={`${pour.promoId}:${pour.part}`}
@@ -329,7 +341,7 @@ export function ProductPicker({
             {picks.items.length > 0 ? (
               <section className="cmd-sec" aria-labelledby="cmd-quick-h">
                 <h2 className="cmd-h" id="cmd-quick-h">
-                  {picks.source === 'popular' ? 'Lo que más sale ahora' : 'Para empezar'}
+                  {picks.source === 'popular' ? quickTitle : 'Para empezar'}
                 </h2>
                 <ul className="cmd-tiles">
                   {picks.items.map((item) => (

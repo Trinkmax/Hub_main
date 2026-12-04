@@ -3,6 +3,7 @@ import {
   cashPhase,
   cashSince,
   countedUnits,
+  counterOwing,
   dayLabel,
   daysApart,
   defaultLeaveFloat,
@@ -400,6 +401,30 @@ describe('lo que se lee arriba', () => {
     expect(
       liveSentence(live({ payments_count: 3, open_tables: { count: 1, pending_cents: 0 } })),
     ).toBe('Es lo que entró en 3 cobros. Hay 1 mesa abierta, todavía sin nada para cobrar.')
+  })
+
+  it('lo del mostrador que falta cobrar se dice aparte de las mesas', () => {
+    const open = (count: number, cents: number) =>
+      counterOwing({ count, pending_cents: cents }) ?? null
+    expect(open(0, 0)).toBeNull()
+    // Con una base o una foto de antes no viene.
+    expect(counterOwing(undefined)).toBeNull()
+    expect(open(1, 980_000)).toBe(nb('En el mostrador hay 1 venta sin cobrar ($ 9.800).'))
+    // A ciegas viaja cuántas, sin la plata.
+    expect(open(2, 0)).toBe('En el mostrador hay 2 ventas sin cobrar.')
+    expect(
+      liveSentence(
+        live({
+          payments_count: 3,
+          open_tables: { count: 0, pending_cents: 0 },
+          open_counter: { count: 2, pending_cents: 1_800_000 },
+        }),
+      ),
+    ).toBe(
+      nb(
+        'Es lo que entró en 3 cobros. No queda ninguna mesa abierta. En el mostrador hay 2 ventas sin cobrar ($ 18.000).',
+      ),
+    )
   })
 
   it('la cuenta del cajón suma lo que tiene que haber', () => {

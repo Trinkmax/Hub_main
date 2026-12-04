@@ -247,7 +247,10 @@ describe('en qué momento está la cuenta', () => {
     const bill = makeBill({ lines: table(), depositPesos: 10_000, partySize: null })
     expect(billTitle(bill.session)).toBe('Mesa 12')
     expect(billTitle({ table_label: null, kind: 'delivery' })).toBe('Delivery')
-    expect(billTitle({ table_label: null, kind: 'quick' })).toBe('Venta rápida')
+    expect(billTitle({ table_label: null, kind: 'quick' })).toBe('Mostrador')
+    expect(billTitle({ table_label: null, kind: 'quick', counter_number: 205 })).toBe(
+      'Mostrador 205',
+    )
     expect(billName(bill)).toBe('Cumple de Sofi')
     expect(billPeople(bill)).toBe(8)
     expect(billPeople(makeBill({ lines: table(), partySize: null }))).toBeNull()

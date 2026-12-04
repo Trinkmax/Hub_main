@@ -231,6 +231,7 @@ export function reprintCard(detail: SessionDetail, ticketId: string): KitchenCar
         alias: detail.session.alias,
         party_size: detail.session.party_size,
         kind: detail.session.kind,
+        counter_number: detail.session.counter_number ?? null,
         event: detail.reservation?.event ?? null,
         alerts: detail.reservation?.alerts ?? null,
         items: items.map((item) => ({

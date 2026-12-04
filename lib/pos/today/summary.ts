@@ -5,12 +5,14 @@
  * cajero vean el mismo número:
  *   · la venta es lo que bajó de las cuentas (`amountCents`); el recargo de crédito y la propina van
  *     aparte, y un cobro anulado no cuenta;
- *   · mesas, personas y per cápita salen de las cuentas que se cerraron ese día;
+ *   · mesas, personas y per cápita salen de las cuentas que se cerraron ese día; una venta de mostrador
+ *     no es una mesa y va aparte;
  *   · lo de práctica no llega hasta acá (se filtra al leer).
  */
 
 import { cordobaWallTimeToUtc } from '@/lib/dates/zone'
 import { PAY_METHODS, type PayMethod } from '@/lib/pos/cash/types'
+import { tablesAndSales } from '@/lib/pos/place'
 import { isComp } from '@/lib/pos/unsold/report'
 import type {
   MethodTotal,
@@ -67,14 +69,22 @@ export function summarizeToday(data: TodayData, branchId: string | null): TodayS
   const bills = mine(data.bills).filter((bill) => !isComp(bill))
   let people = 0
   let consumptionCents = 0
+  let counterSales = 0
+  let counterCents = 0
   let discountCents = 0
   let discountedTables = 0
   let depositCents = 0
   let memberTables = 0
   let pointsAwarded = 0
   for (const bill of bills) {
-    people += bill.partySize ?? 0
-    consumptionCents += bill.subtotalCents - bill.discountCents
+    // Lo del mostrador no es una mesa: ni suma personas ni infla lo que deja cada una.
+    if (bill.counter) {
+      counterSales += 1
+      counterCents += bill.subtotalCents - bill.discountCents
+    } else {
+      people += bill.partySize ?? 0
+      consumptionCents += bill.subtotalCents - bill.discountCents
+    }
     discountCents += bill.discountCents
     if (bill.discountCents > 0) discountedTables += 1
     depositCents += bill.depositCents
@@ -122,9 +132,11 @@ export function summarizeToday(data: TodayData, branchId: string | null): TodayS
     byMethod,
     invoicedCents,
     notInvoicedCents: charged - invoicedCents,
-    tables: bills.length,
+    tables: bills.length - counterSales,
     people,
     consumptionCents,
+    counterSales,
+    counterCents,
     // Al peso: nadie mira centavos en un per cápita.
     perPersonCents: people > 0 ? Math.round(consumptionCents / people / 100) * 100 : null,
     discountCents,
@@ -132,7 +144,8 @@ export function summarizeToday(data: TodayData, branchId: string | null): TodayS
     depositCents,
     memberTables,
     pointsAwarded,
-    openTables: open.length,
+    openTables: open.filter((table) => !table.counter).length,
+    openSales: open.filter((table) => table.counter).length,
     openCents: open.reduce((sum, table) => sum + table.totalCents, 0),
     waitingBill: open.filter((table) => table.billRequestedAt !== null).length,
     voidedLines,
@@ -157,15 +170,23 @@ export function todaySentence(
   summary: TodaySummary,
   opts: { isToday: boolean; money: (cents: number) => string },
 ): string {
-  if (summary.payments === 0 && summary.tables === 0) {
+  const pending = summary.openTables + summary.openSales
+  const open = tablesAndSales(
+    summary.openTables,
+    summary.openSales,
+    'mesa abierta',
+    'mesas abiertas',
+  )
+  if (summary.payments === 0 && summary.tables === 0 && summary.counterSales === 0) {
     if (!opts.isToday) return 'Ese día no hubo cobros.'
-    return summary.openTables > 0
-      ? `Todavía no se cobró nada. Hay ${opts.money(summary.openCents)} en ${count(summary.openTables, 'mesa abierta', 'mesas abiertas')}.`
+    return pending > 0
+      ? `Todavía no se cobró nada. Hay ${opts.money(summary.openCents)} en ${open}.`
       : 'Todavía no se cobró nada y no hay mesas abiertas.'
   }
-  const sold = `${opts.isToday ? 'Es lo que se vendió' : 'Fue lo que se vendió'} en ${count(summary.payments, 'cobro', 'cobros')} de ${count(summary.tables, 'mesa', 'mesas')}.`
-  if (!opts.isToday || summary.openTables === 0) return sold
-  return `${sold} Hay ${opts.money(summary.openCents)} más en ${count(summary.openTables, 'mesa abierta', 'mesas abiertas')}.`
+  const from = tablesAndSales(summary.tables, summary.counterSales, 'mesa', 'mesas')
+  const sold = `${opts.isToday ? 'Es lo que se vendió' : 'Fue lo que se vendió'} en ${count(summary.payments, 'cobro', 'cobros')} de ${from}.`
+  if (!opts.isToday || pending === 0) return sold
+  return `${sold} Hay ${opts.money(summary.openCents)} más en ${open}.`
 }
 
 /** Cómo está la caja de una sucursal, en pocas palabras. */
@@ -241,7 +262,11 @@ export function salesPeriod(rows: ReadonlyArray<SalesDay>, from: string, to: str
   const active = days.filter((day) => day.payments > 0)
   const salesCents = days.reduce((sum, day) => sum + day.salesCents, 0)
   const people = days.reduce((sum, day) => sum + day.people, 0)
-  const consumption = days.reduce((sum, day) => sum + day.consumptionCents, 0)
+  // Sin lo del mostrador, que no tiene personas.
+  const consumption = days.reduce(
+    (sum, day) => sum + day.consumptionCents - (day.counterCents ?? 0),
+    0,
+  )
   let best: SalesDay | null = null
   for (const day of days) {
     if (day.salesCents > 0 && (best === null || day.salesCents > best.salesCents)) best = day

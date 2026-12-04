@@ -123,7 +123,14 @@ export function TodaySalonOverview({
                   hint={
                     <span className="inline-flex items-center gap-1">
                       {sales && sales.payments > 0
-                        ? `${count(sales.payments, 'cobro', 'cobros')} de ${count(sales.tables, 'mesa', 'mesas')}`
+                        ? `${count(sales.payments, 'cobro', 'cobros')} de ${[
+                            sales.tables > 0 || !sales.counterSales
+                              ? count(sales.tables, 'mesa', 'mesas')
+                              : null,
+                            sales.counterSales ? `${sales.counterSales} en mostrador` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' y ')}`
                         : 'Todavía no se cobró nada'}
                       <ArrowRight
                         className="size-3 transition-transform group-hover:translate-x-0.5"

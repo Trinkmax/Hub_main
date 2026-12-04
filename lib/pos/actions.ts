@@ -21,11 +21,14 @@ import {
   type TenantRole,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import type { Bill } from './cash/types'
+import type { CounterBoard } from './counter/types'
 import { toPosError } from './errors'
 import { broadcastToBranch } from './print/broadcast'
 import { parsePrintDoc } from './print/doc'
 import {
   branchCookieName,
+  getCounterBoard,
   getFloorSnapshot,
   getKitchenQueue,
   getPaperQueue,
@@ -301,6 +304,15 @@ export async function openTable(
   }
 }
 
+/** A nombre de quién va una venta de mostrador (la cuenta la conecta con su sesión ya puesta). */
+export async function renameSale(
+  slug: string,
+  sessionId: string,
+  name: string,
+): Promise<ActionResult> {
+  return updateTable(slug, { sessionId, alias: name })
+}
+
 const updateTableSchema = z.object({
   sessionId: id,
   partySize: partySize.optional(),
@@ -531,38 +543,59 @@ export async function setPractice(
 
 // ─── Las tandas ─────────────────────────────────────────────────────────────
 
+const orderItemsSchema = z
+  .array(
+    z.object({
+      menu_item_id: id,
+      quantity: z.number().int().min(1).max(99),
+      option_ids: z.array(id).max(12).default([]),
+      notes: z.string().trim().max(200).nullish(),
+      /** Una promo con precio propio, con lo que se eligió para cada una. */
+      promo: z
+        .object({
+          id,
+          picks: z
+            .array(
+              z.object({
+                part: z.number().int().min(0).max(5),
+                menu_item_id: id,
+                option_ids: z.array(id).max(12).default([]),
+                notes: z.string().trim().max(200).nullish(),
+              }),
+            )
+            .min(1)
+            .max(36),
+        })
+        .optional(),
+      /** Una vuelta de lo «libre» de una promo que la mesa ya tiene. */
+      refill: z.object({ use: id }).optional(),
+    }),
+  )
+  .min(1)
+  .max(80)
+
+/** Los renglones como los recibe la base (`pos_send_order`, `pos_counter_order`). */
+function rpcItems(items: z.output<typeof orderItemsSchema>) {
+  return items.map((item) =>
+    item.promo
+      ? {
+          promo_id: item.promo.id,
+          quantity: item.quantity,
+          picks: item.promo.picks.map((pick) => ({ ...pick, notes: pick.notes || null })),
+        }
+      : {
+          ...(item.refill ? { promo_use: item.refill.use } : {}),
+          menu_item_id: item.menu_item_id,
+          quantity: item.quantity,
+          option_ids: item.option_ids,
+          notes: item.notes || null,
+        },
+  )
+}
+
 const orderSchema = z.object({
   sessionId: id,
-  items: z
-    .array(
-      z.object({
-        menu_item_id: id,
-        quantity: z.number().int().min(1).max(99),
-        option_ids: z.array(id).max(12).default([]),
-        notes: z.string().trim().max(200).nullish(),
-        /** Una promo con precio propio, con lo que se eligió para cada una. */
-        promo: z
-          .object({
-            id,
-            picks: z
-              .array(
-                z.object({
-                  part: z.number().int().min(0).max(5),
-                  menu_item_id: id,
-                  option_ids: z.array(id).max(12).default([]),
-                  notes: z.string().trim().max(200).nullish(),
-                }),
-              )
-              .min(1)
-              .max(36),
-          })
-          .optional(),
-        /** Una vuelta de lo «libre» de una promo que la mesa ya tiene. */
-        refill: z.object({ use: id }).optional(),
-      }),
-    )
-    .min(1)
-    .max(80),
+  items: orderItemsSchema,
   /** true = sale a cocina ahora; false = queda esperando («después»). */
   fire: z.boolean().default(true),
   course: z.number().int().min(1).max(9).default(1),
@@ -589,21 +622,7 @@ export async function sendOrder(
     duplicate: boolean
   }>(access, 'pos_send_order', {
     p_session_id: parsed.data.sessionId,
-    p_items: parsed.data.items.map((item) =>
-      item.promo
-        ? {
-            promo_id: item.promo.id,
-            quantity: item.quantity,
-            picks: item.promo.picks.map((pick) => ({ ...pick, notes: pick.notes || null })),
-          }
-        : {
-            ...(item.refill ? { promo_use: item.refill.use } : {}),
-            menu_item_id: item.menu_item_id,
-            quantity: item.quantity,
-            option_ids: item.option_ids,
-            notes: item.notes || null,
-          },
-    ),
+    p_items: rpcItems(parsed.data.items),
     p_fire: parsed.data.fire,
     p_course: parsed.data.course,
     p_idempotency_key: parsed.data.idempotencyKey,
@@ -792,6 +811,84 @@ export async function kitchenSeen(slug: string, ticketIds: string[]): Promise<Ac
   if (!parsed.success) return invalid
   const result = await call(access, 'pos_kitchen_seen', { p_ticket_ids: parsed.data })
   return result.ok ? { ok: true } : result
+}
+
+// ─── El mostrador: vender sin mesa ──────────────────────────────────────────
+
+export async function refreshCounter(
+  slug: string,
+  branchId: string,
+): Promise<ActionResult<CounterBoard>> {
+  const access = await authorize(slug, 'floor')
+  if (isDenied(access)) return access
+  if (!id.safeParse(branchId).success) return invalid
+  const result = await getCounterBoard(branchId)
+  if (!result.ok) return { ok: false, message: result.error.message, code: result.error.code }
+  return { ok: true, data: result.data }
+}
+
+const counterSchema = z.object({
+  branchId: id,
+  /** El id con el que nace la venta: lo elige el dispositivo, así reintentar nunca abre dos. */
+  saleId: id,
+  items: orderItemsSchema,
+  /** A nombre de quién, si hace falta llamarlo. */
+  name: z.string().trim().max(60).nullish(),
+  /** true = sale a cocina ya («Cobrar después»); false = sale sola cuando se cobra. */
+  fire: z.boolean().default(false),
+  idempotencyKey: z.string().trim().min(8).max(80),
+})
+export type CounterOrderInput = z.input<typeof counterSchema>
+
+/**
+ * Arma una venta de mostrador (o la rehace, si todavía nadie pagó y nada salió a cocina) y devuelve su cuenta,
+ * lista para cobrar.
+ */
+export async function counterOrder(
+  slug: string,
+  input: CounterOrderInput,
+): Promise<ActionResult<{ sessionId: string; number: number | null; bill: Bill }>> {
+  const access = await authorize(slug, 'floor')
+  if (isDenied(access)) return access
+  const parsed = counterSchema.safeParse(input)
+  if (!parsed.success) return invalid
+  const result = await call<{ session_id: string; number: number | null; bill: Bill }>(
+    access,
+    'pos_counter_order',
+    {
+      p_branch_id: parsed.data.branchId,
+      p_session_id: parsed.data.saleId,
+      p_items: rpcItems(parsed.data.items),
+      p_alias: parsed.data.name || null,
+      p_fire: parsed.data.fire,
+      p_idempotency_key: parsed.data.idempotencyKey,
+    },
+  )
+  if (!result.ok) return saleError(result)
+  return {
+    ok: true,
+    data: {
+      sessionId: result.data.session_id,
+      number: result.data.number,
+      bill: result.data.bill,
+    },
+  }
+}
+
+/** «No la llevan»: una venta que no salió a cocina ni se cobró. */
+export async function discardCounter(slug: string, saleId: string): Promise<ActionResult> {
+  const access = await authorize(slug, 'floor')
+  if (isDenied(access)) return access
+  if (!id.safeParse(saleId).success) return invalid
+  const result = await call(access, 'pos_counter_discard', { p_session_id: saleId })
+  return result.ok ? { ok: true } : saleError(result)
+}
+
+/** Los avisos de una cuenta hablan de «mesa»: acá no hay ninguna. */
+function saleError(error: { ok: false; message: string; code: string }) {
+  if (error.code === 'session_not_open') return { ...error, message: 'Esa venta ya se cerró.' }
+  if (error.code === 'session_not_found') return { ...error, message: 'No encontré esa venta.' }
+  return error
 }
 
 // ─── Carta ──────────────────────────────────────────────────────────────────

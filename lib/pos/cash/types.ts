@@ -218,6 +218,8 @@ export type Bill = {
     alias: string | null
     party_size: number | null
     kind: 'table' | 'quick' | 'delivery'
+    /** El número de una venta de mostrador (docs/features/pos.md). */
+    counter_number?: number | null
     is_practice: boolean
     opened_at: string
     bill_requested_at: string | null
@@ -379,6 +381,8 @@ export type SummaryDiscount = {
   promo_id?: string | null
   session_id: string
   table_label: string | null
+  /** Cómo se nombra si no tiene mesa: «Mostrador 205 · Martín». */
+  place?: string | null
   kind: DiscountKind
   value: number
   amount_cents: number
@@ -392,6 +396,8 @@ export type SummaryDiscount = {
 export type SummaryDeposit = {
   session_id: string
   table_label: string | null
+  /** Cómo se nombra si no tiene mesa: «Mostrador 205 · Martín». */
+  place?: string | null
   /** A nombre de quién estaba la reserva. */
   name: string | null
   amount_cents: number
@@ -402,6 +408,8 @@ export type SummaryDeposit = {
 export type SummaryItemVoid = {
   session_id: string
   table_label: string | null
+  /** Cómo se nombra si no tiene mesa: «Mostrador 205 · Martín». */
+  place?: string | null
   name: string
   quantity: number
   amount_cents: number
@@ -416,6 +424,8 @@ export type SummaryPaymentVoid = {
   payment_id: string
   session_id: string
   table_label: string | null
+  /** Cómo se nombra si no tiene mesa: «Mostrador 205 · Martín». */
+  place?: string | null
   method: PayMethod
   amount_cents: number
   reason: string | null
@@ -427,6 +437,8 @@ export type SummaryCorrection = {
   payment_id: string
   session_id: string
   table_label: string | null
+  /** Cómo se nombra si no tiene mesa: «Mostrador 205 · Martín». */
+  place?: string | null
   amount_cents: number
   field: PaymentEdit['field']
   old_value: string
@@ -470,6 +482,10 @@ export type ShiftSummary = {
   corrections: SummaryCorrection[]
   movements: CashMovement[]
   open_tables: { count: number; pending_cents: number }
+  /** Las ventas de mostrador del turno: no son mesas ni cuentan en el promedio por persona. Falta en fotos viejas. */
+  counter?: { count: number; consumption_cents: number }
+  /** Del mostrador, lo que ya salió a preparar y falta cobrar. */
+  open_counter?: { count: number; pending_cents: number }
   // Solo en la foto del cierre:
   counted_cash_cents?: number
   difference_cents?: number

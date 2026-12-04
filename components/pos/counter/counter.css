@@ -1,0 +1,471 @@
+/* ============================================================
+   El mostrador — vender sin mesa (docs/features/pos.md)
+   ============================================================
+   El mismo mundo de la comanda: el paño, la venta como un papel y la carta al lado. Lo propio son los tiquecitos de lo
+   que hay apoyado (listo para entregar, sin cobrar, en preparación) y el nombre arriba, al lado del número.
+   Esta hoja puede cargarse antes que la de la comanda: lo que le gana a un estilo de allá lleva las dos clases.
+   ============================================================ */
+
+/* ── A nombre de quién, en la barra de arriba (acá y en la cuenta) ── */
+.ctr-name {
+  display: inline-flex;
+  min-width: 0;
+  height: 2.5rem;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.75rem 0 0.6rem;
+  border-radius: 0.8rem;
+  box-shadow: inset 0 0 0 1.5px var(--pos-rule);
+  color: var(--pos-ink-soft);
+  font-size: 1rem;
+  font-weight: 700;
+  font-stretch: 88%;
+  line-height: 1;
+  transition:
+    transform 140ms var(--pos-ease),
+    background-color 140ms var(--pos-ease);
+}
+/* Se ve de 40; se toca de 48. */
+.ctr-name {
+  position: relative;
+}
+.ctr-name::after {
+  content: "";
+  position: absolute;
+  inset: -0.25rem 0;
+}
+.ctr-name svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+}
+.ctr-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* En un celular, sin nombre alcanza con el dibujo: el título y la campanita se llevan el lugar. */
+@media (max-width: 899.98px) {
+  .ctr-name:not(.is-set) {
+    width: 2.75rem;
+    flex: none;
+    justify-content: center;
+    padding: 0;
+  }
+  .ctr-name:not(.is-set) > span {
+    display: none;
+  }
+}
+.ctr-name.is-set {
+  background: var(--pos-paper-2);
+  color: var(--pos-carbon);
+}
+.ctr-name:active {
+  transform: scale(0.97);
+}
+
+/* ── Lo que hay en el mostrador: una fila de tiquecitos, siempre a la vista ── */
+.ctr-h {
+  margin: 0;
+  color: var(--pos-board-soft);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-stretch: 88%;
+  letter-spacing: 0.02em;
+}
+.ctr-shelf {
+  flex: none;
+  min-width: 0;
+}
+.ctr-slips {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem var(--cmd-pad) 0.25rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.ctr-slips > li {
+  flex: 0 0 auto;
+}
+.ctr-slip {
+  --slip: var(--pos-st-kitchen);
+  position: relative;
+  display: grid;
+  min-width: 9.25rem;
+  max-width: 13rem;
+  min-height: 3.5rem;
+  align-content: center;
+  gap: 0.2rem;
+  padding: 0.4rem 0.75rem 0.4rem 0.9rem;
+  border-radius: 0.6rem;
+  background: var(--pos-paper);
+  color: var(--pos-ink);
+  text-align: left;
+  box-shadow: 0 8px 18px -12px oklch(0 0 0 / 0.75);
+  transition: transform 140ms var(--pos-ease);
+}
+/* El estado es un canto de color a la izquierda, con su ícono y su palabra: nunca va solo en color. */
+.ctr-slip::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0.36rem;
+  border-radius: 0.6rem 0 0 0.6rem;
+  background: var(--slip);
+}
+.ctr-slip:active {
+  transform: scale(0.97);
+}
+.ctr-slip.is-ready {
+  --slip: var(--pos-st-ready);
+}
+.ctr-slip.is-unpaid {
+  --slip: var(--pos-carbon);
+}
+.ctr-slip-head {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.ctr-slip-head > b {
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-stretch: 78%;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.ctr-slip-who {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctr-slip-head > i {
+  margin-left: auto;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.3rem;
+  background: var(--pos-kraft);
+  font-size: 0.64rem;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ctr-slip-state {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.3rem;
+  color: color-mix(in oklch, var(--slip) 62%, var(--pos-ink));
+  font-size: 0.86rem;
+  font-weight: 800;
+  font-stretch: 86%;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.ctr-slip-state svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.ctr-slip-state em {
+  margin-left: auto;
+  padding-left: 0.4rem;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.ctr-slip-state .is-owes,
+.ctr-slip.is-unpaid .ctr-slip-state {
+  color: var(--pos-carbon);
+}
+
+/* En el celular la carta tapa el paño: la fila va arriba de la carta. */
+.ctr-shelf.is-picker .ctr-slips {
+  padding: 0.75rem 0.9rem 0.35rem;
+}
+.ctr-shelf.is-picker .ctr-slip {
+  background: var(--pos-paper-2);
+  box-shadow: inset 0 0 0 1.5px var(--pos-rule);
+}
+
+/* ── La venta, en su papel ── */
+.ctr-clear {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.35rem;
+  margin: -0.3rem -0.4rem -0.3rem auto;
+  padding: 0 0.6rem;
+  border-radius: 0.7rem;
+  color: var(--pos-ink-soft);
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-stretch: 88%;
+}
+.ctr-clear svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.ctr-clear:active {
+  background: var(--pos-paper-2);
+}
+.ctr-total {
+  display: grid;
+  gap: 0.15rem;
+}
+.ctr-total .cmd-total.is-promo,
+.ctr-total .cmd-total.is-other {
+  font-size: 0.95rem;
+}
+.ctr-total .cmd-total.is-promo b,
+.ctr-total .cmd-total.is-other b {
+  font-size: 1rem;
+}
+.ctr-total .cmd-total.is-due {
+  font-size: 1.1rem;
+}
+.ctr-total .cmd-total.is-due b {
+  font-size: 1.6rem;
+  font-stretch: 80%;
+  line-height: 1.1;
+}
+/* Con comida conviene un nombre: se ofrece, no se exige. */
+.ctr-ask {
+  display: flex;
+  width: 100%;
+  min-height: 3rem;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  border: 1.5px dashed color-mix(in oklch, var(--pos-carbon) 55%, transparent);
+  border-radius: 0.8rem;
+  color: var(--pos-ink);
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+}
+.ctr-ask svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  color: var(--pos-carbon);
+}
+.ctr-ask b {
+  font-weight: 800;
+}
+/* En la bandeja del celular va sobre el paño, no sobre papel. */
+.cmd-tray .ctr-ask {
+  margin: 0;
+  border-color: oklch(1 0 0 / 0.35);
+  color: var(--pos-board-ink);
+}
+.cmd-tray .ctr-ask svg {
+  color: var(--pos-board-soft);
+}
+
+.ctr-empty {
+  margin-top: 0.25rem;
+}
+
+/* ── Lo último que se cobró: escrito sobre el paño, en chico ── */
+.ctr-recents {
+  display: grid;
+  gap: 0.25rem;
+}
+.ctr-recent {
+  display: grid;
+  min-height: 3rem;
+  grid-template-columns: 3rem minmax(0, 1fr) auto auto 1.1rem;
+  align-items: center;
+  gap: 0.15rem 0.7rem;
+  padding: 0.2rem 0.35rem;
+  border-top: 1px solid oklch(1 0 0 / 0.14);
+  color: var(--pos-board-soft);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+.ctr-recent > b {
+  color: var(--pos-board-ink);
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-stretch: 80%;
+}
+.ctr-recent-what {
+  overflow: hidden;
+  color: var(--pos-board-ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctr-recent-how {
+  display: none;
+}
+.ctr-recent-cents {
+  color: var(--pos-board-ink);
+  font-weight: 700;
+}
+.ctr-recent svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  opacity: 0.7;
+}
+
+/* ── La hoja de una que ya salió ── */
+.ctr-lines {
+  display: grid;
+}
+.ctr-lines > li {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--pos-rule);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.ctr-lines > li:first-child {
+  border-top: 0;
+}
+.ctr-lines b {
+  font-size: 1.2rem;
+  font-weight: 800;
+  font-stretch: 82%;
+}
+.ctr-lines small {
+  display: block;
+  color: var(--pos-carbon);
+  font-size: 0.9rem;
+  font-style: italic;
+  font-weight: 600;
+}
+.ctr-lines em {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--pos-ink-soft);
+  font-size: 0.88rem;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ctr-lines em svg {
+  width: 1rem;
+  height: 1rem;
+}
+.ctr-lines [data-state="ready"] em {
+  color: var(--cmd-ready-ink);
+}
+.ctr-lines [data-state="preparing"] em {
+  color: var(--cmd-kitchen-ink);
+}
+.ctr-lines [data-state="served"] {
+  opacity: 0.6;
+}
+/* Lo que manda, a lo ancho; el resto, de a dos. */
+.cmd-sheet-foot.ctr-foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0.55rem;
+}
+.cmd-sheet-foot.ctr-foot > :first-child:nth-last-child(n + 3),
+.cmd-sheet-foot.ctr-foot > :only-child,
+.cmd-sheet-foot.ctr-foot > :last-child:nth-child(4) {
+  grid-column: 1 / -1;
+}
+
+.ctr-spin {
+  animation: ctr-spin 900ms linear infinite;
+}
+@keyframes ctr-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* ── El número con el que salió, ya cobrada ── */
+.pay-turn {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.pay-turn > b {
+  font-size: 4.2rem;
+  font-weight: 800;
+  font-stretch: 76%;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.pay-turn > span {
+  color: var(--pos-ink-soft);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+.pay-turn strong {
+  display: block;
+  color: var(--pos-ink);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+/* ── Con ancho: la carta vive al lado y lo del mostrador va sobre el paño ── */
+@media (min-width: 900px) {
+  .ctr-shelf.is-picker,
+  .ctr-bar .ctr-add {
+    display: none;
+  }
+  .ctr-recent {
+    grid-template-columns: 3.2rem minmax(0, 1fr) auto auto auto 1.1rem;
+  }
+  .ctr-recent-how {
+    display: block;
+  }
+  .ctr .ctr-bar .cmd-go {
+    max-width: none;
+    flex: 1 1 0;
+    margin-left: 0;
+  }
+  .ctr .ctr-bar .cmd-go.is-quiet {
+    flex: 0 1 15rem;
+  }
+}
+
+/* ── Celular: con la carta cerrada y nada cargado, solo se ofrece agregar ── */
+@media (max-width: 899.98px) {
+  .ctr[data-empty] .ctr-bar > .cmd-bar-row:not(.ctr-add) {
+    display: none;
+  }
+  .ctr-bar .ctr-add .cmd-util {
+    min-height: 3rem;
+    flex: 1;
+    flex-direction: row;
+    gap: 0.5rem;
+    font-size: 0.98rem;
+  }
+  .ctr-bar .ctr-add .cmd-util svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctr-spin {
+    animation-duration: 2.4s;
+  }
+  .ctr-slip,
+  .ctr-name {
+    transition: none;
+  }
+}

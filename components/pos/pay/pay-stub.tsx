@@ -30,6 +30,7 @@ import { freeUnits, type LineGroup } from '@/lib/pos/pay/lines'
 import { defaultParts, equalProgress, MAX_PARTS, minParts, nextPart } from '@/lib/pos/pay/plan'
 import type { Portion, Split } from '@/lib/pos/pay/split'
 import { amountWindow, tenderWindow, tipWindow } from '@/lib/pos/pay/typed'
+import { isCounterSale } from '@/lib/pos/place'
 import { methodPrices, restrictedDiscounts } from '@/lib/promos/methods'
 import { methodsWords } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
@@ -697,7 +698,11 @@ function DetailStep({
 
       <p className="pay-after" data-testid="pay-after">
         {charge.closes ? (
-          'Es el último cobro: la mesa se cierra sola.'
+          isCounterSale(bill.session) ? (
+            'Al cobrar, el pedido sale solo a preparar.'
+          ) : (
+            'Es el último cobro: la mesa se cierra sola.'
+          )
         ) : (
           <>
             Después de este, quedan <b>{money(charge.afterCents)}</b> por cobrar.

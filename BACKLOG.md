@@ -57,8 +57,9 @@ la caja editando el plano desde el salón. Falta:
 - **2. Marca y medida en la carta para comandar.** Que cada bebida se elija por marca y medida y que el
   producto no sea la línea («Coca, Sprite, Coca Zero», «Agua o Soda», «Sprite o Coca-Cola 1,25 Lts»): que se
   pueda comandar una Fanta. Hace falta saber las medidas y si cada marca existe en cada medida.
-- **5. Mostrador.** Vender sin mesa desde la barra (anoche usaron las mesas del Lateral). La base ya tiene
-  `table_sessions.kind = 'quick'` y `physical_table_id` opcional; falta abrirla, mostrarla y cobrarla.
+- **5. Mostrador: hecho el 04/12** (`docs/features/pos.md`, «El mostrador»). Queda: publicar una versión nueva de HUB
+  Impresoras para que el número salga enorme, con «MOSTRADOR» arriba (la instalada imprime «MOSTRADOR 205 · MARTÍN» más
+  chico, porque titula por el nombre lo que no tiene mesa); y que se pueda vender sin señal, como en una mesa.
 - **6. Editar → Confirmar para la caja.** Hoy la caja edita con el mismo editor del dueño y se guarda al
   instante. Nacho pidió un botón «Editar» y tener que confirmar: borrador local y un solo guardado.
 - **7. Números fijos como regla del editor.** El rango de cada sector va del `number_start` al siguiente;
