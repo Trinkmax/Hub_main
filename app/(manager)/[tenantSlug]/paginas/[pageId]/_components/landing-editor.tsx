@@ -13,6 +13,7 @@ import {
   Images,
   Loader2,
   Settings2,
+  Ticket,
   Upload,
 } from 'lucide-react'
 import Link from 'next/link'
@@ -35,6 +36,7 @@ import { CopyButton } from '@/components/ui/copy-button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { reach } from '@/lib/actions/reach'
 import {
   fetchLandingVersionHtml,
   restoreLandingVersion,
@@ -42,15 +44,19 @@ import {
   setLandingPublished,
 } from '@/lib/landings/actions'
 import { analyzeLandingHtml, summarizeChecks } from '@/lib/landings/checks'
+import { decorateLanding } from '@/lib/landings/decorate'
 import { landingFileName } from '@/lib/landings/download'
 import type { LandingPageDetail, LandingVersionRow, LandingViewPoint } from '@/lib/landings/queries'
 import { LANDING_HTML_MAX_CHARS, LANDING_HTML_MAX_LABEL } from '@/lib/landings/schemas'
 import { HAS_LANDINGS_HOST } from '@/lib/landings/security'
+import type { LandingSales, LandingSelling } from '@/lib/landings/sell-queries'
+import { landingBar } from '@/lib/landings/selling'
 import { cn } from '@/lib/utils'
 import { DownloadHtmlButton } from './download-button'
 import { HistoryPanel } from './history-panel'
 import { MediaPanel } from './media-panel'
 import { PreviewPanel } from './preview-panel'
+import { SellingPanel, type SellingState } from './selling-panel'
 import { SettingsDialog } from './settings-dialog'
 
 /**
@@ -71,6 +77,9 @@ import { SettingsDialog } from './settings-dialog'
 /** Lo que tarda en refrescarse la previa después de tipear. */
 const PREVIEW_DEBOUNCE_MS = 400
 
+/** Sin señal al guardar: el código no se pierde, y hay que decirlo. */
+const CODE_KEPT = 'No se guardó. Revisá la conexión y probá de nuevo: el código sigue acá.'
+
 export function LandingEditor({
   tenantSlug,
   tenantId,
@@ -79,6 +88,9 @@ export function LandingEditor({
   views,
   landingsBase,
   resultsCount = 0,
+  selling,
+  sales,
+  canEditSales,
 }: {
   tenantSlug: string
   tenantId: string
@@ -89,6 +101,12 @@ export function LandingEditor({
   landingsBase: string
   /** Si la página es un examen y alguien lo rindió: cuántos intentos hay guardados. */
   resultsCount?: number
+  /** Lo que se vende online, para enlazarlo con la página. `null` si no se pudo leer. */
+  selling: LandingSelling | null
+  /** Lo vendido desde esta página. `null` para quien no ve las ventas. */
+  sales: LandingSales | null
+  /** Puede ir a Entradas a cargar o prender un evento (el dueño). */
+  canEditSales: boolean
 }) {
   const router = useRouter()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -98,7 +116,12 @@ export function LandingEditor({
   // todavía no se guardó.
   const [saved, setSaved] = useState(page.html)
   const [published, setPublished] = useState(page.published)
-  const [tab, setTab] = useState<'codigo' | 'imagenes' | 'historial'>('codigo')
+  const [tab, setTab] = useState<'codigo' | 'imagenes' | 'vender' | 'historial'>('codigo')
+  // Qué vende la página. Se guarda aparte del código, al elegir: la previa lo muestra enseguida.
+  const [sellingState, setSellingState] = useState<SellingState>({
+    experienceId: page.experienceId,
+    buyBar: page.buyBar,
+  })
   const [pending, startTransition] = useTransition()
 
   // Una versión vieja que se está mirando en la previa (null = el código actual).
@@ -148,6 +171,19 @@ export function LandingEditor({
   const chars = html.length
   const overflow = chars > LANDING_HTML_MAX_CHARS
 
+  // La previa lleva la misma barra que la página publicada, sin el píxel: mirarla no es una visita.
+  const viewed = viewing ? viewing.html : debouncedHtml
+  const previewHtml = useMemo(() => {
+    const option = selling?.options.find((o) => o.id === sellingState.experienceId)
+    if (!selling || !option || sellingState.buyBar === 'off' || viewed.trim() === '') return viewed
+    return decorateLanding(viewed, {
+      pixel: null,
+      pageSlug: page.slug,
+      bar: landingBar(option, selling.context, { slug: page.slug, buyBar: sellingState.buyBar }),
+      preview: true,
+    })
+  }, [page.slug, selling, sellingState, viewed])
+
   const save = useCallback(
     (options: { silent?: boolean } = {}) =>
       new Promise<boolean>((resolve) => {
@@ -159,7 +195,7 @@ export function LandingEditor({
           return
         }
         startTransition(async () => {
-          const result = await saveLandingHtml(tenantSlug, { id: page.id, html })
+          const result = await reach(saveLandingHtml(tenantSlug, { id: page.id, html }), CODE_KEPT)
           if (result.ok) {
             setSaved(html)
             if (!options.silent) {
@@ -203,14 +239,14 @@ export function LandingEditor({
       // Publicar con cambios sin guardar publicaría la versión vieja: primero
       // se guarda lo que está en pantalla.
       if (next && dirty) {
-        const okSave = await saveLandingHtml(tenantSlug, { id: page.id, html })
+        const okSave = await reach(saveLandingHtml(tenantSlug, { id: page.id, html }), CODE_KEPT)
         if (!okSave.ok) {
           toast.error(okSave.message)
           return
         }
         setSaved(html)
       }
-      const result = await setLandingPublished(tenantSlug, { id: page.id, published: next })
+      const result = await reach(setLandingPublished(tenantSlug, { id: page.id, published: next }))
       if (result.ok) {
         setPublished(next)
         toast.success(next ? '¡Página publicada!' : 'Página despublicada.')
@@ -269,10 +305,10 @@ export function LandingEditor({
 
   function viewVersion(version: LandingVersionRow) {
     startTransition(async () => {
-      const result = await fetchLandingVersionHtml(tenantSlug, {
-        id: page.id,
-        versionId: version.id,
-      })
+      const result = await reach(
+        fetchLandingVersionHtml(tenantSlug, { id: page.id, versionId: version.id }),
+        'No se pudo abrir. Revisá la conexión y probá de nuevo.',
+      )
       if (result.ok) setViewing({ version, html: result.html })
       else toast.error(result.message)
     })
@@ -285,7 +321,7 @@ export function LandingEditor({
       // (cada guardado deja su versión). Si no, restaurar borraba trabajo sin
       // dejar rastro en ningún lado.
       if (html !== saved) {
-        const kept = await saveLandingHtml(tenantSlug, { id: page.id, html })
+        const kept = await reach(saveLandingHtml(tenantSlug, { id: page.id, html }), CODE_KEPT)
         if (!kept.ok) {
           toast.error(kept.message)
           return
@@ -293,18 +329,16 @@ export function LandingEditor({
         setSaved(html)
       }
 
-      const result = await restoreLandingVersion(tenantSlug, {
-        id: page.id,
-        versionId: version.id,
-      })
+      const result = await reach(
+        restoreLandingVersion(tenantSlug, { id: page.id, versionId: version.id }),
+      )
       if (!result.ok) {
         toast.error(result.message)
         return
       }
-      const loaded = await fetchLandingVersionHtml(tenantSlug, {
-        id: page.id,
-        versionId: version.id,
-      })
+      const loaded = await reach(
+        fetchLandingVersionHtml(tenantSlug, { id: page.id, versionId: version.id }),
+      )
       if (loaded.ok) {
         setHtml(loaded.html)
         setSaved(loaded.html)
@@ -520,7 +554,8 @@ export function LandingEditor({
         {/* ── Previa (arriba en celular, a la derecha en escritorio) ── */}
         <div className="order-1 lg:order-2 lg:sticky lg:top-[9.5rem]">
           <PreviewPanel
-            html={viewing ? viewing.html : debouncedHtml}
+            html={previewHtml}
+            source={viewed}
             checks={checks}
             note={previewNote}
             viewingLabel={
@@ -543,7 +578,7 @@ export function LandingEditor({
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <TabsList>
                 <TabsTrigger value="codigo">
-                  <Code2 className="size-4" aria-hidden />
+                  <Code2 className="size-4 max-sm:hidden" aria-hidden />
                   Código
                   {checkCount.errors > 0 ? (
                     <span
@@ -555,11 +590,21 @@ export function LandingEditor({
                   ) : null}
                 </TabsTrigger>
                 <TabsTrigger value="imagenes">
-                  <Images className="size-4" aria-hidden />
+                  <Images className="size-4 max-sm:hidden" aria-hidden />
                   Imágenes
                 </TabsTrigger>
+                <TabsTrigger value="vender">
+                  <Ticket className="size-4 max-sm:hidden" aria-hidden />
+                  Vender
+                  {sellingState.experienceId ? (
+                    <span
+                      className="ml-1 size-1.5 rounded-full bg-success"
+                      title="Esta página vende"
+                    />
+                  ) : null}
+                </TabsTrigger>
                 <TabsTrigger value="historial">
-                  <Clock className="size-4" aria-hidden />
+                  <Clock className="size-4 max-sm:hidden" aria-hidden />
                   Historial
                   {versions.length > 0 ? (
                     <span className="ml-1 text-xs text-muted-foreground">{versions.length}</span>
@@ -607,6 +652,18 @@ export function LandingEditor({
               <MediaPanel tenantId={tenantId} onInsert={insertAtCursor} />
             </TabsContent>
 
+            <TabsContent value="vender">
+              <SellingPanel
+                tenantSlug={tenantSlug}
+                page={{ id: page.id, slug: page.slug, published }}
+                selling={selling}
+                sales={sales}
+                value={sellingState}
+                onChange={setSellingState}
+                canEditSales={canEditSales}
+              />
+            </TabsContent>
+
             <TabsContent value="historial">
               <HistoryPanel
                 versions={versions}
@@ -627,6 +684,7 @@ export function LandingEditor({
         tenantSlug={tenantSlug}
         page={page}
         urlPrefix={`${landingsBase.replace(/^https?:\/\//, '')}/`}
+        hasPixel={selling?.hasPixel ?? false}
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
       />

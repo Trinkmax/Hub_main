@@ -15,6 +15,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { reach } from '@/lib/actions/reach'
 import { type LandingActionState, updateLandingSettings } from '@/lib/landings/actions'
 import type { LandingPageDetail } from '@/lib/landings/queries'
 import { checkSlugFormat, LANDING_SLUG_HINT } from '@/lib/landings/schemas'
@@ -25,24 +26,29 @@ export function SettingsDialog({
   tenantSlug,
   page,
   urlPrefix,
+  hasPixel,
   open,
   onOpenChange,
 }: {
   tenantSlug: string
   page: LandingPageDetail
   urlPrefix: string
+  /** El bar cargó su píxel de Meta: recién ahí tiene sentido elegir si esta página se mide. */
+  hasPixel: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const router = useRouter()
   const [slug, setSlug] = useState(page.slug)
   const [indexable, setIndexable] = useState(page.indexable)
+  const [metaPixel, setMetaPixel] = useState(page.metaPixel)
 
   const slugError = checkSlugFormat(slug)
   const slugChanged = slug !== page.slug
 
   const [state, formAction, pending] = useActionState(
-    (prev: LandingActionState, fd: FormData) => updateLandingSettings(tenantSlug, prev, fd),
+    // Está abierto arriba del editor: sin señal, lo que se estaba escribiendo tiene que seguir ahí.
+    (prev: LandingActionState, fd: FormData) => reach(updateLandingSettings(tenantSlug, prev, fd)),
     INITIAL,
   )
 
@@ -61,12 +67,17 @@ export function SettingsDialog({
       <DialogContent className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-serif text-xl">Ajustes de la página</DialogTitle>
-          <DialogDescription>El nombre interno, el link y si aparece en Google.</DialogDescription>
+          <DialogDescription>
+            El nombre interno, el link{hasPixel ? ', si se mide' : ''} y si aparece en Google.
+          </DialogDescription>
         </DialogHeader>
 
         <form action={formAction} className="space-y-4">
           <input type="hidden" name="id" value={page.id} />
           <input type="hidden" name="indexable" value={indexable ? 'true' : 'false'} />
+          {hasPixel ? (
+            <input type="hidden" name="meta_pixel" value={metaPixel ? 'true' : 'false'} />
+          ) : null}
 
           <div className="space-y-1.5">
             <Label htmlFor="settings-title">
@@ -132,6 +143,26 @@ export function SettingsDialog({
               aria-label="Que Google la encuentre"
             />
           </div>
+
+          {hasPixel ? (
+            <div className="flex items-start justify-between gap-4 rounded-lg border border-border/70 px-4 py-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="settings-pixel" className="cursor-pointer">
+                  Medir con el píxel de Meta
+                </Label>
+                <p className="text-xs text-muted-foreground text-pretty">
+                  Cuenta las visitas para tus anuncios. Apagalo en las que son para el equipo:
+                  manuales, fichas, exámenes.
+                </p>
+              </div>
+              <Switch
+                id="settings-pixel"
+                checked={metaPixel}
+                onCheckedChange={setMetaPixel}
+                aria-label="Medir con el píxel de Meta"
+              />
+            </div>
+          ) : null}
 
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

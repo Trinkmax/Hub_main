@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { slugify } from '@/lib/tenant/slugify'
+import { BUY_BARS } from './selling'
 
 /**
  * Bordes del editor de páginas HTML (/p/[slug]).
@@ -63,13 +64,27 @@ export const landingCreateSchema = z.object({
   slug: landingSlugSchema,
 })
 
-/** Ajustes de la página (nombre, link, si Google la puede indexar). */
+/** Ajustes de la página (nombre, link, si Google la puede indexar, si se mide con el píxel). */
 export const landingSettingsSchema = z.object({
   id: z.uuid('ID inválido'),
   title: titleSchema,
   slug: landingSlugSchema,
   indexable: z.coerce.boolean(),
+  // Puede faltar (el bar no tiene píxel, o una pestaña abierta de antes): entonces no se toca.
+  meta_pixel: z.boolean().optional(),
 })
+
+/** Qué se compra desde la página y si lleva la barra de compra. Sin nada enlazado no hay barra. */
+export const landingSellingSchema = z
+  .object({
+    id: z.uuid('ID inválido'),
+    experience_id: z.uuid('Elegí qué se vende.').nullable(),
+    buy_bar: z.enum(BUY_BARS),
+  })
+  .transform((value) => ({
+    ...value,
+    buy_bar: value.experience_id === null ? ('off' as const) : value.buy_bar,
+  }))
 
 /** Guardar el código (borrador) o publicarlo. */
 export const landingHtmlSchema = z.object({
@@ -95,6 +110,7 @@ export const landingRestoreSchema = z.object({
 export type LandingCreateInput = z.infer<typeof landingCreateSchema>
 export type LandingSettingsInput = z.infer<typeof landingSettingsSchema>
 export type LandingHtmlInput = z.infer<typeof landingHtmlSchema>
+export type LandingSellingInput = z.input<typeof landingSellingSchema>
 
 /** Para el editor: valida sin lanzar, así el input puede avisar mientras se tipea. */
 export function checkSlugFormat(slug: string): string | null {

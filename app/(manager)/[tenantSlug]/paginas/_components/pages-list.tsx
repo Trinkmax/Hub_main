@@ -28,9 +28,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
+import { reach } from '@/lib/actions/reach'
 import { deleteLandingPage, duplicateLandingPage } from '@/lib/landings/actions'
 import type { LandingPageRow } from '@/lib/landings/queries'
 import { LANDING_HTML_MAX_CHARS, LANDING_HTML_MAX_LABEL } from '@/lib/landings/schemas'
+import type { LandingSales } from '@/lib/landings/sell-queries'
 import { NewPageButton, NewPageDialog } from './new-page-dialog'
 
 /** "halloween-2026.html" → "Halloween 2026". */
@@ -49,6 +51,7 @@ export function PagesList({
   pages,
   landingsBase,
   resultCounts = {},
+  sales = null,
 }: {
   tenantSlug: string
   pages: LandingPageRow[]
@@ -56,6 +59,8 @@ export function PagesList({
   landingsBase: string
   /** Intentos guardados por página (solo las que son examen y alguien rindió). */
   resultCounts?: Record<string, number>
+  /** Lo vendido desde cada página (solo las que vendieron algo). `null` para quien no ve las ventas. */
+  sales?: Record<string, LandingSales> | null
 }) {
   const router = useRouter()
   const [deleting, setDeleting] = useState<LandingPageRow | null>(null)
@@ -83,7 +88,7 @@ export function PagesList({
 
   function duplicate(page: LandingPageRow) {
     startTransition(async () => {
-      const result = await duplicateLandingPage(tenantSlug, { id: page.id })
+      const result = await reach(duplicateLandingPage(tenantSlug, { id: page.id }))
       if (result.ok && result.id) {
         toast.success('Página duplicada.')
         router.push(`/${tenantSlug}/paginas/${result.id}`)
@@ -97,7 +102,7 @@ export function PagesList({
     const page = deleting
     if (!page) return
     startTransition(async () => {
-      const result = await deleteLandingPage(tenantSlug, { id: page.id })
+      const result = await reach(deleteLandingPage(tenantSlug, { id: page.id }))
       if (result.ok) {
         toast.success('Página borrada.')
         setDeleting(null)
@@ -152,6 +157,7 @@ export function PagesList({
           {pages.map((page) => {
             const publicUrl = `${landingsBase}/${page.slug}`
             const results = resultCounts[page.id] ?? 0
+            const sold = sales?.[page.id]?.orders ?? 0
             const resultsHref = `/${tenantSlug}/paginas/${page.id}/resultados`
             return (
               <li
@@ -208,6 +214,18 @@ export function PagesList({
                           {results === 1 ? 'resultado' : 'resultados'}
                         </div>
                       </Link>
+                    ) : null}
+
+                    {/* Las que venden: cuántas compras entraron por ahí (también en cero, así se sabe que vende). */}
+                    {sales && (page.experienceId || sold > 0) ? (
+                      <div className="text-right">
+                        <div className="font-display text-lg font-semibold tabular-nums leading-none">
+                          {numberFormat.format(sold)}
+                        </div>
+                        <div className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                          {sold === 1 ? 'compra' : 'compras'}
+                        </div>
+                      </div>
                     ) : null}
 
                     <div className="text-right">
