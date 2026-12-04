@@ -187,7 +187,8 @@ export function LineSheet({
                 </div>
                 {state.whole ? null : (
                   <p className="cmd-sheet-sub is-ink">
-                    Lo que queda deja de ser la promo y se cobra a precio de carta.
+                    Lo que queda deja de ser la promo y se cobra a precio de carta, también las
+                    vueltas de lo que era libre.
                   </p>
                 )}
               </div>

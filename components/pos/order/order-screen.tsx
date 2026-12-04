@@ -290,9 +290,14 @@ export function OrderScreen({
     [view.promos],
   )
   const promoOffs = useMemo(() => view.promo_discounts ?? [], [view.promo_discounts])
+  // Con lo que está sin enviar y lo que está viajando: las vueltas se cuentan apenas se tocan.
   const pours = useMemo(
-    () => freePours(view.tickets, tablePromos, menu, draft.lines),
-    [view.tickets, tablePromos, menu, draft.lines],
+    () =>
+      freePours(view.tickets, tablePromos, menu, [
+        ...draft.lines,
+        ...outbox.flatMap((entry) => entry.lines),
+      ]),
+    [view.tickets, tablePromos, menu, draft.lines, outbox],
   )
   const shownPours = pours.map((pour) => ({
     pour,
@@ -630,7 +635,6 @@ export function OrderScreen({
         quantity: line.quantity,
         option_ids: line.option_ids,
         notes: line.notes,
-        ...(line.refill ? { refill: line.refill } : {}),
         lineKey: newId(),
       })),
     })
@@ -836,6 +840,7 @@ export function OrderScreen({
             fireNumber={fireNumber}
             readyLabel={summary.readyLabel}
             blocked={totals.blocked}
+            blockedBy={totals.blocked_by}
             billOn={session.bill_requested_at !== null}
             billBusy={billBusy}
             addRef={addRef}
@@ -858,7 +863,8 @@ export function OrderScreen({
           round={round}
           running={running}
           pours={shownPours}
-          onCombo={setCombo}
+          // Siempre un objeto nuevo: abrir el mismo vale otra vez arranca de cero, sin lo que se marcó antes.
+          onCombo={(offer) => setCombo({ ...offer })}
           onPour={addPour}
           tableTitle={title}
           offline={offline}
@@ -890,7 +896,7 @@ export function OrderScreen({
                   <b>{formatCentsShort(totals.total_cents)}</b>
                   <ChevronRight aria-hidden />
                 </button>
-                {totals.blocked ? <BlockedNote /> : null}
+                {totals.blocked ? <BlockedNote by={totals.blocked_by} /> : null}
                 <SendRow
                   units={totals.units}
                   blocked={totals.blocked}

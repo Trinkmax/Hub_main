@@ -27,6 +27,7 @@ import type {
   SessionItem,
   SessionTicket,
 } from '@/lib/pos/types'
+import type { FreePour } from '@/lib/promos/session'
 
 const KITCHEN = 'st-cocina'
 const BAR = 'st-barra'
@@ -509,6 +510,22 @@ describe('repetir la ronda', () => {
       index,
     )
     expect(round?.ticketId).toBe('t1')
+  })
+
+  it('lo que la mesa tiene libre no se repite: tiene su botón, y acá se cobraría', () => {
+    const pour = { promoId: 'p', itemIds: ['fernet'] } as unknown as FreePour
+    const round = pickRepeatRound(
+      [
+        tanda('t1', 5, [
+          line('fernet', 1, { promo_use: 'u', promo_part: 1 }),
+          line('fernet', 2, { promo_use: 'u', promo_part: 1, promo_refill: true }),
+          line('mojito', 1),
+        ]),
+      ],
+      index,
+      [pour],
+    )
+    expect(round?.lines.map((l) => [l.menu_item_id, l.quantity])).toEqual([['mojito', 1]])
   })
 
   it('lo dado de baja no se repite', () => {

@@ -11,6 +11,7 @@
  *
  * Todo en enteros exactos (`bigint` donde hay productos grandes) y al peso, la mitad hacia arriba, como la base.
  */
+import { billWithPromos } from '@/lib/pos/cash/bill'
 import {
   type BillDiscount,
   type BillLine,
@@ -103,16 +104,10 @@ export function quoteMethod(
   )
   const base = Math.max(subtotal - itemOff, 0)
   if (base <= 0 || due <= 0) return NO_LOSS
-  // El consumo con todas las promos puestas, sin nada perdido.
-  const base0 =
-    base -
-    bill.discounts.reduce(
-      (sum, discount) =>
-        Array.isArray(discount.methods)
-          ? sum + Math.min(discount.lost_cents ?? 0, discount.rule_cents ?? 0)
-          : sum,
-      0,
-    )
+  // Lo que falta de cada promo se mide contra la cuenta con todas puestas, sin nada perdido. Con la de ahora, una seña (que es
+  // fija) se repartía distinto apenas alguien pagaba con otro medio, y al siguiente se le cobraba de más.
+  const { base: base0, due: due0 } = billWithPromos(bill.bill, itemOff, bill.discounts)
+  if (base0 <= 0 || due0 <= 0) return NO_LOSS
   const percent = Math.min(
     bill.discounts.reduce(
       (sum, discount) =>
@@ -146,10 +141,10 @@ export function quoteMethod(
       const mask = (promo.methods ?? []).reduce((sum, each) => sum | bitOf(each), 0)
       const net = BigInt(gross - rule)
       // Lo que falta cobrar de esta promo y solo se puede pagar con sus medios.
-      const hold = toPeso(net * BigInt(now) * BigInt(due), BigInt(rule) * BigInt(base))
+      const hold = toPeso(net * BigInt(now) * BigInt(due0), BigInt(rule) * BigInt(base0))
       let give = 0
       if (itemIds.length > 0 && (mask & bit) === 0 && gross > 0) {
-        const whole = toPeso(net * BigInt(due), BigInt(base))
+        const whole = toPeso(net * BigInt(due0), BigInt(base0))
         const inScope = new Set(promo.item_ids ?? [])
         const picked = itemIds.reduce((sum, id) => {
           const line = inScope.has(id) ? byId.get(id) : undefined

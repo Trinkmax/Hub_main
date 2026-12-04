@@ -509,9 +509,13 @@ begin
 
   for v_promo in
     select p.id, p.name, p.methods, private.promo_rule(p) as rule,
+           -- La quitó alguien. (Si al juntar dos mesas la otra la tenía puesta, vale.)
            exists (
              select 1 from public.pos_discounts d
               where d.session_id = p_session_id and d.promo_id = p.id and d.status = 'removed' and d.removed_by is not null
+           ) and not exists (
+             select 1 from public.pos_discounts d
+              where d.session_id = p_session_id and d.promo_id = p.id and d.status = 'active'
            ) as refused
       from public.promos p
      where p.tenant_id = v_session.tenant_id and p.kind <> 'combo'
@@ -524,15 +528,17 @@ begin
             where t.session_id = p_session_id and t.status <> 'cancelled' and ti.cancelled_at is null
          )
          or p.id in (
-           select d.promo_id from public.pos_discounts d where d.session_id = p_session_id and d.status = 'active'
+           select d.promo_id from public.pos_discounts d
+            where d.session_id = p_session_id and d.status = 'active' and d.promo_rule ->> 'kind' <> 'combo'
          )
        )
      order by p.position, p.created_at, p.id
   loop
+    -- La suya, aunque hoy esté quitada: lo que se perdió por pagar con otro medio quedó anotado a nombre de esa fila.
     select * into v_row
       from public.pos_discounts d
-     where d.session_id = p_session_id and d.promo_id = v_promo.id and d.status = 'active'
-     order by d.created_at, d.id
+     where d.session_id = p_session_id and d.promo_id = v_promo.id and d.promo_rule ->> 'kind' <> 'combo'
+     order by (d.status = 'active') desc, d.created_at desc, d.id
      limit 1
        for update;
     -- La mesa sigue con la regla con la que la promo entró, aunque después la cambien.
@@ -564,10 +570,12 @@ begin
           case when v_rule ->> 'kind' = 'percent' then (v_rule ->> 'bp')::integer end,
           v_promo.id, v_rule, v_promo.methods
         );
-      elsif v_row.value <> v_cents or v_row.item_ids <> v_lines then
-        update public.pos_discounts set value = v_cents, item_ids = v_lines where id = v_row.id;
+      elsif v_row.status <> 'active' or v_row.value <> v_cents or v_row.item_ids <> v_lines then
+        update public.pos_discounts
+           set value = v_cents, item_ids = v_lines, status = 'active', removed_at = null, removed_by = null, removed_by_name = null
+         where id = v_row.id;
       end if;
-    elsif v_row.id is not null then
+    elsif v_row.status = 'active' then
       update public.pos_discounts
          set status = 'removed', removed_at = now(), removed_by = null, removed_by_name = 'Promo'
        where id = v_row.id;
@@ -632,6 +640,7 @@ declare
   v_picked numeric;
   v_net bigint[] := '{}';   -- lo que sale lo de la promo, con la promo
   v_base0 bigint;           -- el consumo con todas las promos puestas, sin nada perdido
+  v_due0 bigint;            -- y lo que salía la cuenta así
   v_fixed boolean[];
   v_set integer;
   v_need bigint;
@@ -670,7 +679,17 @@ begin
   if v_base <= 0 or v_bill.due_cents <= 0 then
     return;
   end if;
-  v_base0 := v_base;
+  -- Lo que falta de cada promo se mide contra la cuenta con todas las promos puestas, sin nada perdido. Con la de ahora, una seña
+  -- (que es fija) se repartía distinto apenas alguien pagaba con otro medio, y al siguiente se le cobraba de más.
+  select v_base - coalesce(sum(least(private.pos_promo_lost_cents(p_session_id, d.id), private.pos_discount_rule_cents(d))), 0)
+    into v_base0
+    from public.pos_discounts d
+   where d.session_id = p_session_id and d.status = 'active' and d.methods is not null;
+  v_due0 := v_bill.due_cents - (v_base - v_base0)
+            + ((v_base * v_pct + 500000) / 1000000) * 100 - ((v_base0 * v_pct + 500000) / 1000000) * 100;
+  if v_base0 <= 0 or v_due0 <= 0 then
+    return;
+  end if;
   for v_row in
     select array_position(v_methods, p.method) as at, sum(p.amount_cents)::bigint as cents
       from public.pos_payments p
@@ -688,7 +707,6 @@ begin
   loop
     v_rule := private.pos_discount_rule_cents(v_row.discount);
     v_was := private.pos_promo_lost_cents(p_session_id, (v_row.discount).id);
-    v_base0 := v_base0 - least(v_was, v_rule);
     if v_rule <= 0 or v_was >= v_rule then
       continue;
     end if;
@@ -700,11 +718,11 @@ begin
     v_now[n] := v_rule - v_was;
     v_net[n] := v_gross - v_rule;
     v_hold[n] := private.pos_peso(
-      (v_gross - v_rule)::numeric * (v_rule - v_was) * v_bill.due_cents, v_rule::numeric * v_base);
+      (v_gross - v_rule)::numeric * (v_rule - v_was) * v_due0, v_rule::numeric * v_base0);
     v_give[n] := 0;
     -- División por producto: lo de esta promo que está en lo elegido.
     if p_item_ids is not null and cardinality(p_item_ids) > 0 and v_masks[n] & v_bit = 0 and v_gross > 0 then
-      v_whole := private.pos_peso((v_gross - v_rule)::numeric * v_bill.due_cents, v_base);
+      v_whole := private.pos_peso((v_gross - v_rule)::numeric * v_due0, v_base0);
       select coalesce(sum(ti.line_total_cents::numeric / ti.quantity), 0) into v_picked
         from unnest(p_item_ids) as u(x)
         join public.ticket_items ti on ti.id = u.x
@@ -1035,7 +1053,14 @@ begin
    where t.session_id = p_session.id and t.status <> 'cancelled' and ti.promo_use = v_use
      and ti.cancelled_at is null and not ti.promo_refill
    limit 1;
-  if not found then
+  -- Con una parte dada de baja ya no es la promo: no hay más nada libre.
+  if not found or exists (
+       select 1
+         from public.ticket_items ti
+         join public.tickets t on t.id = ti.ticket_id
+        where t.session_id = p_session.id and ti.promo_use = v_use and not ti.promo_refill
+          and (ti.cancelled_at is not null or t.status = 'cancelled')
+     ) then
     raise exception 'promo_not_available' using errcode = '55000';
   end if;
   v_item := private.pos_order_item(p_session, p_day, p_entry);
@@ -1183,6 +1208,38 @@ begin
 end;
 $$;
 
+-- Si se da de baja una parte, deja de ser la promo: lo que queda vale lo de la carta, también las vueltas de lo «libre» (si no,
+-- sacar el primer fernet dejaba los demás gratis). Va antes de la baja, así lo que se da de baja también queda a su precio.
+create function private.pos_break_promo(p_item_id uuid)
+returns void
+language sql
+security definer
+set search_path to ''
+as $$
+  update public.ticket_items ti
+     set unit_price_cents = x.unit, line_total_cents = x.unit * ti.quantity
+    from public.ticket_items gone
+    join public.tickets gt on gt.id = gone.ticket_id
+    join public.tickets t on t.session_id = gt.session_id
+    join public.ticket_items mate on mate.ticket_id = t.id and mate.promo_use = gone.promo_use
+   cross join lateral (
+     select mate.list_price_cents
+            + (select coalesce(sum((m ->> 'delta_cents')::bigint), 0) from jsonb_array_elements(mate.modifiers) m) as unit
+   ) x
+   where gone.id = p_item_id and gone.promo_use is not null and not gone.promo_refill and gone.cancelled_at is null
+     and ti.id = mate.id and ti.cancelled_at is null and ti.list_price_cents is not null
+     and ti.unit_price_cents is distinct from x.unit
+$$;
+
+select pg_temp.promo_patch('private.pos_cancel_item_core(uuid,text,uuid)'::regprocedure,
+  $a$  perform 1 from public.tickets t where t.id = v_ticket_id for update;
+
+  update public.ticket_items$a$,
+  $b$  perform 1 from public.tickets t where t.id = v_ticket_id for update;
+  perform private.pos_break_promo(p_item_id);
+
+  update public.ticket_items$b$);
+
 -- Al dar algo de baja, las rebajas se acomodan (de un 2x1 puede quedar una sola).
 select pg_temp.promo_patch('private.pos_cancel_item_core(uuid,text,uuid)'::regprocedure,
   $a$    perform private.pos_sync_ticket(v_ticket_id);
@@ -1270,6 +1327,9 @@ select pg_temp.promo_patch('public.pos_remove_discount(uuid)'::regprocedure,
   perform private.pos_poke$a$,
   $b$   where id = p_discount_id;
   perform private.pos_refresh_promos(v_discount.session_id);
+  if v_discount.promo_rule is not null and (select b.overpaid_cents from private.pos_bill(v_discount.session_id) b) > 0 then
+    raise exception 'discount_exceeds_remaining' using errcode = '22023';
+  end if;
 
   perform private.pos_poke$b$);
 
@@ -1318,8 +1378,8 @@ begin
 end;
 $$;
 
--- Dar de baja una promo con precio propio, entera: todas sus partes y las vueltas que no se sirvieron. Con las mismas
--- reglas que un renglón (si la cocina la empezó o la mesa ya está pagando, la aprueba el encargado).
+-- Dar de baja una promo con precio propio, entera: todas sus partes y todas sus vueltas. Con las mismas reglas que un renglón
+-- (si algo ya se empezó o se sirvió, o la mesa ya está pagando, la aprueba el encargado).
 create function public.pos_void_promo(p_session_id uuid, p_promo_use uuid, p_reason text)
 returns jsonb
 language plpgsql
@@ -1361,8 +1421,7 @@ begin
     from public.ticket_items ti
     join public.tickets t on t.id = ti.ticket_id
     left join public.promos p on p.id = ti.promo_id
-   where t.session_id = p_session_id and t.status <> 'cancelled' and ti.promo_use = p_promo_use and ti.cancelled_at is null
-     and not (ti.promo_refill and ti.prep_status = 'served');
+   where t.session_id = p_session_id and t.status <> 'cancelled' and ti.promo_use = p_promo_use and ti.cancelled_at is null;
   if v_ids is null then
     raise exception 'item_not_found' using errcode = 'P0002';
   end if;
@@ -1377,6 +1436,9 @@ begin
   v_settings := private.pos_settings_for(v_tenant);
 
   if v_free or v_role = 'owner' or v_role::text = any (v_settings.approver_roles) or not v_settings.void_needs_approval then
+    -- Las tandas se toman en el mismo orden que la cocina.
+    perform 1 from public.tickets t
+      where t.id in (select ti.ticket_id from public.ticket_items ti where ti.id = any (v_ids)) order by t.id for update;
     foreach v_id in array v_ids loop
       perform private.pos_cancel_item_core(v_id, v_reason, v_uid);
     end loop;
@@ -1384,7 +1446,7 @@ begin
     return jsonb_build_object('applied', true, 'approval_id', null, 'duplicate', false);
   end if;
 
-  v_payload := jsonb_build_object('item_id', v_ids[1], 'item_ids', to_jsonb(v_ids), 'reason', v_reason,
+  v_payload := jsonb_build_object('item_id', v_ids[1], 'item_ids', to_jsonb(v_ids), 'promo_use', p_promo_use, 'reason', v_reason,
                                   'name', coalesce(v_name, 'Promo'), 'quantity', v_units, 'amount_cents', v_cents);
   select a.id into v_approval_id
     from public.pos_approvals a
@@ -1405,18 +1467,22 @@ begin
 end;
 $$;
 
--- El OK a una baja de promo da de baja todos sus renglones.
+-- El OK a una baja de promo da de baja todos sus renglones, también las vueltas que pidieron mientras esperaba.
 select pg_temp.promo_patch('public.pos_decide_approval(uuid,boolean,text)'::regprocedure,
   $a$      perform private.pos_cancel_item_core(v_item_id, v_approval.payload ->> 'reason', v_approval.requested_by);$a$,
   $b$      perform private.pos_cancel_item_core(v_item_id, v_approval.payload ->> 'reason', v_approval.requested_by);
-      if jsonb_typeof(v_approval.payload -> 'item_ids') = 'array' then
+      if v_approval.payload ? 'promo_use' then
+        perform 1 from public.tickets t
+          where t.session_id = v_approval.session_id
+            and exists (select 1 from public.ticket_items ti
+                         where ti.ticket_id = t.id and ti.promo_use = (v_approval.payload ->> 'promo_use')::uuid)
+          order by t.id for update;
         for v_item_id in
           select ti.id
-            from jsonb_array_elements_text(v_approval.payload -> 'item_ids') as e(x)
-            join public.ticket_items ti on ti.id = e.x::uuid
+            from public.ticket_items ti
             join public.tickets t on t.id = ti.ticket_id
-           where t.session_id = v_approval.session_id and ti.cancelled_at is null
-             and private.pos_paid_units(v_approval.session_id, ti.id) = 0
+           where t.session_id = v_approval.session_id and ti.promo_use = (v_approval.payload ->> 'promo_use')::uuid
+             and ti.cancelled_at is null and private.pos_paid_units(v_approval.session_id, ti.id) = 0
         loop
           perform private.pos_cancel_item_core(v_item_id, v_approval.payload ->> 'reason', v_approval.requested_by);
         end loop;
@@ -1425,6 +1491,21 @@ select pg_temp.promo_patch('public.pos_decide_approval(uuid,boolean,text)'::regp
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 9. Cobrar
 -- ─────────────────────────────────────────────────────────────────────────────
+
+-- Corregir el medio de un cobro no puede saltearse una promo que vale solo con algunos: con la mesa abierta se anula y se cobra
+-- de nuevo, que hace la cuenta. Con la mesa ya cerrada se corrige igual que siempre: es anotar cómo pagaron de verdad.
+select pg_temp.promo_patch('public.pos_edit_payment(uuid,text,boolean,text,boolean)'::regprocedure,
+  $a$  v_invoice := coalesce(p_invoice, v_payment.invoice);$a$,
+  $b$  if v_method <> v_payment.method and exists (
+       select 1
+         from public.pos_discounts d
+         join public.table_sessions s on s.id = d.session_id
+        where d.session_id = v_payment.session_id and d.status = 'active' and d.methods is not null and s.status = 'open'
+          and (v_method = any (d.methods)) <> (v_payment.method = any (d.methods))
+     ) then
+    raise exception 'payment_method_promo' using errcode = '55000';
+  end if;
+  v_invoice := coalesce(p_invoice, v_payment.invoice);$b$);
 
 -- El cobro de siempre, con las promos. `p_amount_cents` es lo que se cobra; `p_promo_lost_cents`, cuánto de eso es por pagar
 -- con un medio que no es de la promo (lo que la pantalla mostró). La base hace la cuenta de nuevo: si no da lo mismo, no
@@ -1808,9 +1889,14 @@ begin
     if not found then
       raise exception 'promo_not_found' using errcode = 'P0002';
     end if;
-    if p_payload ? 'expected_updated_at'
+    -- Lo que cambió otra persona no se pisa; haberla prendido uno mismo no cuenta.
+    if p_payload ? 'expected_updated_at' and v_before.updated_by is distinct from v_uid
        and (p_payload ->> 'expected_updated_at')::timestamptz is distinct from v_before.updated_at then
       raise exception 'stale_promo' using errcode = 'P0001';
+    end if;
+    -- Una promo no cambia de clase: las mesas que la tienen la siguen usando. Para otra clase se arma otra.
+    if v_kind <> v_before.kind then
+      raise exception 'promo_invalid' using errcode = '22023';
     end if;
     update public.promos p
        set name = btrim(p_payload ->> 'name'),
@@ -1953,7 +2039,7 @@ begin
         join public.ticket_items ti on ti.ticket_id = t.id and ti.promo_use is not null
        group by 1, 2, 3
       having bool_and(ti.cancelled_at is null) filter (where not ti.promo_refill)
-    ), offs as (
+    ), offs as materialized (
       select d.promo_id, d.session_id, d.promo_rule ->> 'kind' as kind,
              private.pos_item_discount_cents(d) as off_cents,
              private.pos_discount_rule_cents(d) as rule_cents,
@@ -1992,7 +2078,7 @@ revoke all on function
   private.promo_scope_items(uuid, jsonb), private.promo_rule(public.promos), private.pos_running_promos(uuid, uuid),
   private.pos_promo_rule_cents(uuid, uuid[], jsonb), private.pos_discount_rule_cents(public.pos_discounts),
   private.pos_promo_lost_cents(uuid, uuid), private.pos_item_discount_cents(public.pos_discounts),
-  private.pos_refresh_promos(uuid), private.pos_peso(numeric, numeric), private.pos_promo_loss(uuid, text, bigint, uuid[], boolean),
+  private.pos_refresh_promos(uuid), private.pos_break_promo(uuid), private.pos_peso(numeric, numeric), private.pos_promo_loss(uuid, text, bigint, uuid[], boolean),
   private.pos_order_item(public.table_sessions, date, jsonb),
   private.pos_order_promo(public.table_sessions, uuid, date, jsonb),
   private.pos_order_refill(public.table_sessions, uuid, date, jsonb), private.pos_merge_promos(uuid),

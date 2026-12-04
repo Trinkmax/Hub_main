@@ -57,8 +57,14 @@ promo vuelve sola. La regla:
 4. **En partes iguales**, cada parte lleva la misma porción de todo: «13.250 en efectivo o 21.000 con débito cada uno» vale para
    todos, en cualquier orden.
 
-Un combo con medios tiene dos precios: el de la promo y el de «con otro medio» (si no se escribe, lo que suma la carta). Sus
-renglones se anotan al segundo, y la diferencia es un descuento que vale solo con los medios de la promo.
+Un combo con medios tiene dos precios: el de la promo y el de «con otro medio» (si no se escribe, lo que suma la carta con lo
+que eligieron). Sus renglones se anotan al segundo, y la diferencia es un descuento que vale solo con los medios de la promo.
+
+- **La seña y los descuentos a la mesa** los comparten todos por igual, también cuando alguien paga con otro medio.
+- **Corregir el medio de un cobro** no se puede con la mesa abierta si cambia una promo: se anula y se cobra de nuevo.
+- **Lo que no hace:** lo perdido se mira al cobrar. Si alguien paga su hamburguesa con débito y recién después piden la segunda,
+  el par se arma igual y el 2x1 entra entero. Y lo que se pide sin señal a última hora entra sin la rebaja si la tanda sale
+  después de que terminó (los combos sí tienen media hora).
 
 ## Cómo está hecho
 
@@ -76,13 +82,15 @@ Migración `promos`.
   puede volver a poner, `pos_restore_promo`).
 - **Los combos**: `pos_send_order` entiende dos renglones nuevos, `{ promo_id, quantity, picks }` y `{ promo_use,
   menu_item_id, quantity }` (otra vuelta de lo libre). Los renglones de una promo comparten `promo_use`; `pos_void_promo` la da
-  de baja entera.
+  de baja entera, con sus vueltas (si algo ya se empezó o se sirvió, con el OK). **Si se da de baja una parte deja de ser la
+  promo** (`private.pos_break_promo`): lo que queda, también las vueltas, vale lo de la carta, y no hay más nada libre.
 - **El cobro** es `pos_charge`: lleva cuánto de lo que se cobra es por pagar una promo con otro medio (`p_promo_lost_cents`) y si
   es una de varias partes iguales (`p_even`). La base hace la cuenta de nuevo con `private.pos_promo_loss` y, si no da lo mismo,
   no cobra y la pantalla se pone al día. `pos_pay` quedó para una app abierta con la versión anterior: cobra igual que siempre
   y, si hay una promo que no va con ese medio, avisa.
-- **La misma cuenta en la pantalla**: `lib/promos/methods.ts`. Se ensayó con 800 mesas al azar y 140.430 cuentas contra la base,
-  sin una diferencia; 48 quedaron en `tests/fixtures/promo-methods-parity.json`. Tocar una es tocar las dos.
+- **La misma cuenta en la pantalla**: `lib/promos/methods.ts`. Se ensayó con más de mil mesas al azar (180.000 cuentas) contra la base,
+  sin una diferencia; 48 quedaron en `tests/fixtures/promo-methods-parity.json`. Tocar una es tocar las dos. Una mesa cobrada
+  entera, cobro por cobro, está en `tests/lib/promo-charges.test.ts`.
 - `lib/promos/`: `types` (el contrato), `scope`, `schedule`, `rule`, `methods`, `combo`, `running`, `session`, `words` (la misma
   frase en todos lados), `draft` (el armador y su ejemplo), `menu` (la carta del cliente), `queries` y `actions`. Todo lo que no
   toca la base es puro y tiene pruebas (`tests/lib/promo-*.test.ts`); con usuarios de verdad, `tests/rls/pos-promos.test.ts`.

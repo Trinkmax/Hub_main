@@ -84,7 +84,9 @@ export function Falta({
                 ? numbers.paid_cents
                 : overpaid
                   ? numbers.overpaid_cents
-                  : numbers.remaining_cents,
+                  : last && tiers[0]
+                    ? tiers[0].cents
+                    : numbers.remaining_cents,
           )}
         </b>
       </p>

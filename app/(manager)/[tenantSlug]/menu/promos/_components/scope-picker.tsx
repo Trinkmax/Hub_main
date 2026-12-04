@@ -59,11 +59,13 @@ export function ScopeButton({
   testId?: string
 }) {
   const [open, setOpen] = useState(false)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const count = scopeCount(value, menu)
   const label = scopeLabel(value, menu, 4)
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen(true)}
         aria-invalid={invalid || undefined}
@@ -97,7 +99,10 @@ export function ScopeButton({
           menu={menu}
           title={title}
           allowAll={allowAll}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setOpen(false)
+            window.requestAnimationFrame(() => buttonRef.current?.focus())
+          }}
         />
       ) : null}
     </>

@@ -308,6 +308,7 @@ describe('totales', () => {
       units: 0,
       total_cents: 0,
       blocked: false,
+      blocked_by: null,
     })
   })
 

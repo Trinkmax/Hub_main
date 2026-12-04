@@ -78,7 +78,14 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
     }
     if (group.promo) lines.push(p.text(group.promo.detail, { size: 'sm', indent: true }))
     // Si una se pagó con un medio y otra con otro, no hay un precio «cada una» que decir.
-    if (group.quantity > 1 && cents % group.quantity === 0) {
+    const ids = new Set(group.lines.map((line) => line.id))
+    const mixed = bill.discounts.some(
+      (discount) =>
+        isComboDiscount(discount) &&
+        (discount.lost_cents ?? 0) > 0 &&
+        discount.item_ids?.some((id) => ids.has(id)),
+    )
+    if (group.quantity > 1 && !mixed && cents % group.quantity === 0) {
       lines.push(p.text(`${ticketMoney(cents / group.quantity)} c/u`, { size: 'sm', indent: true }))
     }
   }
@@ -144,7 +151,8 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
       lines.push(
         p.row(
           tiers.length > 1 && tiers[0] ? `FALTA ${tiers[0].words}` : 'FALTA',
-          ticketMoney(numbers.remaining_cents),
+          // Con promos que no comparten un medio no hay forma de pagar todas a su precio: vale el más bajo de verdad.
+          ticketMoney(tiers.length > 1 && tiers[0] ? tiers[0].cents : numbers.remaining_cents),
           { bold: true, size: 'lg' },
         ),
       )

@@ -85,6 +85,10 @@ export type BillDiscountLike = {
   /** Salió de una promo del bar: su regla la calcula la base, y lo que baja hoy viene hecho (`amount_cents`). */
   promo_rule?: unknown
   amount_cents?: number
+  /** Una promo atada a un medio: lo que baja por su regla y lo que ya se perdió por pagar con otro. */
+  methods?: ReadonlyArray<string> | null
+  rule_cents?: number | null
+  lost_cents?: number | null
 }
 
 /** Un renglón, con lo que hace falta para calcular el descuento de unos productos. */
@@ -141,9 +145,41 @@ export function itemDiscountCents(
   )
 }
 
+/** Lo que se perdió de una promo porque alguien pagó su parte con otro medio. */
+function lostCents(discount: BillDiscountLike): number {
+  return discount.methods ? Math.min(discount.lost_cents ?? 0, discount.rule_cents ?? 0) : 0
+}
+
+/**
+ * La cuenta con todas las promos puestas, como si nadie hubiera pagado con otro medio: el consumo (`base`) y lo que
+ * salía (`due`). Lo que pagó de más uno con débito es de él: no le cambia el precio a lo de los demás. Igual que
+ * `v_base0` y `v_due0` de `private.pos_promo_loss`.
+ */
+export function billWithPromos(
+  bill: Pick<BillNumbers, 'subtotal_cents' | 'due_cents'>,
+  itemOffCents: number,
+  discounts: ReadonlyArray<BillDiscountLike>,
+): { base: number; due: number } {
+  const now = Math.max(bill.subtotal_cents - itemOffCents, 0)
+  const lost = discounts.reduce((sum, discount) => sum + lostCents(discount), 0)
+  if (lost === 0) return { base: now, due: bill.due_cents }
+  const percent = Math.min(
+    discounts.reduce(
+      (sum, discount) =>
+        !isItemDiscount(discount) && discount.kind === 'percent' ? sum + discount.value : sum,
+      0,
+    ),
+    10_000,
+  )
+  const tableOff = (amount: number) => Math.floor((amount * percent + 500_000) / 1_000_000) * PESO
+  const base = now - lost
+  return { base, due: bill.due_cents - lost + tableOff(now) - tableOff(base) }
+}
+
 /**
  * Lo que baja cada renglón por los descuentos de producto: el monto de cada uno, repartido entre sus
- * renglones según lo que vale cada uno (para dividir por producto).
+ * renglones según lo que vale cada uno (para dividir por producto). Una promo va entera, sin lo que perdió quien pagó
+ * lo suyo con otro medio.
  */
 export function itemDiscountByLine(
   lines: ReadonlyArray<DiscountLine>,
@@ -155,7 +191,7 @@ export function itemDiscountByLine(
     const scope = linesOfDiscount(lines, discount)
     const total = scope.reduce((sum, line) => sum + line.line_total_cents, 0)
     if (total <= 0) continue
-    const amount = itemDiscountCents(lines, discount)
+    const amount = itemDiscountCents(lines, discount) + lostCents(discount)
     for (const line of scope) {
       off.set(line.id, (off.get(line.id) ?? 0) + (amount * line.line_total_cents) / total)
     }
@@ -212,10 +248,8 @@ export function byProductAmount(
   // Se lleva todo lo que quedaba sin cobrar: paga justo lo que falta.
   if (picked >= unpaid) return bill.remaining_cents
 
-  let itemOff = 0
-  for (const cents of off.values()) itemOff += cents
-  const base = bill.subtotal_cents - itemOff
-  const share = base > 0 && bill.due_cents !== base ? (picked * bill.due_cents) / base : picked
+  const { base, due } = billWithPromos(bill, itemDiscountsCents(lines, discounts), discounts)
+  const share = base > 0 && due !== base ? (picked * Math.max(due, 0)) / base : picked
   return Math.min(roundToPeso(share), bill.remaining_cents)
 }
 

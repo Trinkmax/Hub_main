@@ -43,6 +43,13 @@ import { PromoEditor } from './promo-editor'
  * viene. Se prende y se apaga de un toque, y vale en el momento: la comanda de todos los mozos se entera sola.
  */
 
+/** Sin señal, la acción no contesta: se dice y la lista vuelve a como estaba. */
+const OFFLINE = {
+  ok: false as const,
+  code: 'offline',
+  message: 'No se cambió nada: parece que no hay conexión. Probá de nuevo.',
+}
+
 type Open = { promo: PromoRow | null; draft: PromoDraft; key: string }
 
 type Change =
@@ -119,7 +126,7 @@ export function PromosBoard({
   const toggle = (promo: PromoRow, on: boolean) =>
     startTransition(async () => {
       change({ kind: 'active', id: promo.id, on })
-      const result = await setPromoActive(tenantSlug, promo.id, on)
+      const result = await setPromoActive(tenantSlug, promo.id, on).catch(() => OFFLINE)
       if (!result.ok) refuse(result.message)
       else {
         toast(on ? `${promo.name}: prendida` : `${promo.name}: apagada`, {
@@ -132,7 +139,7 @@ export function PromosBoard({
   const remove = (promo: PromoRow) =>
     startTransition(async () => {
       change({ kind: 'gone', id: promo.id })
-      const result = await archivePromo(tenantSlug, promo.id)
+      const result = await archivePromo(tenantSlug, promo.id).catch(() => OFFLINE)
       if (!result.ok) {
         refuse(result.message)
         return
@@ -142,7 +149,7 @@ export function PromosBoard({
           label: 'Deshacer',
           onClick: () =>
             startTransition(async () => {
-              const back = await archivePromo(tenantSlug, promo.id, true)
+              const back = await archivePromo(tenantSlug, promo.id, true).catch(() => OFFLINE)
               if (!back.ok) refuse(back.message)
             }),
         },
@@ -162,7 +169,7 @@ export function PromosBoard({
     all[b] = promo.id
     startTransition(async () => {
       change({ kind: 'order', ids: all })
-      const result = await orderPromos(tenantSlug, all)
+      const result = await orderPromos(tenantSlug, all).catch(() => OFFLINE)
       if (!result.ok) refuse(result.message)
     })
   }

@@ -6,7 +6,7 @@
  */
 import { fromDrafts, toDrafts, type WindowDraft } from '@/lib/menu/availability'
 import { formatCentsShort } from '@/lib/money/format'
-import { PAY_METHODS, type PayMethod } from '@/lib/pos/cash/types'
+import type { PayMethod } from '@/lib/pos/cash/types'
 import { bpLabel } from '@/lib/pos/pay/charge'
 import { comboRegularCents } from './combo'
 import { promoRuleCents } from './rule'
@@ -41,9 +41,8 @@ export type PromoDraft = {
   named: boolean
   description: string
   priceCents: number | null
+  /** Con otro medio. `null` = lo que suma la carta con lo que elijan. */
   otherPriceCents: number | null
-  /** Lo escribió una persona: deja de seguir a la carta. */
-  otherTyped: boolean
   take: number
   bp: number
   pays: PromoPays
@@ -71,7 +70,6 @@ const BLANK: Omit<PromoDraft, 'kind'> = {
   description: '',
   priceCents: null,
   otherPriceCents: null,
-  otherTyped: false,
   take: 2,
   bp: 10_000,
   pays: 'highest',
@@ -103,7 +101,6 @@ export function draftOf(promo: Promo): PromoDraft {
     description: promo.description ?? '',
     priceCents: promo.price_cents,
     otherPriceCents: promo.other_price_cents,
-    otherTyped: promo.other_price_cents !== null,
     take: promo.take ?? 2,
     bp: promo.bp ?? 10_000,
     pays: promo.pays,
@@ -144,10 +141,7 @@ export function draftPromo(draft: PromoDraft, menu: EditorMenu): Promo {
     description: draft.description.trim() || null,
     kind,
     price_cents: kind === 'combo' || kind === 'price' ? draft.priceCents : null,
-    other_price_cents:
-      kind === 'combo' && draft.methods !== null
-        ? (draft.otherPriceCents ?? suggestOtherPrice(draft, menu))
-        : null,
+    other_price_cents: kind === 'combo' && draft.methods !== null ? draft.otherPriceCents : null,
     take: kind === 'nxm' ? draft.take : null,
     bp: kind === 'nxm' || kind === 'percent' ? draft.bp : null,
     pays: kind === 'nxm' ? draft.pays : 'highest',
@@ -192,19 +186,6 @@ export function comboListRange(
     max += Math.max(...prices) * part.qty
   }
   return draft.parts.length === 0 ? null : { min, max }
-}
-
-/**
- * Con otro medio, lo que sale en la carta armada con lo más caro (así nadie paga de más que pidiéndolo suelto… y nunca menos
- * que la promo). Es una propuesta: el dueño la cambia.
- */
-export function suggestOtherPrice(
-  draft: Pick<PromoDraft, 'parts' | 'priceCents'>,
-  menu: EditorMenu,
-): number | null {
-  const range = comboListRange(draft, menu)
-  if (!range) return draft.priceCents
-  return Math.max(range.max, draft.priceCents ?? 0)
 }
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
@@ -478,9 +459,4 @@ export function promoExample(promo: Promo, menu: EditorMenu, turn = 0): PromoExa
 /** Cuántos productos entran hoy, y si alguno no se vende. */
 export function scopeCount(scope: PromoScope, menu: EditorMenu): number {
   return itemsOf(scope, menu).length
-}
-
-/** Todos los medios menos los que no están: para el renglón «con otro medio». */
-export function otherMethods(methods: ReadonlyArray<PayMethod> | null): PayMethod[] {
-  return methods ? PAY_METHODS.filter((method) => !methods.includes(method)) : []
 }

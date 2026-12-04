@@ -10,11 +10,11 @@
  * nota. Lo que hoy está agotado o ya no está en la carta se saltea; si no queda nada, no hay ronda
  * (no se va a buscar una más vieja: «la ronda» es la última, no cualquiera).
  *
- * Lo que la mesa tiene libre (docs/features/promos.md) se repite como una vuelta, sin cargo: repetir la
- * ronda de una mesa con fernet libre no le puede cobrar el segundo fernet.
+ * Lo que la mesa tiene libre (docs/features/promos.md) no se repite acá: tiene su botón («Fernet libre»), que lo sirve sin
+ * cargo y cuenta las vueltas. Repetir la ronda de esa mesa no le puede cobrar el segundo fernet.
  */
-import type { OrderRefill, SessionTicket } from '@/lib/pos/types'
-import { type FreePour, pourFor } from '@/lib/promos/session'
+import type { SessionTicket } from '@/lib/pos/types'
+import type { FreePour } from '@/lib/promos/session'
 import { isDrink, type MenuIndex, validOptionIds } from './menu-index'
 
 export type RoundLine = {
@@ -23,7 +23,6 @@ export type RoundLine = {
   quantity: number
   option_ids: string[]
   notes: string | null
-  refill?: OrderRefill
 }
 
 export type Round = {
@@ -46,7 +45,9 @@ export function pickRepeatRound(
 
   for (const ticket of sent) {
     const drinks = ticket.items.filter((line) => {
-      if (line.cancelled_at) return false
+      if (line.cancelled_at || line.promo_refill) return false
+      if (line.promo_use && pours.some((pour) => pour.itemIds.includes(line.menu_item_id)))
+        return false
       const item = index.items.get(line.menu_item_id)
       // Si el producto ya no está en la carta, vale la estación con la que salió.
       return isDrink(index, item ?? { station_id: line.station_id, category_id: '' })
@@ -61,12 +62,6 @@ export function pickRepeatRound(
         skipped.push(line.name)
         continue
       }
-      // Si venía de lo libre, sigue siendo libre. Si ya no quedan vueltas, no se repite: se cobraría.
-      const free = line.promo_use ? pourFor(pours, item.id) : null
-      if (line.promo_refill && !free) {
-        skipped.push(line.name)
-        continue
-      }
       lines.push({
         menu_item_id: item.id,
         name: item.name,
@@ -77,9 +72,6 @@ export function pickRepeatRound(
           line.modifiers.map((m) => m.id),
         ),
         notes: line.notes,
-        ...(free
-          ? { refill: { use: free.nextUse, promo_id: free.promoId, name: free.promoName } }
-          : {}),
       })
     }
     if (lines.length === 0) return null

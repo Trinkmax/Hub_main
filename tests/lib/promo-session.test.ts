@@ -150,6 +150,18 @@ describe('tableTotals — cuánto viene con las promos', () => {
     expect(totals.applied.map((each) => each.id)).toEqual(['d', 'f'])
   })
 
+  it('dos promos que no comparten un medio: el total es el más bajo que se puede pagar de verdad', () => {
+    const totals = tableTotals(5_000_000, [
+      discount({ methods: ['cash', 'qr'], amount_cents: 1_000_000 }),
+      discount({ id: 'cafe', methods: ['debit'], amount_cents: 300_000 }),
+    ])
+    expect(totals).toMatchObject({
+      cents: 4_000_000,
+      regularCents: 5_000_000,
+      methods: ['cash', 'qr'],
+    })
+  })
+
   it('sin promos, es el total de siempre', () => {
     expect(tableTotals(5_000_000, [])).toEqual({
       cents: 5_000_000,

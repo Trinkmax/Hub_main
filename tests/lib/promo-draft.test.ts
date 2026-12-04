@@ -104,9 +104,14 @@ describe('el armador — lo que propone solo', () => {
     expect(suggestLabel(EMPTY_SCOPE, menu)).toBe('')
   })
 
-  it('el precio con otro medio: la carta con lo más caro que se puede elegir (sin lo que no se vende)', () => {
+  it('el precio con otro medio: si no se escribe, lo que suma la carta con lo que elijan', () => {
+    // La más barata y la más cara que se puede armar (sin lo que no se vende).
     expect(comboListRange(lomito(), menu)).toEqual({ min: 2_650_000, max: 3_300_000 })
-    expect(draftPromo(lomito(), menu).other_price_cents).toBe(3_300_000)
+    // Un número fijo le cobraría $ 33.000 a quien elige el lomito barato, que suelto sale $ 26.500.
+    expect(draftPromo(lomito(), menu).other_price_cents).toBeNull()
+    expect(
+      promoExample(draftPromo(lomito(), menu), menu, 0)?.totals.map((each) => each.cents),
+    ).toEqual([2_700_000, 3_300_000])
     expect(draftPromo(lomito({ otherPriceCents: 3_000_000 }), menu).other_price_cents).toBe(
       3_000_000,
     )

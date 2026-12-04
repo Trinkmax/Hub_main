@@ -291,6 +291,8 @@ export type DraftTotals = {
   total_cents: number
   /** Hay algo que el servidor va a rebotar: un agotado o un producto que ya no está. */
   blocked: boolean
+  /** Si lo único que falta es elegir algo de una promo («¿Qué punto?»), qué es. */
+  blocked_by: string | null
 }
 
 /** El borrador con nombres y precios de la carta de hoy. La plata, siempre en centavos enteros. */
@@ -298,6 +300,8 @@ export function priceDraft(draft: Draft, index: MenuIndex): DraftTotals {
   let units = 0
   let total = 0
   let blocked = false
+  let gone = false
+  let needs: string | null = null
   const modifiersOf = (optionIds: readonly string[]) =>
     optionIds.flatMap((id) => {
       const found = index.options.get(id)
@@ -331,7 +335,10 @@ export function priceDraft(draft: Draft, index: MenuIndex): DraftTotals {
       const soldOut = picked.some((item) => item?.sold_out)
       units += line.quantity
       total += unit * line.quantity
-      if (missing || soldOut || parts.some((part) => part.needs)) blocked = true
+      const open = parts.find((part) => part.needs)
+      if (missing || soldOut) gone = true
+      if (open) needs ??= `Falta elegir «${open.needs}» en ${open.name}. Tocalo en el pedido.`
+      if (missing || soldOut || open) blocked = true
       return {
         line,
         name: promo?.name ?? 'Promo que ya no está',
@@ -355,7 +362,10 @@ export function priceDraft(draft: Draft, index: MenuIndex): DraftTotals {
     total += lineTotal
     const missing = !item
     const soldOut = item?.sold_out ?? false
-    if (missing || soldOut) blocked = true
+    if (missing || soldOut) {
+      blocked = true
+      gone = true
+    }
     return {
       line,
       name: item?.name ?? 'Producto que ya no está en la carta',
@@ -366,7 +376,7 @@ export function priceDraft(draft: Draft, index: MenuIndex): DraftTotals {
       sold_out: soldOut,
     }
   })
-  return { lines, units, total_cents: total, blocked }
+  return { lines, units, total_cents: total, blocked, blocked_by: gone ? null : needs }
 }
 
 /** Lo que viaja al servidor. */

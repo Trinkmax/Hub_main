@@ -52,7 +52,15 @@ export function SendRow({
   )
 }
 
-export function BlockedNote() {
+/** Por qué no se puede enviar. `by`: lo que falta elegir en una promo; si no, hay algo agotado. */
+export function BlockedNote({ by = null }: { by?: string | null }) {
+  if (by) {
+    return (
+      <p className="cmd-bar-note" role="status">
+        {by}
+      </p>
+    )
+  }
   return (
     <p className="cmd-bar-note" role="status">
       Hay un producto <b>agotado</b> en el pedido. Sacalo y lo podés enviar.
@@ -65,6 +73,7 @@ export function ActionBar({
   fireNumber,
   readyLabel,
   blocked,
+  blockedBy = null,
   billOn,
   billBusy,
   addRef,
@@ -82,6 +91,7 @@ export function ActionBar({
   /** «2 Mojito · 1 Lomo»: lo que está para retirar, listo para que lo lleven a la mesa. */
   readyLabel: string
   blocked: boolean
+  blockedBy?: string | null
   billOn: boolean
   billBusy: boolean
   addRef: React.Ref<HTMLButtonElement>
@@ -97,7 +107,7 @@ export function ActionBar({
   const addIsMain = primary.kind === 'add'
   return (
     <div className="cmd-bar" data-primary={primary.kind}>
-      {primary.kind === 'send' && blocked ? <BlockedNote /> : null}
+      {primary.kind === 'send' && blocked ? <BlockedNote by={blockedBy} /> : null}
 
       {primary.kind === 'serve' && readyLabel ? (
         <button

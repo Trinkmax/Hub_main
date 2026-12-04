@@ -82,7 +82,10 @@ describe('promosForMenu — lo que ve el cliente en la carta', () => {
     expect(read(shown?.hero)).toBe('$ 27.000')
     expect(shown?.does).toBe('Lomito a elección + Fernet libre')
     expect(shown?.conditions).toBe('En efectivo o QR')
-    expect(read(shown?.other)).toBe('Con otro medio, $ 33.000')
+    expect(shown?.other).toBe('Con otro medio, a precio de carta')
+    expect(read(show([{ ...lomito, other_price_cents: 3_300_000 }]).promos[0]?.other)).toBe(
+      'Con otro medio, $ 33.000',
+    )
     // Lo que escribió el dueño manda sobre lo que se arma solo.
     expect(show([{ ...lomito, description: 'Con papas' }]).promos[0]?.does).toBe('Con papas')
   })

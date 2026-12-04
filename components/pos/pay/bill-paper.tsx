@@ -389,7 +389,7 @@ export function BillPaper({
             Total
             {tiers.length > 1 && tiers[0] ? <small>{tiers[0].words}</small> : null}
           </span>
-          <b>{money(numbers.due_cents)}</b>
+          <b>{money(tiers.length > 1 && tiers[0] ? tiers[0].cents : numbers.due_cents)}</b>
           {closed ? (
             <span
               className={cn('pay-stamp is-big', freshStamp && 'is-fresh')}

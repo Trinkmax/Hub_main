@@ -43,7 +43,6 @@ import {
   scopeCount,
   suggestLabel,
   suggestName,
-  suggestOtherPrice,
 } from '@/lib/promos/draft'
 import type { PromoRow } from '@/lib/promos/queries'
 import { promoOpenAt } from '@/lib/promos/schedule'
@@ -100,6 +99,12 @@ const WHEN_PRESETS: ReadonlyArray<AvailabilityPreset> = [
     value: { windows: [{ days: [5, 6], from: null, to: null }] },
   },
 ]
+
+const OFFLINE = {
+  ok: false as const,
+  code: 'offline',
+  message: 'No se guardó: parece que no hay conexión. Tu promo sigue acá, probá de nuevo.',
+}
 
 const DEALS: ReadonlyArray<{ take: number; bp: number }> = [
   { take: 2, bp: 10_000 },
@@ -180,7 +185,8 @@ export function PromoEditor({
         active,
         expectedUpdatedAt: promo?.updated_at ?? null,
         promo: draftPayload(draft, menu),
-      })
+        // Sin señal la acción no contesta: lo armado se queda en la pantalla para volver a tocar Guardar.
+      }).catch(() => OFFLINE)
       if (!result.ok) {
         toast.error(result.message)
         return
@@ -199,7 +205,6 @@ export function PromoEditor({
 
   const combo = draft.kind === 'combo'
   const range = combo ? comboListRange(draft, menu) : null
-  const other = draft.otherPriceCents ?? suggestOtherPrice(draft, menu)
   const saving18 = savingWords(draft.priceCents, range?.max ?? null)
 
   return (
@@ -471,10 +476,8 @@ export function PromoEditor({
                     </label>
                     <MoneyInput
                       id={`${ids}-other`}
-                      value={other}
-                      onValueChange={(cents) =>
-                        patch({ otherPriceCents: cents, otherTyped: cents !== null })
-                      }
+                      value={draft.otherPriceCents}
+                      onValueChange={(cents) => patch({ otherPriceCents: cents })}
                       minCents={100}
                       decimals="auto"
                       invalid={issueOf('other') !== null}
@@ -483,7 +486,7 @@ export function PromoEditor({
                     />
                     <p className="min-w-48 flex-1 text-[13px] text-muted-foreground text-pretty">
                       {draft.otherPriceCents === null
-                        ? 'Es lo que suma la carta. Cambialo si querés otro precio.'
+                        ? 'Vacío, lo que suma la carta con lo que elijan. Escribilo si querés un precio fijo.'
                         : 'La caja lo cobra solo si pagan con otro medio.'}
                     </p>
                   </div>

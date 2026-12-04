@@ -43,22 +43,6 @@ export async function listPromos(tenantId: string): Promise<PromoRow[]> {
   return (data ?? []).flatMap((row) => toRow(row) ?? [])
 }
 
-export async function getPromo(tenantId: string, promoId: string): Promise<PromoRow | null> {
-  const supabase = await untyped()
-  const { data, error } = await supabase
-    .from('promos')
-    .select(COLUMNS)
-    .eq('tenant_id', tenantId)
-    .eq('id', promoId)
-    .is('archived_at', null)
-    .maybeSingle()
-  if (error) {
-    console.error('[promos.get]', error.code, error.message)
-    throw new Error('promos_get')
-  }
-  return toRow(data)
-}
-
 /** Cómo viene cada una en los últimos 30 días. Si no se puede leer, la lista va sin números. */
 export async function getPromoStats(
   tenantId: string,

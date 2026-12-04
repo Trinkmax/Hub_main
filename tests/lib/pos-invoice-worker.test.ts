@@ -246,6 +246,38 @@ describe('el servidor que factura el salón', () => {
     expect(broadcasts[0]?.payload).toMatchObject({ kind: 'invoice', invoice_id: INVOICE })
   })
 
+  it('una promo se factura con su nombre, sin las vueltas sin cargo', async () => {
+    const use = '00000000-0000-4000-8000-0000000000a9'
+    const part = (id: string, name: string, cents: number, over: Record<string, unknown> = {}) => ({
+      id,
+      name,
+      quantity: 1,
+      unit_price_cents: cents,
+      line_total_cents: cents,
+      modifiers: [],
+      promo_use: use,
+      promo_name: 'Lomito + fernet libre',
+      promo_refill: false,
+      promo_broken: false,
+      ...over,
+    })
+    const plain = context.lines
+    context.lines = [
+      part('l1', 'Lomo del Chef', 2_000_000),
+      part('l2', 'Branca y Cola', 1_100_000),
+      part('l3', 'Branca y Cola', 0, { promo_refill: true }),
+    ]
+    try {
+      const { processPosInvoices } = await import('@/lib/pos/invoice/worker')
+      await processPosInvoices({ ids: [INVOICE], budgetMs: 45_000 })
+    } finally {
+      context.lines = plain
+    }
+    const doc = JSON.stringify(settled.find((s) => s.status === 'authorized')?.patch.print_doc)
+    expect(doc).toContain('Lomito + fernet libre')
+    expect(doc).not.toContain('Branca y Cola')
+  })
+
   it('si ARCA no contesta el número, no emite nada y queda para reintentar', async () => {
     // Como lo tira el transporte de verdad cuando se corta la conexión.
     const { ArcaFault } = await import('@/lib/arca/soap')

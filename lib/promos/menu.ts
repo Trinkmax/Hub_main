@@ -119,7 +119,9 @@ export function promosForMenu(
       conditions: conditions.length > 0 ? conditions.join(' · ') : null,
       other:
         promo.kind === 'combo' && promo.methods && regular > (promo.price_cents ?? 0)
-          ? `Con otro medio, ${formatCentsShort(regular)}`
+          ? promo.other_price_cents === null
+            ? 'Con otro medio, a precio de carta'
+            : `Con otro medio, ${formatCentsShort(regular)}`
           : null,
       starts: later ? `Desde las ${hourOf(status.next as number, timeZone)}` : null,
       go: promo.kind === 'combo' ? null : goOf(promo.scope, menu),

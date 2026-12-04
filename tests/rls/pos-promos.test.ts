@@ -178,7 +178,7 @@ describeIfRls('Promos del salón', () => {
     const plan = await svc
       .from('physical_tables')
       .insert(
-        ['P1', 'P2', 'P3', 'P4', 'P5', 'P6'].map((label) => ({
+        ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'].map((label) => ({
           tenant_id: tenantId,
           branch_id: branchId,
           label,
@@ -344,6 +344,44 @@ describeIfRls('Promos del salón', () => {
     const second = await half('debit', 1_650_000, 775_000)
     expect(second.error?.message ?? null).toBeNull()
     expect((second.data as { closed: boolean }).closed).toBe(true)
+  })
+
+  it('si dan de baja una parte, lo que queda vale lo de la carta: lo libre no sigue gratis', async () => {
+    const session = await open(6)
+    await send(waiter, session, [combo(lomito, items.Chef as string)])
+    const use = (await bill(session)).lines[0]?.promo_use
+    await send(waiter, session, [{ promo_use: use, menu_item_id: items.Fernet, quantity: 2 }])
+    expect((await bill(session)).bill.due_cents).toBe(2_700_000)
+    const charged = (await bill(session)).lines.find(
+      (line) => line.name === 'Fernet' && !line.promo_refill,
+    )
+    const gone = await waiter.client.rpc('pos_request_void', {
+      p_item_id: charged?.id,
+      p_reason: null,
+    })
+    expect(gone.error).toBeNull()
+    // El lomo y las dos vueltas, a precio de carta. Y ya no hay más vueltas.
+    expect((await bill(session)).bill.due_cents).toBe(2_100_000 + 2 * 1_200_000)
+    const more = await send(waiter, session, [
+      { promo_use: use, menu_item_id: items.Fernet, quantity: 1 },
+    ])
+    expect(more.error?.message).toBe('promo_not_available')
+  })
+
+  it('quitar una promo y deshacer no olvida lo que se perdió, y el medio de un cobro no la esquiva', async () => {
+    const session = await open(7)
+    await send(waiter, session, [{ menu_item_id: items.Bacon, quantity: 2 }])
+    expect((await charge(session, 'debit', 1_750_000, 875_000)).error).toBeNull()
+    expect((await bill(session)).bill.remaining_cents).toBe(875_000)
+    const id = (await bill(session)).discounts[0]?.id
+    expect((await owner.client.rpc('pos_remove_discount', { p_discount_id: id })).error).toBeNull()
+    expect((await owner.client.rpc('pos_restore_promo', { p_discount_id: id })).error).toBeNull()
+    expect((await bill(session)).bill.remaining_cents).toBe(875_000)
+    const edited = await owner.client.rpc('pos_edit_payment', {
+      p_payment_id: (await bill(session)).payments[0]?.id,
+      p_method: 'cash',
+    })
+    expect(edited.error?.message).toBe('payment_method_promo')
   })
 
   it('el dueño puede elegir que se pague la más barata, o que valga solo con iguales', async () => {

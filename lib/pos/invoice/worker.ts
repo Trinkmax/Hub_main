@@ -207,6 +207,10 @@ function parseContext(raw: unknown): InvoiceContext | null {
             quantity,
             unit_price_cents: num(line.unit_price_cents) ?? 0,
             line_total_cents: total,
+            promo_use: str(line.promo_use),
+            promo_name: str(line.promo_name),
+            promo_refill: line.promo_refill === true,
+            promo_broken: line.promo_broken === true,
             modifiers: Array.isArray(line.modifiers)
               ? line.modifiers.flatMap((m) => {
                   const mod = rec(m)

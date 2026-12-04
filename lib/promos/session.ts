@@ -4,7 +4,7 @@
  * Tres cosas: cómo se leen los renglones de una tanda (una promo es un renglón con sus partes adentro), qué tiene libre la
  * mesa («Fernet libre · van 4», y a nombre de cuál promo va la próxima vuelta) y cuánto viene con las promos.
  */
-import type { PayMethod } from '@/lib/pos/cash/types'
+import { PAY_METHODS, type PayMethod } from '@/lib/pos/cash/types'
 import type { DraftLine } from '@/lib/pos/order/cart'
 import type { PosMenu, SessionItem, SessionPromoDiscount, SessionTicket } from '@/lib/pos/types'
 import { scopeItemIds } from './scope'
@@ -221,21 +221,20 @@ export function tableTotals(
   discounts: ReadonlyArray<SessionPromoDiscount>,
 ): TableTotals {
   const real = discounts.filter((discount) => discount.amount_cents > 0)
-  let methods: PayMethod[] | null = null
-  for (const discount of real) {
-    const own = discount.methods
-    if (!own) continue
-    methods = methods === null ? own : methods.filter((method) => own.includes(method))
-  }
-  const off = real.reduce((sum, discount) => sum + discount.amount_cents, 0)
-  const always = real.reduce(
-    (sum, discount) => (discount.methods ? sum : sum + discount.amount_cents),
-    0,
+  // Con cada medio, solo las que lo aceptan: dos promos que no comparten ninguno no se pagan las dos a su precio.
+  const prices = PAY_METHODS.map((method) =>
+    real.reduce(
+      (sum, { methods, amount_cents }) =>
+        methods === null || methods.includes(method) ? sum - amount_cents : sum,
+      totalCents,
+    ),
   )
+  const cents = Math.min(...prices)
+  const best = PAY_METHODS.filter((_, index) => prices[index] === cents)
   return {
-    cents: totalCents - off,
-    regularCents: totalCents - always,
-    methods,
+    cents,
+    regularCents: Math.max(...prices),
+    methods: best.length === PAY_METHODS.length ? null : best,
     applied: real
       .filter((discount) => discount.kind !== 'combo')
       .map(({ id, name, amount_cents, methods: own }) => ({

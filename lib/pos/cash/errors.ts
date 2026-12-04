@@ -31,6 +31,8 @@ const MESSAGES: Record<string, string> = {
   // Anular y corregir
   payment_not_found: 'No encontré ese cobro.',
   payment_voided: 'Ese cobro está anulado.',
+  payment_method_promo:
+    'Esta mesa tiene una promo que vale solo con algunos medios. Anulá el cobro y cobralo de nuevo con el medio que fue.',
   table_already_closed: 'La mesa ya se cerró: el cobro se corrige, no se anula.',
   closed_shift_owner_only: 'El turno ya cerró: eso lo corrige un dueño.',
   // Descuentos, bajas y pedidos
