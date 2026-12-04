@@ -378,7 +378,7 @@ function SubcategoryList({
     [...ns]
       .map(
         (n) =>
-          `${n.id}:${n.name}:${n.active ? 1 : 0}:${n.items.length}:${totalItemsOf(n)}:${availabilityWords(n.availability ?? null) ?? ''}:${n.image_url ?? ''}`,
+          `${n.id}:${n.name}:${n.active ? 1 : 0}:${n.items.length}:${totalItemsOf(n)}:${availabilityWords(n.availability ?? null) ?? ''}:${n.pos_only ? 1 : 0}:${n.image_url ?? ''}`,
       )
       .sort()
       .join('|')
@@ -595,7 +595,12 @@ function SubcategoryRow({
             </span>
             {/* Mirando «Todas»: en qué sucursal no va todo lo suyo. */}
             <CategoryWhereSold itemIds={subtreeIds} />
-            {schedule || hiddenNow ? (
+            {node.pos_only ? (
+              <span className="flex items-center gap-x-1.5">
+                <span aria-hidden>·</span>
+                <span className="font-medium text-foreground">Solo para cobrar</span>
+              </span>
+            ) : schedule || hiddenNow ? (
               <span className="flex items-center gap-x-1.5" data-testid="categoria-horario">
                 <span aria-hidden>·</span>
                 <Clock className="size-3 shrink-0" aria-hidden />

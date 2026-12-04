@@ -43,6 +43,9 @@ export const setCategoryAvailabilitySchema = z.object({
   availability: availabilitySchema,
 })
 
+/** ¿Es solo para cobrar en el salón? Ni en la carta del QR ni a cocina. */
+export const setCategoryPosOnlySchema = z.object({ id: z.guid(), pos_only: z.boolean() })
+
 export const createMenuItemSchema = z.object({
   category_id: z.string().uuid(),
   name: z.string().trim().min(1).max(80),

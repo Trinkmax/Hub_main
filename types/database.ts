@@ -6527,6 +6527,7 @@ export type Database = {
           kitchen_first: boolean
           name: string
           parent_id: string | null
+          pos_only: boolean
           position: number
           station_id: string | null
           tenant_id: string
@@ -6542,6 +6543,7 @@ export type Database = {
           kitchen_first?: boolean
           name: string
           parent_id?: string | null
+          pos_only?: boolean
           position?: number
           station_id?: string | null
           tenant_id: string
@@ -6556,6 +6558,7 @@ export type Database = {
           kitchen_first?: boolean
           name?: string
           parent_id?: string | null
+          pos_only?: boolean
           position?: number
           station_id?: string | null
           tenant_id?: string

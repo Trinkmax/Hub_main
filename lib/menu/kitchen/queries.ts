@@ -1,6 +1,7 @@
 import { stationIconKey } from '@/lib/pos/kitchen/station-kind'
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { withoutCharges } from '@/lib/menu/pos-only'
 import { createClient } from '@/lib/supabase/server'
 import type {
   CartaCategory,
@@ -81,6 +82,7 @@ type CategoryRow = {
   active: boolean | null
   station_id: string | null
   kitchen_first: boolean | null
+  pos_only: boolean | null
 }
 type ItemRow = {
   id: string
@@ -149,7 +151,7 @@ export async function getKitchenSnapshot(tenantId: string): Promise<KitchenSnaps
     readAll<CategoryRow>('categories', (from, to) =>
       supabase
         .from('menu_categories')
-        .select('id, name, parent_id, position, active, station_id, kitchen_first')
+        .select('id, name, parent_id, position, active, station_id, kitchen_first, pos_only')
         .eq('tenant_id', tenantId)
         .order('position', { ascending: true })
         .order('name', { ascending: true })
@@ -206,7 +208,9 @@ export async function getKitchenSnapshot(tenantId: string): Promise<KitchenSnaps
     // La clave del ícono; un emoji del primer día se lee como el ícono que le corresponde.
     icon: stationIconKey(row.icon),
   }))
-  const categories: CartaCategory[] = categoryRows.map((row) => ({
+  // Lo que es solo para cobrar (los eventos por persona) no pasa por la cocina: acá no hay nada que decidir.
+  const prepared = withoutCharges({ categories: categoryRows, items: itemRows })
+  const categories: CartaCategory[] = prepared.categories.map((row) => ({
     id: row.id,
     name: row.name,
     parentId: row.parent_id,
@@ -215,7 +219,7 @@ export async function getKitchenSnapshot(tenantId: string): Promise<KitchenSnaps
     stationId: row.station_id,
     kitchenFirst: row.kitchen_first === true,
   }))
-  const items: CartaItem[] = itemRows.map((row) => ({
+  const items: CartaItem[] = prepared.items.map((row) => ({
     id: row.id,
     name: row.name,
     categoryId: row.category_id,

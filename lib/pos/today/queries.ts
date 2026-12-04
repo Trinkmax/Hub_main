@@ -150,8 +150,12 @@ type TicketRow = {
     prep_status: string | null
     station_id: string | null
     ready_at: string | null
-    item: { name: string } | Array<{ name: string }> | null
+    item: SoldItemRow | SoldItemRow[] | null
   }> | null
+}
+type SoldItemRow = {
+  name: string
+  category: { pos_only: boolean } | Array<{ pos_only: boolean }> | null
 }
 type StationRow = { id: string; name: string; kind: string | null }
 type CompareTicketRow = {
@@ -333,7 +337,7 @@ export async function getToday(
       supabase
         .from('tickets')
         .select(
-          'id, session_id, submitted_at, fired_at, created_by_user_id, session:table_sessions!inner(branch_id, alias, kind, counter_number, physical_tables(label)), items:ticket_items(menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, station_id, ready_at, item:menu_items(name))',
+          'id, session_id, submitted_at, fired_at, created_by_user_id, session:table_sessions!inner(branch_id, alias, kind, counter_number, physical_tables(label)), items:ticket_items(menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, station_id, ready_at, item:menu_items(name, category:menu_categories(pos_only)))',
         )
         .eq('tenant_id', tenantId)
         .eq('is_practice', false)
@@ -588,7 +592,11 @@ export async function getToday(
         totalCents: num(item.line_total_cents),
         cancelledAt: item.cancelled_at,
         cancellationReason: item.cancellation_reason,
-        started: item.prep_status !== null && item.prep_status !== 'queued',
+        // Un evento por persona nace «entregado» sin que nadie haya preparado nada: sacarlo no es merma.
+        started:
+          item.prep_status !== null &&
+          item.prep_status !== 'queued' &&
+          one(one(item.item)?.category)?.pos_only !== true,
       }))
     }),
   }
