@@ -339,6 +339,23 @@
 .cmd-choose-name:disabled {
   color: var(--pos-ink-soft);
 }
+/* Toda la fila es el botón: el nombre y, a la derecha, lo que sale. */
+.cmd-choose-name.is-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding-right: 0;
+}
+.cmd-choose-name.is-row small {
+  flex: none;
+  color: var(--pos-carbon);
+  font-variant-numeric: tabular-nums;
+}
+.cmd-ask .cmd-opt.is-free > svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
 .cmd-choose output {
   min-width: 1.7rem;
   font-size: 1.5rem;

@@ -34,6 +34,13 @@ Configuración › Equipo › Roles). Necesita el punto de venta (`pos`).
   dicen la verdad (el precio se reparte según lo que vale cada cosa en la carta). Una parte puede ser **libre**: después de la
   primera, cada vuelta se sirve con un toque, sin cargo y contada; con límite por promo, si se quiere. Lo libre sigue valiendo
   para esa mesa aunque la promo ya no corra.
+- **En la comanda se cargan todas las unidades.** El 2x1 se aplica solo en la cuenta, pero la cocina hace lo que dice el
+  pedido. La primera noche (03/12/2026) los mozos tocaban una vez la hamburguesa con el cartelito «2x1» creyendo que cargaban
+  las dos: una mesa de seis pidió tres promos y la plancha recibió tres. Desde entonces, al cargar una que deja el 2x1 incompleto
+  se abre «Falta 1 para el 2x1»: dos iguales, completarlo con otra, o dejarlo así, siempre con el número que va a leer la
+  cocina. Si se cierra sin contestar, se vuelve a preguntar al enviar. `lib/promos/pairs.ts`, `components/pos/order/pair-sheet.tsx`.
+  - Solo en las que regalan una (2x1, 3x2). En «la segunda al 50 %» la segunda se paga: pedir una sola está bien.
+  - En cocina va el número de unidades, sin «2x1» adelante: «2x1» al lado de un 2 se puede leer como cuatro.
 - **Si piden distintas** en un 2x1 (`pays`): se paga la más cara (así viene), la más barata, o vale solo con iguales.
 - **Tiene que venir con algo** (`needs`): «la Coca de litro y cuarto a $ 7.000, una por cada 2 hamburguesas».
 - **A qué va** (`scope`): toda la carta, grupos enteros (lo nuevo que se cargue ahí entra solo), productos sueltos, menos los

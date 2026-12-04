@@ -22,7 +22,13 @@ import {
   updateTable,
 } from '@/lib/pos/actions'
 import { freshKey, keepFreshest } from '@/lib/pos/freshest'
-import { type DraftLine, MAX_LINES, priceDraft, quantityByItem } from '@/lib/pos/order/cart'
+import {
+  cartReducer,
+  type DraftLine,
+  MAX_LINES,
+  priceDraft,
+  quantityByItem,
+} from '@/lib/pos/order/cart'
 import { clockAt, minutesSince } from '@/lib/pos/order/clock'
 import { buildMenuIndex, needsChoice, offHoursItems } from '@/lib/pos/order/menu-index'
 import { entryStatus, entryTotalCents, makeEntry, type OutboxEntry } from '@/lib/pos/order/outbox'
@@ -43,6 +49,7 @@ import { reprintCard } from '@/lib/pos/print/station'
 import type { MenuItem, PosMenu, SessionDetail, SessionItem } from '@/lib/pos/types'
 import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
 import type { ComboPick } from '@/lib/promos/combo'
+import { openPairs, type PairGap } from '@/lib/promos/pairs'
 import { type ComboOffer, runningPromos } from '@/lib/promos/running'
 import { type FreePour, freePours, pourFor, tableTotals, ticketRows } from '@/lib/promos/session'
 import { parsePromos } from '@/lib/promos/types'
@@ -55,6 +62,7 @@ import { LineSheet, type LineTarget, REASON_SOLD_OUT } from './line-sheet'
 import { type OptionsChoice, OptionsSheet, type OptionsTarget } from './options-sheet'
 import { newId } from './order-storage'
 import { PosOutboxRunner } from './outbox-runner'
+import { PairSheet } from './pair-sheet'
 import { PartySheet } from './party-sheet'
 import { ProductPicker } from './product-picker'
 import { PourButton, TableTotal } from './promo-bits'
@@ -95,6 +103,7 @@ type Props = {
 
 type Echo = { entry: OutboxEntry; ticketId: string }
 type Failure = { ok: false; message: string; code: string }
+const NO_MARKS: ReadonlySet<string> = new Set()
 const NO_SIGNAL: Failure = {
   ok: false,
   message: 'No hay señal: no se guardó. Probá de nuevo cuando vuelva.',
@@ -164,6 +173,14 @@ export function OrderScreen({
   const [options, setOptions] = useState<OptionsTarget | null>(null)
   const [combo, setCombo] = useState<ComboOffer | null>(null)
   const [pourAsk, setPourAsk] = useState<{ pour: FreePour; item: MenuItem } | null>(null)
+  // Un 2x1 al que le falta algo: con qué se completa. `sending` = se preguntó al enviar (docs/features/promos.md).
+  const [pairAsk, setPairAsk] = useState<{ gap: PairGap; sending: 'fire' | 'hold' | null } | null>(
+    null,
+  )
+  const [pairsAlone, setPairsAlone] = useState<{ key: string | null; marks: ReadonlySet<string> }>({
+    key: null,
+    marks: NO_MARKS,
+  })
   const [lineTarget, setLineTarget] = useState<LineTarget | null>(null)
   const [partyOpen, setPartyOpen] = useState(false)
   const [stockItem, setStockItem] = useState<MenuItem | null>(null)
@@ -568,20 +585,56 @@ export function OrderScreen({
       toast.error('El pedido es demasiado largo: mandalo en dos partes.')
       return
     }
-    dispatch({ type: 'add', menu_item_id: item.id, lineKey: newId(), draftKey: newId() })
-    buzz(10)
+    addAndPair(item, {})
   }
-  const addChosen = (item: MenuItem, choice: OptionsChoice) => {
+  const addChosen = (item: MenuItem, choice: OptionsChoice) => addAndPair(item, choice)
+  /** Carga el producto y, si es de un 2x1 al que le falta algo, pregunta con qué se completa. */
+  const addAndPair = (item: MenuItem, choice: Partial<OptionsChoice>) => {
+    const action = {
+      type: 'add' as const,
+      menu_item_id: item.id,
+      ...choice,
+      lineKey: newId(),
+      draftKey: newId(),
+    }
+    dispatch(action)
+    buzz(10)
+    const next = cartReducer(draft, action)
+    // Solo por la promo de lo que se tocó: la de otra cosa ya se contestó.
+    const gap = openPairs(next.lines, running.autos, menu, item.id).find(
+      (each) => each.item.id === item.id,
+    )
+    setPairAsk(gap ? { gap, sending: null } : null)
+  }
+  /** Otra vez lo mismo, con las mismas opciones: dos iguales. */
+  const pairSame = (gap: PairGap) => {
+    const twin = [...draft.lines]
+      .reverse()
+      .find((line) => line.menu_item_id === gap.item.id && !line.promo && !line.refill)
     dispatch({
       type: 'add',
-      menu_item_id: item.id,
-      quantity: choice.quantity,
-      option_ids: choice.option_ids,
-      notes: choice.notes,
+      menu_item_id: gap.item.id,
+      quantity: gap.missing,
+      option_ids: twin?.option_ids ?? [],
+      notes: null,
       lineKey: newId(),
       draftKey: newId(),
     })
-    buzz(10)
+    buzz([10, 30, 10])
+    setPairAsk(null)
+  }
+  const pairOther = (_gap: PairGap, item: MenuItem) => {
+    setPairAsk(null)
+    chargeItem(item)
+  }
+  /** «Solo una»: vale mientras no cambie cuántas hay de esa promo en el pedido. */
+  const pairMark = (gap: PairGap) => `${gap.key}:${gap.units}`
+  const pairAlone = (gap: PairGap) => {
+    const sending = pairAsk?.sending ?? null
+    const marks = new Set(pairsAlone.key === draft.key ? pairsAlone.marks : []).add(pairMark(gap))
+    setPairsAlone({ key: draft.key, marks })
+    setPairAsk(null)
+    if (sending) send(sending === 'fire', marks)
   }
   /** Una promo con precio propio, con lo que se eligió para cada una. */
   const addCombo = (offer: ComboOffer, lines: { quantity: number; picks: ComboPick[] }[]) => {
@@ -650,8 +703,19 @@ export function OrderScreen({
     setOptions({ mode: 'edit', line, name: item?.name ?? 'Producto que ya no está en la carta' })
   }
 
-  const send = (fireNow: boolean) => {
+  const send = (
+    fireNow: boolean,
+    alone: ReadonlySet<string> = pairsAlone.key === draft.key ? pairsAlone.marks : NO_MARKS,
+  ) => {
     if (closed || !draft.key || totals.lines.length === 0 || totals.blocked) return
+    // Un 2x1 al que le falta algo y nadie dijo que es así: cocina haría una sola.
+    const gap = openPairs(draft.lines, running.autos, menu).find(
+      (each) => !alone.has(pairMark(each)),
+    )
+    if (gap) {
+      setPairAsk({ gap, sending: fireNow ? 'fire' : 'hold' })
+      return
+    }
     local.enqueue(
       makeEntry({ key: draft.key, lines: totals.lines, fire: fireNow, course, now: Date.now() }),
     )
@@ -922,6 +986,14 @@ export function OrderScreen({
         people={session.party_size}
         onClose={() => setCombo(null)}
         onAdd={addCombo}
+      />
+      <PairSheet
+        gap={pairAsk?.gap ?? null}
+        sending={pairAsk?.sending != null}
+        onClose={() => setPairAsk(null)}
+        onSame={pairSame}
+        onOther={pairOther}
+        onAlone={pairAlone}
       />
       <PourAskSheet
         ask={pourAsk}
