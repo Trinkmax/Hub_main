@@ -2081,3 +2081,34 @@ Detalle en `docs/features/roles-y-permisos.md` y `docs/features/compras.md`.
   `skipOrder`, políticas `pur_orders`): importa recién si se le da «Compras» a alguien de una sola sucursal. La planilla sí.
 - **Funciones del servicio de mesa retirado** (`accept_ticket`, `activate_table_session`, `merge_sessions`,
   `update_ticket_status`, …): siguen en la base con su lista de roles y ninguna pantalla las llama. Sacarles el permiso.
+
+## Reunión con Nacho Badra del 02/12/2026 — lo que queda (04/12/2026)
+
+Hecho: el orden de la cartelera, los eventos que se venden con su link, «Vender» en las páginas, el píxel de Meta, la pauta y el
+extra por función, Tutoriales, el perfil de WhatsApp y la receta de cumpleaños (`docs/features/entradas-online.md`,
+`paginas-html.md`, `tutoriales.md`, `whatsapp-perfil-y-cumpleanos.md`). Falta:
+
+- **Que la pauta se marque sola con la API de anuncios de Meta.** Lo hablaron para «a futuro»: con un nombre acordado por anuncio
+  («Ratatouille 15/12») se puede traer el gasto por fecha y cargarlo en «Cómo nos fue», que ya marca la pauta. Pide el permiso
+  `ads_read` sobre la cuenta publicitaria. Primero, que el píxel junte compras.
+- **El club casi no suma puntos en el salón.** El motor anda (19 de 19 mesas cobradas con cliente sumaron desde el 27/11, ningún
+  saldo descuadrado), pero en el punto de venta solo suma quien vino con reserva: la cuenta de una mesa no tiene cómo decir «es
+  socio». Antes de promocionarlo hace falta un «¿Es del club?» al cobrar (teléfono o QR). Toca el punto de venta.
+- **Las difusiones no saben mandar plantillas con foto ni con un dato en el título** (Meta las rechaza persona por persona). Las
+  automatizaciones ya lo dicen antes de prender (`templateBlocker`); la difusión, no.
+- **El aviso `user_preferences` de WhatsApp.** Cuando alguien frena las promos desde el propio WhatsApp, Meta lo avisa por webhook y
+  no se escucha: hoy nos enteramos recién al rechazar el envío (131050). La baja respondiendo «BAJA» sí anda.
+- **Quien cumplía mientras la automatización estaba en pausa no entra al prenderla.** Cada día entran los de ese día. Los que ya
+  estaban adentro sí esperan (`lib/flows/hold.ts`).
+- **Las difusiones pueden repetir un mensaje si Meta no contesta.** El motor de las automatizaciones ya separa «no salió» de «no se
+  sabe» (`classifySendFailure`); `lib/broadcasts/engine.ts`, no.
+- **`NEXT_PUBLIC_APP_URL` en producción dice `http://localhost:3000`** (visto el 04/12: `paginas.hubbar.com.ar/entradas/hub` rebotaba
+  ahí). Los links a la app ya no la usan (`lib/canonical-url.ts`), pero sí el mail de «¿Olvidaste tu contraseña?», el de
+  credenciales de Equipo y las vueltas de conexión con Meta (`getMetaConfig`). Ponerle `https://www.hubbar.com.ar` en Vercel.
+- **Bajar el cupo también llena una función.** El extra se paga contra el cupo del momento, y lo cambia quien lleva Funciones y cupos.
+  Queda en el historial; si molesta, contar el cupo más alto que tuvo.
+- **La web de una página con host dedicado no distingue al equipo.** `viewerIsTeam` saca del píxel a quien tiene sesión en
+  `/entradas`, pero en `paginas.…` no hay sesión: las visitas del equipo a una landing se cuentan.
+- **Meta, ventas viejas.** La API de conversiones cuenta desde que se carga el token; lo anterior no se puede reconstruir (no se
+  guardaba el navegador).
+

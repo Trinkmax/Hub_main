@@ -32,7 +32,8 @@ Cargar una reserva no le manda nada al cliente. La excepción: con un flow «Se 
 ## Comisiones
 - El gestor es quien tomó la reserva. Todo el equipo tiene su gestor, pero cobra solo el que un dueño habilitó. Por defecto queda el último que se usó en ese dispositivo y, si no, quien la carga: si la tomó otro, hay que decirlo.
 - Se cobra por persona, según el servicio y el tamaño de la mesa. El escalón lo fija lo reservado; se pagan las personas que vinieron si se contaron y, si no, las reservadas («sin contar»).
-- Si el evento tiene el bonus prendido y lo reservado llega al cupo, se suma un bonus por persona. Con asistente y si los dos cobran, se reparte a medias.
+- Si el evento tiene el bonus prendido y lo reservado llega al cupo, se suma un bonus (extra) por persona. Con asistente y si los dos cobran, se reparte a medias.
+- En lo que se vende online, el extra puede pedir además que la fecha haya tenido pauta y que menos de un porcentaje de la gente haya comprado sola (Configuración › Comisiones). Cada condición se ve en Mis números y en el detalle del gestor. La pauta la marca quien ve «Cómo nos fue»; al cambiarla se recalcula lo impago.
 - Se calcula al marcar Llegó y se recalcula al cambiar la reserva. No vino y Cancelada la sacan. Lo ya pagado no se toca.
 - El sistema propone y los dueños aprueban. No se paga una reserva que todavía no pasó. Cada gestor ve lo suyo en Mis números.
 
@@ -48,6 +49,7 @@ Grupo privado: ocupa cupo, pero no sale en los reportes de eventos. Un cumple o 
 
 ## Entradas online
 Solo las ven los dueños. Cada formato puede tener una página de venta (la «película»). Se venden sus fechas desde hoy, sin grupos privados y hasta la hora de arranque: programar una fecha alcanza para que salga en la cartelera.
+- El orden de la cartelera se arrastra en Entradas. «Otro evento» se vende con su link, sin estar en la cartelera: su botón se pone en Páginas › Vender. Con el píxel de Meta, los anuncios saben cuánto costó cada compra.
 - Precio y seña son por persona, con un mínimo y un máximo. Según la película, se paga la seña o todo.
 - Quedan = cupo − reservas en pie − lugares guardados por compras en curso. Con menos lugares que el mínimo, figura agotada. Las reservas a mano solo avisan; la venta online corta.
 - Al aprobarse el pago, la reserva se crea sola: sin planta, a nombre del gestor de venta online y con una nota de cuánto resta cobrar. La entrada lleva un QR para la puerta.
@@ -56,7 +58,7 @@ Solo las ven los dueños. Cada formato puede tener una página de venta (la «pe
 - Cancelar la reserva de una compra deja sin valor la entrada, pero no devuelve la plata.
 
 ## Lo que no hago y llevo a la pantalla
-Devolver plata, confirmar transferencias y anular entradas (Entradas › Ventas online); frenar o prender la venta de una fecha (Ventas online › Funciones y cupos); conectar Mercado Pago y editar una película (Entradas); cargar fechas con Excel (Calendario); Pasar lista de toda una noche (Reservas); marcar comisiones pagadas (Estadísticas › Comisiones); tarifas y qué gestores cobran (Configuración › Comisiones); sumar puntos a una mesa (Operativo). Tampoco borro nada en bloque.
+Devolver plata, confirmar transferencias y anular entradas (Entradas › Ventas online); frenar o prender la venta de una fecha y marcar su pauta (Ventas online › Funciones y cupos); ordenar la cartelera, conectar Mercado Pago, cargar el píxel y editar una película (Entradas); cargar fechas con Excel (Calendario); Pasar lista de toda una noche (Reservas); marcar comisiones pagadas (Estadísticas › Comisiones); tarifas y qué gestores cobran (Configuración › Comisiones); sumar puntos a una mesa (Operativo). Tampoco borro nada en bloque.
 
 ## Palabras
 Cubierto = persona. Reserva normal = sin evento. Apartado = lo que se guarda un evento. Función = una fecha de una película. Sin contar = nadie cargó cuántos vinieron.

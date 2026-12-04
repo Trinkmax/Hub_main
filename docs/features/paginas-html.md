@@ -10,9 +10,9 @@
 
 | Ruta | Quién entra | Qué es |
 |---|---|---|
-| `/[slug]/paginas` | `owner` | La lista: link, estado, visitas, última edición. |
-| `/[slug]/paginas/[pageId]` | `owner` | El editor: código, previa en vivo, imágenes, historial. |
-| `/p/[pageSlug]` | **cualquiera, sin sesión** | La landing publicada, servida tal cual. |
+| `/[slug]/paginas` | `publishing` | La lista: link, estado, visitas, compras, última edición. |
+| `/[slug]/paginas/[pageId]` | `publishing` | El editor: código, previa en vivo, imágenes, qué vende, historial. |
+| `/p/[pageSlug]` | **cualquiera, sin sesión** | La landing publicada, servida tal cual (más la barra de compra y el píxel, si el bar los pidió). |
 
 Entra por **Marketing** en el sidebar (pestaña `Páginas` arriba de la página; el editor
 de cada página va sin esas pestañas) y por el ⌘K (`Páginas`, `Nueva página HTML`).
@@ -201,6 +201,39 @@ ninguna base hasta que se guarda:
 El listado del historial **no baja el HTML**: usa la columna generada
 `size_chars` (migración `20260905140000`). Traer los 20 documentos para calcular
 los KB eran hasta 10 MB por render, y la ruta es `force-dynamic`.
+
+### Vender (04/12/2026)
+
+Pedido de Nacho Badra (02/12/2026): «¿se puede hacer que en cada una de estas páginas salga el botón de comprar y que compre
+directo? […] reservar por WhatsApp o pagalo directamente, las dos opciones», «pasame el link y yo veo a qué página se lo
+pongo» y «la partecita del prompt» para las nuevas.
+
+En la solapa **Vender** se elige qué se compra desde la página (una película o un evento cargado en Entradas) y con qué botón:
+
+- **Barra**, con «Comprar» o con «Comprar» y «WhatsApp». Se agrega sola abajo de la página publicada, sin tocar el código. Dice
+  lo que se puede hacer hoy: agotado o con la venta frenada, «Comprar» se va y queda WhatsApp.
+- **Sin barra** (así arranca): el link de compra, el botón en HTML y el prompt para ChatGPT o Claude, que ya aclara lo que
+  suele salir mal (que no acorten el link, que no abra en otra pestaña, que devuelvan el archivo entero).
+
+Se guarda al elegir, aparte del código, y la previa lo muestra enseguida. Duplicar la página copia también lo que vende.
+
+**De dónde vino cada venta.** El link lleva `?desde=<página>` y la compra lo guarda (`ticket_orders.landing_page_id`). En los links
+a `/entradas/…` que tenga la página lo pone un script al tocarlos, aunque traigan otro: en una página duplicada, o a la que le
+cambiaron la dirección, el botón pegado todavía dice la de antes. La lista de Páginas y la solapa dicen cuántas compras trajo cada
+una; lo ve quien ve las ventas online.
+
+**Los links a la app nunca usan el dominio de las páginas.** Ese dominio sirve solo páginas. `getAppUrl()` lo saltea y usa el que
+declara la configuración (`lib/canonical-url.ts`): `NEXT_PUBLIC_APP_URL` si no es `localhost`, y si no el de producción que
+declara Vercel. Lo que alguien pida ahí y no sea una página (`paginas.…/entradas/hub/…`) va a la app con la query entera.
+
+**Cómo se agrega** (`lib/landings/decorate.ts`, puro y con pruebas): bloques `<script>` sueltos, nunca se reescribe lo que hizo
+marketing. La barra vive en un Shadow DOM, así ni los estilos de la página la tocan ni los suyos a la página; los textos viajan como
+JSON escapado y se ponen con `textContent`. Una página sin nada para vender y sin píxel sale byte a byte como la subieron. Si algo
+falla al armar los agregados, la página sale sin ellos.
+
+**El píxel de Meta** del bar (`entradas-online.md`) se pone solo en el `<head>`, salvo que la página ya traiga el suyo. En Ajustes
+se apaga en las que son para el equipo (manuales, fichas, exámenes). Solo con host dedicado: con sandbox la página no tiene cookies
+propias y no mediría nada.
 
 ### Ajustes
 

@@ -11,6 +11,7 @@ import {
   variableLabel,
 } from '@/lib/broadcasts/variables'
 import { isRealIsoDay } from '@/lib/dates/civil'
+import { deliveryFailureText } from '@/lib/meta/delivery-reason'
 import { fillExamples, parseMetaComponents } from '@/lib/meta/template-components'
 import type { BroadcastStatus, RecipientStatus } from '@/types/database'
 import { capped, dayText, type TexTicketDraft } from '../types'
@@ -367,28 +368,7 @@ export function broadcastActions(status: BroadcastStatus, failedCount: number) {
 }
 
 /** Las mismas explicaciones que «Motivo» en la pantalla de la difusión. */
-export function failureReason(raw: string | null): string {
-  const reason = (raw ?? '').toLowerCase()
-  if (reason.includes('131047') || reason.includes('re-engagement') || reason.includes('24 h')) {
-    return 'Pasaron más de 24 h; hacía falta un mensaje aprobado.'
-  }
-  if (reason.includes('131030') || reason.includes('allowed list')) {
-    return 'El número todavía no está habilitado para recibir.'
-  }
-  if (
-    reason.includes('131026') ||
-    reason.includes('undeliverable') ||
-    reason.includes('not a whatsapp')
-  ) {
-    return 'No se pudo entregar (puede no tener WhatsApp).'
-  }
-  if (reason.includes('131042') || reason.includes('payment')) {
-    return 'Falta configurar el método de pago en Meta.'
-  }
-  if (reason.includes('opt_out')) return 'El cliente dejó de aceptar promos antes del envío.'
-  if (reason.includes('block')) return 'El cliente bloqueó los mensajes.'
-  return 'No se pudo enviar.'
-}
+export const failureReason = deliveryFailureText
 
 export type RecipientLike = {
   status: RecipientStatus

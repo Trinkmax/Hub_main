@@ -6,11 +6,7 @@ import {
   triggerSummary,
   waitSummary,
 } from '@/app/(manager)/[tenantSlug]/mensajeria/flows/_components/step-meta'
-import type { FlowEventStatus } from '@/lib/flows/execution-log-labels'
-import {
-  STATUS_META as EVENT_STATUS_META,
-  SKIP_REASON_LABEL,
-} from '@/lib/flows/execution-log-labels'
+import { logStatus, SKIP_REASON_LABEL } from '@/lib/flows/execution-log-labels'
 import type { FlowLogRow } from '@/lib/flows/execution-log-queries'
 import {
   flowStepConfigSchema,
@@ -19,7 +15,10 @@ import {
   validateFlowGraph,
 } from '@/lib/flows/graph-schemas'
 import type { FlowDetail, FlowListRow } from '@/lib/flows/queries'
+import { reachableNodes } from '@/lib/flows/readiness'
 import type { FlowStepConfig, FlowTriggerConfig } from '@/lib/flows/schemas'
+import { sendHourOf } from '@/lib/flows/send-window'
+import { deliveryFailureText } from '@/lib/meta/delivery-reason'
 import type { FlowTriggerType } from '@/types/database'
 import { capped, type TexTicketDraft } from '../types'
 import { dateTimeText, noZeros, peopleText, safeText } from './_common'
@@ -57,23 +56,7 @@ function configOf(raw: unknown): Record<string, unknown> {
 
 /** Los pasos que el motor va a recorrer, en orden, desde el disparador. El disparador no cuenta. */
 export function reachableSteps(graph: FlowGraphRows): FlowGraphRows['nodes'] {
-  const trigger = graph.nodes.find((node) => node.kind === 'trigger')
-  if (!trigger) return []
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
-  const seen = new Set<string>([trigger.id])
-  const order: Array<FlowGraphRows['nodes'][number]> = []
-  const queue = [trigger.id]
-  while (queue.length > 0) {
-    const current = queue.shift() as string
-    for (const edge of graph.edges) {
-      if (edge.source_node_id !== current || seen.has(edge.target_node_id)) continue
-      seen.add(edge.target_node_id)
-      queue.push(edge.target_node_id)
-      const node = byId.get(edge.target_node_id)
-      if (node) order.push(node)
-    }
-  }
-  return order
+  return reachableNodes(graph.nodes, graph.edges)
 }
 
 export type FlowSteps = Array<{ kind: string; config: Record<string, unknown> }>
@@ -174,7 +157,7 @@ export function triggerWarnings(type: FlowTriggerType, raw: unknown) {
       return [
         warning(
           'enrols_now',
-          'Cada 15 minutos entran los que tocan ese día y aceptan promos, también hoy.',
+          `Cada día a las ${sendHourOf(raw)} h entran los que tocan y aceptan promos, también hoy. De noche no sale ninguno.`,
         ),
         warning('enrols_once', 'A cada uno le llega una vez por cumpleaños.'),
       ]
@@ -269,9 +252,9 @@ export function flowPauseTicket(input: { name: string; running: number }): TexTi
       ...(input.running > 0
         ? [
             {
-              key: 'running_continue',
+              key: 'running_wait',
               title:
-                'No entra nadie nuevo, pero los que ya están adentro siguen hasta el final: si tenían un mensaje por salir, les llega igual.',
+                'No sale ningún mensaje, tampoco para los que ya están adentro. Esperan unas horas (los de cumpleaños, hasta unos días): si se prende antes, siguen; si no, ya no les llega.',
               body: null,
             },
           ]
@@ -351,14 +334,22 @@ export function flowsData(rows: ReadonlyArray<ReturnType<typeof flowRow>>, cut =
 
 function eventRow(event: FlowLogRow) {
   const reason = (event.detail as { skip_reason?: unknown } | null)?.skip_reason
-  const motive = typeof reason === 'string' ? SKIP_REASON_LABEL[reason] : undefined
+  // Por qué no salió, por qué está esperando o por qué no le llegó.
+  const motive =
+    typeof reason === 'string'
+      ? SKIP_REASON_LABEL[reason]
+      : event.delivery?.status === 'failed'
+        ? deliveryFailureText(event.delivery.error)
+        : event.error
+          ? safeText(event.error, 160)
+          : undefined
   const name = event.customer
     ? `${event.customer.first_name} ${event.customer.last_name}`.trim()
     : ''
   return {
     cuando: dateTimeText(event.occurred_at),
     que: safeText(event.action_label, 120),
-    resultado: EVENT_STATUS_META[event.status as FlowEventStatus]?.label ?? event.status,
+    resultado: logStatus(event).label,
     ...(name ? { cliente: safeText(name, 60) } : {}),
     ...(motive ? { motivo: motive } : {}),
   }
