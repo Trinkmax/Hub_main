@@ -9,6 +9,7 @@ import {
   Unplug,
 } from 'lucide-react'
 import { notFound } from 'next/navigation'
+import { Suspense } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
@@ -24,6 +25,7 @@ import {
 } from '@/lib/tenant'
 import { ChannelCardActions } from './_channel-actions'
 import { ConnectButton } from './_connect-button'
+import { WhatsAppProfileSection, WhatsAppProfileSkeleton } from './_whatsapp-profile'
 
 export const metadata = { title: 'Canales' }
 export const dynamic = 'force-dynamic'
@@ -218,6 +220,18 @@ export default async function CanalesPage({
         )}
       </ChannelCard>
 
+      {/* La ficha la contesta Meta: entra cuando llega y no frena la pantalla. */}
+      {wa?.status === 'connected' && wa.encrypted_access_token ? (
+        <Suspense fallback={<WhatsAppProfileSkeleton />}>
+          <WhatsAppProfileSection
+            tenantSlug={tenantSlug}
+            channel={wa}
+            logoUrl={access.tenant.logo_url}
+            accent={access.tenant.brand_accent}
+          />
+        </Suspense>
+      ) : null}
+
       {/* Instagram */}
       <ChannelCard
         icon={<Camera className="size-5" />}
@@ -251,6 +265,7 @@ export default async function CanalesPage({
           {[
             'Tocá “Conectar mi WhatsApp” y seguí los pasos de Meta (vas a entrar con tu cuenta de Facebook).',
             'Elegí tu cuenta de WhatsApp Business y el número del bar.',
+            'Ponele foto y completá la ficha en «Cómo te ven en WhatsApp».',
             'Sincronizá tus plantillas desde la pantalla de Plantillas.',
             'Mandá un mensaje de prueba desde Difusiones para confirmar que todo funciona.',
           ].map((step, i) => (

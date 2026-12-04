@@ -13,10 +13,12 @@ import {
 import { isLandingSlugTaken } from './queries'
 import {
   examResultDeleteSchema,
+  type LandingSellingInput,
   landingCreateSchema,
   landingHtmlSchema,
   landingIdSchema,
   landingRestoreSchema,
+  landingSellingSchema,
   landingSettingsSchema,
 } from './schemas'
 
@@ -173,6 +175,8 @@ export async function updateLandingSettings(
     title: formData.get('title'),
     slug: formData.get('slug'),
     indexable: formData.get('indexable') === 'on' || formData.get('indexable') === 'true',
+    // Solo viaja si el bar tiene píxel.
+    meta_pixel: formData.has('meta_pixel') ? formData.get('meta_pixel') === 'true' : undefined,
   })
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? 'Datos inválidos' }
@@ -202,7 +206,61 @@ export async function updateLandingSettings(
     action: 'landing_page.updated',
     entity: 'landing_page',
     entityId: id,
-    payload: { slug: fields.slug, indexable: fields.indexable },
+    payload: {
+      slug: fields.slug,
+      indexable: fields.indexable,
+      ...(fields.meta_pixel === undefined ? {} : { meta_pixel: fields.meta_pixel }),
+    },
+  })
+
+  revalidate(tenantSlug, id)
+  return { ok: true, id }
+}
+
+/**
+ * Qué se compra desde esta página (Páginas › Vender) y si lleva la barra de compra. Vale al instante en la página publicada,
+ * sin tocar su código.
+ */
+export async function saveLandingSelling(
+  tenantSlug: string,
+  input: LandingSellingInput,
+): Promise<LandingActionState> {
+  const auth = await authorizeOwner(tenantSlug)
+  if (!auth) return { ok: false, message: 'No tenés permiso.' }
+
+  const parsed = landingSellingSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? 'Datos inválidos' }
+  }
+  const { id, ...fields } = parsed.data
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('landing_pages')
+    // biome-ignore lint/suspicious/noExplicitAny: columnas nuevas, sin tipos generados todavía
+    .update(fields as any)
+    .eq('id', id)
+    .eq('tenant_id', auth.tenant.id)
+    .select('id')
+    .maybeSingle()
+
+  if (error) {
+    // 23503: lo que se eligió ya no está (lo borraron en Entradas con esta pantalla abierta).
+    if (error.code === '23503') {
+      return { ok: false, message: 'Eso ya no está a la venta. Recargá y elegí de nuevo.' }
+    }
+    console.error('[landings.selling]', error.message)
+    return { ok: false, message: 'No pudimos guardar los cambios.' }
+  }
+  if (!data) return { ok: false, message: 'No encontramos la página.' }
+
+  await logAudit({
+    tenantId: auth.tenant.id,
+    userId: auth.userId,
+    action: 'landing_page.selling_changed',
+    entity: 'landing_page',
+    entityId: id,
+    payload: fields,
   })
 
   revalidate(tenantSlug, id)
@@ -260,7 +318,8 @@ export async function duplicateLandingPage(
   const supabase = await createClient()
   const { data: source, error: readError } = await supabase
     .from('landing_pages')
-    .select('slug, title, html')
+    // `*`: la copia lleva también lo que vende, con su barra (es «la misma del mes pasado»).
+    .select('*')
     .eq('id', parsed.data.id)
     .eq('tenant_id', auth.tenant.id)
     .maybeSingle()
@@ -291,7 +350,11 @@ export async function duplicateLandingPage(
       slug,
       html: (source.html as string | null) ?? '',
       published: false,
-    })
+      experience_id: (source as Record<string, unknown>).experience_id ?? null,
+      buy_bar: (source as Record<string, unknown>).buy_bar ?? 'off',
+      meta_pixel: (source as Record<string, unknown>).meta_pixel ?? true,
+      // biome-ignore lint/suspicious/noExplicitAny: columnas nuevas, sin tipos generados todavía
+    } as any)
     .select('id')
     .single()
 

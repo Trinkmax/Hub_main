@@ -6,6 +6,7 @@ import { type Ref, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { trimTransparentMargins } from '@/lib/images/trim'
 import { uploadLandingImage } from '@/lib/landings/media'
 import { cn } from '@/lib/utils'
 import { isGifUrl } from '../../_components/poster-thumb'
@@ -78,7 +79,9 @@ export function ImageField({
     setUploading(true)
     onBusyChange(1)
     try {
-      const image = await uploadLandingImage({ tenantId, file })
+      // Un afiche con marco transparente quedaría chiquito en el medio de la cartelera.
+      const ready = shape === 'poster' ? await trimTransparentMargins(file) : file
+      const image = await uploadLandingImage({ tenantId, file: ready })
       onChange(image.publicUrl)
     } catch (uploadError) {
       console.error('[entradas.image.upload]', {

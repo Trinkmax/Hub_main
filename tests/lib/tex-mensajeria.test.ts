@@ -144,6 +144,7 @@ import {
   updateTaskSchema,
 } from '@/lib/marketing/schemas'
 import { sendTemplateMessage, sendTextMessage } from '@/lib/meta/actions'
+import { deliveryFailureText } from '@/lib/meta/delivery-reason'
 import { sendDM } from '@/lib/meta/instagram'
 import { sendTemplate, sendText } from '@/lib/meta/whatsapp'
 import { createQuickMessage, updateQuickMessage } from '@/lib/quick-messages/actions'
@@ -1025,7 +1026,8 @@ describe('el contrato de las herramientas', () => {
 
   it('el manual no es de un bar en particular y entra en lo acordado', () => {
     expect(mensajeriaArea.manual.length).toBeGreaterThan(3000)
-    expect(mensajeriaArea.manual.length).toBeLessThanOrEqual(6200)
+    // 6200 hasta el 04/12/2026: la receta de cumpleaños y el perfil de WhatsApp.
+    expect(mensajeriaArea.manual.length).toBeLessThanOrEqual(6400)
     expect(mensajeriaArea.manual).not.toMatch(/\bhub\b/i)
     expect(mensajeriaArea.manual).not.toMatch(/nacho|luz\b|c[oó]rdoba/i)
   })
@@ -1511,9 +1513,8 @@ describe('los resultados de una difusión', () => {
 
   it('los motivos son los de la pantalla', () => {
     const source = readFileSync(join(APP, 'mensajeria/difusiones/[id]/page.tsx'), 'utf8')
-    for (const raw of ['131047', '131030', '131026', '131042', 'opt_out', 'blocked', null]) {
-      expect(source).toContain(failureReason(raw))
-    }
+    expect(source).toContain('deliveryFailureText(r.error)')
+    expect(failureReason).toBe(deliveryFailureText)
   })
 
   it('los estados son los de la pantalla', () => {
@@ -3665,7 +3666,7 @@ describe('preparar_prender_o_apagar_flow', () => {
     const prepared = asPrepared(await prepare('gracias', 'apagar'))
     expect(prepared.payload).toEqual({ id: FLOW_ON, name: 'Gracias por venir', active: false })
     expect(rowValue(prepared.ticket, 'Adentro ahora')).toBe('2 personas')
-    expect(prepared.ticket.warnings.map((warning) => warning.key)).toContain('running_continue')
+    expect(prepared.ticket.warnings.map((warning) => warning.key)).toContain('running_wait')
     expect(prepared.ticket.confirmLabel).toBe('Apagar la automatización')
   })
 

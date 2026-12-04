@@ -207,6 +207,11 @@ type Route = {
   path: string
   /** Alcanza con uno. Vacío = solo el dueño. */
   anyOf: ReadonlyArray<Permission>
+  /**
+   * La abre cualquiera del equipo, sin permiso (menos la contadora): lo que ve cada uno adentro lo decide la base. No hace
+   * que alguien «use el panel» (`opensPanel`): la cocina no tiene panel por tener tutoriales, los ve en el salón.
+   */
+  team?: boolean
 }
 
 /**
@@ -237,6 +242,8 @@ const PANEL_ROUTES: ReadonlyArray<Route> = [
   { path: 'compras', anyOf: ['purchasing'] },
   // Adentro, la sección lo deja solo en Compras y pagos (la página y la base deciden el resto).
   { path: 'administracion', anyOf: ['accounting_purchases'] },
+  // Los videos de cómo se usa: cada uno ve los de su rol (docs/features/tutoriales.md).
+  { path: 'tutoriales', anyOf: [], team: true },
 ]
 
 /** Lo mismo para el salón (segmentos después de `salon/`). La raíz reparte a cada uno a su pantalla. */
@@ -253,6 +260,7 @@ const SALON_ROUTES: ReadonlyArray<Route> = [
   { path: 'qr-club', anyOf: ['loyalty'] },
   { path: 'puerta', anyOf: ['door'] },
   { path: 'reservas-operativo', anyOf: ['reservations'] },
+  { path: 'tutoriales', anyOf: [], team: true },
 ]
 
 /** Los permisos que se usan en el salón. */
@@ -279,12 +287,17 @@ function routeFor(
   return best
 }
 
+/** Lo que no figura, y lo que no pide nada ni es de todo el equipo, es solo del dueño. */
+function routeAllows(route: Route | undefined, viewer: PermissionViewer): boolean {
+  if (!route) return false
+  return route.team === true || (route.anyOf.length > 0 && can(viewer, ...route.anyOf))
+}
+
 /** ¿Puede abrir esta pantalla del panel? `rest` son los segmentos después del slug. */
 export function canOpenPanelPath(viewer: PermissionViewer, rest: ReadonlyArray<string>): boolean {
   if (viewer.role === 'owner') return true
   if (viewer.role === 'accountant') return rest[0] === 'administracion'
-  const route = routeFor(PANEL_ROUTES, rest)
-  return route !== undefined && route.anyOf.length > 0 && can(viewer, ...route.anyOf)
+  return routeAllows(routeFor(PANEL_ROUTES, rest), viewer)
 }
 
 /** ¿Tiene algo en el panel de gestión? Quien no (la cocina, de fábrica) trabaja solo en la app del salón. */
@@ -298,8 +311,7 @@ export function canOpenSalonPath(viewer: PermissionViewer, rest: ReadonlyArray<s
   if (viewer.role === 'owner') return true
   if (viewer.role === 'accountant') return false
   if (rest.length === 0) return can(viewer, ...SALON_PERMISSIONS, 'reservations')
-  const route = routeFor(SALON_ROUTES, rest)
-  return route !== undefined && can(viewer, ...route.anyOf)
+  return routeAllows(routeFor(SALON_ROUTES, rest), viewer)
 }
 
 /** Las bases que trabajan en el salón: el celular o la tele son su casa y el panel, una visita. */

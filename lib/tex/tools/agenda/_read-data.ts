@@ -1,4 +1,5 @@
 import { carteleraSummary } from '@/app/(manager)/[tenantSlug]/entradas/_lib/overview'
+import { extraRuleText } from '@/lib/commissions/event-extra'
 import type { CommissionPeriod } from '@/lib/commissions/period'
 import {
   addDays,
@@ -767,6 +768,7 @@ export function rateTierData(
       })),
     bonus_evento_lleno_por_persona:
       bonus?.active && bonus.bonus_per_guest_cents > 0 ? money(bonus.bonus_per_guest_cents) : null,
+    condiciones_del_bonus: bonus?.active ? extraRuleText(bonus) : null,
   })
 }
 

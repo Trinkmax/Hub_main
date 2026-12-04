@@ -18,10 +18,13 @@ así que tolera ticks perdidos).
 - `runWorker({ handler: messagingJobHandler })` — drena `job_queue`:
   `send_broadcast_message`, `start_flow`, `download_media`. (También reencola jobs colgados.)
 - tick de `flow_executions` vencidas (`tickFlowExecution`) con backoff recuperable (+30s)
-  y `markFailed` para errores no-recuperables.
+  y `markFailed` para errores no-recuperables. Un mensaje que no puede salir tiene su propia
+  espera, con tope, y separa lo de una persona de lo que le pasa a todo el bar
+  (`lib/flows/hold.ts`, `whatsapp-perfil-y-cumpleanos.md` §3).
 
 ### Gated por cadencia (`lib/cron/schedule.ts`)
-- `evaluate_time_triggers` — cada 15 min (enrola flows por inactividad/cumple/evento).
+- `evaluate_time_triggers` — cada 15 min (enrola flows por inactividad/cumple/evento). Los de
+  cumpleaños, solo desde la hora que eligió el bar y hasta las 21 (`lib/flows/send-window.ts`).
 - `sync_templates` — cada 30 min (refresca templates aprobados de cada canal WA conectado).
 - `refresh_meta_tokens` — diario 04:20 UTC (refresca tokens de Meta por expirar).
 

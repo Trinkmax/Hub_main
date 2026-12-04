@@ -10,6 +10,7 @@ import {
   CalendarCheck2,
   CalendarDays,
   ChefHat,
+  CirclePlay,
   ClipboardList,
   Coins,
   FileCode2,
@@ -1225,6 +1226,16 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/estadisticas/comisiones`,
     keywords: ['liquidacion', 'gestores', 'plata'],
+  },
+  {
+    // Los videos de cómo se usa, cada uno los de su rol (docs/features/tutoriales.md).
+    id: 'tutorials',
+    label: 'Tutoriales',
+    icon: CirclePlay,
+    group: 'Ir a',
+    type: 'navigate',
+    href: (s) => `/${s}/tutoriales`,
+    keywords: ['tutorial', 'video', 'videos', 'ayuda', 'como se usa', 'cómo se usa', 'aprender'],
   },
   {
     id: 'settings',

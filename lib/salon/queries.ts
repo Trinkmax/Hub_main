@@ -1,5 +1,6 @@
 import 'server-only'
 import { applyBranchFilter, type BranchFilter, WHOLE_BAR } from '@/lib/branches/filter'
+import type { EventExtra } from '@/lib/commissions/event-extra'
 import { createClient } from '@/lib/supabase/server'
 import { cordobaDayStartUtc, isoDayInCordoba, nextIsoDay } from './date-presets'
 import { type RangeTotals, type RangeTotalsRow, tallyRangeTotals } from './day-counter'
@@ -660,6 +661,8 @@ export type ScheduledEventWithTemplate = ScheduledEventRow & {
     ScheduledEventTemplateRow,
     'id' | 'name' | 'slug' | 'color_hex' | 'default_capacity' | 'consume_special_reservations'
   > | null
+  /** Cómo viene el extra por función llena. Solo lo trae `withEventExtras`, para el formulario de reserva. */
+  extra?: EventExtra | null
 }
 
 export async function listScheduledEventsForDateRange(opts: {
@@ -1029,6 +1032,7 @@ export type CommissionBreakdownEntry = CommissionLedgerRow & {
     | 'estimated_guests'
     | 'actual_guests'
     | 'branch_id'
+    | 'scheduled_event_id'
   >
 }
 
@@ -1048,7 +1052,7 @@ export async function listCommissionBreakdown(opts: {
         `*,
          reservation:salon_reservations!inner(
            id, guest_name, reservation_date, reservation_time_local,
-           estimated_guests, actual_guests, branch_id
+           estimated_guests, actual_guests, branch_id, scheduled_event_id
          )`,
         { count: 'exact' },
       )

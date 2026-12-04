@@ -3,10 +3,11 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { enqueueJob } from '@/lib/jobs/queue'
 import { createServiceClient } from '@/lib/supabase/service'
 import type { Database, FlowTriggerType } from '@/types/database'
+import { BAR_TIMEZONE, canSendBirthdays } from './send-window'
 
 type FlowRow = Database['public']['Tables']['flows']['Row']
 
-const TZ = 'America/Argentina/Cordoba'
+const TZ = BAR_TIMEZONE
 
 // Recorre flows activos por tipo y encola jobs `start_flow` para cada
 // (flow, customer) que cumpla el criterio. Cada uno entra una vez por ocasión
@@ -15,6 +16,7 @@ const TZ = 'America/Argentina/Cordoba'
 // start_flow_for_customer.
 export async function evaluateTimeTriggers(
   triggerTypes: FlowTriggerType[] = ['customer_inactive', 'birthday', 'event_starting'],
+  now: Date = new Date(),
 ): Promise<{ enqueued: number }> {
   const service = createServiceClient()
   let enqueued = 0
@@ -25,29 +27,39 @@ export async function evaluateTimeTriggers(
       .eq('trigger_type', type)
       .eq('active', true)
     for (const flow of (flows ?? []) as FlowRow[]) {
-      enqueued += await evaluateOneFlow(flow)
+      enqueued += await evaluateOneFlow(flow, now)
     }
   }
   return { enqueued }
 }
 
-async function evaluateOneFlow(flow: FlowRow): Promise<number> {
+async function evaluateOneFlow(flow: FlowRow, now: Date): Promise<number> {
   const service = createServiceClient()
   const config = flow.trigger_config as Record<string, unknown>
-  let candidates: Array<{ customer_id: string; context?: { scheduled_event_id: string } }> = []
+  let candidates: Array<{ customer_id: string; context?: EventStart['context'] }> = []
 
   if (flow.trigger_type === 'customer_inactive') {
     const days = Number(config.days ?? 0)
     if (!Number.isFinite(days) || days < 1) return 0
-    const { data } = await service.rpc('customers_for_inactive_flow', {
+    const { data, error } = await service.rpc('customers_for_inactive_flow', {
       p_flow_id: flow.id,
       p_days: days,
     })
+    if (error) console.error('[flows.triggers.inactive]', { flow: flow.id, code: error.code })
     candidates = data ?? []
   } else if (flow.trigger_type === 'birthday') {
-    const { data } = await service.rpc('customers_for_birthday_flow', {
+    // Desde la hora que eligió el bar y nunca de noche. Quiénes son los de hoy lo dice la base, con el mismo reloj.
+    const { data: tenant } = await service
+      .from('tenants')
+      .select('timezone')
+      .eq('id', flow.tenant_id)
+      .maybeSingle()
+    if (!canSendBirthdays(config, now, tenant?.timezone)) return 0
+    const { data, error } = await service.rpc('customers_for_birthday_flow', {
       p_flow_id: flow.id,
     })
+    // Vuelve a preguntar en 15 minutos, hasta las 21: un tropiezo no le cuesta el día a nadie. Pero que quede dicho.
+    if (error) console.error('[flows.triggers.birthday]', { flow: flow.id, code: error.code })
     candidates = data ?? []
   } else if (flow.trigger_type === 'event_starting') {
     const hoursBefore = Number(config.hours_before ?? 24)
@@ -69,7 +81,11 @@ async function evaluateOneFlow(flow: FlowRow): Promise<number> {
   return candidates.length
 }
 
-type EventStart = { customer_id: string; context: { scheduled_event_id: string } }
+type EventStart = {
+  customer_id: string
+  /** `event_at`: cuándo empieza. El motor no manda un aviso con el evento empezado (`hold.ts`). */
+  context: { scheduled_event_id: string; event_at?: string }
+}
 
 /**
  * Quiénes faltan avisar, una vez por cliente y por evento. `already` son los (cliente, evento) que ya entraron. Puro.
@@ -77,6 +93,7 @@ type EventStart = { customer_id: string; context: { scheduled_event_id: string }
 export function pendingEventStarts(
   reservations: ReadonlyArray<{ customer_id: string | null; scheduled_event_id: string | null }>,
   already: ReadonlySet<string>,
+  startsAt: ReadonlyMap<string, Date> = new Map(),
 ): EventStart[] {
   const seen = new Set<string>()
   const out: EventStart[] = []
@@ -85,7 +102,14 @@ export function pendingEventStarts(
     const key = `${r.customer_id}:${r.scheduled_event_id}`
     if (seen.has(key) || already.has(key)) continue
     seen.add(key)
-    out.push({ customer_id: r.customer_id, context: { scheduled_event_id: r.scheduled_event_id } })
+    const starts = startsAt.get(r.scheduled_event_id)
+    out.push({
+      customer_id: r.customer_id,
+      context: {
+        scheduled_event_id: r.scheduled_event_id,
+        ...(starts ? { event_at: starts.toISOString() } : {}),
+      },
+    })
   }
   return out
 }
@@ -111,12 +135,12 @@ async function customersForEventStarting(
     .select('id, event_date, starts_at_local')
     .eq('tenant_id', flow.tenant_id)
     .in('event_date', dates)
-  const eventIds = (scheduled ?? [])
-    .filter((e) => {
-      const start = fromZonedTime(`${e.event_date}T${e.starts_at_local}`, TZ)
-      return start >= lower && start <= upper
-    })
-    .map((e) => e.id)
+  const startsAt = new Map<string, Date>()
+  for (const e of scheduled ?? []) {
+    const start = fromZonedTime(`${e.event_date}T${e.starts_at_local}`, TZ)
+    if (start >= lower && start <= upper) startsAt.set(e.id, start)
+  }
+  const eventIds = [...startsAt.keys()]
   if (eventIds.length === 0) return []
 
   const { data } = await service
@@ -147,5 +171,5 @@ async function customersForEventStarting(
       already.add(`${e.customer_id}:${context.scheduled_event_id}`)
     }
   }
-  return pendingEventStarts(rows, already)
+  return pendingEventStarts(rows, already, startsAt)
 }

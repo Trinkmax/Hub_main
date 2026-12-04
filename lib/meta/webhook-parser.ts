@@ -38,6 +38,13 @@ type WhatsAppEntry = {
         document?: Record<string, unknown>
         sticker?: Record<string, unknown>
         location?: Record<string, unknown>
+        /** Tocó un botón de respuesta de una plantilla («No recibir promociones»). */
+        button?: { text?: string; payload?: string }
+        /** Tocó una opción de un mensaje con botones o con lista. */
+        interactive?: {
+          button_reply?: { title?: string }
+          list_reply?: { title?: string }
+        }
       }>
       statuses?: Array<{
         id?: string
@@ -88,6 +95,11 @@ export function parseWhatsAppPayload(payload: unknown): {
         let media: Record<string, unknown> | null = null
         if (type === 'text') {
           text = msg.text?.body ?? null
+        } else if (type === 'button') {
+          // Para el bar es un mensaje más: lo que dice el botón. Antes llegaba vacío, como si fuera un adjunto.
+          text = msg.button?.text ?? msg.button?.payload ?? null
+        } else if (type === 'interactive') {
+          text = msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? null
         } else if (
           type === 'image' ||
           type === 'video' ||

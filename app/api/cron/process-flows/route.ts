@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { markFailed, tickFlowExecution } from '@/lib/flows/runtime'
+import { dueExecutions, markFailed, tickFlowExecution } from '@/lib/flows/runtime'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const runtime = 'nodejs'
@@ -14,25 +14,17 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
   const service = createServiceClient()
-  const { data: executions } = await service
-    .from('flow_executions')
-    .select('id')
-    .eq('status', 'running')
-    .lte('next_run_at', new Date().toISOString())
-    .order('next_run_at', { ascending: true })
-    .limit(TICK_LIMIT)
-
   let ok = 0
   let failed = 0
-  for (const exec of executions ?? []) {
+  for (const id of await dueExecutions(TICK_LIMIT)) {
     try {
-      await tickFlowExecution(exec.id)
+      await tickFlowExecution(id)
       ok += 1
     } catch (e) {
       const msg = (e as Error).message ?? 'unknown'
       const recoverable = (e as { recoverable?: boolean }).recoverable !== false
       if (!recoverable) {
-        await markFailed(exec.id, msg)
+        await markFailed(id, msg)
         failed += 1
         continue
       }
@@ -43,7 +35,7 @@ export async function GET(request: Request) {
           next_run_at: new Date(Date.now() + 30_000).toISOString(),
           error: msg,
         })
-        .eq('id', exec.id)
+        .eq('id', id)
       failed += 1
     }
   }

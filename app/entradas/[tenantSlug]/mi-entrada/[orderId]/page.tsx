@@ -1,8 +1,12 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
+import { getAppUrl } from '@/lib/app-url'
+import type { PurchaseMeasure } from '@/lib/ticketing/pixel'
+import { purchaseEventId } from '@/lib/ticketing/purchase-id'
 import { getPublicOrder } from '@/lib/ticketing/queries'
 import { orderIdSchema } from '@/lib/ticketing/schemas'
+import { viewerIsTeam } from '@/lib/ticketing/viewer'
 import { TopBar } from '../../../_components/chrome'
 import { OrderView } from './_components/order-view'
 
@@ -27,6 +31,8 @@ export async function generateMetadata({
   return {
     title: { absolute: page ? `Tu entrada · ${page.order.title}` : 'Tu entrada' },
     robots: { index: false, follow: false },
+    // La dirección de esta pantalla es la llave de la entrada: al pasar de acá a otra página no viaja entera.
+    referrer: 'strict-origin',
   }
 }
 
@@ -45,6 +51,16 @@ export default async function MiEntradaPage({
   // con el nombre viejo).
   const raw = sp.payment_id ?? sp.collection_id
   const paymentId = typeof raw === 'string' && /^\d{1,24}$/.test(raw) ? raw : null
+
+  const { pixelId } = page.venue
+  const measure: PurchaseMeasure | null =
+    pixelId && !(await viewerIsTeam())
+      ? {
+          pixelId,
+          eventId: purchaseEventId(page.order.id),
+          pageUrl: `${await getAppUrl()}/entradas/${tenantSlug}/${page.order.experienceSlug ?? ''}`,
+        }
+      : null
 
   return (
     <>
@@ -65,6 +81,7 @@ export default async function MiEntradaPage({
           whatsapp={page.venue.whatsapp}
           transfer={page.venue.transfer}
           paymentId={paymentId}
+          measure={measure}
         />
       </main>
     </>

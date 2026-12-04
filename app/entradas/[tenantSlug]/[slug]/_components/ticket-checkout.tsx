@@ -7,11 +7,13 @@ import PhoneInput from 'react-phone-number-input'
 import countryNames from 'react-phone-number-input/locale/es.json'
 import 'react-phone-number-input/style.css'
 import { buildWaMeUrl, canonicalPhone, formatPhoneInternational, phoneProblem } from '@/lib/phone'
+import { readSource } from '@/lib/ticketing/attribution'
 import { maxSelectable, saleStatus, visibleLeft } from '@/lib/ticketing/availability'
 import { startCheckout } from '@/lib/ticketing/checkout-actions'
 import { checkoutHelpMessage } from '@/lib/ticketing/copy'
 import { formatLongDate, formatShortDate } from '@/lib/ticketing/dates'
 import { readLastOrder, saveLastOrder } from '@/lib/ticketing/last-order'
+import { markBuying, ticketContent, trackPixel } from '@/lib/ticketing/pixel'
 import {
   balanceCashOnly,
   cashPrice,
@@ -43,6 +45,8 @@ type Step = 'build' | 'details'
 type ExperienceInfo = {
   slug: string
   title: string
+  /** Está en la cartelera: es una película. En false, un evento que se vende con su link. */
+  listed: boolean
   priceCents: number
   depositCents: number
   /** Total por persona señando y pagando el resto en efectivo; null = priceCents. */
@@ -184,7 +188,14 @@ export function TicketCheckout({
     return () => window.removeEventListener('pageshow', read)
   }, [experience.slug])
 
+  // Para el píxel: llegó a la parte de pagar (una vez, aunque vuelva a cambiar la fecha).
+  const checkoutCounted = useRef(false)
+
   function goTo(next: Step, keepError: CheckoutError | null = null) {
+    if (next === 'details' && !checkoutCounted.current) {
+      checkoutCounted.current = true
+      trackPixel('InitiateCheckout', ticketContent({ ...experience, people }))
+    }
     setDir(next === 'details' ? 'fwd' : 'back')
     setStep(next)
     setError(keepError)
@@ -204,6 +215,8 @@ export function TicketCheckout({
   const sale = saleStatus(functions)
   const soldOutAll = sale === 'sold_out'
   const busy = pending || redirecting
+  // Una merienda no es una noche.
+  const atNight = functions.every((fn) => fn.time >= '19:00')
 
   function waLink(text: string): string | null {
     return venue.whatsapp ? buildWaMeUrl(venue.whatsapp, text) : null
@@ -249,10 +262,13 @@ export function TicketCheckout({
         guest_name: name,
         guest_phone: normalizedPhone,
         website: '',
+        // De qué página de marketing vino, si vino de una.
+        source: readSource(),
       })
       if (result.ok) {
         saveGuest(name.trim(), normalizedPhone)
         saveLastOrder(experience.slug, result.orderId)
+        markBuying(result.orderId)
         setRedirecting(true)
         window.location.assign(result.redirectUrl)
         return
@@ -291,7 +307,7 @@ export function TicketCheckout({
           </p>
           <p className="mx-auto mt-3 max-w-xs text-sm text-(--ent-ink-2)">
             {soldOutAll
-              ? 'Escribinos y te avisamos si se libera un lugar o si sumamos funciones.'
+              ? 'Escribinos y te avisamos si se libera un lugar o si sumamos fechas.'
               : 'Escribinos y te avisamos apenas abramos la venta.'}
           </p>
           {wa ? (
@@ -305,12 +321,14 @@ export function TicketCheckout({
               Avisame por WhatsApp
             </a>
           ) : null}
-          <Link
-            href={`/entradas/${venue.tenantSlug}`}
-            className="mt-4 block text-sm font-semibold text-(--ent-ink) underline underline-offset-4"
-          >
-            Ver otras películas
-          </Link>
+          {experience.listed ? (
+            <Link
+              href={`/entradas/${venue.tenantSlug}`}
+              className="mt-4 block text-sm font-semibold text-(--ent-ink) underline underline-offset-4"
+            >
+              Ver otras películas
+            </Link>
+          ) : null}
         </div>
       </TicketShell>
     )
@@ -584,7 +602,9 @@ export function TicketCheckout({
 
         {preview ? (
           <p className="mt-3 text-center text-xs font-semibold text-(--ent-ink-2)">
-            Vista previa: publicá la película para vender.
+            {experience.listed
+              ? 'Vista previa: publicá la película para vender.'
+              : 'Vista previa: ponelo a la venta para vender.'}
           </p>
         ) : venue.canSell ? (
           <p className="mt-3 text-center text-xs leading-relaxed text-(--ent-ink-2)">
@@ -630,7 +650,9 @@ export function TicketCheckout({
         {step === 'build' ? (
           <div className="space-y-6 lg:space-y-5">
             <fieldset>
-              <legend className="text-sm font-semibold">¿Qué noche?</legend>
+              <legend className="text-sm font-semibold">
+                {atNight ? '¿Qué noche?' : '¿Qué día?'}
+              </legend>
               <FunctionPicker compact className="mt-3" />
             </fieldset>
 
@@ -808,7 +830,7 @@ export function TicketCheckout({
                     </span>
                   </span>
                 ) : (
-                  'Por si tenemos que avisarte algo de la función.'
+                  `Por si tenemos que avisarte algo ${experience.listed ? 'de la función' : 'del evento'}.`
                 )}
               </p>
             </div>

@@ -14,6 +14,7 @@ import {
 } from '@/lib/auth/first-password-server'
 import { clearRecoveryFlowCookie, isInRecoveryFlow } from '@/lib/auth/recovery-cookie'
 import { createClient } from '@/lib/supabase/server'
+import { safeNext } from './pin'
 import { requestResetSchema, signInSchema, updatePasswordSchema } from './schemas'
 
 export type AuthState = {
@@ -80,8 +81,7 @@ export async function signInWithPasswordAction(
   // mandaría igual, pero así la dirección queda bien y el formulario se envía a donde corresponde.)
   if (mustChangePassword(signedIn.user?.app_metadata)) redirect(FIRST_PASSWORD_PATH)
 
-  const next = parsed.data.redirectTo?.startsWith('/') ? parsed.data.redirectTo : '/'
-  redirect(next)
+  redirect(safeNext(parsed.data.redirectTo))
 }
 
 // ──────────────────────────────────────────────────────────

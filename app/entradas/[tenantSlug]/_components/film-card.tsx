@@ -24,6 +24,7 @@ export function FilmCard({
   onlyAvailable = false,
   branch = null,
   branchLabel,
+  onSeeAvailable,
 }: {
   experience: PublicExperience
   index: number
@@ -42,6 +43,11 @@ export function FilmCard({
   branch?: string | null
   /** El nombre de la sucursal de cada función, si hay que decirlo (más de una con funciones). */
   branchLabel?: (slug: string | null) => string | null
+  /**
+   * Filtrar la cartelera por las que tienen lugar. Falta si no hay ninguna otra para comprar: ahí
+   * una agotada ofrece avisar por WhatsApp.
+   */
+  onSeeAvailable?: () => void
 }) {
   const href = filmHref(tenantSlug, experience.slug, { onlyAvailable, branch })
   const fromCents = experience.depositCents > 0 ? experience.depositCents : experience.priceCents
@@ -59,8 +65,10 @@ export function FilmCard({
         branch: branchLabel?.(urgentFn.branch) ? urgentFn.branch : branch,
       })}#entrada`
     : href
+  // Con otra película para comprar, quien quería esta se queda en la cartelera en vez de irse a
+  // WhatsApp (pedido de Nacho Badra, 02/12/2026).
   const waitlist =
-    soldOut && whatsapp
+    soldOut && whatsapp && !onSeeAvailable
       ? buildWaMeUrl(
           whatsapp,
           `¡Hola ${venueName}! Quería ir a ${experience.title} pero está todo agotado. ¿Me avisan si se libera un lugar o si suman fechas?`,
@@ -187,6 +195,18 @@ export function FilmCard({
         {soldOut ? (
           <p className="text-sm text-(--ent-cream-2)">
             Se agotaron todas las fechas.
+            {onSeeAvailable ? (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  onClick={onSeeAvailable}
+                  className="font-semibold text-(--ent-gold) underline-offset-4 hover:underline"
+                >
+                  Ver las que tienen lugar
+                </button>
+              </>
+            ) : null}
             {waitlist ? (
               <>
                 {' '}

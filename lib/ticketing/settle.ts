@@ -1,5 +1,6 @@
 import 'server-only'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { logAudit } from '@/lib/audit'
 import {
   getPayment,
@@ -8,6 +9,7 @@ import {
 } from '@/lib/mercadopago/client'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getMercadoPagoCredentials } from './credentials'
+import { sendMetaPurchase } from './meta-conversions'
 import { mercadoPagoAmountToCents } from './pricing'
 import type { OrderAttention, OrderStatus } from './types'
 
@@ -83,6 +85,18 @@ async function revalidateTenant(tenantId: string): Promise<void> {
   revalidatePath(`/entradas/${slug}`, 'layout')
 }
 
+/**
+ * La compra para los anuncios, después de contestar: ni el aviso de Mercado Pago ni quien espera su entrada se demoran por
+ * Meta. Si no sale, la reintenta la conciliación.
+ */
+function tellMeta(tenantId: string, orderId: string): void {
+  try {
+    after(() => sendMetaPurchase(tenantId, orderId))
+  } catch {
+    // Fuera de un pedido (un script): la manda la conciliación.
+  }
+}
+
 export async function applyPayment(
   tenantId: string,
   payment: MercadoPagoPayment,
@@ -139,6 +153,7 @@ export async function applyPayment(
         source,
       },
     })
+    tellMeta(tenantId, result.order_id)
   }
   if (result.duplicate_payment_id) {
     await logAudit({

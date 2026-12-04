@@ -2,7 +2,7 @@ import 'server-only'
 import { createClient } from '@/lib/supabase/server'
 import type { Json } from '@/types/database'
 import { type FlowLogFilters, LOG_PAGE_SIZE, resolveLogRange } from './execution-log-filters'
-import type { FlowActionType, FlowEventStatus } from './execution-log-labels'
+import type { FlowActionType, FlowDelivery, FlowEventStatus } from './execution-log-labels'
 
 // Lectura del historial paso a paso. Va con el cliente de sesión (no service):
 // la RLS de flow_execution_events ya filtra por membresía del tenant, y arriba
@@ -17,6 +17,8 @@ export type FlowLogRow = {
   detail: Json
   error: string | null
   customer: { id: string; first_name: string; last_name: string } | null
+  /** Solo en los mensajes que salieron: si le llegó, si lo leyó o por qué no. */
+  delivery?: FlowDelivery | null
 }
 
 export type FlowLogContact = { id: string; first_name: string; last_name: string }
@@ -60,11 +62,43 @@ export async function listFlowExecutionEvents(params: {
   type Raw = Omit<FlowLogRow, 'customer'> & {
     customer: FlowLogContact | FlowLogContact[] | null
   }
-  const rows = ((data ?? []) as unknown as Raw[]).map((row) => ({
+  const raw = (data ?? []) as unknown as Raw[]
+  const deliveries = await readDeliveries(params.tenantId, raw)
+  const rows = raw.map((row) => ({
     ...row,
     customer: (Array.isArray(row.customer) ? (row.customer[0] ?? null) : row.customer) ?? null,
+    delivery: deliveries.get(messageIdOf(row) ?? '') ?? null,
   }))
   return { rows, total: count ?? 0 }
+}
+
+const messageIdOf = (row: { detail: Json }): string | null => {
+  const id = (row.detail as { message_id?: unknown } | null)?.message_id
+  return typeof id === 'string' ? id : null
+}
+
+/** Cómo les fue a los mensajes de esta página. Si no se puede leer, quedan como «Ejecutado»: es un dato de más. */
+async function readDeliveries(
+  tenantId: string,
+  rows: ReadonlyArray<{ detail: Json }>,
+): Promise<Map<string, FlowDelivery>> {
+  const ids = rows.map(messageIdOf).filter((id): id is string => id !== null)
+  if (ids.length === 0) return new Map()
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('messages')
+    .select('id, status, error')
+    .eq('tenant_id', tenantId)
+    .in('id', ids)
+  if (error) {
+    console.error('[flows.log.deliveries]', error.message)
+    return new Map()
+  }
+  return new Map(
+    (data ?? []).flatMap((message) =>
+      message.status ? [[message.id, { status: message.status, error: message.error }]] : [],
+    ),
+  )
 }
 
 /**

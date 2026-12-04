@@ -55,6 +55,7 @@ function exp(partial: Partial<PublicExperience>): PublicExperience {
     maxPartySize: 10,
     priceNote: null,
     terms: null,
+    listed: true,
     functions: [],
     ...partial,
   }

@@ -1,6 +1,15 @@
 'use client'
 
-import { CalendarPlus, Loader2, Minus, Pencil, Plus, TriangleAlert, Users } from 'lucide-react'
+import {
+  CalendarPlus,
+  Loader2,
+  Megaphone,
+  Minus,
+  Pencil,
+  Plus,
+  TriangleAlert,
+  Users,
+} from 'lucide-react'
 import Link from 'next/link'
 import {
   type CSSProperties,
@@ -12,12 +21,16 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { BranchTag } from '@/components/branches/branch-tag'
+import { ElsewhereNote } from '@/components/branches/elsewhere-note'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
+import { reach } from '@/lib/actions/reach'
+import { extraLine } from '@/lib/commissions/event-extra'
+import { setEventAdvertised } from '@/lib/commissions/event-extra-actions'
 import { eventInk } from '@/lib/salon/event-ink'
 import { setFunctionCapacity, setFunctionSales, setFunctionShowLeft } from '@/lib/ticketing/actions'
 import { availabilityLabel } from '@/lib/ticketing/availability'
@@ -33,7 +46,7 @@ import {
   parseShowLeftDraft,
 } from '@/lib/ticketing/capacity'
 import { formatShortDate } from '@/lib/ticketing/dates'
-import type { CapacityFunction } from '@/lib/ticketing/queries'
+import type { BranchCount, CapacityFunction } from '@/lib/ticketing/queries'
 import { cn } from '@/lib/utils'
 import { RetryButton } from '../../_components/retry-button'
 
@@ -54,12 +67,18 @@ const TONE_CLASS: Record<CapacityTone, string> = {
 export function CapacityList({
   tenantSlug,
   result,
+  elsewhere = [],
   film,
+  canAdvertise = false,
 }: {
   tenantSlug: string
   result: CapacityResult
+  /** Cuántas funciones vienen en las otras sucursales, si en la que se mira no hay. */
+  elsewhere?: BranchCount[]
   /** El slug de la película elegida en los chips, si hay. */
   film: string | null
+  /** Puede decir si una fecha tuvo pauta (permiso `event_results`). */
+  canAdvertise?: boolean
 }) {
   if (!result.ok) {
     return (
@@ -75,20 +94,23 @@ export function CapacityList({
 
   if (result.functions.length === 0) {
     return (
-      <EmptyState
-        icon={Users}
-        title="No hay funciones por delante"
-        description="Cuando una película tenga fechas en el calendario, aparecen acá con su cupo."
-        action={
-          <Button asChild variant="outline" className="h-11 sm:h-9">
-            <Link href={`/${tenantSlug}/eventos/programados`}>
-              <CalendarPlus className="size-4" aria-hidden />
-              Ir al calendario
-            </Link>
-          </Button>
-        }
-        className="py-10"
-      />
+      <div className="space-y-4">
+        <ElsewhereNote counts={elsewhere} one="función por venir" many="funciones por venir" />
+        <EmptyState
+          icon={Users}
+          title={elsewhere.length > 0 ? 'Acá no hay funciones' : 'No hay funciones por delante'}
+          description="Cuando una película tenga fechas en el calendario, aparecen acá con su cupo."
+          action={
+            <Button asChild variant="outline" className="h-11 sm:h-9">
+              <Link href={`/${tenantSlug}/eventos/programados`}>
+                <CalendarPlus className="size-4" aria-hidden />
+                Ir al calendario
+              </Link>
+            </Button>
+          }
+          className="py-10"
+        />
+      </div>
     )
   }
 
@@ -137,7 +159,7 @@ export function CapacityList({
             <ul className="divide-y divide-border/60">
               {month.functions.map((fn) => (
                 <li key={fn.eventId}>
-                  <FunctionRow tenantSlug={tenantSlug} fn={fn} />
+                  <FunctionRow tenantSlug={tenantSlug} fn={fn} canAdvertise={canAdvertise} />
                 </li>
               ))}
             </ul>
@@ -199,8 +221,19 @@ function whenLabel(fn: Pick<CapacityFunction, 'date' | 'time'>): string {
  *
  * Con la venta frenada o «Avisar» prendido, la fila dice qué ve la gente en la cartelera. Los
  * interruptores cambian al toque y, si no se pudo guardar, vuelven solos a como estaban.
+ *
+ * Si el extra de quien reserva tiene condiciones, la última línea dice cómo viene (la ven las dos
+ * partes: quien paga y quien cobra) y quien carga la pauta la marca con el cuarto control.
  */
-function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunction }) {
+function FunctionRow({
+  tenantSlug,
+  fn,
+  canAdvertise,
+}: {
+  tenantSlug: string
+  fn: CapacityFunction
+  canAdvertise: boolean
+}) {
   const [pending, startTransition] = useTransition()
   const [paused, setPaused] = useOptimistic(fn.paused)
   const view = capacityView(fn)
@@ -209,11 +242,14 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
   const frozen = paused && fn.left > 0
   // «Avisar» prendido y a la venta: la cartelera dice el número configurado (o el real).
   const announced = fn.showLeft && !paused && fn.left > 0
+  const extra = fn.extra ? extraLine(fn.extra) : null
 
   function setSales(onSale: boolean) {
     startTransition(async () => {
       setPaused(!onSale)
-      const result = await setFunctionSales(tenantSlug, { event_id: fn.eventId, paused: !onSale })
+      const result = await reach(
+        setFunctionSales(tenantSlug, { event_id: fn.eventId, paused: !onSale }),
+      )
       if (result.ok) {
         toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
       } else {
@@ -283,12 +319,26 @@ function FunctionRow({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFunct
             </span>
           ) : null}
         </p>
+        {extra ? (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+            <Megaphone className="size-3 shrink-0" aria-hidden />
+            {extra}
+          </p>
+        ) : null}
       </div>
 
-      <div className="ml-auto flex shrink-0 items-start gap-2">
+      <div className="ml-auto flex w-full shrink-0 items-start gap-1.5 sm:w-auto sm:gap-2">
         <SalesSwitch fn={fn} onSale={!paused} pending={pending} onChange={setSales} />
         <CapacityEditor tenantSlug={tenantSlug} fn={fn} />
         <AnnounceEditor tenantSlug={tenantSlug} fn={fn} />
+        {canAdvertise && fn.extra?.requiresAds ? (
+          <AdsSwitch
+            tenantSlug={tenantSlug}
+            eventId={fn.eventId}
+            advertised={fn.extra.advertised === true}
+            label={`${fn.title}, ${whenLabel(fn)}`}
+          />
+        ) : null}
       </div>
     </div>
   )
@@ -337,11 +387,13 @@ function AnnounceEditor({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFu
     }
     setError(null)
     startTransition(async () => {
-      const result = await setFunctionShowLeft(tenantSlug, {
-        event_id: fn.eventId,
-        show: true,
-        count: parsed.count,
-      })
+      const result = await reach(
+        setFunctionShowLeft(tenantSlug, {
+          event_id: fn.eventId,
+          show: true,
+          count: parsed.count,
+        }),
+      )
       if (result.ok) {
         setOpen(false)
         toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
@@ -354,10 +406,12 @@ function AnnounceEditor({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFu
   function turnOff() {
     setError(null)
     startTransition(async () => {
-      const result = await setFunctionShowLeft(tenantSlug, {
-        event_id: fn.eventId,
-        show: false,
-      })
+      const result = await reach(
+        setFunctionShowLeft(tenantSlug, {
+          event_id: fn.eventId,
+          show: false,
+        }),
+      )
       if (result.ok) {
         setOpen(false)
         toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
@@ -373,7 +427,7 @@ function AnnounceEditor({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFu
         <button
           type="button"
           className={cn(
-            'group flex h-14 min-w-[4.75rem] shrink-0 flex-col items-center justify-center rounded-lg border px-3 transition-[transform,background-color] duration-150 ease-out hover:bg-secondary active:scale-[0.97] sm:h-12',
+            'group flex h-14 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border px-1.5 sm:min-w-[4.75rem] sm:flex-none sm:px-3 transition-[transform,background-color] duration-150 ease-out hover:bg-secondary active:scale-[0.97] sm:h-12',
             fn.showLeft ? 'border-primary/40 bg-primary/5' : 'border-border bg-background',
           )}
           aria-label={`Avisar cuántos lugares quedan de ${fn.title}, ${whenLabel(fn)}: ${fn.showLeft ? `${displayCount} lugares` : 'apagado'}. Configurar`}
@@ -492,7 +546,7 @@ function SalesSwitch({
 }) {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: el control es el Switch de adentro (un botón de Radix)
-    <label className="flex h-14 min-w-[4.75rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-border bg-background px-3 transition-colors hover:bg-secondary sm:h-12">
+    <label className="flex h-14 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-border bg-background px-1.5 sm:min-w-[4.75rem] sm:flex-none sm:px-3 transition-colors hover:bg-secondary sm:h-12">
       <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
         Venta
       </span>
@@ -501,6 +555,51 @@ function SalesSwitch({
         onCheckedChange={onChange}
         disabled={pending}
         aria-label={`Venta online de ${fn.title}, ${whenLabel(fn)}: ${onSale ? 'prendida' : 'frenada'}`}
+      />
+    </label>
+  )
+}
+
+/**
+ * ¿Esta fecha lleva pauta? (pedido de Nacho Badra, 02/12/2026). Sin pauta, quien reserva no cobra el
+ * extra por función llena. Cargar el gasto en «Cómo nos fue» la prende sola.
+ */
+function AdsSwitch({
+  tenantSlug,
+  eventId,
+  advertised,
+  label,
+}: {
+  tenantSlug: string
+  eventId: string
+  advertised: boolean
+  label: string
+}) {
+  const [pending, startTransition] = useTransition()
+  const [on, setOn] = useOptimistic(advertised)
+
+  function change(next: boolean) {
+    startTransition(async () => {
+      setOn(next)
+      const result = await reach(
+        setEventAdvertised(tenantSlug, { event_id: eventId, advertised: next }),
+      )
+      if (result.ok) toast.success(label, { description: result.message })
+      else toast.error(result.message)
+    })
+  }
+
+  return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: el control es el Switch de adentro (un botón de Radix)
+    <label className="flex h-14 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-border bg-background px-1.5 sm:min-w-[4.75rem] sm:flex-none sm:px-3 transition-colors hover:bg-secondary sm:h-12">
+      <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+        Pauta
+      </span>
+      <Switch
+        checked={on}
+        onCheckedChange={change}
+        disabled={pending}
+        aria-label={`Pauta de ${label}: ${on ? 'sí' : 'no'}`}
       />
     </label>
   )
@@ -553,10 +652,12 @@ function CapacityEditor({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFu
     }
     setError(null)
     startTransition(async () => {
-      const result = await setFunctionCapacity(tenantSlug, {
-        event_id: fn.eventId,
-        capacity: parsed.capacity,
-      })
+      const result = await reach(
+        setFunctionCapacity(tenantSlug, {
+          event_id: fn.eventId,
+          capacity: parsed.capacity,
+        }),
+      )
       if (result.ok) {
         setOpen(false)
         toast.success(`${fn.title}, ${whenLabel(fn)}`, { description: result.message })
@@ -571,7 +672,7 @@ function CapacityEditor({ tenantSlug, fn }: { tenantSlug: string; fn: CapacityFu
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="group flex h-14 min-w-[4.75rem] shrink-0 flex-col items-center justify-center rounded-lg border border-border bg-background px-3 transition-[transform,background-color] duration-150 ease-out hover:bg-secondary active:scale-[0.97] sm:h-12"
+          className="group flex h-14 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-background px-1.5 sm:min-w-[4.75rem] sm:flex-none sm:px-3 transition-[transform,background-color] duration-150 ease-out hover:bg-secondary active:scale-[0.97] sm:h-12"
           aria-label={`Cupo de ${fn.title}, ${whenLabel(fn)}: ${fn.capacity}. Cambiar`}
         >
           <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">

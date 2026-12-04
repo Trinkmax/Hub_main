@@ -1,4 +1,5 @@
 import { getRequestIp } from '@/lib/ip'
+import { decorateLanding } from '@/lib/landings/decorate'
 import { bumpLandingView, getPublishedLanding } from '@/lib/landings/queries'
 import {
   HAS_LANDINGS_HOST,
@@ -6,14 +7,17 @@ import {
   LANDING_CSP,
   landingsOrigin,
 } from '@/lib/landings/security'
+import { getLandingExtras } from '@/lib/landings/sell-queries'
 import { RateLimitedError, rateLimit } from '@/lib/rate-limit'
 
 /**
  * La landing HTML del bar, servida tal cual la subió marketing.
  *
  * Es un Route Handler y no una `page.tsx` a propósito: devolvemos el documento
- * del bar BYTE A BYTE, sin layout, sin `<html>` nuestro alrededor, sin React y
- * sin interpolar absolutamente nada adentro del HTML.
+ * del bar, sin layout, sin `<html>` nuestro alrededor y sin React. Sale BYTE A
+ * BYTE como lo subieron, salvo lo que el bar haya pedido agregarle: el píxel de
+ * Meta y la barra de compra (lib/landings/decorate.ts, que solo inserta bloques
+ * aislados y nunca reescribe lo que hizo marketing).
  *
  * La seguridad vive en los headers (ver lib/landings/security.ts): sin el
  * `sandbox` del CSP, un `<script>` pegado dentro de una landing podría leer las
@@ -118,9 +122,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const page = await getPublishedLanding(normalized)
   if (!page) return notFoundPage(sandboxed)
 
-  await bumpLandingView(page.id)
+  const [extras] = await Promise.all([
+    // Con sandbox la página no tiene cookies propias: ahí el píxel no mide nada, así que no se pone.
+    getLandingExtras(page, { measured: !sandboxed }),
+    bumpLandingView(page.id),
+  ])
 
-  return html(page.html, 200, {
+  return html(decorateLanding(page.html, extras), 200, {
     sandboxed,
     // Mientras no esté marcada como indexable, fuera de Google: una landing a
     // medio hacer no tiene por qué quedar pegada al dominio.

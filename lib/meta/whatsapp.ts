@@ -2,6 +2,7 @@ import 'server-only'
 import { formatForWhatsApp } from '@/lib/phone'
 import { decryptToken } from './crypto'
 import { graphUrl } from './env'
+import { MissingMessageIdError } from './errors'
 import { metaFetch } from './http'
 
 export type WhatsAppChannelLike = {
@@ -61,6 +62,8 @@ export async function sendTemplate(
   templateName: string,
   language: string,
   variables: TemplateVariable[] = [],
+  /** `timeoutMs`: cuánto esperar a Meta. Sin esto, lo que tarde. */
+  options: { timeoutMs?: number } = {},
 ): Promise<WhatsAppSendResult> {
   const accessToken = await getAccessToken(channel)
   const url = graphUrl(`${requirePhoneId(channel)}/messages`)
@@ -75,6 +78,7 @@ export async function sendTemplate(
       : undefined
   const res = await metaFetch<SendResponse>(url, {
     accessToken,
+    timeoutMs: options.timeoutMs,
     body: {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
@@ -87,8 +91,9 @@ export async function sendTemplate(
       },
     },
   })
-  const id = res.messages?.[0]?.id
-  if (!id) throw new Error('WhatsApp send: missing message id in response')
+  // Un 200 vacío también es «lo tomó y no dijo cuál es».
+  const id = res?.messages?.[0]?.id
+  if (!id) throw new MissingMessageIdError()
   return { meta_message_id: id }
 }
 

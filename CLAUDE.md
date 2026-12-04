@@ -73,6 +73,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /menu                          ← Carta (Carta · Promos · Precios · Cocina y aclaraciones)
     /tareas /enlaces /paginas /entradas   ← Marketing
     /estadisticas /reviews         ← Estadísticas (/mis-numeros para los roles acotados)
+    /tutoriales                    ← videos de cómo se usa, cada uno los de su rol (también en /salon/tutoriales)
     /compras /administracion       ← por interruptor (`purchasing`, `accounting`)
     /configuracion                 ← Ajustes: Equipo (Miembros · Roles), Reservas, Salón, Reseñas, Apariencia
     /local/{sucursales,mesas,hoy}  ← del punto de venta (`pos`): sucursales, plano, el día cobro por cobro
@@ -85,7 +86,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
   /carta/[tenantSlug]              ← carta pública única, con el club y la billetera
   /c/[token]                       ← billetera del cliente (puntos, QR)
   /capture/[linkSlug]              ← captura pública del cliente (QR genérico)
-  /entradas/[tenantSlug]/…         ← cartelera y venta de entradas; /e/[code] es el QR de la entrada
+  /entradas/[tenantSlug]/…         ← cartelera y venta de entradas (…/[slug]/comprar: la compra directa de las páginas); /e/[code] es el QR de la entrada
   /v/[token] /r/[token] /l/[tenantSlug] /p/[slug] /subir/[token]
                                    ← canje, reseña, link de la bio, landings, foto del comprobante
   /m/[qrToken]                     ← QR de mesa del servicio anterior: solo redirige a la carta
@@ -113,7 +114,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
   /promos                                                          ← promos: comanda, cuenta, carta y armador
   /broadcasts /flows /audiences /bandeja /marketing /public-links /landings
   /accounting /arca /fiscal /imports /purchasing /mercadopago      ← Administración y Compras
-  /stats /onboarding /tex /customers /menu /capture /visits /reviews /jobs /email /realtime /theme
+  /stats /tutorials /onboarding /tex /customers /menu /capture /visits /reviews /jobs /email /realtime /theme
   env.ts phone.ts qr.ts rate-limit.ts audit.ts ip.ts utils.ts
 /supabase
   /migrations                      ← versionado, NO editar las aplicadas

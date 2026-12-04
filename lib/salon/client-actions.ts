@@ -17,6 +17,7 @@
 import { z } from 'zod'
 import { type BranchFilter, clampBranchFilter } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
+import { withEventExtras } from '@/lib/commissions/event-extra-queries'
 import { listRecentQrAwards, type RecentQrAward } from '@/lib/points/queries'
 import {
   RoleRequiredError,
@@ -95,7 +96,7 @@ export async function fetchScheduledEventsForDate(
       date: parsed.data.date,
       branch: scoped.filter,
     })
-    return { ok: true, events }
+    return { ok: true, events: await withEventExtras(access.tenant.id, events) }
   } catch {
     return { ok: false, message: 'No pudimos leer los eventos.' }
   }

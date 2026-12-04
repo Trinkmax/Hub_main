@@ -7,6 +7,7 @@ import { PageShell } from '@/components/ui/page-shell'
 import { getAppUrl } from '@/lib/app-url'
 import { branchFilterOf } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
+import { listPagesSelling } from '@/lib/landings/sell-queries'
 import {
   RoleRequiredError,
   requireRole,
@@ -44,9 +45,10 @@ export default async function EditarPeliculaPage({
 
   // La película es del bar; las funciones que lista, las de la sucursal que se mira.
   const scope = await getBranchScope(tenantSlug)
-  const [experience, appUrl] = await Promise.all([
+  const [experience, appUrl, pages] = await Promise.all([
     getAdminExperience(access.tenant.id, experienceId, branchFilterOf(scope)),
     getAppUrl(),
+    listPagesSelling(access.tenant.id, experienceId),
   ])
 
   // Borrada (también justo después de «Borrar página», antes de volver a la lista).
@@ -75,6 +77,7 @@ export default async function EditarPeliculaPage({
       tenantId={access.tenant.id}
       experience={experience}
       publicBase={`${appUrl}/entradas/${tenantSlug}`}
+      pages={pages}
     />
   )
 }

@@ -38,7 +38,14 @@ import { saveFlowGraph } from '@/lib/flows/graph-actions'
 import type { FlowEdge as DBFlowEdge, FlowNode as DBFlowNode } from '@/lib/flows/graph-queries'
 import type { FlowGraphNode } from '@/lib/flows/graph-schemas'
 import type { FlowTriggerConfig } from '@/lib/flows/schemas'
-import { ConditionEditor, WaitEditor } from './step-editors'
+import {
+  BirthdayTriggerEditor,
+  ConditionEditor,
+  type EditorTemplate,
+  TemplateSlotsEditor,
+  templateOptionNote,
+  WaitEditor,
+} from './step-editors'
 import {
   CHANNEL_TYPE_LABEL,
   conditionSummary,
@@ -55,7 +62,7 @@ import {
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 type Channel = { id: string; display_name: string | null; type: 'whatsapp' | 'instagram' }
-type Template = { id: string; name: string; language: string; channel_id: string }
+type Template = EditorTemplate
 type Tag = { id: string; name: string }
 
 type NodeKind = StepKind
@@ -414,32 +421,7 @@ function TriggerConfig({
         </Select>
       </div>
 
-      {config.type === 'birthday' && (
-        <div className="space-y-1.5">
-          <Label className="text-xs text-muted-foreground">¿Qué día se manda?</Label>
-          <Select
-            value={String(config.offset_days)}
-            onValueChange={(v) =>
-              onChange({ type: 'birthday', offset_days: Number.parseInt(v, 10) })
-            }
-          >
-            <SelectTrigger aria-label="Qué día se manda el saludo">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="-30">30 días antes</SelectItem>
-              <SelectItem value="-15">15 días antes</SelectItem>
-              <SelectItem value="-7">7 días antes</SelectItem>
-              <SelectItem value="-1">1 día antes</SelectItem>
-              <SelectItem value="0">El día del cumple</SelectItem>
-              <SelectItem value="1">1 día después</SelectItem>
-            </SelectContent>
-          </Select>
-          <p className="text-[11px] text-muted-foreground">
-            Se revisa una vez por día y se le manda a quien le toque.
-          </p>
-        </div>
-      )}
+      {config.type === 'birthday' && <BirthdayTriggerEditor trigger={config} onChange={onChange} />}
 
       {config.type === 'customer_inactive' && (
         <div className="space-y-1.5">
@@ -544,7 +526,8 @@ function SendTemplateConfig({
         <Label className="text-xs text-muted-foreground">¿Qué mensaje se manda?</Label>
         <Select
           value={config.template_id}
-          onValueChange={(v) => onChange({ ...config, template_id: v })}
+          // Otro mensaje, otros datos: lo escrito para el anterior no vale.
+          onValueChange={(v) => onChange({ ...config, template_id: v, variables: [] })}
         >
           <SelectTrigger aria-label="Mensaje aprobado a mandar">
             <SelectValue placeholder="Elegí el mensaje" />
@@ -552,7 +535,7 @@ function SendTemplateConfig({
           <SelectContent>
             {filtered.map((t) => (
               <SelectItem key={t.id} value={t.id}>
-                {t.name} <span className="text-muted-foreground">({t.language})</span>
+                {t.name} <span className="text-muted-foreground">({templateOptionNote(t)})</span>
               </SelectItem>
             ))}
           </SelectContent>
@@ -567,6 +550,11 @@ function SendTemplateConfig({
           </p>
         )}
       </div>
+      <TemplateSlotsEditor
+        template={filtered.find((t) => t.id === config.template_id)}
+        variables={config.variables}
+        onChange={(variables) => onChange({ ...config, variables })}
+      />
     </div>
   )
 }
@@ -824,7 +812,9 @@ export function FlowGraphEditor({
     startTransition(async () => {
       const result = await saveFlowGraph(tenantSlug, payload)
       if (result.ok) {
-        toast.success(initial?.id ? 'Automatización guardada.' : 'Automatización creada.')
+        // Con algo para avisar (quedó en pausa porque le falta algo) hace falta tiempo para leerlo.
+        if (result.message) toast.warning(result.message, { duration: 12_000 })
+        else toast.success(initial?.id ? 'Automatización guardada.' : 'Automatización creada.')
         router.push(`/${tenantSlug}/mensajeria/flows`)
         router.refresh()
       } else {

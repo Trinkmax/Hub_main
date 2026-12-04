@@ -40,9 +40,10 @@ Lo que le llega a un cliente no se puede deshacer: nunca sin tique. Lo que escri
 - Mensajes que salen solos. **Disparadores:** hace tiempo que no viene; cumpleaños (el día, o días antes o después); después de una visita; se acerca un evento (los que tienen reserva a su nombre); le ponés una etiqueta.
 - **Pasos:** mandar una plantilla, esperar, si se cumple algo (sigue por Sí o por No), poner una etiqueta de cliente.
 - **Al mandar:** «No contactar» no recibe nada; una plantilla de Promoción se saltea a quien no aceptó promos y sigue con el próximo paso; las de Aviso salen igual.
+- **Cumpleaños, avisar antes:** una receta ya escrita. Se elige qué ofrecer y cuándo; Meta aprueba el mensaje y se prende. De 21 a 9 no sale.
 - **Prendida:** los disparadores de tiempo se miran cada 15 minutos, así que al prenderla entra de una todo el que cumple. Cada uno entra una vez por ocasión: una vez por cumpleaños, una vez cada vez que deja de venir, una vez por evento. Las que entran por una visita o una etiqueta, cada vez que pasa.
-- **Apagada:** no entra nadie nuevo, pero los que ya están adentro siguen hasta el final.
-- Qué hizo con cada cliente está en sus Registros.
+- **Apagada o frenada** (sin WhatsApp, falta el pago en Meta, plantilla en revisión): no sale nada. Los de adentro esperan unas horas (de cumpleaños, días).
+- Qué hizo con cada uno, si le llegó y qué la frena: en sus Registros.
 
 ## Tareas de marketing (Marketing › Tareas)
 - Un tablero como el de Monday. Las tareas van en **grupos** que arma el dueño (Eventos, Promociones…). Lo terminado pasa a **Terminadas** y conserva su grupo: si se reabre, vuelve ahí.
@@ -52,7 +53,7 @@ Lo que le llega a un cliente no se puede deshacer: nunca sin tique. Lo que escri
 - **Rutina de la semana** (antes Orgánico): lo que se repite cada semana (historias, reels). Cada rutina tiene un cupo de veces por semana, y los tildes se reinician solos cada lunes.
 
 ## Lo que se hace en la pantalla
-Tex lleva y señala dónde: conectar o desconectar WhatsApp e Instagram (Canales), crear o borrar plantillas, armar o cambiar los pasos de una automatización (su editor), escribirle a alguien sin chat, la prueba de una difusión a tu propio WhatsApp (Nueva difusión), armar los grupos del tablero, crear o editar las rutinas, subirle archivos o links a una tarea, y borrar una tarea, una etiqueta o un mensaje rápido. Las audiencias y las automatizaciones no se borran desde el panel.
+Tex lleva y señala dónde: conectar o desconectar WhatsApp e Instagram, y cambiar la foto y los datos del WhatsApp (Canales), crear o borrar plantillas, armar o cambiar los pasos de una automatización (su editor), escribirle a alguien sin chat, la prueba de una difusión a tu propio WhatsApp (Nueva difusión), armar los grupos del tablero, crear o editar las rutinas, subirle archivos o links a una tarea, y borrar una tarea, una etiqueta o un mensaje rápido. Las audiencias y las automatizaciones no se borran desde el panel.
 
 ## Las palabras
 Difusión = campaña. Audiencia = lista. Plantilla = mensaje aprobado. Automatización = flow. Chat = conversación. Aceptar promos = opt-in.`

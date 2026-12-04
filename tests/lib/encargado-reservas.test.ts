@@ -60,6 +60,8 @@ describe('el menú del panel: Reservas para el encargado', () => {
       ['carta', '/hub/menu'],
       ['administracion', '/hub/administracion/compras'],
       ['salon', '/hub/salon'],
+      // Abajo de todo, los videos de su rol (04/12/2026).
+      ['tutoriales', '/hub/tutoriales'],
     ])
   })
 
@@ -78,6 +80,7 @@ describe('el menú del panel: Reservas para el encargado', () => {
     expect(waiter.map((item) => [item.key, item.href])).toEqual([
       ['reservas', '/hub/reservas'],
       ['salon', '/hub/salon'],
+      ['tutoriales', '/hub/tutoriales'],
     ])
   })
 })

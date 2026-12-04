@@ -2,8 +2,10 @@ import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { countExamResultsByPage, listLandingPages } from '@/lib/landings/queries'
+import { listSalesByPage } from '@/lib/landings/sell-queries'
 import { getLandingsBase, landingsPrefix } from '@/lib/landings/urls'
 import {
+  can,
   RoleRequiredError,
   requirePermission,
   requireTenantAccess,
@@ -30,10 +32,12 @@ export default async function PaginasPage({ params }: { params: Promise<{ tenant
     throw error
   }
 
-  const [pages, landingsBase, resultCounts] = await Promise.all([
+  const [pages, landingsBase, resultCounts, sales] = await Promise.all([
     listLandingPages(access.tenant.id),
     getLandingsBase(),
     countExamResultsByPage(access.tenant.id),
+    // Cuánto vendió cada una: solo para quien ve las ventas online.
+    can(access, 'online_sales') ? listSalesByPage(access.tenant.id) : null,
   ])
   const urlPrefix = landingsPrefix(landingsBase)
 
@@ -51,6 +55,7 @@ export default async function PaginasPage({ params }: { params: Promise<{ tenant
         pages={pages}
         landingsBase={landingsBase}
         resultCounts={resultCounts}
+        sales={sales}
       />
     </PageShell>
   )

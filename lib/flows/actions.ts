@@ -10,6 +10,7 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import { findSavedFlowProblem, findStepsProblem } from './readiness-queries'
 import { flowCreateSchema, flowUpdateSchema } from './schemas'
 
 export type FlowActionState =
@@ -32,6 +33,21 @@ async function authorizeOwner(slug: string) {
     throw error
   }
 }
+
+/** Prenderla pide todo en regla, igual que en el editor de ahora (`graph-actions.ts`). */
+async function stepsProblem(
+  tenantId: string,
+  flow: ReturnType<typeof flowCreateSchema.parse>,
+): Promise<string | null> {
+  if (!flow.active) return null
+  return findStepsProblem(
+    tenantId,
+    flow.steps.map((step) => ({ kind: step.type, config: step })),
+  )
+}
+
+const savedPaused = (problem: string | null) =>
+  problem ? { message: `Quedó guardada, pero en pausa. ${problem}` } : {}
 
 function readJson<T>(formData: FormData, key: string): T {
   const raw = formData.get(key)
@@ -60,6 +76,7 @@ export async function createFlow(
   }
 
   const service = createServiceClient()
+  const problem = await stepsProblem(access.tenant.id, parsed)
   const { data: flow, error } = await service
     .from('flows')
     .insert({
@@ -67,7 +84,7 @@ export async function createFlow(
       name: parsed.name,
       trigger_type: parsed.trigger.type,
       trigger_config: parsed.trigger as unknown as never,
-      active: parsed.active,
+      active: parsed.active && problem === null,
     })
     .select('id')
     .single()
@@ -83,7 +100,7 @@ export async function createFlow(
   if (stepsErr) return { ok: false, message: stepsErr.message }
 
   revalidatePath(`/${slug}/mensajeria/flows`)
-  return { ok: true, id: flow.id }
+  return { ok: true, id: flow.id, ...savedPaused(problem) }
 }
 
 export async function updateFlow(
@@ -108,13 +125,14 @@ export async function updateFlow(
   }
 
   const service = createServiceClient()
+  const problem = await stepsProblem(access.tenant.id, parsed)
   const { data: updated, error } = await service
     .from('flows')
     .update({
       name: parsed.name,
       trigger_type: parsed.trigger.type,
       trigger_config: parsed.trigger as unknown as never,
-      active: parsed.active,
+      active: parsed.active && problem === null,
     })
     .eq('id', parsed.id)
     .eq('tenant_id', access.tenant.id)
@@ -135,7 +153,7 @@ export async function updateFlow(
   if (stepsErr) return { ok: false, message: stepsErr.message }
 
   revalidatePath(`/${slug}/mensajeria/flows`)
-  return { ok: true, id: parsed.id }
+  return { ok: true, id: parsed.id, ...savedPaused(problem) }
 }
 
 export async function toggleFlowActive(
@@ -149,6 +167,19 @@ export async function toggleFlowActive(
   const active = formData.get('active') === 'true'
   if (typeof id !== 'string') return { ok: false, message: 'id requerido.' }
   const service = createServiceClient()
+  if (active) {
+    // Los pasos no llevan el bar: primero, que la automatización sea de este.
+    const { data: own, error: ownError } = await service
+      .from('flows')
+      .select('id')
+      .eq('id', id)
+      .eq('tenant_id', access.tenant.id)
+      .maybeSingle()
+    if (ownError) return { ok: false, message: 'No pudimos prenderla. Probá de nuevo.' }
+    if (!own) return { ok: false, message: 'Esa automatización ya no existe.' }
+    const problem = await findSavedFlowProblem(access.tenant.id, id)
+    if (problem) return { ok: false, message: `Todavía no se puede prender. ${problem}` }
+  }
   const { error } = await service
     .from('flows')
     .update({ active })

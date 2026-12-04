@@ -530,16 +530,17 @@ describe('las pantallas', () => {
         'marketing.enlaces',
         'marketing.pagina',
         'marketing.paginas',
+        'tutoriales',
       ])
     })
 
     it('el encargado, la Carta para prender y apagar', () => {
-      expect(seen('cashier')).toEqual(['carta.items'])
-      expect(seen('waiter')).toEqual([])
+      expect(seen('cashier')).toEqual(['carta.items', 'tutoriales'])
     })
 
-    it('Anfitrión y Contabilidad, nada de esto', () => {
-      expect(seen('host')).toEqual([])
+    it('el mozo y la reservista, solo los tutoriales; Contabilidad, nada de esto', () => {
+      expect(seen('waiter')).toEqual(['tutoriales'])
+      expect(seen('host')).toEqual(['tutoriales'])
       expect(seen('accountant')).toEqual([])
     })
 
@@ -2281,8 +2282,8 @@ describe('el manual', () => {
     expect(negocioArea.manual).toBe(negocioManual)
     // 6250 hasta el 06/11/2026: Ventas online y Compras sumaron su lugar en el menú lateral. 6600 desde el
     // 01/12/2026: el encargado entra a Compras y pagos. 6700 desde el 02/12/2026: cómo se cambian los roles. 7400 desde
-    // el 03/12/2026: Promos.
-    expect(negocioManual.length).toBeLessThanOrEqual(7400)
+    // el 03/12/2026: Promos. 7450 desde el 04/12/2026: Tutoriales y vender desde una página.
+    expect(negocioManual.length).toBeLessThanOrEqual(7450)
   })
 
   it('orienta por todo el menú lateral', () => {

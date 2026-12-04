@@ -3982,6 +3982,9 @@ export type Database = {
           bonus_per_guest_cents: number
           created_at: string
           id: string
+          online_from: string | null
+          online_max_direct_pct: number | null
+          online_requires_ads: boolean
           scope: string
           tenant_id: string
           updated_at: string
@@ -3992,6 +3995,9 @@ export type Database = {
           bonus_per_guest_cents: number
           created_at?: string
           id?: string
+          online_from?: string | null
+          online_max_direct_pct?: number | null
+          online_requires_ads?: boolean
           scope: string
           tenant_id: string
           updated_at?: string
@@ -4001,6 +4007,9 @@ export type Database = {
           bonus_per_guest_cents?: number
           created_at?: string
           id?: string
+          online_from?: string | null
+          online_max_direct_pct?: number | null
+          online_requires_ads?: boolean
           scope?: string
           tenant_id?: string
           updated_at?: string
@@ -4938,6 +4947,7 @@ export type Database = {
           gallery: NonNullable<Json>
           hero_url: string | null
           id: string
+          listed: boolean
           max_party_size: number
           min_party_size: number
           poster_url: string | null
@@ -4972,6 +4982,7 @@ export type Database = {
           gallery?: NonNullable<Json>
           hero_url?: string | null
           id?: string
+          listed?: boolean
           max_party_size?: number
           min_party_size?: number
           poster_url?: string | null
@@ -5005,6 +5016,7 @@ export type Database = {
           gallery?: NonNullable<Json>
           hero_url?: string | null
           id?: string
+          listed?: boolean
           max_party_size?: number
           min_party_size?: number
           poster_url?: string | null
@@ -5957,11 +5969,14 @@ export type Database = {
       }
       landing_pages: {
         Row: {
+          buy_bar: string
           created_at: string
+          experience_id: string | null
           html: string
           id: string
           indexable: boolean
           last_viewed_at: string | null
+          meta_pixel: boolean
           published: boolean
           published_at: string | null
           slug: string
@@ -5972,11 +5987,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          buy_bar?: string
           created_at?: string
+          experience_id?: string | null
           html?: string
           id?: string
           indexable?: boolean
           last_viewed_at?: string | null
+          meta_pixel?: boolean
           published?: boolean
           published_at?: string | null
           slug: string
@@ -5986,11 +6004,14 @@ export type Database = {
           views?: number
         }
         Update: {
+          buy_bar?: string
           created_at?: string
+          experience_id?: string | null
           html?: string
           id?: string
           indexable?: boolean
           last_viewed_at?: string | null
+          meta_pixel?: boolean
           published?: boolean
           published_at?: string | null
           slug?: string
@@ -6000,6 +6021,13 @@ export type Database = {
           views?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "landing_pages_experience_same_tenant"
+            columns: ["experience_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "event_experiences"
+            referencedColumns: ["id", "tenant_id"]
+          },
           {
             foreignKeyName: "landing_pages_tenant_id_fkey"
             columns: ["tenant_id"]
@@ -10883,6 +10911,7 @@ export type Database = {
       scheduled_event_marketing: {
         Row: {
           ad_spend_usd_cents: number
+          advertised_before: boolean | null
           cost_per_guest_ars_cents: number | null
           created_at: string
           created_by: string | null
@@ -10903,6 +10932,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           ad_spend_usd_cents: number
+          advertised_before?: boolean | null
           cost_per_guest_ars_cents?: number | null
           created_at?: string
           created_by?: string | null
@@ -10922,6 +10952,7 @@ export type Database = {
         }
         Update: {
           ad_spend_usd_cents?: number
+          advertised_before?: boolean | null
           cost_per_guest_ars_cents?: number | null
           created_at?: string
           created_by?: string | null
@@ -11012,6 +11043,7 @@ export type Database = {
       }
       scheduled_events: {
         Row: {
+          advertised: boolean | null
           attendance_points: number
           branch_id: string
           capacity: number
@@ -11034,6 +11066,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          advertised?: boolean | null
           attendance_points?: number
           branch_id: string
           capacity: number
@@ -11055,6 +11088,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          advertised?: boolean | null
           attendance_points?: number
           branch_id?: string
           capacity?: number
@@ -11724,6 +11758,7 @@ export type Database = {
           balance_cash_only: boolean
           branch_id: string
           client_ip: string | null
+          client_user_agent: string | null
           created_at: string
           customer_id: string | null
           dismissed_at: string | null
@@ -11737,8 +11772,12 @@ export type Database = {
           guest_phone: string
           hold_expires_at: string
           id: string
+          landing_page_id: string | null
           marketing_opt_in: boolean
           meal_type: Database["public"]["Enums"]["meal_type"]
+          meta_fbc: string | null
+          meta_fbp: string | null
+          meta_purchase_at: string | null
           mp_payment_id: string | null
           mp_payment_type: string | null
           mp_preference_id: string | null
@@ -11750,6 +11789,7 @@ export type Database = {
           payment_option: string
           reservation_id: string | null
           scheduled_event_id: string | null
+          source_url: string | null
           status: string
           tenant_id: string
           terms: string | null
@@ -11764,6 +11804,7 @@ export type Database = {
           balance_cash_only?: boolean
           branch_id: string
           client_ip?: string | null
+          client_user_agent?: string | null
           created_at?: string
           customer_id?: string | null
           dismissed_at?: string | null
@@ -11777,8 +11818,12 @@ export type Database = {
           guest_phone: string
           hold_expires_at: string
           id?: string
+          landing_page_id?: string | null
           marketing_opt_in?: boolean
           meal_type: Database["public"]["Enums"]["meal_type"]
+          meta_fbc?: string | null
+          meta_fbp?: string | null
+          meta_purchase_at?: string | null
           mp_payment_id?: string | null
           mp_payment_type?: string | null
           mp_preference_id?: string | null
@@ -11790,6 +11835,7 @@ export type Database = {
           payment_option: string
           reservation_id?: string | null
           scheduled_event_id?: string | null
+          source_url?: string | null
           status?: string
           tenant_id: string
           terms?: string | null
@@ -11803,6 +11849,7 @@ export type Database = {
           balance_cash_only?: boolean
           branch_id?: string
           client_ip?: string | null
+          client_user_agent?: string | null
           created_at?: string
           customer_id?: string | null
           dismissed_at?: string | null
@@ -11816,8 +11863,12 @@ export type Database = {
           guest_phone?: string
           hold_expires_at?: string
           id?: string
+          landing_page_id?: string | null
           marketing_opt_in?: boolean
           meal_type?: Database["public"]["Enums"]["meal_type"]
+          meta_fbc?: string | null
+          meta_fbp?: string | null
+          meta_purchase_at?: string | null
           mp_payment_id?: string | null
           mp_payment_type?: string | null
           mp_preference_id?: string | null
@@ -11829,6 +11880,7 @@ export type Database = {
           payment_option?: string
           reservation_id?: string | null
           scheduled_event_id?: string | null
+          source_url?: string | null
           status?: string
           tenant_id?: string
           terms?: string | null
@@ -11888,6 +11940,13 @@ export type Database = {
             referencedColumns: ["id", "tenant_id"]
           },
           {
+            foreignKeyName: "ticket_orders_landing_same_tenant"
+            columns: ["landing_page_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "landing_pages"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
             foreignKeyName: "ticket_orders_reservation_id_fkey"
             columns: ["reservation_id"]
             isOneToOne: false
@@ -11910,6 +11969,11 @@ export type Database = {
           headline: string | null
           hold_minutes: number
           intro: string | null
+          meta_capi_connected_at: string | null
+          meta_capi_error: string | null
+          meta_capi_ok_at: string | null
+          meta_capi_token_enc: string | null
+          meta_pixel_id: string | null
           mp_access_token_enc: string | null
           mp_connected_at: string | null
           mp_connected_by: string | null
@@ -11918,6 +11982,7 @@ export type Database = {
           mp_user_id: number | null
           mp_webhook_secret_enc: string | null
           online_manager_id: string | null
+          past_online_manager_ids: string[]
           tenant_id: string
           transfer_alias: string | null
           transfer_holder: string | null
@@ -11932,6 +11997,11 @@ export type Database = {
           headline?: string | null
           hold_minutes?: number
           intro?: string | null
+          meta_capi_connected_at?: string | null
+          meta_capi_error?: string | null
+          meta_capi_ok_at?: string | null
+          meta_capi_token_enc?: string | null
+          meta_pixel_id?: string | null
           mp_access_token_enc?: string | null
           mp_connected_at?: string | null
           mp_connected_by?: string | null
@@ -11940,6 +12010,7 @@ export type Database = {
           mp_user_id?: number | null
           mp_webhook_secret_enc?: string | null
           online_manager_id?: string | null
+          past_online_manager_ids?: string[]
           tenant_id: string
           transfer_alias?: string | null
           transfer_holder?: string | null
@@ -11953,6 +12024,11 @@ export type Database = {
           headline?: string | null
           hold_minutes?: number
           intro?: string | null
+          meta_capi_connected_at?: string | null
+          meta_capi_error?: string | null
+          meta_capi_ok_at?: string | null
+          meta_capi_token_enc?: string | null
+          meta_pixel_id?: string | null
           mp_access_token_enc?: string | null
           mp_connected_at?: string | null
           mp_connected_by?: string | null
@@ -11961,6 +12037,7 @@ export type Database = {
           mp_user_id?: number | null
           mp_webhook_secret_enc?: string | null
           online_manager_id?: string | null
+          past_online_manager_ids?: string[]
           tenant_id?: string
           transfer_alias?: string | null
           transfer_holder?: string | null
@@ -12276,6 +12353,102 @@ export type Database = {
             columns: ["tier_id"]
             isOneToOne: false
             referencedRelation: "loyalty_tiers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tutorial_views: {
+        Row: {
+          finished_at: string | null
+          first_seen_at: string
+          last_seen_at: string
+          tenant_id: string
+          tutorial_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          finished_at?: string | null
+          first_seen_at?: string
+          last_seen_at?: string
+          tenant_id: string
+          tutorial_id: string
+          user_id: string
+        }
+        Update: {
+          finished_at?: string | null
+          first_seen_at?: string
+          last_seen_at?: string
+          tenant_id?: string
+          tutorial_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tutorial_views_tutorial_same_tenant"
+            columns: ["tutorial_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tutorials"
+            referencedColumns: ["id", "tenant_id"]
+          },
+        ]
+      }
+      tutorials: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          description: string | null
+          for_everyone: boolean
+          id: string
+          position: number
+          published: boolean
+          role_ids: string[]
+          section: string
+          tenant_id: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+          video_url: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          for_everyone?: boolean
+          id?: string
+          position?: number
+          published?: boolean
+          role_ids?: string[]
+          section?: string
+          tenant_id: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+          video_url: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          for_everyone?: boolean
+          id?: string
+          position?: number
+          published?: boolean
+          role_ids?: string[]
+          section?: string
+          tenant_id?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+          video_url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tutorials_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
         ]
@@ -14259,6 +14432,25 @@ export type Database = {
           used: number
         }[]
       }
+      event_extras: {
+        Args: { p_event_ids: string[]; p_tenant_id: string }
+        Returns: {
+          advertised: boolean
+          applies: boolean
+          bonus_per_guest_cents: number
+          capacity: number
+          direct: number
+          is_full: boolean
+          max_direct_pct: number
+          min_party: number
+          online_manager_ids: string[]
+          reason: string
+          requires_ads: boolean
+          ruled: boolean
+          scheduled_event_id: string
+          sold: number
+        }[]
+      }
       expire_punch_cards: { Args: Record<PropertyKey, never>; Returns: Json }
       f_unaccent: { Args: { "": string }; Returns: string }
       fail_job: {
@@ -14417,6 +14609,10 @@ export type Database = {
         Args: { p_redemptions?: Json; p_session_id: string }
         Returns: Json
       }
+      mark_tutorial_seen: {
+        Args: { p_finished?: boolean; p_tutorial_id: string }
+        Returns: undefined
+      }
       marketing_manager_tenant_ids: {
         Args: Record<PropertyKey, never>
         Returns: string[]
@@ -14466,6 +14662,7 @@ export type Database = {
       my_branches: { Args: { p_tenant_id: string }; Returns: Json }
       my_panel_tenants: { Args: Record<PropertyKey, never>; Returns: string[] }
       my_permissions: { Args: { p_tenant: string }; Returns: string[] }
+      my_role_ids: { Args: { p_tenant: string }; Returns: string[] }
       my_tenants_with: { Args: { p_permissions: string[] }; Returns: string[] }
       order_promos: {
         Args: { p_ids: string[]; p_tenant_id: string }
@@ -14662,6 +14859,7 @@ export type Database = {
         Args: { p_station_ids?: string[]; p_ticket_id: string; p_to: string }
         Returns: Json
       }
+      pos_kitchen_board: { Args: { p_branch_id: string }; Returns: Json }
       pos_kitchen_call: {
         Args: {
           p_parent_ids?: string[]
@@ -14685,7 +14883,6 @@ export type Database = {
         }
         Returns: Json
       }
-      pos_kitchen_board: { Args: { p_branch_id: string }; Returns: Json }
       pos_kitchen_queue: { Args: { p_branch_id: string }; Returns: Json }
       pos_kitchen_seen: { Args: { p_ticket_ids: string[] }; Returns: number }
       pos_mark_served: {
@@ -14961,6 +15158,10 @@ export type Database = {
         Args: { p_ordered_ids: string[]; p_tier_id: string }
         Returns: undefined
       }
+      reorder_tutorials: {
+        Args: { p_ordered_ids: string[]; p_tenant_id: string }
+        Returns: number
+      }
       request_bill: {
         Args: { p_browser_token: string; p_qr_token: string }
         Returns: Json
@@ -14994,6 +15195,10 @@ export type Database = {
         Returns: Json
       }
       set_active_tenant: { Args: { p_tenant: string }; Returns: undefined }
+      set_event_advertised: {
+        Args: { p_advertised: boolean; p_event_id: string; p_tenant_id: string }
+        Returns: boolean
+      }
       set_member_roles: {
         Args: { p_role_ids: string[]; p_tenant_id: string; p_user_id: string }
         Returns: Json
@@ -15119,6 +15324,7 @@ export type Database = {
           balance_cash_only: boolean
           branch_id: string
           client_ip: string | null
+          client_user_agent: string | null
           created_at: string
           customer_id: string | null
           dismissed_at: string | null
@@ -15132,8 +15338,12 @@ export type Database = {
           guest_phone: string
           hold_expires_at: string
           id: string
+          landing_page_id: string | null
           marketing_opt_in: boolean
           meal_type: Database["public"]["Enums"]["meal_type"]
+          meta_fbc: string | null
+          meta_fbp: string | null
+          meta_purchase_at: string | null
           mp_payment_id: string | null
           mp_payment_type: string | null
           mp_preference_id: string | null
@@ -15145,6 +15355,7 @@ export type Database = {
           payment_option: string
           reservation_id: string | null
           scheduled_event_id: string | null
+          source_url: string | null
           status: string
           tenant_id: string
           terms: string | null
@@ -15173,6 +15384,10 @@ export type Database = {
       ticketing_online_manager: {
         Args: { p_tenant_id: string }
         Returns: string
+      }
+      ticketing_reorder_experiences: {
+        Args: { p_ordered_ids: string[]; p_tenant_id: string }
+        Returns: number
       }
       ticketing_settle_order: {
         Args: {

@@ -175,6 +175,9 @@ describe('computeActiveHrefs — una entrada por sección (IA real)', () => {
     ['/hub/local/hoy', 'Resumen'],
     ['/hub/configuracion', 'Configuración'],
     ['/hub/configuracion/equipo', 'Configuración'],
+    // Los videos de cómo se usa (04/12/2026), con el link que abre uno.
+    ['/hub/tutoriales', 'Tutoriales'],
+    ['/hub/tutoriales?v=7c9e6679-7425-40de-944b-e07fc1f90ae7', 'Tutoriales'],
   ]
 
   for (const [url, label] of CASES) {

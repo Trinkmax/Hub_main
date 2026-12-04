@@ -3,6 +3,7 @@ import { todayInCordoba } from '@/lib/salon/date-presets'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { type ExamResult, parseExamResult } from './exam-results'
+import { type BuyBar, parseBuyBar } from './selling'
 
 export type LandingPageRow = {
   id: string
@@ -10,6 +11,12 @@ export type LandingPageRow = {
   title: string
   published: boolean
   indexable: boolean
+  /** Lo que se compra desde esta página (Páginas › Vender), o null. */
+  experienceId: string | null
+  /** La barra de compra que se le agrega sola. */
+  buyBar: BuyBar
+  /** Se mide con el píxel de Meta del bar, si lo cargó. */
+  metaPixel: boolean
   views: number
   lastViewedAt: string | null
   publishedAt: string | null
@@ -32,7 +39,7 @@ export type LandingVersionRow = {
 export type LandingViewPoint = { day: string; views: number }
 
 const LIST_COLUMNS =
-  'id, slug, title, published, indexable, views, last_viewed_at, published_at, created_at, updated_at'
+  'id, slug, title, published, indexable, experience_id, buy_bar, meta_pixel, views, last_viewed_at, published_at, created_at, updated_at'
 
 function mapPage(row: Record<string, unknown>): LandingPageRow {
   return {
@@ -41,6 +48,9 @@ function mapPage(row: Record<string, unknown>): LandingPageRow {
     title: row.title as string,
     published: row.published === true,
     indexable: row.indexable === true,
+    experienceId: (row.experience_id as string | null) ?? null,
+    buyBar: parseBuyBar(row.buy_bar),
+    metaPixel: row.meta_pixel !== false,
     views: Number(row.views ?? 0),
     lastViewedAt: (row.last_viewed_at as string | null) ?? null,
     publishedAt: (row.published_at as string | null) ?? null,
@@ -196,8 +206,13 @@ export async function isLandingSlugTaken(slug: string, exceptId?: string): Promi
 
 export type PublishedLanding = {
   id: string
+  tenantId: string
+  slug: string
   html: string
   indexable: boolean
+  experienceId: string | null
+  buyBar: BuyBar
+  metaPixel: boolean
 }
 
 /**
@@ -208,7 +223,7 @@ export async function getPublishedLanding(slug: string): Promise<PublishedLandin
   const service = createServiceClient()
   const { data, error } = await service
     .from('landing_pages')
-    .select('id, html, indexable')
+    .select('id, tenant_id, slug, html, indexable, experience_id, buy_bar, meta_pixel')
     .eq('slug', slug)
     .eq('published', true)
     .maybeSingle()
@@ -219,12 +234,22 @@ export async function getPublishedLanding(slug: string): Promise<PublishedLandin
   }
   if (!data) return null
 
-  const html = (data.html as string | null) ?? ''
+  const row = data as Record<string, unknown>
+  const html = (row.html as string | null) ?? ''
   // Publicada pero vacía = no hay nada que mostrar. Mejor 404 que una pantalla
   // en blanco con el dominio del bar.
   if (html.trim().length === 0) return null
 
-  return { id: data.id as string, html, indexable: data.indexable === true }
+  return {
+    id: row.id as string,
+    tenantId: row.tenant_id as string,
+    slug: row.slug as string,
+    html,
+    indexable: row.indexable === true,
+    experienceId: (row.experience_id as string | null) ?? null,
+    buyBar: parseBuyBar(row.buy_bar),
+    metaPixel: row.meta_pixel !== false,
+  }
 }
 
 /** Suma una visita. Atómico y en la zona del bar (ver bump_landing_view). */

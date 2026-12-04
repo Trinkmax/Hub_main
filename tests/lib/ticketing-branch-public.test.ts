@@ -223,6 +223,7 @@ const exp = (slug: string, functions: PublicFunction[]): PublicExperience => ({
   maxPartySize: 10,
   priceNote: null,
   terms: null,
+  listed: true,
   functions,
 })
 

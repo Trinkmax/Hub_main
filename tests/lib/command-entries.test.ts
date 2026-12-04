@@ -7,7 +7,7 @@ import {
   visibleCommandEntries,
 } from '@/components/command-palette/command-entries'
 import { getTenantFeatures } from '@/lib/platform/features'
-import type { AccountingAccess } from '@/lib/tenant/types'
+import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
 import { viewerAs } from './_permissions'
 
 const NONE: AccountingAccess = {
@@ -56,6 +56,23 @@ describe('las entradas de ⌘K y del buscador de «Más»', () => {
     })
     expect(host.some((entry) => entry.id === 'new-reservation')).toBe(true)
     expect(host.some((entry) => entry.id === 'new-customer')).toBe(false)
+  })
+
+  it('los tutoriales los tiene cualquiera del equipo, menos la contadora', () => {
+    const seen = (role: TenantRole) =>
+      visibleCommandEntries({
+        ...viewerAs(role),
+        features: HUB,
+        isPlatformAdmin: false,
+        accounting: NONE,
+      }).some((entry) => entry.id === 'tutorials')
+    for (const role of ['owner', 'cashier', 'waiter', 'host', 'editor'] as const) {
+      expect(seen(role), role).toBe(true)
+    }
+    expect(seen('accountant')).toBe(false)
+    // Se buscan por la duda, no por el nombre de la pantalla.
+    expect(searchCommandEntries(commandEntries, 'como se usa')[0]?.id).toBe('tutorials')
+    expect(searchCommandEntries(commandEntries, 'videos')[0]?.id).toBe('tutorials')
   })
 
   it('busca sin acentos ni mayúsculas, con todas las palabras', () => {
