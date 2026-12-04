@@ -13,7 +13,7 @@
  * desde el plan Pro):
  *
  *   /storage/v1/object/public/<bucket>/<path>.webp
- *     → /storage/v1/render/image/public/<bucket>/<path>.webp?width=<w>&quality=<q>
+ *     → /storage/v1/render/image/public/<bucket>/<path>.webp?width=<w>&quality=<q>&resize=contain
  *
  * Supabase redimensiona al ancho pedido y **negocia el mejor formato** (avif/webp)
  * según el header `Accept` del browser. La facturación es por *imagen-origen única*
@@ -55,5 +55,9 @@ export default function supabaseImageLoader({ src, width, quality }: LoaderProps
   const params = new URLSearchParams(query) // preserva cache-buster (?v=…) si lo hay
   params.set('width', String(Math.min(width, SUPABASE_MAX_DIMENSION)))
   params.set('quality', String(quality ?? 75))
+  // Sin esto, Supabase deja el alto original y RECORTA los costados hasta el ancho pedido: un afiche de 1000 × 1500 a 640 de
+  // ancho volvía de 640 × 1500, y en la cartelera «RATATOUILLE» se leía «TATOUI» (visto el 04/12/2026). Con `contain` baja el
+  // alto en proporción y no agranda las chicas; además pesa unas tres veces menos.
+  params.set('resize', 'contain')
   return `${path.replace(PUBLIC_OBJECT_MARKER, RENDER_MARKER)}?${params.toString()}`
 }

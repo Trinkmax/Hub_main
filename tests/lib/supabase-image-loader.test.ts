@@ -7,21 +7,29 @@ const RENDER = 'https://ref.supabase.co/storage/v1/render/image/public/menu-imag
 describe('supabaseImageLoader', () => {
   it('reescribe object/public → render/image con width y quality', () => {
     const out = loader({ src: OBJECT, width: 640, quality: 80 })
-    expect(out).toBe(`${RENDER}?width=640&quality=80`)
+    expect(out).toBe(`${RENDER}?width=640&quality=80&resize=contain`)
+  })
+
+  it('siempre con `contain`: sin eso Supabase recorta los costados en vez de achicar', () => {
+    for (const width of [64, 640, 1920]) {
+      expect(loader({ src: OBJECT, width })).toContain('&resize=contain')
+    }
   })
 
   it('quality por defecto = 75 cuando no se pasa', () => {
-    expect(loader({ src: OBJECT, width: 320 })).toBe(`${RENDER}?width=320&quality=75`)
+    expect(loader({ src: OBJECT, width: 320 })).toBe(
+      `${RENDER}?width=320&quality=75&resize=contain`,
+    )
   })
 
   it('preserva el cache-buster (?v=…) y le suma width/quality', () => {
     const out = loader({ src: `${OBJECT}?v=2`, width: 128, quality: 75 })
-    expect(out).toBe(`${RENDER}?v=2&width=128&quality=75`)
+    expect(out).toBe(`${RENDER}?v=2&width=128&quality=75&resize=contain`)
   })
 
   it('clampa el width al máximo de Supabase (2500)', () => {
     const out = loader({ src: OBJECT, width: 3840, quality: 75 })
-    expect(out).toBe(`${RENDER}?width=2500&quality=75`)
+    expect(out).toBe(`${RENDER}?width=2500&quality=75&resize=contain`)
   })
 
   it('funciona para cualquier bucket público (event-covers)', () => {
