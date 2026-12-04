@@ -217,7 +217,7 @@ describe('statWords — cómo viene', () => {
     ])
     expect(stats.size).toBe(1)
     expect(statWords(draftPromo(lomito(), menu), stats.get('p'))?.map(read)).toEqual([
-      '18 vendidas en 11 mesas',
+      '18 vendidas en 11 cuentas',
       '$ 486.000 vendidos',
       '3,4 fernet por promo',
       '$ 108.000 menos que a precio normal',

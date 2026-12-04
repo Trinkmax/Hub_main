@@ -15,6 +15,9 @@
 --    solo (`private.pos_counter_sweep`).
 -- 5. No es una mesa: no cuenta en las mesas, las personas ni el promedio por persona. Va aparte, con su nombre.
 
+-- Con el salón abierto: si algo tiene tomada la tabla, se corta y se reintenta, en lugar de dejar a todos esperando.
+set local lock_timeout = '4s';
+
 create function pg_temp.mostrador_patch(p_fn regprocedure, p_old text, p_new text, p_times integer default 1)
 returns void
 language plpgsql
@@ -35,14 +38,15 @@ alter table public.table_sessions
   add column counter_number integer;
 alter table public.table_sessions
   add constraint table_sessions_counter_chk
-  check (counter_number is null or (kind = 'quick' and counter_number between 1 and 99999));
+  check (counter_number is null or counter_number between 1 and 99999);
 create unique index table_sessions_counter_number_uidx
   on public.table_sessions (branch_id, service_day, counter_number)
   where counter_number is not null;
 comment on column public.table_sessions.counter_number is
-  'El número de una venta de mostrador, por sucursal y día de servicio. Arranca en la centena que sigue a la última mesa.';
+  'El número de una venta de mostrador, por sucursal y día de servicio. Arranca en la centena que sigue a la última mesa. Si se sientan en una mesa lo conserva: ya se lo dijeron a alguien y no se da de nuevo.';
 
--- El que sigue. Lo llama `pos_counter_order` con el candado de la sucursal y el día tomado.
+-- El que sigue, sin repetir uno que todavía esté a la vista: cuentan también las que quedaron abiertas de otro día y las que
+-- se cobraron recién, antes de las 5. Lo llama `pos_counter_order` con el candado de la sucursal y el día tomado.
 create function private.pos_next_counter_number(p_branch_id uuid, p_day date)
 returns integer
 language sql
@@ -53,7 +57,14 @@ as $$
     coalesce((
       select max(s.counter_number)
         from public.table_sessions s
-       where s.branch_id = p_branch_id and s.service_day = p_day and s.counter_number is not null
+       where s.branch_id = p_branch_id and s.counter_number is not null
+         and (s.service_day = p_day
+              or (s.service_day = p_day - 1 and s.paid_at > now() - interval '3 hours'))
+    ), 0),
+    coalesce((
+      select max(s.counter_number)
+        from public.table_sessions s
+       where s.branch_id = p_branch_id and s.status = 'open' and s.counter_number is not null
     ), 0),
     coalesce((
       select (max(p.label::integer) / 100 + 1) * 100
@@ -150,6 +161,8 @@ begin
     raise exception 'session_not_found' using errcode = 'P0002';
   end if;
 
+  -- Si alguien la está marchando en este momento, se espera a saber cómo quedó.
+  perform 1 from public.tickets t where t.session_id = v_session.id and t.fired_at is null order by t.id for update;
   if v_key is not null and exists (
     select 1 from public.tickets t where t.session_id = v_session.id and t.idempotency_key = v_key
   ) then
@@ -234,6 +247,7 @@ begin
   if v_session.status <> 'open' then
     raise exception 'session_not_open' using errcode = '55000';
   end if;
+  perform 1 from public.tickets t where t.session_id = p_session_id and t.fired_at is null order by t.id for update;
   if exists (select 1 from public.pos_payments p where p.session_id = p_session_id and p.status = 'ok') then
     raise exception 'counter_has_payments' using errcode = '55000';
   end if;
@@ -274,9 +288,26 @@ $a$,
   end if;
 $b$);
 
+-- Una invitación pedida por un mozo y aprobada desde otro celular: quien aprueba la deja en cero, así que la cierra ahí
+-- mismo y sale a preparar. En una mesa no hace falta, porque lo que se comió ya había salido.
+select pg_temp.mostrador_patch('public.pos_decide_approval(uuid,boolean,text)'::regprocedure,
+  $a$  perform private.pos_poke(v_approval.branch_id, 'approvals', v_approval.session_id);
+  return jsonb_build_object('approval_id', v_approval.id, 'status', v_status$a$,
+  $b$  if v_status = 'approved' and v_approval.kind = 'discount' and v_session.kind = 'quick' then
+    select * into v_bill from private.pos_bill(v_approval.session_id);
+    if v_bill.subtotal_cents > 0 and v_bill.remaining_cents = 0 and v_bill.overpaid_cents = 0 then
+      perform public.pos_close_table(v_approval.session_id);
+    end if;
+  end if;
+
+  perform private.pos_poke(v_approval.branch_id, 'approvals', v_approval.session_id);
+  return jsonb_build_object('approval_id', v_approval.id, 'status', v_status$b$);
+
 -- ─── 4. Lo que hay en el mostrador ──────────────────────────────────────────
 -- Lo que pide algo de alguien: sin cobrar, o cobrado y todavía sin entregar. Una bebida ya cobrada no entra hasta que
--- la barra la marca lista: casi siempre se entrega en el momento y sería ruido.
+-- la barra la marca lista (casi siempre se entrega en el momento y sería ruido), y lo que no prepara nadie, nunca. Lo
+-- cobrado cuenta tres horas, aunque en el medio hayan dado las 5 y sea otro día. Una que tiene un cobro está siempre, aunque
+-- le hayan dado de baja todo: es plata que alguien puso.
 create function private.pos_counter_orders(p_branch_id uuid)
 returns jsonb
 language sql
@@ -288,7 +319,8 @@ as $$
            'opened_at', x.opened_at, 'paid_at', x.paid_at,
            'by_name', case when coalesce(x.waiter_id, x.opened_by) is not null
                            then private.pos_actor_name(x.tenant_id, coalesce(x.waiter_id, x.opened_by)) end,
-           'sent', x.sent, 'ready_since', x.ready_since, 'waiting_since', x.waiting_since, 'items', x.items,
+           'sent', x.sent, 'ready_since', x.ready_since, 'waiting_since', x.waiting_since,
+           'items', coalesce(x.items, '[]'::jsonb),
            -- Lo que falta cobrar. De una cobrada no hay nada que calcular.
            'bill', case when x.status = 'open' then (
              select jsonb_build_object('due_cents', b.due_cents, 'paid_cents', b.paid_cents, 'remaining_cents', b.remaining_cents)
@@ -302,14 +334,14 @@ as $$
           on s.branch_id = br.id and s.kind = 'quick'
          and (s.status = 'open'
               or (s.status = 'paid' and s.paid_at > now() - interval '3 hours'
-                  and s.service_day = private.pos_service_day(br.tenant_id)))
+                  and s.service_day >= private.pos_service_day(br.tenant_id) - 1))
        cross join lateral (
          select bool_or(t.fired_at is not null) as sent,
                 min(ti.ready_at) filter (where ti.prep_status = 'ready') as ready_since,
                 min(t.fired_at) filter (where ti.prep_status in ('queued', 'preparing')) as waiting_since,
                 -- Cobrada, ¿queda algo para entregar? Lo listo, o la comida que todavía se hace.
                 bool_or(ti.prep_status = 'ready'
-                        or (ti.prep_status in ('queued', 'preparing') and ks.kind is distinct from 'drink')) as pending,
+                        or (ti.prep_status in ('queued', 'preparing') and ks.kind = 'food')) as pending,
                 jsonb_agg(jsonb_build_object(
                   'id', ti.id, 'name', mi.name, 'quantity', ti.quantity, 'notes', ti.notes, 'modifiers', ti.modifiers,
                   'prep_status', ti.prep_status, 'sent', t.fired_at is not null, 'station', ks.name, 'kind', ks.kind
@@ -320,7 +352,9 @@ as $$
            left join public.kitchen_stations ks on ks.id = ti.station_id
           where t.session_id = s.id and t.status <> 'cancelled'
        ) k
-       where br.id = p_branch_id and k.items is not null and (s.status = 'open' or k.pending)
+       where br.id = p_branch_id and (s.status = 'open' or k.pending)
+         and (k.items is not null
+              or exists (select 1 from public.pos_payments p where p.session_id = s.id and p.status = 'ok'))
     ) x;
 $$;
 revoke all on function private.pos_counter_orders(uuid) from public, anon, authenticated;
@@ -373,7 +407,8 @@ begin
             )
           ) as row
             from public.table_sessions s
-           where s.branch_id = v_branch.id and s.kind = 'quick' and s.status = 'paid' and s.service_day = v_day
+           where s.branch_id = v_branch.id and s.kind = 'quick' and s.status = 'paid'
+             and (s.service_day = v_day or (s.service_day = v_day - 1 and s.paid_at > now() - interval '3 hours'))
            order by s.paid_at desc
            limit 6
         ) r
@@ -421,6 +456,12 @@ select pg_temp.mostrador_patch('public.pos_kitchen_board(uuid)'::regprocedure,
 $a$,
   $b$        'kind', s.kind, 'counter_number', s.counter_number,
 $b$);
+-- Lo cobrado y sin terminar sigue en la cocina aunque den las 5: una mesa está abierta mientras se cocina, una venta de
+-- mostrador ya está cobrada.
+select pg_temp.mostrador_patch('public.pos_kitchen_board(uuid)'::regprocedure,
+  $a$and (s.status = 'open' or s.service_day = v_day)$a$,
+  $b$and (s.status = 'open' or s.service_day = v_day
+             or (s.kind = 'quick' and s.service_day = v_day - 1 and s.paid_at > now() - interval '3 hours'))$b$);
 select pg_temp.mostrador_patch('public.pos_invoice_context(uuid)'::regprocedure,
   $a$'id', v_session.id, 'kind', v_session.kind, 'alias', v_session.alias,$a$,
   $b$'id', v_session.id, 'kind', v_session.kind, 'counter_number', v_session.counter_number, 'alias', v_session.alias,$b$);
@@ -517,7 +558,7 @@ select pg_temp.mostrador_patch('private.pos_shift_summary(uuid)'::regprocedure,
       from public.table_sessions s
       cross join lateral private.pos_bill(s.id) b
       where s.branch_id = v_shift.branch_id and s.status = 'open' and s.is_practice = v_shift.is_practice
-        and s.kind = 'quick' and b.subtotal_cents > 0
+        and s.kind = 'quick'
         and (b.paid_cents > 0
              or exists (select 1 from public.tickets t where t.session_id = s.id and t.fired_at is not null and t.status <> 'cancelled'))
     )
@@ -545,12 +586,10 @@ $a$,
           join public.table_sessions cs on cs.id = cb.session_id
 $b$);
 
--- Si al final se sientan, la venta pasa a ser una mesa común: pierde el número del mostrador.
+-- Si al final se sientan, la venta pasa a ser una mesa común.
 select pg_temp.mostrador_patch('public.pos_move_table(uuid,uuid)'::regprocedure,
   $a$  update public.table_sessions set physical_table_id = p_table_id where id = p_session_id;$a$,
-  $b$  update public.table_sessions
-     set physical_table_id = p_table_id, kind = 'table', counter_number = null
-   where id = p_session_id;$b$);
+  $b$  update public.table_sessions set physical_table_id = p_table_id, kind = 'table' where id = p_session_id;$b$);
 
 -- ─── 7. Nadie tiene que marcar nada ─────────────────────────────────────────
 -- Lo cobrado que nadie marcó se da por entregado: lo listo a los 20 minutos, una bebida a los 30, la comida a los 90. Sin
@@ -571,12 +610,23 @@ declare
   v_parts integer := 0;
   v_count integer := 0;
 begin
+  -- Primero la venta y la tanda, como todos los demás; lo que alguien está tocando queda para la próxima pasada.
+  select array_agg(x.id) into v_tickets
+    from (
+      select t.id
+        from public.tickets t
+        join public.table_sessions s on s.id = t.session_id
+       where s.kind = 'quick' and s.status = 'paid' and s.paid_at > now() - interval '2 days'
+         and t.status not in ('cancelled', 'served') and t.fired_at is not null
+       order by s.id, t.id
+         for update of s, t skip locked
+    ) x;
   with moved as (
     update public.ticket_items ti
        set prep_status = 'served', served_at = now()
       from public.tickets t
       join public.table_sessions s on s.id = t.session_id
-     where t.id = ti.ticket_id
+     where t.id = ti.ticket_id and t.id = any (v_tickets)
        and s.kind = 'quick' and s.status = 'paid' and s.paid_at > now() - interval '2 days'
        and t.status <> 'cancelled' and t.fired_at is not null
        and ti.cancelled_at is null and ti.prep_status <> 'served'
@@ -609,7 +659,10 @@ begin
   for v_session in
     select s.id, s.branch_id
       from public.table_sessions s
-     where s.kind = 'quick' and s.status = 'open' and s.opened_at < now() - interval '2 hours'
+     where s.kind = 'quick' and s.status = 'open'
+       -- Desde lo último que se hizo con ella, no desde que se abrió.
+       and coalesce((select max(t.submitted_at) from public.tickets t where t.session_id = s.id), s.opened_at)
+           < now() - interval '2 hours'
        and not exists (select 1 from public.pos_payments p where p.session_id = s.id and p.status = 'ok')
        and not exists (select 1 from public.tickets t where t.session_id = s.id and t.fired_at is not null and t.status <> 'cancelled')
        for update of s skip locked

@@ -11221,6 +11221,7 @@ export type Database = {
           alias: string | null
           bill_requested_at: string | null
           branch_id: string
+          counter_number: number | null
           created_at: string
           customer_id: string | null
           id: string
@@ -11249,6 +11250,7 @@ export type Database = {
           alias?: string | null
           bill_requested_at?: string | null
           branch_id: string
+          counter_number?: number | null
           created_at?: string
           customer_id?: string | null
           id?: string
@@ -11276,6 +11278,7 @@ export type Database = {
           alias?: string | null
           bill_requested_at?: string | null
           branch_id?: string
+          counter_number?: number | null
           created_at?: string
           customer_id?: string | null
           id?: string
@@ -14554,6 +14557,19 @@ export type Database = {
         Returns: Json
       }
       pos_close_table: { Args: { p_session_id: string }; Returns: Json }
+      pos_counter_board: { Args: { p_branch_id: string }; Returns: Json }
+      pos_counter_discard: { Args: { p_session_id: string }; Returns: Json }
+      pos_counter_order: {
+        Args: {
+          p_alias?: string
+          p_branch_id: string
+          p_fire?: boolean
+          p_idempotency_key?: string
+          p_items: Json
+          p_session_id: string
+        }
+        Returns: Json
+      }
       pos_decide_approval: {
         Args: { p_approval_id: string; p_approve: boolean; p_note?: string }
         Returns: Json

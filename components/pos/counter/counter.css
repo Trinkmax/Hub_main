@@ -121,7 +121,8 @@
 .ctr-slip.is-ready {
   --slip: var(--pos-st-ready);
 }
-.ctr-slip.is-unpaid {
+.ctr-slip.is-unpaid,
+.ctr-slip.is-owing {
   --slip: var(--pos-carbon);
 }
 .ctr-slip-head {
@@ -181,7 +182,8 @@
   font-variant-numeric: tabular-nums;
 }
 .ctr-slip-state .is-owes,
-.ctr-slip.is-unpaid .ctr-slip-state {
+.ctr-slip.is-unpaid .ctr-slip-state,
+.ctr-slip.is-owing .ctr-slip-state {
   color: var(--pos-carbon);
 }
 
@@ -392,6 +394,17 @@
   }
 }
 
+/* Algo está viajando: lo que se arma no se toca. Se apaga recién si tarda, para que no parpadee. */
+.ctr[data-busy] .cmd-flow,
+.ctr[data-busy] .cmd-picker-scroll {
+  pointer-events: none;
+}
+.ctr[data-busy] .cmd-flow > *,
+.ctr[data-busy] .cmd-picker-scroll > * {
+  opacity: 0.6;
+  transition: opacity 180ms 260ms linear;
+}
+
 /* ── El número con el que salió, ya cobrada ── */
 .pay-turn {
   display: flex;
@@ -418,6 +431,31 @@
   color: var(--pos-ink);
   font-size: 1.25rem;
   font-weight: 800;
+}
+
+/* ── Celular: «Mostrador 201» deja lugar para la campanita y la cuenta, y lo que se va a cobrar se lee entero ── */
+@media (max-width: 899.98px) {
+  .cmd-title.is-counter,
+  .pay-title.is-counter {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: clamp(1.15rem, 5.4vw, 1.75rem);
+    text-overflow: ellipsis;
+  }
+  .ctr .cmd-go {
+    gap: 0.4rem;
+    padding: 0 0.6rem;
+    font-size: 1.05rem;
+  }
+  .ctr .cmd-go.is-quiet svg {
+    display: none;
+  }
+}
+@media (max-width: 359.98px) {
+  .ctr .cmd-bar-row:not(.ctr-add) {
+    flex-direction: column-reverse;
+  }
 }
 
 /* ── Con ancho: la carta vive al lado y lo del mostrador va sobre el paño ── */

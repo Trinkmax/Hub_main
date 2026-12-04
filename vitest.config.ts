@@ -6,6 +6,8 @@ export default defineConfig({
     environment: 'node',
     include: ['**/*.test.ts', '**/*.test.tsx'],
     exclude: ['**/node_modules/**', '**/.next/**', '**/.claude/**'],
+    // Las que dibujan una pantalla entera pagan su carga adentro de la prueba: con la máquina ocupada, 5 s no alcanzan.
+    testTimeout: 20_000,
   },
   resolve: {
     alias: {

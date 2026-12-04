@@ -875,6 +875,34 @@ export async function counterOrder(
   }
 }
 
+/**
+ * «Cobrar después» con una venta que ya está guardada tal como se ve: sale a preparar así. Rehacerla perdería los
+ * descuentos que se le hayan puesto a un producto.
+ */
+export async function fireCounter(
+  slug: string,
+  saleId: string,
+): Promise<ActionResult<{ number: number | null }>> {
+  const access = await authorize(slug, 'floor')
+  if (isDenied(access)) return access
+  if (!id.safeParse(saleId).success) return invalid
+  const detail = await getSessionDetail(saleId)
+  if (!detail.ok) {
+    return saleError({ ok: false, message: detail.error.message, code: detail.error.code })
+  }
+  const { session, tickets } = detail.data
+  if (session.kind !== 'quick') return saleError(gone('session_not_found'))
+  if (session.status !== 'open') {
+    return saleError(gone(session.status === 'abandoned' ? 'counter_gone' : 'session_not_open'))
+  }
+  for (const ticket of tickets) {
+    if (ticket.fired_at !== null || ticket.status === 'cancelled') continue
+    const fired = await call(access, 'pos_fire_ticket', { p_ticket_id: ticket.id })
+    if (!fired.ok) return saleError(fired)
+  }
+  return { ok: true, data: { number: session.counter_number ?? null } }
+}
+
 /** «No la llevan»: una venta que no salió a cocina ni se cobró. */
 export async function discardCounter(slug: string, saleId: string): Promise<ActionResult> {
   const access = await authorize(slug, 'floor')
@@ -883,6 +911,12 @@ export async function discardCounter(slug: string, saleId: string): Promise<Acti
   const result = await call(access, 'pos_counter_discard', { p_session_id: saleId })
   return result.ok ? { ok: true } : saleError(result)
 }
+
+const gone = (code: string) => ({
+  ok: false as const,
+  message: toPosError({ message: code }).message,
+  code,
+})
 
 /** Los avisos de una cuenta hablan de «mesa»: acá no hay ninguna. */
 function saleError(error: { ok: false; message: string; code: string }) {

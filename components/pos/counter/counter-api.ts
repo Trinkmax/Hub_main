@@ -4,6 +4,7 @@ import {
   type CounterOrderInput,
   counterOrder,
   discardCounter,
+  fireCounter,
   markServed,
   refreshCounter,
   refreshMenu,
@@ -49,7 +50,10 @@ export type CounterApi = {
   order: (
     input: Omit<CounterOrderInput, 'branchId'>,
   ) => Promise<ActionResult<{ sessionId: string; number: number | null; bill: Bill }>>
+  /** Mandar a preparar una que ya está guardada, tal como está. */
+  fire: (saleId: string) => Promise<ActionResult<{ number: number | null }>>
   discard: (saleId: string) => Promise<ActionResult>
+  rename: (saleId: string, name: string) => Promise<ActionResult>
   detail: (saleId: string) => Promise<ActionResult<SessionDetail>>
   bill: (saleId: string) => Promise<ActionResult<Bill>>
   /** Se lo llevaron: todo lo que salió queda entregado. */
@@ -64,7 +68,9 @@ export function liveCounterApi(slug: string, branchId: string): CounterApi {
     board: () => refreshCounter(slug, branchId),
     menu: () => refreshMenu(slug, branchId),
     order: (input) => counterOrder(slug, { ...input, branchId }),
+    fire: (saleId) => fireCounter(slug, saleId),
     discard: (saleId) => discardCounter(slug, saleId),
+    rename: (saleId, name) => renameSale(slug, saleId, name),
     detail: (saleId) => refreshSession(slug, saleId),
     bill: (saleId) => refreshBill(slug, saleId),
     deliver: (saleId) => markServed(slug, { sessionId: saleId, onlyReady: false }),

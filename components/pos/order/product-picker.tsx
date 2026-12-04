@@ -71,6 +71,8 @@ type Props = RowActions & {
   pours: ReadonlyArray<{ pour: FreePour; itemName: string; unsent: number }>
   tableTitle: string
   offline: boolean
+  /** Qué pasa sin señal. En una mesa el pedido se envía solo al volver. */
+  offlineWords?: string
   searchRef: React.RefObject<HTMLInputElement | null>
   onCombo: (offer: ComboOffer) => void
   onPour: (pour: FreePour) => void
@@ -95,6 +97,7 @@ export function ProductPicker({
   pours,
   tableTitle,
   offline,
+  offlineWords = 'Seguí cargando: se envía solo cuando vuelva.',
   searchRef,
   onAdd,
   onDec,
@@ -263,7 +266,7 @@ export function ProductPicker({
       {offline ? (
         <p className="cmd-picker-off" role="status">
           <WifiOff aria-hidden />
-          Sin conexión. Seguí cargando: se envía solo cuando vuelva.
+          Sin conexión. {offlineWords}
         </p>
       ) : null}
 

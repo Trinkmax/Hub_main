@@ -12,9 +12,10 @@ import type { CounterOrder } from './types'
 /**
  * - `ready`   hay algo listo para entregar
  * - `unpaid`  está armada y espera que paguen: todavía no salió a cocina
+ * - `owing`   se la llevaron y falta cobrarla
  * - `kitchen` la están preparando
  */
-export type CounterStage = 'ready' | 'unpaid' | 'kitchen'
+export type CounterStage = 'ready' | 'unpaid' | 'owing' | 'kitchen'
 
 export type CounterState = {
   stage: CounterStage
@@ -32,10 +33,13 @@ export function counterState(order: CounterOrder, nowMs: number): CounterState {
   if (!order.sent) {
     return { stage: 'unpaid', owesCents, minutes: minutesSince(order.opened_at, nowMs) }
   }
+  if (owesCents > 0 && order.items.every((item) => item.prep_status === 'served')) {
+    return { stage: 'owing', owesCents, minutes: minutesSince(order.opened_at, nowMs) }
+  }
   return { stage: 'kitchen', owesCents, minutes: minutesSince(order.waiting_since, nowMs) }
 }
 
-const RANK: Record<CounterStage, number> = { ready: 0, unpaid: 1, kitchen: 2 }
+const RANK: Record<CounterStage, number> = { ready: 0, unpaid: 1, owing: 1, kitchen: 2 }
 
 /** Lo listo primero (lo que más espera adelante), después lo que falta cobrar, y al final lo que se está haciendo. */
 export function sortCounter(orders: readonly CounterOrder[], nowMs: number): CounterOrder[] {
@@ -78,11 +82,29 @@ export function counterItemsLine(
 /** Cómo se dice el estado en el tiquecito del mostrador. */
 export function counterWord(state: CounterState): string {
   if (state.stage === 'ready') return 'Listo'
-  if (state.stage === 'unpaid') return 'Sin cobrar'
+  // Sin nada por cobrar y todavía abierta: tiene un cobro de más o se le dio de baja lo que llevaba.
+  if (state.stage === 'unpaid') return state.owesCents > 0 ? 'Sin cobrar' : 'Para revisar'
+  if (state.stage === 'owing') return 'Entregado'
   return 'En preparación'
 }
 
 /** Lo que más sale por el mostrador va primero; si falta para llenar, lo que más sale a esta hora. */
 export function counterPicks(popular: readonly string[], popularNow: readonly string[]): string[] {
   return [...new Set([...popular, ...popularNow])]
+}
+
+/**
+ * Las ventas que quedaron armadas y nunca salieron a preparar ni se cobraron: no es plata que alguien deba, así que no
+ * cuentan en «En vivo» (la caja tampoco las cuenta). Solas se descartan.
+ */
+export function neverSent(
+  tickets: readonly { sessionId: string; counter: boolean; fired: boolean }[],
+  paidCents: ReadonlyMap<string, number>,
+): Set<string> {
+  const armed = new Set(
+    tickets.filter((ticket) => ticket.counter).map((ticket) => ticket.sessionId),
+  )
+  for (const ticket of tickets) if (ticket.fired) armed.delete(ticket.sessionId)
+  for (const [sessionId, cents] of paidCents) if (cents > 0) armed.delete(sessionId)
+  return armed
 }

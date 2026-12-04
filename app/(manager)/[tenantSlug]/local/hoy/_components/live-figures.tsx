@@ -56,7 +56,7 @@ export function LiveFigures({ report }: { report: LiveReport }) {
     // Lo del mostrador no es una mesa: se dice acá, para que el total cierre con lo cobrado.
     note:
       floor.counterSales > 0
-        ? `Y ${money(floor.counterCents)} en ${count(floor.counterSales, 'venta', 'ventas')} de mostrador`
+        ? `Y ${money(floor.counterCents)} en el mostrador`
         : 'Lo que deja una mesa cobrada',
   }
 

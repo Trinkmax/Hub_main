@@ -1,29 +1,41 @@
 import { describe, expect, it } from 'vitest'
+import type { Bill } from '@/lib/pos/cash/types'
 import {
   counterAttention,
   counterItemsLine,
   counterPicks,
   counterState,
   counterWord,
+  neverSent,
   sortCounter,
 } from '@/lib/pos/counter/board'
 import {
   type CounterSale,
   cleanCounterName,
+  counterKey,
+  type DeviceSale,
   newSale,
+  orderMark,
   restoreSale,
+  SALE_TTL_MS,
   saleKey,
+  sameOrder,
+  savedAs,
   serializeSale,
+  storedSaleId,
 } from '@/lib/pos/counter/draft'
 import {
   comboDiscounts,
   counterPromos,
   draftDiscounts,
   hasFood,
-  saleFromDetail,
+  isEditable,
+  remoteFromBill,
+  remoteFromDetail,
+  syncSale,
 } from '@/lib/pos/counter/sale'
 import type { CounterItem, CounterOrder } from '@/lib/pos/counter/types'
-import { cartReducer, EMPTY_DRAFT, priceDraft } from '@/lib/pos/order/cart'
+import { cartReducer, priceDraft } from '@/lib/pos/order/cart'
 import { buildMenuIndex } from '@/lib/pos/order/menu-index'
 import type { PosMenu, SessionDetail } from '@/lib/pos/types'
 import { runningPromos } from '@/lib/promos/running'
@@ -107,6 +119,35 @@ describe('en qué está cada venta', () => {
     expect(counterWord(counterState(armada, NOW))).toBe('Sin cobrar')
   })
 
+  it('se la llevaron sin pagar: se ve que falta cobrarla, no que se está haciendo', () => {
+    const llevada = order(208, {
+      status: 'open',
+      paid_at: null,
+      opened_at: ago(12),
+      waiting_since: null,
+      items: [item({ prep_status: 'served' })],
+      bill: owing(980_000),
+    })
+    const state = counterState(llevada, NOW)
+    expect(state).toEqual({ stage: 'owing', owesCents: 980_000, minutes: 12 })
+    expect(counterWord(state)).toBe('Entregado')
+    expect(sortCounter([debe, llevada, lista], NOW).map((each) => each.number)).toEqual([
+      203, 208, 207,
+    ])
+    expect(counterAttention([llevada], NOW)).toEqual({ ready: 0, owing: 1, total: 1 })
+  })
+
+  it('una que quedó con un cobro de más se ve, aunque no deba nada', () => {
+    const rara = order(209, {
+      status: 'open',
+      paid_at: null,
+      sent: false,
+      items: [],
+      bill: { due_cents: 0, paid_cents: 400_000, remaining_cents: 0 },
+    })
+    expect(counterWord(counterState(rara, NOW))).toBe('Para revisar')
+  })
+
   it('primero lo que hay que entregar, después lo que falta cobrar, al final lo que se hace', () => {
     const sorted = sortCounter([debe, enCocina, armada, lista], NOW)
     expect(sorted.map((each) => each.number)).toEqual([203, 206, 205, 207])
@@ -120,6 +161,29 @@ describe('en qué está cada venta', () => {
     })
     // Con la base anterior no viene nada: no cuenta nada.
     expect(counterAttention(undefined, NOW).total).toBe(0)
+  })
+
+  it('la que quedó armada sin salir ni cobrarse no es plata que alguien deba', () => {
+    const sale = (sessionId: string, fired: boolean, counter = true) => ({
+      sessionId,
+      counter,
+      fired,
+    })
+    const armed = neverSent(
+      [
+        sale('armada', false),
+        sale('enviada', true),
+        sale('mitad', false),
+        sale('mitad', true),
+        sale('con-un-cobro', false),
+        sale('mesa-en-espera', false, false),
+      ],
+      new Map([
+        ['con-un-cobro', 500],
+        ['armada', 0],
+      ]),
+    )
+    expect([...armed]).toEqual(['armada'])
   })
 
   it('dice qué lleva, juntando lo repetido', () => {
@@ -206,21 +270,36 @@ const add = (sale: CounterSale, menu_item_id: string, quantity = 1): CounterSale
   }),
 })
 
+const onDevice = (sale: CounterSale, over: Partial<DeviceSale> = {}): DeviceSale => ({
+  ...sale,
+  saved: null,
+  at: NOW,
+  ...over,
+})
+
 describe('la venta a medio armar, en el dispositivo', () => {
   const viewer = { by: 'mili', bar: 'hub' }
   const sale = { ...add(newSale('venta-0001'), FERNET, 2), name: 'Martín' }
 
-  it('vuelve entera para quien la armaba, y para nadie más', () => {
-    const raw = serializeSale(sale, viewer, NOW)
-    expect(restoreSale(raw, viewer, NOW)).toEqual(sale)
+  it('vuelve entera para quien la armaba, hace un rato nomás', () => {
+    const stored = onDevice(sale, { saved: savedAs(sale) })
+    const raw = serializeSale(stored, viewer)
+    expect(restoreSale(raw, viewer, NOW + 60_000)).toEqual(stored)
     expect(restoreSale(raw, { by: 'simon', bar: 'hub' }, NOW)).toBeNull()
     expect(restoreSale(raw, { by: 'mili', bar: 'otro' }, NOW)).toBeNull()
-    // Al otro día ya no se ofrece.
-    expect(restoreSale(raw, viewer, NOW + 24 * 60 * 60_000)).toBeNull()
+    // Cuenta desde que se la tocó, no desde que se abrió la pantalla: lo de anoche no se ofrece hoy.
+    expect(restoreSale(raw, viewer, NOW + SALE_TTL_MS + 1)).toBeNull()
+    expect(storedSaleId(raw)).toBe('venta-0001')
+    expect(storedSaleId('cualquier cosa')).toBeNull()
+  })
+
+  it('cada persona tiene la suya en el mismo equipo', () => {
+    expect(counterKey('cerro', 'mili')).not.toBe(counterKey('cerro', 'simon'))
+    expect(counterKey('cerro', 'mili')).not.toBe(counterKey('alta', 'mili'))
   })
 
   it('sin nada cargado no se guarda, y lo roto se ignora', () => {
-    expect(serializeSale(newSale('venta-0002'), viewer, NOW)).toBeNull()
+    expect(serializeSale(onDevice(newSale('venta-0002')), viewer)).toBeNull()
     for (const raw of [null, '', 'x', '{}', '{"v":2}', '{"v":1,"id":"venta-0001","order":"x"}']) {
       expect(restoreSale(raw, viewer, NOW)).toBeNull()
     }
@@ -316,9 +395,21 @@ describe('«Cobrar» dice lo que se va a pagar', () => {
     expect(due(sale, [promo({ methods: null }), rebaja]).cents).toBe(2_600_000)
   })
 
-  it('una promo con condición no se adelanta: aparece en la cuenta', () => {
+  it('una promo con condición no se adelanta, y el botón nunca dice de menos', () => {
     const con = promo({ needs: { scope: { ...EMPTY_SCOPE, items: [LOMO] }, per: 1 } })
     expect(due(add(newSale('v'), PAPAS, 2), [con]).cents).toBe(1_600_000)
+    // Está por cumplirse y va primero: las papas son suyas, no de la de más abajo.
+    const abajo = promo({
+      id: 'abajo',
+      name: '10 % en papas',
+      kind: 'percent',
+      bp: 1000,
+      take: null,
+    })
+    const juntas = add(add(newSale('v'), PAPAS, 2), LOMO)
+    expect(due(juntas, [con, abajo]).cents).toBe(3_600_000)
+    // Si no se puede cumplir, la de más abajo corre.
+    expect(due(add(newSale('v'), PAPAS, 2), [con, abajo]).cents).toBe(1_440_000)
   })
 
   it('las que tienen algo libre son de una mesa: acá no se ofrecen', () => {
@@ -353,51 +444,58 @@ describe('«Cobrar» dice lo que se va a pagar', () => {
   })
 })
 
-describe('retomar una venta que quedó armada', () => {
+// ─── La de acá contra la de la base ──────────────────────────────────────────
+
+let keys = 0
+const newKey = () => `clave-${++keys}`
+let rows = 0
+const row = (over: Record<string, unknown>) => ({
+  id: `r${++rows}`,
+  quantity: 1,
+  modifiers: [],
+  notes: null,
+  cancelled_at: null,
+  ...over,
+})
+const combo = (use: string, over: Record<string, unknown> = {}) => [
+  row({
+    menu_item_id: LOMO,
+    modifiers: [{ id: 'punto-jugoso', label: 'Jugoso', group: 'Punto', delta_cents: 0 }],
+    promo_id: 'combo',
+    promo_use: use,
+    promo_part: 0,
+  }),
+  row({ menu_item_id: PAPAS, promo_id: 'combo', promo_use: use, promo_part: 1, ...over }),
+]
+const detailOf = (
+  items: Record<string, unknown>[],
+  over: { status?: string; alias?: string | null; fired?: boolean } = {},
+) =>
+  ({
+    session: { id: 'venta-9999', alias: over.alias ?? null, status: over.status ?? 'open' },
+    tickets: [{ id: 't1', fired_at: over.fired ? ago(1) : null, items }],
+  }) as unknown as SessionDetail
+const remote = (...args: Parameters<typeof detailOf>) =>
+  remoteFromDetail(detailOf(...args), false, newKey)
+const plain = (sale: CounterSale) => sale.draft.lines.map(({ key: _key, ...rest }) => rest)
+
+describe('una venta que está en la base, para seguir armándola', () => {
   it('vuelve con lo mismo, y una promo con precio propio vuelve como promo', () => {
-    let n = 0
-    const line = (over: Record<string, unknown>) => ({
-      id: `r${++n}`,
-      quantity: 1,
-      modifiers: [],
-      notes: null,
-      cancelled_at: null,
-      ...over,
-    })
-    const detail = {
-      session: { id: 'venta-9999', alias: 'Martín' },
-      tickets: [
-        {
-          items: [
-            line({ menu_item_id: FERNET, quantity: 2, notes: 'sin hielo' }),
-            line({
-              menu_item_id: LOMO,
-              quantity: 2,
-              modifiers: [{ id: 'punto-jugoso', label: 'Jugoso', group: 'Punto', delta_cents: 0 }],
-              promo_id: 'combo',
-              promo_use: 'uso-1',
-              promo_part: 0,
-            }),
-            line({
-              menu_item_id: PAPAS,
-              quantity: 2,
-              promo_id: 'combo',
-              promo_use: 'uso-1',
-              promo_part: 1,
-            }),
-            line({ menu_item_id: PAPAS, cancelled_at: ago(1) }),
-          ],
-        },
+    const there = remote(
+      [
+        row({ menu_item_id: FERNET, quantity: 2, notes: 'sin hielo' }),
+        ...combo('uso-1'),
+        row({ menu_item_id: PAPAS, cancelled_at: ago(1) }),
       ],
-    } as unknown as SessionDetail
-    const sale = saleFromDetail(detail, () => `clave-${++n}`)
-    expect(sale.id).toBe('venta-9999')
-    expect(sale.name).toBe('Martín')
-    expect(sale.draft.lines.map(({ key: _key, ...rest }) => rest)).toEqual([
+      { alias: 'Martín' },
+    )
+    expect(isEditable(there)).toBe(true)
+    expect(there.sale).toMatchObject({ id: 'venta-9999', name: 'Martín' })
+    expect(plain(there.sale)).toEqual([
       { menu_item_id: FERNET, quantity: 2, option_ids: [], notes: 'sin hielo' },
       {
         menu_item_id: 'combo',
-        quantity: 2,
+        quantity: 1,
         option_ids: [],
         notes: null,
         promo: {
@@ -411,8 +509,97 @@ describe('retomar una venta que quedó armada', () => {
     ])
   })
 
-  it('si le dieron de baja todo, queda vacía', () => {
-    const detail = { session: { id: 'v', alias: null }, tickets: [] } as unknown as SessionDetail
-    expect(saleFromDetail(detail, () => 'x').draft).toEqual(EMPTY_DRAFT)
+  it('a la promo que le dieron de baja una parte, lo que queda va suelto', () => {
+    const there = remote(combo('uso-1', { cancelled_at: ago(1) }))
+    expect(plain(there.sale)).toEqual([
+      { menu_item_id: LOMO, quantity: 1, option_ids: ['punto-jugoso'], notes: null },
+    ])
+  })
+
+  it('no se sigue armando si salió a preparar, se cobró algo, la cerraron o quedó vacía', () => {
+    const items = [row({ menu_item_id: FERNET })]
+    expect(isEditable(remote(items, { fired: true }))).toBe(false)
+    expect(isEditable(remote(items, { status: 'paid' }))).toBe(false)
+    expect(isEditable(remoteFromDetail(detailOf(items), true, newKey))).toBe(false)
+    expect(isEditable(remote([row({ menu_item_id: FERNET, cancelled_at: ago(1) })]))).toBe(false)
+    // Salió y la dieron de baja entera antes de rehacerla: no hay nada afuera.
+    const back = remote(items)
+    expect(isEditable({ ...back, sent: false })).toBe(true)
+  })
+})
+
+describe('volver de la cuenta (o abrir con una a medio armar)', () => {
+  const here = add(add(newSale('venta-9999'), FERNET), LOMO)
+  const saved = savedAs(here)
+  const fernet = () => row({ menu_item_id: FERNET })
+  const lomo = () => row({ menu_item_id: LOMO })
+
+  it('si allá está lo mismo, en cualquier orden, queda como estaba y no se manda de nuevo', () => {
+    const sync = syncSale(onDevice(here, { saved }), remote([lomo(), fernet()]))
+    expect(sync).toEqual({ kind: 'keep', sale: here, saved, changed: false })
+    expect(sameOrder(onDevice(here, { saved }))).toBe(true)
+    expect(sameOrder(onDevice(add(here, FERNET), { saved }))).toBe(false)
+    // La respuesta se perdió y el dispositivo no sabía que existía: ahora sí.
+    expect(syncSale(onDevice(here), remote([fernet(), lomo()]))).toMatchObject({ saved })
+  })
+
+  it('una baja hecha en la cuenta se ve al volver: no se le vuelve a cobrar', () => {
+    const sync = syncSale(
+      onDevice(here, { saved }),
+      remote([fernet(), row({ menu_item_id: LOMO, cancelled_at: ago(1) })]),
+    )
+    if (sync.kind !== 'keep') throw new Error('tenía que seguir')
+    expect(sync.changed).toBe(true)
+    expect(plain(sync.sale).map((line) => line.menu_item_id)).toEqual([FERNET])
+  })
+
+  it('lo que se agregó acá y todavía no se mandó, se conserva si allá no tocaron nada', () => {
+    const more = add(here, PAPAS)
+    const kept = syncSale(onDevice(more, { saved }), remote([fernet(), lomo()]))
+    expect(kept).toEqual({ kind: 'keep', sale: more, saved, changed: false })
+    // Si allá también cambió, manda lo de allá: se ve antes de cobrar.
+    const clash = syncSale(onDevice(more, { saved }), remote([fernet()]))
+    expect(clash).toMatchObject({ kind: 'keep', changed: true })
+  })
+
+  it('el nombre que le pusieron en la cuenta queda, salvo que acá se haya cambiado', () => {
+    const there = () => remote([fernet(), lomo()], { alias: 'Martín' })
+    const named = syncSale(onDevice(here, { saved }), there())
+    expect(named).toMatchObject({ sale: { name: 'Martín' }, saved: { name: 'Martín' } })
+    const renamed = syncSale(onDevice({ ...here, name: 'Sofi' }, { saved }), there())
+    expect(renamed).toMatchObject({ sale: { name: 'Sofi' }, saved: { name: 'Martín' } })
+  })
+
+  it('la que ya no es de quien la armaba se suelta: lo suyo no se le suma al que sigue', () => {
+    for (const status of ['paid', 'abandoned', 'merged']) {
+      const gone = syncSale(onDevice(here, { saved }), remote([fernet(), lomo()], { status }))
+      expect(gone).toEqual({ kind: 'drop' })
+    }
+    const voided = remote([row({ menu_item_id: FERNET, cancelled_at: ago(1) })])
+    expect(syncSale(onDevice(here, { saved }), voided)).toEqual({ kind: 'drop' })
+  })
+
+  it('si en la base no existe, sigue siendo solo de este dispositivo', () => {
+    expect(syncSale(onDevice(here, { saved }), null)).toEqual({
+      kind: 'keep',
+      sale: here,
+      saved: null,
+      changed: false,
+    })
+  })
+
+  it('desde la cuenta se lee igual que desde el pedido', () => {
+    const bill = {
+      session: { id: 'venta-9999', alias: 'Martín', status: 'open' },
+      lines: [lomo(), fernet(), ...combo('uso-1')],
+      payments: [{ status: 'voided' }],
+    } as unknown as Bill
+    const there = remoteFromBill(bill, newKey)
+    expect(isEditable(there)).toBe(true)
+    expect(orderMark(there.sale.draft)).toBe(
+      orderMark(remote([...combo('uso-9'), fernet(), lomo()]).sale.draft),
+    )
+    const half = { ...bill, payments: [{ status: 'ok' }] } as unknown as Bill
+    expect(isEditable(remoteFromBill(half, newKey))).toBe(false)
   })
 })

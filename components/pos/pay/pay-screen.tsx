@@ -76,6 +76,7 @@ import { useLiveReload } from '@/lib/pos/use-live-reload'
 import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
 import { quoteMethod } from '@/lib/promos/methods'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
+import { cn } from '@/lib/utils'
 import { BillPaper } from './bill-paper'
 import { Falta } from './falta'
 import { InvoiceCard, InvoiceChip, ReceiverSheet } from './invoice-bits'
@@ -133,17 +134,22 @@ type Props = {
 
 /** Lo que el mostrador hace cuando la cuenta vive adentro suyo (`components/pos/counter/counter-screen.tsx`). */
 export type CounterHost = {
-  /** La flecha: a cambiar el pedido si todavía no salió, o a lo que se estaba armando. */
-  backLabel: string
+  /** Es la que se está armando y todavía no salió a preparar: se puede cambiar, dejar a un lado o descartar. */
+  editable: boolean
+  /** La flecha: a cambiar el pedido, o a lo que se estaba armando. */
   onBack: () => void
   /** «Otra venta», con esta ya cobrada. */
   onAnother: () => void
-  /** Se cobró, acá o en otro dispositivo. */
-  onClosed: () => void
-  /** Dejarla sin cobrar, a la vista, y atender a otro. Solo si no salió a preparar. */
-  onAside?: () => void
-  /** No la llevan. Solo si no salió a preparar. */
-  onDiscard?: () => void
+  /** Cada vez que la cuenta cambia: al salir, el mostrador sabe cómo quedó. No cambia entre un dibujo y otro. */
+  onBill: (bill: Bill) => void
+  /** Ya no existe, la descartaron acá o en otro lado: se vuelve sin nada cargado. */
+  onGone: () => void
+  /** Dejarla sin cobrar, a la vista, y atender a otro. */
+  onAside: () => void
+  /** No la llevan. */
+  onDiscard: () => void
+  /** Está contestando algo de esto. */
+  busy: boolean
 }
 
 type OpenSheet =
@@ -636,19 +642,18 @@ export function PayScreen({
       return
     }
     toast.success(onCounter ? 'Venta descartada' : `${title} quedó libre`)
-    if (counter) counter.onBack()
+    if (counter) counter.onGone()
     else router.push(mapHref)
   }
 
-  // Cobrada (acá o en otro dispositivo): el mostrador se entera para arrancar la que sigue de cero.
-  const status = bill.session.status
-  const onClosed = counter?.onClosed
-  const toldClosed = useRef(false)
+  const onBill = counter?.onBill
+  useEffect(() => onBill?.(bill), [bill, onBill])
+  // Adentro del mostrador se llega sin cambiar de página: en la compu, derecho a cómo paga.
+  const hosted = counter !== undefined
   useEffect(() => {
-    if (status !== 'paid' || toldClosed.current) return
-    toldClosed.current = true
-    onClosed?.()
-  }, [status, onClosed])
+    if (!hosted || !window.matchMedia('(pointer: fine)').matches) return
+    dockRef.current?.querySelector<HTMLElement>('.pay-key')?.focus({ preventScroll: true })
+  }, [hosted])
 
   const rename = async (next: string) => {
     const run = actions.rename
@@ -1073,10 +1078,14 @@ export function PayScreen({
           <button
             type="button"
             className="pay-back"
-            aria-label={counter.backLabel}
+            aria-label={
+              counter.editable && open && !hasLivePayment
+                ? 'Cambiar el pedido'
+                : 'Volver al mostrador'
+            }
             onClick={counter.onBack}
             // Con un cobro sin respuesta no se sale: primero hay que saber si entró.
-            disabled={sending || unsent !== null}
+            disabled={sending || unsent !== null || counter.busy}
             data-testid="pay-back"
           >
             <ChevronLeft aria-hidden strokeWidth={2.4} />
@@ -1093,7 +1102,7 @@ export function PayScreen({
             <ChevronLeft aria-hidden strokeWidth={2.4} />
           </Link>
         )}
-        <h1 className="pay-title">{title}</h1>
+        <h1 className={cn('pay-title', onCounter && 'is-counter')}>{title}</h1>
         {bill.session.is_practice ? <span className="pay-practice">Prueba</span> : null}
         {onCounter && open && actions.rename ? (
           <NamePill name={bill.session.alias} onClick={() => setNaming(true)} />
@@ -1187,12 +1196,12 @@ export function PayScreen({
 
               {canPrint || (open && (canDiscount || canUnrequest || canKeepGoing)) ? (
                 <div className="pay-acts">
-                  {open && counter?.onAside ? (
+                  {open && counter?.editable && !hasLivePayment ? (
                     <button
                       type="button"
                       className="pay-act"
                       onClick={counter.onAside}
-                      disabled={sending || unsent !== null || hasLivePayment}
+                      disabled={sending || unsent !== null || counter.busy}
                       data-testid="pay-aside"
                     >
                       <UsersRound aria-hidden strokeWidth={2.2} />
@@ -1245,12 +1254,12 @@ export function PayScreen({
                       La mesa sigue
                     </button>
                   ) : null}
-                  {open && counter?.onDiscard && !hasLivePayment ? (
+                  {open && counter?.editable && !hasLivePayment ? (
                     <button
                       type="button"
                       className="pay-act"
                       onClick={counter.onDiscard}
-                      disabled={sending || unsent !== null}
+                      disabled={sending || unsent !== null || counter.busy}
                       data-testid="pay-discard"
                     >
                       <Trash2 aria-hidden strokeWidth={2.2} />
@@ -1356,7 +1365,7 @@ export function PayScreen({
               onAnother={counter?.onAnother}
             />
           ) : (
-            <GoneState mapHref={mapHref} counter={onCounter} />
+            <GoneState mapHref={mapHref} counter={onCounter} onBack={counter?.onGone} />
           )}
         </section>
       </div>

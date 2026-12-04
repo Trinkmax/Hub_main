@@ -170,14 +170,30 @@ export function EmptyState({
   )
 }
 
-export function GoneState({ mapHref, counter }: { mapHref: string; counter: boolean }) {
+export function GoneState({
+  mapHref,
+  counter,
+  onBack,
+}: {
+  mapHref: string
+  counter: boolean
+  /** La cuenta vive adentro del mostrador: se vuelve sin cambiar de pantalla. */
+  onBack?: () => void
+}) {
+  const label = `Volver al ${counter ? 'mostrador' : 'salón'}`
   return (
     <div className="pay-state" data-testid="pay-gone">
       <h3>Esta {counter ? 'venta' : 'mesa'} ya no está abierta</h3>
       <p>{counter ? 'La descartaron.' : 'Se juntó con otra o se liberó. Buscala en el salón.'}</p>
-      <Link href={mapHref} className="pay-go">
-        Volver al {counter ? 'mostrador' : 'salón'}
-      </Link>
+      {onBack ? (
+        <button type="button" className="pay-go" onClick={onBack} data-testid="pay-gone-back">
+          {label}
+        </button>
+      ) : (
+        <Link href={mapHref} className="pay-go">
+          {label}
+        </Link>
+      )}
     </div>
   )
 }

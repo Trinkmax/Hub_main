@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 const STAGE_ICON: Record<CounterStage, typeof BellRing> = {
   ready: BellRing,
   unpaid: HandCoins,
+  owing: HandCoins,
   kitchen: Flame,
 }
 

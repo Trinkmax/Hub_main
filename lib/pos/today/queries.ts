@@ -1,6 +1,7 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isPayMethod } from '@/lib/pos/cash/types'
+import { neverSent } from '@/lib/pos/counter/board'
 import { stationKind } from '@/lib/pos/kitchen/station-kind'
 import { placeTitle } from '@/lib/pos/place'
 import { promoLostByDiscount } from '@/lib/pos/unsold/report'
@@ -462,17 +463,27 @@ export async function getToday(
     )
   }
 
-  const openTables: TodayOpenTable[] = openRows.map((row) => ({
-    sessionId: row.id,
-    branchId: row.branch_id,
-    label: tableLabelOf(row) ?? 'Mesa',
-    counter: row.kind === 'quick',
-    partySize: row.party_size,
-    totalCents: num(row.total_cents),
-    paidCents: paidBySession.get(row.id) ?? 0,
-    openedAt: row.opened_at,
-    billRequestedAt: row.bill_requested_at,
-  }))
+  const armed = neverSent(
+    ticketRows.map((ticket) => ({
+      sessionId: ticket.session_id,
+      counter: one(ticket.session)?.kind === 'quick',
+      fired: ticket.fired_at !== null,
+    })),
+    paidBySession,
+  )
+  const openTables: TodayOpenTable[] = openRows
+    .filter((row) => !armed.has(row.id))
+    .map((row) => ({
+      sessionId: row.id,
+      branchId: row.branch_id,
+      label: tableLabelOf(row) ?? 'Mesa',
+      counter: row.kind === 'quick',
+      partySize: row.party_size,
+      totalCents: num(row.total_cents),
+      paidCents: paidBySession.get(row.id) ?? 0,
+      openedAt: row.opened_at,
+      billRequestedAt: row.bill_requested_at,
+    }))
 
   const stations: TodayStation[] = stationRows.map((row) => ({
     id: row.id,
@@ -483,7 +494,7 @@ export async function getToday(
 
   const lines: TodayLine[] = ticketRows.flatMap((ticket) => {
     const branchId = one(ticket.session)?.branch_id
-    if (!branchId) return []
+    if (!branchId || armed.has(ticket.session_id)) return []
     return (ticket.items ?? []).map((item) => ({
       branchId,
       sessionId: ticket.session_id,

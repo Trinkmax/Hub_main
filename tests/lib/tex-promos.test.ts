@@ -137,7 +137,7 @@ describe('ver_promos', () => {
           que_hace: 'Lomito a elección + Fernet libre',
           estado: 'Apagada',
           la_carga: 'quien atiende',
-          ultimos_30_dias: '18 vendidas en 11 mesas · $ 486.000 vendidos · 3,4 fernet por promo',
+          ultimos_30_dias: '18 vendidas en 11 cuentas · $ 486.000 vendidos · 3,4 fernet por promo',
         },
       ],
     })

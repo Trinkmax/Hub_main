@@ -48,6 +48,7 @@ import { freePours, tableTotals, ticketRows } from '@/lib/promos/session'
 import { parsePromos } from '@/lib/promos/types'
 import { useDebouncedRefresh } from '@/lib/realtime/use-debounced-refresh'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
+import { cn } from '@/lib/utils'
 import { NamePill } from '../counter/name-pill'
 import { NameSheet } from '../counter/name-sheet'
 import { ActionBar, BlockedNote, SendRow } from './action-bar'
@@ -626,7 +627,7 @@ export function OrderScreen({
         <Link href={mapHref} className="cmd-back" aria-label={backWords} onClick={onLeave}>
           <ChevronLeft aria-hidden strokeWidth={2.4} />
         </Link>
-        <h1 className="cmd-title">{title}</h1>
+        <h1 className={cn('cmd-title', onCounter && 'is-counter')}>{title}</h1>
         {session.is_practice ? <span className="cmd-practice">Prueba</span> : null}
         {onCounter ? (
           closed ? null : (

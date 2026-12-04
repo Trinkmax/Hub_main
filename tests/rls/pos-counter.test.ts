@@ -280,12 +280,12 @@ describeIfRls('Venta en el mostrador', () => {
 
   it('«Cobrar después» sale ya, y lo que salió no se cambia ni se descarta', async () => {
     const sale = randomUUID()
-    await place(waiter, sale, ['Lomo'], { fire: true })
+    const placed = await place(waiter, sale, ['Lomo'], { fire: true })
     expect(await tickets('pos_kitchen_board')).toHaveLength(1)
     expect((await order(waiter, sale, ['Fernet'])).error?.message).toBe('counter_already_sent')
     expect((await discard(waiter, sale)).error?.message).toBe('counter_already_sent')
 
-    // Al final se sientan: pasa a ser una mesa común, sin el número del mostrador.
+    // Al final se sientan: pasa a ser una mesa común. El número lo conserva: no se lo lleva la que sigue.
     const moved = await waiter.client.rpc('pos_move_table', {
       p_session_id: sale,
       p_table_id: tableId,
@@ -296,8 +296,15 @@ describeIfRls('Venta en el mostrador', () => {
       .select('kind, counter_number, physical_table_id')
       .eq('id', sale)
       .single()
-    expect(session).toEqual({ kind: 'table', counter_number: null, physical_table_id: tableId })
+    expect(session).toEqual({
+      kind: 'table',
+      counter_number: placed.number,
+      physical_table_id: tableId,
+    })
     expect((await board()).orders).toEqual([])
+    const next = await place(waiter, randomUUID(), ['Fernet'])
+    expect(next.number).toBe(placed.number + 1)
+    expect((await discard(waiter, next.session_id)).error).toBeNull()
     expect((await charge(cashier, sale, 2_000_000)).error).toBeNull()
   })
 
@@ -315,6 +322,31 @@ describeIfRls('Venta en el mostrador', () => {
     expect((await charge(cashier, half, 1_500_000)).error).toBeNull()
   })
 
+  it('una invitación pedida por un mozo sale apenas la aprueban', async () => {
+    const sale = randomUUID()
+    await place(waiter, sale, ['Fernet'])
+    const asked = await waiter.client.rpc('pos_add_discount', {
+      p_session_id: sale,
+      p_kind: 'amount',
+      p_value: 1_000_000,
+      p_reason: 'Invita la casa',
+    })
+    expect(asked.error?.message ?? null).toBeNull()
+    const approvalId = (asked.data as { approval_id: string }).approval_id
+    const decided = await cashier.client.rpc('pos_decide_approval', {
+      p_approval_id: approvalId,
+      p_approve: true,
+    })
+    expect(decided.error?.message ?? null).toBeNull()
+    const { data: session } = await getServiceClient()
+      .from('table_sessions')
+      .select('status, tickets(fired_at)')
+      .eq('id', sale)
+      .single()
+    expect(session).toMatchObject({ status: 'paid' })
+    expect((session?.tickets as { fired_at: string | null }[])[0]?.fired_at).not.toBeNull()
+  })
+
   it('no cuenta como una mesa en el resumen del día', async () => {
     const day = (offset: number) =>
       new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
@@ -327,9 +359,9 @@ describeIfRls('Venta en el mostrador', () => {
     expect(error).toBeNull()
     const days = (data as { days: Record<string, number>[] }).days
     const sum = (key: string) => days.reduce((total, day) => total + Number(day[key] ?? 0), 0)
-    // La que se sentó es una mesa; las otras dos, del mostrador.
+    // La que se sentó es una mesa; las dos cobradas y la invitación, del mostrador (la invitación suma cero).
     expect(sum('tables')).toBe(1)
-    expect(sum('counter')).toBe(2)
+    expect(sum('counter')).toBe(3)
     expect(sum('counter_cents')).toBe(3_000_000 + 2_000_000)
     expect(sum('consumption_cents')).toBe(3_000_000 + 2_000_000 + 2_000_000)
   })

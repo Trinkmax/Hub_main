@@ -316,9 +316,14 @@ lleva comida, la pantalla lo ofrece.
 
 **Cómo funciona:**
 
-- **Existe en la base recién al cobrarla o mandarla** (`pos_counter_order`). Mientras se arma vive en el dispositivo: entrar
-  y volver no deja nada abierto, y si se recarga la página, sigue ahí. El id lo elige el dispositivo, así que reintentar
-  nunca la carga dos veces. Volver a mandarla la rehace mientras nadie pagó y nada salió a preparar.
+- **Existe en la base recién al cobrarla o mandarla** (`pos_counter_order`). Mientras se arma vive en el dispositivo, por
+  sucursal y por persona, hasta 3 horas: entrar y volver no deja nada abierto, y si se recarga la página sigue ahí. El id lo
+  elige el dispositivo, así que reintentar nunca la carga dos veces.
+- **Lo de un cliente nunca se le suma al que sigue.** Desde que la venta existe manda lo que hay en la base: al volver de la
+  cuenta, o al abrir el mostrador con una a medio armar, se la pone como quedó allá (`syncSale`, `lib/pos/counter/sale.ts`): sin
+  lo que se dio de baja, con el nombre que le pusieron; si se cobró, salió a preparar, tiene un cobro o la descartaron, se suelta.
+  Sacar el último producto también arranca otra venta. Si los productos no cambiaron, «Cobrar» abre la cuenta que ya existe en
+  lugar de rehacerla (rehacerla le sacaría los descuentos a un producto). Y mientras algo viaja, no se puede tocar lo que se arma.
 - **Primero se cobra, después se prepara.** El pedido espera guardado y sale solo a cocina y barra al cerrarse la cuenta
   (`private.pos_close_session`). **Cobrar después** lo manda ya y queda a la vista, sin cobrar.
 - **La cuenta es la de siempre** (`PayScreen`, adentro de esta pantalla): partes, medios, vuelto, descuentos, promos, factura
@@ -327,9 +332,13 @@ lleva comida, la pantalla lo ofrece.
 - **Arriba, lo que hay en el mostrador**: lo listo para entregar, lo que falta cobrar y lo que se está haciendo. Una bebida
   ya cobrada no aparece hasta que la barra la marca lista: casi siempre se entrega en el momento. El botón del mapa cuenta
   solo lo que pide algo (listo o sin cobrar).
-- **Se sientan en una mesa**: se elige en el mapa y pasa a ser una mesa común (pierde el número del mostrador).
+- **Se sientan en una mesa**: se elige en el mapa y pasa a ser una mesa común. El número del mostrador no se le da a otra: ya
+  se lo dijeron a alguien.
 - **Nadie tiene que marcar «entregado».** `private.pos_counter_sweep` (cada 5 minutos) da por entregado lo cobrado: lo listo
-  a los 20 minutos, una bebida a los 30, la comida a los 90. Y descarta a las 2 horas lo que quedó armado sin mandar ni cobrar.
+  a los 20 minutos, una bebida a los 30, la comida a los 90. Y descarta lo que quedó armado sin mandar ni cobrar, a las 2 horas
+  de lo último que se hizo con ella.
+- **«No se cobra» pedido por un mozo**: quien lo aprueba, desde donde esté, la cierra y sale a preparar.
+- A las 5 cambia el día, pero lo cobrado que todavía se está haciendo sigue en la cocina y en el mostrador.
 - El aviso de «para retirar» le llega a quien vendió aunque ya esté cobrada, y lleva al mostrador con esa venta abierta
   (`?venta=`).
 
@@ -339,7 +348,9 @@ promedio por persona; va en su propio renglón («Mostrador, sin mesa»). Cómo 
 `lib/pos/place.ts`.
 
 **Límites a propósito.** Una promo con algo libre («fernet libre») no se vende acá: no hay a quién servirle otra vuelta. Y
-sin señal se puede ir armando, pero no cobrar ni mandar (una mesa sí guarda el pedido y lo manda después).
+sin señal se puede ir armando, pero no cobrar ni mandar (una mesa sí guarda el pedido y lo manda después). Una venta ya
+cobrada no se deshace, igual que una mesa cobrada: el medio se corrige desde Caja, y si hay que devolver la plata es una salida
+de caja con su motivo. Acá se cobra primero, así que va a pasar más que en una mesa: es lo primero para sumar si lo piden.
 
 **Smoke (bar de ejemplo, sucursal Cerro):** mapa → Mostrador → un trago → Cobrar → Efectivo → paga con más → vuelto y el
 número → Otra venta. Con comida y a nombre de alguien: aparece en cocina recién al cobrar, con «Mostrador 2xx»; al marcarla
