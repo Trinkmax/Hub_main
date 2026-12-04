@@ -3,7 +3,10 @@ import {
   carteleraSummary,
   carteleraSummaryParts,
   latestPrices,
+  moveToTop,
   occupancyPercent,
+  orderedBy,
+  reorderedMessage,
   seatsText,
 } from '@/app/(manager)/[tenantSlug]/entradas/_lib/overview'
 import type { FunctionState } from '@/lib/ticketing/types'
@@ -115,5 +118,44 @@ describe('seatsText', () => {
 
   it('la frenada dice cuánto le queda (la etiqueta «Frenada» va aparte; la gente ve «Agotado»)', () => {
     expect(seatsText({ left: 32, capacity: 40, state: 'paused' })).toBe('Quedan 32 de 40')
+  })
+})
+
+describe('el orden de la cartelera', () => {
+  const films = [
+    { id: 'a', title: 'Shrek 2', published: true },
+    { id: 'b', title: 'Up', published: false },
+    { id: 'c', title: 'Coraline', published: true },
+    { id: 'd', title: 'Ratatouille', published: true },
+  ]
+  const ids = (rows: ReadonlyArray<{ id: string }>) => rows.map((row) => row.id).join('')
+
+  it('pone las filas en el orden pedido', () => {
+    expect(ids(orderedBy(films, ['d', 'a', 'c', 'b']))).toBe('dacb')
+  })
+
+  it('la que sumó otro dueño recién va al final, y un id que ya no existe se ignora', () => {
+    expect(ids(orderedBy(films, ['c', 'x', 'a']))).toBe('cabd')
+  })
+
+  it('no toca la lista que recibe', () => {
+    const copy = [...films]
+    orderedBy(films, ['d', 'c', 'b', 'a'])
+    expect(films).toEqual(copy)
+  })
+
+  it('«Poner primera» corre a las demás un lugar', () => {
+    expect(moveToTop(['a', 'b', 'c'], 'c')).toEqual(['c', 'a', 'b'])
+    expect(moveToTop(['a', 'b', 'c'], 'a')).toEqual(['a', 'b', 'c'])
+  })
+
+  it('dice dónde la va a ver la gente, contando solo las publicadas', () => {
+    expect(reorderedMessage(films, 'a')).toBe('Shrek 2 es la primera que ve la gente.')
+    expect(reorderedMessage(films, 'c')).toBe('Coraline quedó en el lugar 2 de la cartelera.')
+    expect(reorderedMessage(films, 'd')).toBe('Ratatouille quedó última en la cartelera.')
+    expect(reorderedMessage(films, 'b')).toBe(
+      'Guardado. Up está apagada: cuando la publiques sale en ese lugar.',
+    )
+    expect(reorderedMessage(films, 'x')).toBe('Orden guardado.')
   })
 })

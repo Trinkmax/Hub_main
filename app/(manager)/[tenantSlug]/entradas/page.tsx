@@ -17,6 +17,7 @@ import { getAdminOverview, getTicketingSettings, listActiveManagers } from '@/li
 import { CarteleraCard } from './_components/cartelera-card'
 import { ExperiencesSection } from './_components/experiences-section'
 import { MercadoPagoCard } from './_components/mercado-pago-card'
+import { MetaPixelCard } from './_components/meta-pixel-card'
 import { SettingsSection } from './_components/settings-section'
 import { carteleraSummary, latestPrices } from './_lib/overview'
 
@@ -82,7 +83,8 @@ export default async function EntradasPage({
 
       <CarteleraCard
         publicUrl={publicUrl}
-        summary={carteleraSummary(overview.experiences)}
+        // Solo lo de la cartelera: los eventos que se venden con su link no están ahí.
+        summary={carteleraSummary(overview.experiences.filter((e) => e.listed))}
         canSell={canSell}
       />
 
@@ -99,9 +101,24 @@ export default async function EntradasPage({
 
       <ExperiencesSection
         tenantSlug={tenantSlug}
+        publicBase={carteleraUrl}
         experiences={overview.experiences}
+        elsewhere={overview.elsewhere}
         availableTemplates={overview.availableTemplates}
-        defaults={latestPrices(overview.experiences)}
+        defaults={{
+          film: latestPrices(overview.experiences.filter((e) => e.listed)),
+          event: latestPrices(overview.experiences.filter((e) => !e.listed)),
+        }}
+      />
+
+      <MetaPixelCard
+        tenantSlug={tenantSlug}
+        pixel={{
+          meta_pixel_id: settings.meta_pixel_id,
+          meta_capi_connected_at: settings.meta_capi_connected_at,
+          meta_capi_ok_at: settings.meta_capi_ok_at,
+          meta_capi_error: settings.meta_capi_error,
+        }}
       />
 
       <SettingsSection tenantSlug={tenantSlug} settings={settings} managers={managers} />

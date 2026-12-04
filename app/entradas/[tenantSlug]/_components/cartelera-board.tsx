@@ -91,6 +91,10 @@ export function CarteleraBoard({
     [experiences],
   )
   const active = hasActiveFilters(filters)
+  const anyOpen = useMemo(
+    () => experiences.some((e) => saleStatus(e.functions) === 'open'),
+    [experiences],
+  )
   const onlyAvailable = filters.availability === 'available'
   const count = visible.reduce((n, e) => n + e.functions.length, 0)
 
@@ -108,6 +112,15 @@ export function CarteleraBoard({
 
   const set = (patch: Partial<CatalogFilters>) => setFilters((prev) => ({ ...prev, ...patch }))
   const clear = () => setFilters(NO_FILTERS)
+
+  // Desde una agotada: la cartelera queda con las que se pueden comprar, vista desde arriba.
+  const seeAvailable = () => {
+    setFilters({ ...NO_FILTERS, availability: 'available' })
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document
+      .getElementById('cartelera')
+      ?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }
 
   return (
     <div>
@@ -241,6 +254,7 @@ export function CarteleraBoard({
                       tenantSlug={tenantSlug}
                       whatsapp={whatsapp}
                       venueName={venueName}
+                      onSeeAvailable={anyOpen ? seeAvailable : undefined}
                       priority={i < 2}
                     />
                   </Reveal>

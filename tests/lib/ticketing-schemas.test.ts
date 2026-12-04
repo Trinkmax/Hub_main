@@ -29,6 +29,14 @@ describe('checkoutSchema', () => {
     expect(parsed.website).toBe('')
   })
 
+  it('de dónde vino no frena nunca una compra: falta en las páginas abiertas desde antes', () => {
+    expect(checkoutSchema.parse(valid).source).toBeNull()
+    expect(checkoutSchema.parse({ ...valid, source: null }).source).toBeNull()
+    expect(checkoutSchema.parse({ ...valid, source: 'noche-coreana' }).source).toBe('noche-coreana')
+    expect(checkoutSchema.parse({ ...valid, source: '<script>' }).source).toBeNull()
+    expect(checkoutSchema.parse({ ...valid, source: { raro: true } }).source).toBeNull()
+  })
+
   it('acepta el E.164 que manda el selector de país', () => {
     expect(checkoutSchema.parse({ ...valid, guest_phone: '+34612345678' }).guest_phone).toBe(
       '+34612345678',

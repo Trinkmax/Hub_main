@@ -27,6 +27,7 @@ vi.mock('@/lib/ticketing/actions', () => ({
   saveExperience: vi.fn(),
   setExperiencePublished: vi.fn(),
   deleteExperience: vi.fn(),
+  reorderExperiences: vi.fn(),
   saveTicketingSettings: vi.fn(),
   confirmTicketTransfer: vi.fn(),
   voidTicketTransfer: vi.fn(),
@@ -87,6 +88,7 @@ const EXPERIENCE: AdminExperience = {
   maxPartySize: 10,
   priceNote: null,
   terms: null,
+  listed: true,
   functions: [
     {
       eventId: 'e1',
@@ -129,6 +131,10 @@ const SETTINGS: TicketingSettingsView = {
   contact_whatsapp: null,
   transfer_alias: null,
   transfer_holder: null,
+  meta_pixel_id: null,
+  meta_capi_connected_at: null,
+  meta_capi_ok_at: null,
+  meta_capi_error: null,
   updated_at: null,
 }
 
@@ -169,9 +175,11 @@ describe('Películas', () => {
     const html = renderToString(
       createElement(ExperiencesSection, {
         tenantSlug: 'hub',
+        publicBase: 'https://hubbar.com.ar/entradas/hub',
         experiences: [EXPERIENCE],
+        elsewhere: [],
         availableTemplates: [],
-        defaults: { price: 35000, deposit: 5000 },
+        defaults: { film: { price: 35000, deposit: 5000 }, event: null },
       }),
     )
     const t = text(html)
@@ -190,13 +198,92 @@ describe('Películas', () => {
     const html = renderToString(
       createElement(ExperiencesSection, {
         tenantSlug: 'hub',
+        publicBase: 'https://hubbar.com.ar/entradas/hub',
         experiences: [],
+        elsewhere: [],
         availableTemplates: [{ id: 't1', name: 'Ratatouille', color: '#ed4094' }],
-        defaults: null,
+        defaults: { film: null, event: null },
       }),
     )
-    expect(text(html)).toContain('Todavía no hay películas a la venta')
-    expect(text(html)).toContain('Agregar película')
+    expect(text(html)).toContain('Todavía no hay películas en la cartelera')
+    expect(text(html)).toContain('Agregar')
+  })
+
+  it('se ordenan: cada una con su manija, su lugar y «Poner primera»', () => {
+    const second: AdminExperience = {
+      ...EXPERIENCE,
+      id: '8f1c2a54-1b2c-4d5e-8f90-1a2b3c4d5e6f',
+      slug: 'ratatouille',
+      title: 'Ratatouille',
+      published: true,
+      sortOrder: 2,
+    }
+    const html = renderToString(
+      createElement(ExperiencesSection, {
+        tenantSlug: 'hub',
+        publicBase: 'https://hubbar.com.ar/entradas/hub',
+        experiences: [{ ...EXPERIENCE, published: true }, second],
+        elsewhere: [],
+        availableTemplates: [],
+        defaults: { film: null, event: null },
+      }),
+    )
+    expect(text(html)).toContain('En este orden las ve la gente en la cartelera.')
+    expect(html).toContain('aria-label="Mover Shrek"')
+    expect(html).toContain('aria-label="Mover Ratatouille"')
+    expect(html).toContain('aria-label="Poner Ratatouille primera en la cartelera"')
+    expect(text(html)).toMatch(
+      /Lugar en la cartelera: 1 .* Shrek .* Lugar en la cartelera: 2 .* Rat/,
+    )
+  })
+
+  it('una apagada ocupa su lugar en la lista, no en la cartelera', () => {
+    const html = renderToString(
+      createElement(ExperiencesSection, {
+        tenantSlug: 'hub',
+        publicBase: 'https://hubbar.com.ar/entradas/hub',
+        experiences: [
+          EXPERIENCE,
+          { ...EXPERIENCE, id: 'b', slug: 'up', title: 'Up', published: true },
+        ],
+        elsewhere: [],
+        availableTemplates: [],
+        defaults: { film: null, event: null },
+      }),
+    )
+    // Shrek está primera pero apagada: la primera que ve la gente es Up.
+    expect(text(html)).toMatch(/Shrek .* Lugar en la cartelera: 1 .* Up/)
+    expect(html.match(/Lugar en la cartelera/g)).toHaveLength(1)
+  })
+
+  it('lo que no va en la cartelera va aparte, con su link de compra para copiar', () => {
+    const html = renderToString(
+      createElement(ExperiencesSection, {
+        tenantSlug: 'hub',
+        publicBase: 'https://hubbar.com.ar/entradas/hub',
+        experiences: [
+          { ...EXPERIENCE, published: true },
+          {
+            ...EXPERIENCE,
+            id: 'c',
+            slug: 'noche-coreana',
+            title: 'Noche Coreana',
+            listed: false,
+            published: true,
+          },
+        ],
+        elsewhere: [],
+        availableTemplates: [],
+        defaults: { film: null, event: null },
+      }),
+    )
+    const t = text(html)
+    expect(t).toContain('Otros eventos')
+    expect(t).toContain('Se venden con su link, desde su página de marketing.')
+    expect(t).toContain('Copiar link')
+    expect(html).toContain('href="/entradas/hub/noche-coreana/comprar"')
+    // Con una sola en la cartelera no hay nada para ordenar.
+    expect(html).not.toContain('aria-label="Mover Shrek"')
   })
 })
 
@@ -302,5 +389,30 @@ describe('Editor de una película', () => {
     expect(t).toContain('Vista previa')
     expect(t).toContain('Todo guardado')
     expect(html).toContain('href="/hub/eventos/programados?day=2026-12-01"')
+  })
+
+  it('un evento que se vende con su link no pide lo que es de una película', () => {
+    const html = renderToString(
+      createElement(ExperienceEditor, {
+        tenantSlug: 'hub',
+        tenantId: 't1',
+        experience: {
+          ...EXPERIENCE,
+          slug: 'noche-coreana',
+          title: 'Noche Coreana',
+          listed: false,
+          published: true,
+        },
+        publicBase: 'https://hubbar.com.ar/entradas/hub',
+        pages: [{ id: 'p1', title: 'Noche coreana' }],
+      }),
+    )
+    const t = text(html)
+    expect(t).toContain('¿Dónde se vende?')
+    expect(t).toContain('A la venta con su link')
+    expect(t).not.toContain('Sinopsis')
+    expect(t).not.toContain('Menú paso a paso')
+    expect(html).toContain('href="/entradas/hub/noche-coreana/comprar"')
+    expect(html).toContain('href="/hub/paginas/p1"')
   })
 })

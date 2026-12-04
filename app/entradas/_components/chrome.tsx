@@ -1,7 +1,6 @@
-import { ArrowLeft, MapPin, MessageCircle } from 'lucide-react'
+import { ArrowLeft, MapPin } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { buildWaMeUrl } from '@/lib/phone'
 import type { FooterPlace } from '@/lib/ticketing/branches'
 import { formatPesos } from '@/lib/ticketing/pricing'
 import type { GalleryItem, PublicVenue } from '@/lib/ticketing/types'
@@ -14,20 +13,22 @@ export function mapsUrl(address: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
 }
 
+/**
+ * La barra de arriba: volver y la marca. Sin «Consultas» por WhatsApp (pedido de Nacho Badra, 02/12/2026: «el que llega a la
+ * página no me interesa que después vaya al WhatsApp»): quien llegó hasta acá viene a comprar, y muchos vienen justamente
+ * de WhatsApp. El número del bar queda donde hace falta: para mandar el comprobante y si algo falla al pagar.
+ */
 export function TopBar({
   venue,
   back,
+  linkHome = true,
 }: {
   venue: PublicVenue
-  /** En la película: volver a la cartelera. */
+  /** En la película: volver a la cartelera. En la compra directa, a la página de la que vino. */
   back?: { href: string; label: string }
+  /** La marca lleva a la cartelera. En la compra directa no: quien está por pagar no tiene que perderse. */
+  linkHome?: boolean
 }) {
-  const wa = venue.whatsapp
-    ? buildWaMeUrl(
-        venue.whatsapp,
-        `¡Hola ${venue.tenantName}! Tengo una consulta por las funciones.`,
-      )
-    : null
   return (
     <div
       className="sticky top-0 z-30 px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-6 sm:px-8"
@@ -39,37 +40,21 @@ export function TopBar({
           'linear-gradient(to bottom, rgb(9 13 11) calc(100% - 1.5rem), rgb(9 13 11 / 0))',
       }}
     >
-      <nav
-        aria-label="Navegación"
-        className="mx-auto flex h-12 max-w-6xl items-center justify-between gap-3"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {back ? (
-            <Link
-              href={back.href}
-              className="ent-press -ml-2 inline-flex size-11 items-center justify-center rounded-full text-(--ent-cream) hover:bg-white/5"
-              aria-label={back.label}
-            >
-              <ArrowLeft className="size-5" aria-hidden />
-            </Link>
-          ) : null}
-          <BrandMark
-            name={venue.tenantName}
-            logoUrl={venue.logoUrl}
-            href={`/entradas/${venue.tenantSlug}`}
-          />
-        </div>
-        {wa ? (
-          <a
-            href={wa}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ent-press inline-flex h-10 items-center gap-2 rounded-full border border-(--ent-line-strong) px-4 text-sm font-medium text-(--ent-cream) hover:bg-white/5"
+      <nav aria-label="Navegación" className="mx-auto flex h-12 max-w-6xl items-center gap-2">
+        {back ? (
+          <Link
+            href={back.href}
+            className="ent-press -ml-2 inline-flex size-11 items-center justify-center rounded-full text-(--ent-cream) hover:bg-white/5"
+            aria-label={back.label}
           >
-            <MessageCircle className="size-4" aria-hidden />
-            Consultas
-          </a>
+            <ArrowLeft className="size-5" aria-hidden />
+          </Link>
         ) : null}
+        <BrandMark
+          name={venue.tenantName}
+          logoUrl={venue.logoUrl}
+          href={linkHome ? `/entradas/${venue.tenantSlug}` : undefined}
+        />
       </nav>
     </div>
   )
@@ -234,18 +219,12 @@ export function HowItWorks({
 }
 
 /**
- * El pie: la marca, dónde queda y cómo escribir. `places` son las direcciones de las sucursales
+ * El pie: la marca y dónde queda. `places` son las direcciones de las sucursales
  * con funciones (ver `footerPlaces`): con varias, cada una con su nombre. Sin `places`, la del bar.
  */
 export function Footer({ venue, places }: { venue: PublicVenue; places?: FooterPlace[] }) {
   const addresses: FooterPlace[] =
     places ?? (venue.address ? [{ label: null, address: venue.address }] : [])
-  const wa = venue.whatsapp
-    ? buildWaMeUrl(
-        venue.whatsapp,
-        `¡Hola ${venue.tenantName}! Tengo una consulta por las funciones.`,
-      )
-    : null
   return (
     <footer className="border-t border-(--ent-line) px-5 pt-12 pb-[max(env(safe-area-inset-bottom),2.5rem)] sm:px-8">
       <div className="mx-auto flex max-w-6xl flex-col gap-8 sm:flex-row sm:items-end sm:justify-between">
@@ -269,20 +248,9 @@ export function Footer({ venue, places }: { venue: PublicVenue; places?: FooterP
             </a>
           ))}
         </div>
-        <div className="flex flex-col gap-2 text-sm text-(--ent-muted) sm:items-end">
-          {wa ? (
-            <a
-              href={wa}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-(--ent-cream-2) underline-offset-4 hover:underline"
-            >
-              <MessageCircle className="size-4" aria-hidden />
-              ¿Dudas? Escribinos
-            </a>
-          ) : null}
-          {venue.canSell ? <span>Pagos seguros con Mercado Pago.</span> : null}
-        </div>
+        {venue.canSell ? (
+          <p className="text-sm text-(--ent-muted)">Pagos seguros con Mercado Pago.</p>
+        ) : null}
       </div>
     </footer>
   )

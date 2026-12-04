@@ -118,6 +118,7 @@ const EXPERIENCE: AdminExperience = {
   maxPartySize: 10,
   priceNote: null,
   terms: null,
+  listed: true,
   functions: [],
   published: true,
   templateId: '7f1c2a54-1b2c-4d5e-8f90-1a2b3c4d5e6f',

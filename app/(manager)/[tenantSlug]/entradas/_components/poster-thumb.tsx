@@ -1,4 +1,4 @@
-import { Film } from 'lucide-react'
+import { Film, type LucideIcon } from 'lucide-react'
 import Image from 'next/image'
 import type { CSSProperties } from 'react'
 import { eventInk } from '@/lib/salon/event-ink'
@@ -17,12 +17,15 @@ export function isGifUrl(url: string): boolean {
 export function PosterThumb({
   url,
   color,
+  icon: Icon = Film,
   sizes = '80px',
   className,
 }: {
   url: string | null
   /** Hex del formato del calendario, para el cartón sin afiche. */
   color: string | null
+  /** El dibujo del cartón sin afiche: un rollo de película, salvo que sea otro evento. */
+  icon?: LucideIcon
   sizes?: string
   className?: string
 }) {
@@ -46,7 +49,7 @@ export function PosterThumb({
         />
       ) : (
         <div className="absolute inset-0 grid place-items-center text-(--ev)">
-          <Film className="size-6" aria-hidden />
+          <Icon className="size-6" aria-hidden />
         </div>
       )}
     </div>
