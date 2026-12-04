@@ -433,6 +433,34 @@ planta solo dice dónde se sienta (y suma en el filtro de planta).
     libre; una de evento sin planta, Zona = Sin ubicar. En la lista, «Este mes»
     → la reserva suma en «eventos», no en «salón».
 
+### Al llegar: el sector y sus mesas libres (04/12/2026)
+
+`components/reservations/{seat-picker,use-seating-plan}` · `lib/salon/seating{,-queries}.ts` · `fetchSeatingPlan` ·
+pruebas `tests/lib/salon-seating.test.ts` y `tests/lib/seat-picker-render.test.tsx`. Sin migración.
+
+**De dónde sale.** Pedido de los socios en la puerta: al tocar «Llegó» había que escribir el número de mesa y el único atajo
+era «Barra». «Hay que agregarle terraza, bajo terraza, lo mismo que está en el sistema; y cuando se le accione "está en la
+terraza", que le traiga únicamente las mesas asignadas a terraza».
+
+**Cómo es.** «Llegó» (en el Operativo y en el salón) pregunta cuántos vinieron y dónde se sientan: los sectores del plano de
+la sucursal, con cuántas mesas libres tiene cada uno, y al tocar uno, sus mesas libres. Se toca la mesa (varias si juntan) y
+se confirma. El mismo elegidor cambia de lugar a quien ya está sentado. Todo es opcional.
+
+- **Los sectores y las mesas son los del plano.** Cambiar el plano o aplicar una plantilla cambia lo que se ofrece. Están
+  también los que no se ofrecen al reservar (el Lateral): para sentar gente sirven igual.
+- **Tomada** es: con una cuenta abierta, o con otra reserva que ya llegó. Cobrar una mesa no cierra la reserva, así que si
+  se cobró después de que llegaron, está libre otra vez. «Liberar» una cuenta abierta por error no cuenta. Las tomadas se ven
+  con un toque y se pueden elegir igual (avisa y guarda): a veces se comparte.
+- **Guarda la mesa y el sector** (`salon_reservations.area_id`) con la llegada, en una sola llamada. Primero la llegada, que
+  es lo que liquida la comisión: si la mesa o el sector fallan, la llegada queda y se avisa. En una sucursal con plantas (Alta
+  Córdoba) el sector no se guarda: ahí manda la planta, y la ventana abre en la que reservaron.
+- **No espera:** la lista pide las mesas de antemano y, con la ventana abierta, se ponen al día cada 15 segundos.
+- **Escribir otra** queda para lo que no está en el plano. Un bar sin plano tiene solo ese campo.
+
+**Smoke (bar de ejemplo, Cerro):** Operativo → Llegó → Reservado → una mesa → Confirmar: la tarjeta muestra la mesa y el
+sector. Llegó en otra reserva → Reservado: esa mesa ya no está entre las libres; «Ver ocupadas» dice quién la tiene. Tocar la
+mesa en la tarjeta → otro sector → Guardar. Lo mismo desde el salón › Reservas con un mozo.
+
 ### Estado de la reserva — máquina
 
 ```

@@ -350,12 +350,15 @@ export const transitionStatusSchema = z.object({
    * gente y decide dónde va en el mismo momento. Ausente = no se toca.
    */
   table_label: tableLabelField,
+  /** El sector del plano donde se sientan, elegido en el mismo gesto. Ausente = no se toca. */
+  area_id: z.string().uuid().optional(),
 })
 
 /** Asignar / cambiar / quitar la mesa sin tocar nada más de la reserva. */
 export const reservationTableLabelSchema = z.object({
   id: z.string().uuid(),
   table_label: tableLabelField,
+  area_id: z.string().uuid().optional(),
 })
 export type ReservationTableLabelInput = z.infer<typeof reservationTableLabelSchema>
 

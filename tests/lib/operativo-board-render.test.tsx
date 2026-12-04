@@ -38,6 +38,7 @@ vi.mock('@/lib/points/actions', () => ({ awardPointsByAmount: vi.fn() }))
 vi.mock('@/lib/salon/client-actions', () => ({
   fetchOperativoExtras: vi.fn(),
   fetchReservationsForDate: vi.fn(),
+  fetchSeatingPlan: vi.fn(),
 }))
 vi.mock('@/lib/realtime/subscribe', () => ({ subscribeChanges: () => () => {} }))
 vi.mock('@/components/messaging/contact-button', () => ({
@@ -588,7 +589,12 @@ describe('ReservationCard del salón (SSR)', () => {
     }
     const row = (r: ReservationWithJoins) =>
       renderToString(
-        createElement(ReservationCard, { tenantSlug: 'hub', reservation: r, canOperate: true }),
+        createElement(ReservationCard, {
+          tenantSlug: 'hub',
+          reservation: r,
+          reservations: [r],
+          canOperate: true,
+        }),
       )
 
     // Evento con planta (el pedido del 22/09): las dos cosas.

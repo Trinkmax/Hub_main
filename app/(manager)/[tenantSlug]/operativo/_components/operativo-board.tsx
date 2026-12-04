@@ -12,6 +12,7 @@ import {
   useTransition,
 } from 'react'
 import { toast } from 'sonner'
+import { usePrefetchSeating } from '@/components/reservations/use-seating-plan'
 import { Sheet, SheetContent, SheetGrabber, SheetTitle } from '@/components/ui/sheet'
 import { type BranchFilter, inBranchFilter } from '@/lib/branches/filter'
 import { awardPointsByAmount } from '@/lib/points/actions'
@@ -44,11 +45,11 @@ import {
   nightPulse,
   normalizeText,
   nowMarkerIndex,
-  occupiedTables,
   urgencyOf,
 } from '@/lib/salon/operativo'
 import { type PartySizeBucket, tallyPartySizes } from '@/lib/salon/party-size'
 import type { ScheduledEventWithTemplate } from '@/lib/salon/queries'
+import type { SeatChange } from '@/lib/salon/seating'
 import { computeDaySegments, type DaySegmentCaps, focusSegment } from '@/lib/salon/segments'
 import { groupByService } from '@/lib/salon/services'
 import type { ReservationWithJoins, SalonReservationStatus } from '@/lib/salon/types'
@@ -76,10 +77,10 @@ const UNDO_MS = 6000
 export type AwardsByCustomer = Record<string, RecentQrAward>
 
 export type BoardActions = {
-  arrive: (id: string, guests: number, tableLabel: string | null) => Promise<boolean>
+  arrive: (id: string, guests: number, seat: SeatChange) => Promise<boolean>
   noShow: (id: string) => Promise<void>
   revert: (id: string, to: SalonReservationStatus) => Promise<void>
-  setTable: (id: string, label: string | null) => Promise<boolean>
+  setTable: (id: string, seat: SeatChange) => Promise<boolean>
   setGuests: (id: string, guests: number) => Promise<boolean>
   close: (id: string, guests: number) => Promise<boolean>
   linkCustomer: (id: string) => Promise<boolean>
@@ -121,6 +122,14 @@ type Props = {
    */
   canManage: boolean
   isOwner: boolean
+}
+
+/** Lo elegido en la ventana, como queda en la fila mientras viaja. */
+function seatPatch(seat: SeatChange): Partial<ReservationWithJoins> {
+  return {
+    ...(seat.tableLabel !== undefined ? { table_label: seat.tableLabel } : {}),
+    ...(seat.area ? { area_id: seat.area.id, area: seat.area } : {}),
+  }
 }
 
 function toAwardMap(list: RecentQrAward[]): AwardsByCustomer {
@@ -458,18 +467,6 @@ export function OperativoBoard({
     [reservations, clock.minutes],
   )
   const disambiguation = useMemo(() => nameDisambiguation(reservations), [reservations])
-  const occupied = useMemo(
-    () => occupiedTables(reservations, selectedId ?? undefined),
-    [reservations, selectedId],
-  )
-  // Las etiquetas crudas de la noche (para los atajos del editor de mesa).
-  const usedToday = useMemo(
-    () =>
-      reservations
-        .filter((r) => r.table_label && r.status !== 'cancelled')
-        .map((r) => r.table_label as string),
-    [reservations],
-  )
   const cancelled = useMemo(
     () => reservations.filter((r) => r.status === 'cancelled'),
     [reservations],
@@ -515,6 +512,8 @@ export function OperativoBoard({
       setSheetOpen(false)
     }
   }, [selectedId, reservations])
+
+  usePrefetchSeating(tenantSlug, reservations, canOperate && !isFuture)
 
   // ── Mutaciones optimistas ────────────────────────────────────────────
   const patchRow = useCallback((id: string, patch: Partial<ReservationWithJoins>) => {
@@ -569,17 +568,17 @@ export function OperativoBoard({
     }
 
     return {
-      async arrive(id, guests, tableLabel) {
+      async arrive(id, guests, seat) {
         const before = snapshotOf(id)
         if (!before) return false
         markOwn(id)
         patchRow(id, {
           status: 'arrived',
           actual_guests: guests,
-          table_label: tableLabel ?? before.table_label,
           arrived_at: before.arrived_at ?? new Date().toISOString(),
+          ...seatPatch(seat),
         })
-        const res = await markArrived(tenantSlug, id, guests, tableLabel ?? undefined)
+        const res = await markArrived(tenantSlug, id, guests, seat.tableLabel, seat.area?.id)
         if (!res.ok) {
           restore(before)
           toast.error(res.message)
@@ -587,11 +586,16 @@ export function OperativoBoard({
         }
         confirm(id, res)
         haptic(12)
-        if (res.message) toast.warning(res.message)
+        if (res.message) {
+          toast.warning(res.message)
+          // La llegada quedó; si el sector no, no se muestra uno que no se guardó.
+          const savedArea = (res.data?.row as { area_id?: string | null } | undefined)?.area_id
+          if (seat.area && savedArea !== seat.area.id) patchRow(id, { area: before.area })
+        }
         undoToast(
           id,
           `${before.guest_name} llegó · ${guests} ${guests === 1 ? 'persona' : 'personas'}${
-            tableLabel ? ` · Mesa ${tableLabel}` : ''
+            seat.tableLabel ? ` · Mesa ${seat.tableLabel}` : seat.area ? ` · ${seat.area.name}` : ''
           }`,
           async () => {
             await revertQuiet(id, 'pending')
@@ -633,12 +637,16 @@ export function OperativoBoard({
         })
       },
 
-      async setTable(id, label) {
+      async setTable(id, seat) {
         const before = snapshotOf(id)
         if (!before) return false
         markOwn(id)
-        patchRow(id, { table_label: label })
-        const res = await updateReservationTableLabel(tenantSlug, { id, table_label: label })
+        patchRow(id, seatPatch(seat))
+        const res = await updateReservationTableLabel(tenantSlug, {
+          id,
+          table_label: seat.tableLabel === undefined ? before.table_label : seat.tableLabel,
+          ...(seat.area ? { area_id: seat.area.id } : {}),
+        })
         if (!res.ok) {
           restore(before)
           toast.error(res.message)
@@ -748,6 +756,8 @@ export function OperativoBoard({
     (id: string, mode: PanelMode = 'detail') => {
       setSelectedId(id)
       setPanelMode(mode)
+      // El aviso del anterior taparía las mesas del que sigue. Deshacer queda en su ficha («Me equivoqué, no llegó»).
+      if (mode !== 'detail' && !isDesktop) toast.dismiss()
       // En desktop el panel ya está a la vista (aside): no hay sheet que abrir.
       setSheetOpen(!isDesktop)
     },
@@ -840,8 +850,7 @@ export function OperativoBoard({
       actions={actions}
       award={selected.customer_id ? (awards[selected.customer_id] ?? null) : null}
       earnRate={earnRate}
-      occupied={occupied}
-      usedToday={usedToday}
+      reservations={reservations}
       clock={clock.minutes}
       isFuture={isFuture}
       canOperate={canOperate}

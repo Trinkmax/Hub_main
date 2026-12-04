@@ -33,6 +33,8 @@ import {
   listTimelineForDate,
   type ScheduledEventWithTemplate,
 } from './queries'
+import type { SeatingPlan } from './seating'
+import { getSeatingPlan } from './seating-queries'
 import { getDaySegmentCaps } from './segment-queries'
 import { dayRequestSchema, isoDaySchema } from './segment-schemas'
 import type { DaySegmentCaps } from './segments'
@@ -215,5 +217,35 @@ export async function fetchOperativoExtras(
     return { ok: true, events, awards, caps }
   } catch {
     return { ok: false, message: 'No pudimos leer el día.' }
+  }
+}
+
+/**
+ * Los sectores y las mesas de una sucursal con su estado de ahora, para sentar a quien llega (docs/reservas.md › «Al
+ * llegar»). `branchId` es la sucursal de la reserva; `null` es la principal (las reservas de antes de las sucursales).
+ * Solo una de las sucursales que la persona ve.
+ */
+export async function fetchSeatingPlan(
+  slug: string,
+  branchId: string | null,
+): Promise<{ ok: true; plan: SeatingPlan } | { ok: false; message: string }> {
+  const parsed = z.uuid().nullable().safeParse(branchId)
+  if (!parsed.success) return { ok: false, message: 'Pedido inválido.' }
+  const access = await authorizeRead(slug)
+  if (!access) return { ok: false, message: 'No tenés permiso.' }
+  try {
+    const scope = await getBranchScope(slug)
+    const branch = scope.branches.find((b) =>
+      parsed.data === null ? b.isDefault : b.id === parsed.data,
+    )
+    if (!branch) return { ok: false, message: 'No ves esa sucursal.' }
+    return { ok: true, plan: await getSeatingPlan({ tenantId: access.tenant.id, branch }) }
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    console.error('[salon.seating]', {
+      tenantId: access.tenant.id,
+      code: typeof code === 'string' ? code : undefined,
+    })
+    return { ok: false, message: 'No pudimos leer las mesas.' }
   }
 }

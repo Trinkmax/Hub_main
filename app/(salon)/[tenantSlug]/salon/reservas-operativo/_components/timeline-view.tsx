@@ -421,6 +421,7 @@ export function TimelineView({
                     key={r.id}
                     tenantSlug={tenantSlug}
                     reservation={r}
+                    reservations={reservations}
                     canOperate={canOperate}
                   />
                 ))}

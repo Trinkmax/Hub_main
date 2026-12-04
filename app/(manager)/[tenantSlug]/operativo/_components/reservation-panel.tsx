@@ -59,7 +59,7 @@ import { cn } from '@/lib/utils'
 import { ArrivalForm } from './arrival-form'
 import { MemberPanel } from './member-panel'
 import type { BoardActions } from './operativo-board'
-import { TableEditor } from './table-editor'
+import { TableForm } from './table-form'
 
 export type PanelMode = 'detail' | 'arrive' | 'table' | 'close'
 
@@ -105,8 +105,7 @@ export function ReservationPanel({
   actions,
   award,
   earnRate,
-  occupied,
-  usedToday,
+  reservations,
   clock,
   isFuture,
   canOperate,
@@ -124,10 +123,8 @@ export function ReservationPanel({
   actions: BoardActions
   award: RecentQrAward | null
   earnRate: EarnRate | null
-  /** mesa normalizada → apellido de quien la tiene ahora (sin esta reserva). */
-  occupied: Map<string, string>
-  /** Etiquetas de mesa crudas de la noche, para los atajos. */
-  usedToday: string[]
+  /** Las de la noche, en vivo: quién está sentado en cada mesa. */
+  reservations: readonly ReservationWithJoins[]
   clock: number | null
   isFuture: boolean
   canOperate: boolean
@@ -153,8 +150,6 @@ export function ReservationPanel({
   const zone = placeLabel(r, joinedEventName(r))
   const phone = r.customer?.phone ?? r.guest_phone ?? ''
   const [revertOpen, setRevertOpen] = useState(false)
-  const [tableDraft, setTableDraft] = useState(r.table_label ?? '')
-  useEffect(() => setTableDraft(r.table_label ?? ''), [r.table_label])
 
   // Personas: se guarda solo, 700 ms después del último toque. Si el panel se
   // cierra antes, se guarda igual al desmontar (el conteo no se pierde).
@@ -180,12 +175,6 @@ export function ReservationPanel({
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: flush al desmontar, con lo último que haya
   useEffect(() => () => flushGuests(), [])
-
-  const saveTable = async () => {
-    const clean = tableDraft.trim().replace(/\s+/g, ' ')
-    const ok = await actions.setTable(r.id, clean ? clean : null)
-    if (ok) onModeChange('detail')
-  }
 
   return (
     <div className="flex flex-col">
@@ -284,16 +273,16 @@ export function ReservationPanel({
             transition={{ duration: 0.16 }}
           >
             <ArrivalForm
+              tenantSlug={tenantSlug}
               reservation={r}
-              occupied={occupied}
-              usedToday={usedToday}
+              reservations={reservations}
               variant={mode}
               onCancel={() => onModeChange('detail')}
-              onConfirm={async (n, table) => {
+              onConfirm={async (n, seat) => {
                 const ok =
                   mode === 'close'
                     ? await actions.close(r.id, n)
-                    : await actions.arrive(r.id, n, table)
+                    : await actions.arrive(r.id, n, seat)
                 if (ok) onClose()
                 return ok
               }}
@@ -306,37 +295,18 @@ export function ReservationPanel({
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -12 }}
             transition={{ duration: 0.16 }}
-            className="space-y-4 px-4 pb-4 sm:px-5"
           >
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Mesa de {r.guest_name}
-            </p>
-            <TableEditor
-              value={tableDraft}
-              onChange={setTableDraft}
-              occupied={occupied}
-              currentId={r.id}
-              usedToday={usedToday}
-              autoFocus
-              onSubmit={saveTable}
+            <TableForm
+              tenantSlug={tenantSlug}
+              reservation={r}
+              reservations={reservations}
+              onCancel={() => onModeChange('detail')}
+              onSave={async (seat) => {
+                const ok = await actions.setTable(r.id, seat)
+                if (ok) onModeChange('detail')
+                return ok
+              }}
             />
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-12 rounded-xl px-5"
-                onClick={() => {
-                  setTableDraft(r.table_label ?? '')
-                  onModeChange('detail')
-                }}
-              >
-                Volver
-              </Button>
-              <Button type="button" className="h-12 flex-1 gap-2 rounded-xl" onClick={saveTable}>
-                <Check className="size-4" aria-hidden />
-                {tableDraft.trim() ? `Guardar mesa ${tableDraft.trim()}` : 'Quitar mesa'}
-              </Button>
-            </div>
           </motion.div>
         ) : (
           <motion.div

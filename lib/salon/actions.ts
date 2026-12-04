@@ -445,6 +445,40 @@ async function sectorForBranchWrite(
   return { ok: true, areaId }
 }
 
+/**
+ * Guarda el sector donde se sientan los que llegaron (docs/reservas.md › «Al llegar»), con la misma regla que el alta:
+ * un sector del plano de la sucursal de la reserva, y ninguno donde mandan las plantas. Devuelve lo que quedó, o
+ * `null` si no se pudo: quien llama avisa, pero no deshace la llegada.
+ */
+async function saveArrivalSector(
+  supabase: SBAny,
+  scope: Pick<BranchScope, 'branches'>,
+  tenantId: string,
+  reservationId: string,
+  areaId: string,
+): Promise<{ row: Record<string, unknown> } | null> {
+  const { data: current } = await supabase
+    .from('salon_reservations')
+    .select('branch_id')
+    .eq('tenant_id', tenantId)
+    .eq('id', reservationId)
+    .maybeSingle()
+  const branchId = (current as { branch_id: string | null } | null)?.branch_id
+  if (!branchId) return null
+  const sector = await sectorForBranchWrite(supabase, scope, tenantId, branchId, areaId)
+  if (!sector.ok) return null
+  if (!sector.areaId) return { row: {} }
+  const { data, error } = await supabase
+    .from('salon_reservations')
+    .update({ area_id: sector.areaId })
+    .eq('tenant_id', tenantId)
+    .eq('id', reservationId)
+    .select('area_id, updated_at')
+    .maybeSingle()
+  if (error || !data) return null
+  return { row: data as Record<string, unknown> }
+}
+
 // ──────────────────────────────────────────────────────────
 // Reservas — CRUD
 // ──────────────────────────────────────────────────────────
@@ -998,6 +1032,18 @@ export async function transitionStatus(
       row = { ...row, table_label: tableRow.table_label }
     }
   }
+  // El sector va después y por su cuenta, por lo mismo que la mesa: la llegada ya quedó.
+  if (parsed.data.area_id) {
+    const saved = await saveArrivalSector(
+      supabase,
+      await getBranchScope(slug),
+      access.tenant.id,
+      parsed.data.id,
+      parsed.data.area_id,
+    )
+    if (saved) row = { ...row, ...saved.row }
+    else warning ??= 'Se marcó la llegada, pero no pudimos guardar el sector. Elegilo de nuevo.'
+  }
 
   await logAudit({
     tenantId: access.tenant.id,
@@ -1008,6 +1054,7 @@ export async function transitionStatus(
     payload: {
       actual_guests: parsed.data.actual_guests ?? null,
       ...(parsed.data.table_label !== undefined ? { table_label: parsed.data.table_label } : {}),
+      ...(parsed.data.area_id ? { area_id: parsed.data.area_id } : {}),
     },
   })
 
@@ -1034,12 +1081,14 @@ export async function markArrived(
   id: string,
   actualGuests?: number,
   tableLabel?: string | null,
+  areaId?: string,
 ): Promise<ActionState> {
   return transitionStatus(slug, {
     id,
     to: 'arrived' as SalonReservationStatus,
     ...(typeof actualGuests === 'number' ? { actual_guests: actualGuests } : {}),
     ...(tableLabel !== undefined ? { table_label: tableLabel } : {}),
+    ...(areaId ? { area_id: areaId } : {}),
   })
 }
 export async function markSeated(slug: string, id: string): Promise<ActionState> {
@@ -1177,6 +1226,19 @@ export async function updateReservationTableLabel(
 
   const label = parsed.data.table_label ?? null
   const supabase = (await createClient()) as SBAny
+  // Primero el sector: si no se puede, se dice antes de tocar la mesa y no queda la mitad guardada.
+  let sectorRow: Record<string, unknown> = {}
+  if (parsed.data.area_id) {
+    const saved = await saveArrivalSector(
+      supabase,
+      await getBranchScope(slug),
+      access.tenant.id,
+      parsed.data.id,
+      parsed.data.area_id,
+    )
+    if (!saved) return { ok: false, message: 'No pudimos guardar el sector. Probá de nuevo.' }
+    sectorRow = saved.row
+  }
   const { data: rpcData, error } = await supabase.rpc('set_reservation_table_label', {
     p_reservation_id: parsed.data.id,
     p_table_label: label,
@@ -1198,13 +1260,18 @@ export async function updateReservationTableLabel(
   const data = firstRpcRow<{ id: string; table_label: string | null; updated_at: string }>(rpcData)
   if (!data) return { ok: false, message: 'No pudimos guardar la mesa.' }
 
+  const row = { ...sectorRow, ...(data as unknown as Record<string, unknown>) }
+
   await logAudit({
     tenantId: access.tenant.id,
     userId: access.user.id,
     action: 'salon_reservation.table_assigned',
     entity: 'salon_reservation',
     entityId: parsed.data.id,
-    payload: { table_label: label },
+    payload: {
+      table_label: label,
+      ...(parsed.data.area_id ? { area_id: parsed.data.area_id } : {}),
+    },
   })
 
   revalidatePath(`/${slug}/operativo`)
@@ -1214,7 +1281,7 @@ export async function updateReservationTableLabel(
   return {
     ok: true,
     message: label ? `Mesa ${label} asignada.` : 'Mesa quitada.',
-    data: { row: data as unknown as Record<string, unknown> },
+    data: { row },
   }
 }
 

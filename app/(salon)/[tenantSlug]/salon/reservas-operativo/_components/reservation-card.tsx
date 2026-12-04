@@ -16,7 +16,6 @@ import { motion } from 'motion/react'
 import { useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { CakeChip } from '@/components/reservations/cake-chip'
-import { GuestCountStepper } from '@/components/reservations/guest-count-stepper'
 import { ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,9 +34,10 @@ import {
 } from '@/lib/salon/actions'
 import { highestSeverity, resolveReservationAlerts } from '@/lib/salon/alerts'
 import { joinedEventName, placeLabel } from '@/lib/salon/place-label'
+import type { SeatChange } from '@/lib/salon/seating'
 import type { ReservationWithJoins, SalonReservationStatus } from '@/lib/salon/types'
 import { cn } from '@/lib/utils'
-import { cleanTableLabel, TableField } from './table-field'
+import { SeatSheet } from './seat-sheet'
 
 /**
  * Una reserva en el pase de lista de la noche.
@@ -92,10 +92,13 @@ function isHere(status: SalonReservationStatus): boolean {
 export function ReservationCard({
   tenantSlug,
   reservation,
+  reservations,
   canOperate,
 }: {
   tenantSlug: string
   reservation: ReservationWithJoins
+  /** Las de la noche, en vivo: quién está sentado en cada mesa. */
+  reservations: readonly ReservationWithJoins[]
   canOperate: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -108,15 +111,8 @@ export function ReservationCard({
   useEffect(() => {
     setGuests(reservation.actual_guests ?? reservation.estimated_guests)
   }, [reservation.actual_guests, reservation.estimated_guests])
-  // Contador de llegada: sheet propio, separado del de excepciones. Arranca en
-  // lo reservado, que es la respuesta correcta la mayoría de las veces.
-  const [arriveOpen, setArriveOpen] = useState(false)
-  const [arriveGuests, setArriveGuests] = useState(reservation.estimated_guests)
-  // La mesa: se carga en el mismo gesto que la llegada (el que la sienta es el
-  // que sabe dónde) y se corrige después tocándola en la tarjeta.
-  const [arriveTable, setArriveTable] = useState('')
-  const [tableOpen, setTableOpen] = useState(false)
-  const [tableDraft, setTableDraft] = useState('')
+  // La llegada y el cambio de mesa tienen su propia ventana, separada de la de excepciones.
+  const [seating, setSeating] = useState<'arrive' | 'table' | null>(null)
 
   function run(p: Promise<{ ok: boolean; message?: string }>, label: string) {
     startTransition(async () => {
@@ -124,8 +120,6 @@ export function ReservationCard({
       if (r.ok) {
         toast.success(label)
         setOpen(false)
-        setArriveOpen(false)
-        setTableOpen(false)
         return
       }
       // Se queda abierto a propósito: si se cerrara, el mozo perdería el conteo
@@ -158,49 +152,43 @@ export function ReservationCard({
   const table = reservation.table_label ?? ''
 
   /**
-   * Confirma la llegada y, si el mozo la cargó, la mesa — en UNA sola llamada
-   * (`markArrived` la manda junto con la transición). El orden lo decide el
-   * server: primero la llegada, que es lo que dispara la comisión y no se puede
-   * perder; si la mesa falla, vuelve `ok: true` con un aviso y la llegada queda
-   * igual hecha.
+   * Confirma la llegada y, si se eligió, el sector y la mesa, en UNA sola llamada. El orden lo decide el server: primero
+   * la llegada, que es lo que dispara la comisión y no se puede perder; si la mesa falla, vuelve `ok: true` con un aviso
+   * y la llegada queda igual hecha.
    */
-  function confirmArrival() {
-    const label = cleanTableLabel(arriveTable)
-    const people = `${arriveGuests} ${arriveGuests === 1 ? 'persona' : 'personas'}`
-    startTransition(async () => {
-      const res = await markArrived(
-        tenantSlug,
-        reservation.id,
-        arriveGuests,
-        // `undefined` = no tocar la columna (no la editó); `null` = la borró.
-        label === table ? undefined : label || null,
-      )
-      if (!res.ok) {
-        toast.error(res.message ?? 'No pudimos guardarlo.')
-        return
-      }
-      setArriveOpen(false)
-      // La mesa que confirma el server, no la que se tipeó: si esa segunda
-      // escritura falló, la llegada igual quedó hecha (ok: true + aviso) y el
-      // toast verde no puede decir "Mesa 12" de una mesa que no se guardó.
-      const saved =
-        (res.data?.row as { table_label?: string | null } | undefined)?.table_label ?? ''
-      toast.success(`Llegó · ${people}${saved ? ` · Mesa ${saved}` : ''}`)
-      if (res.message) toast.warning(res.message)
-    })
+  async function confirmArrival(count: number, seat: SeatChange): Promise<boolean> {
+    const res = await markArrived(tenantSlug, reservation.id, count, seat.tableLabel, seat.area?.id)
+    if (!res.ok) {
+      toast.error(res.message ?? 'No pudimos guardarlo.')
+      return false
+    }
+    // La mesa que confirma el server, no la que se eligió: si esa segunda escritura falló, la llegada igual quedó hecha
+    // y el aviso verde no puede decir «Mesa 12» de una mesa que no se guardó.
+    const saved = (res.data?.row as { table_label?: string | null } | undefined)?.table_label ?? ''
+    const where = saved
+      ? ` · Mesa ${saved}`
+      : seat.area && !res.message
+        ? ` · ${seat.area.name}`
+        : ''
+    toast.success(`Llegó · ${count} ${count === 1 ? 'persona' : 'personas'}${where}`)
+    if (res.message) toast.warning(res.message)
+    return true
   }
 
-  /** Cambiar la mesa de una reserva que ya está adentro. */
-  function saveTable() {
-    const label = cleanTableLabel(tableDraft)
-    if (label === table) {
-      setTableOpen(false)
-      return
+  /** Cambiar dónde está sentada una reserva que ya está adentro. */
+  async function saveSeat(seat: SeatChange): Promise<boolean> {
+    const label = seat.tableLabel === undefined ? reservation.table_label : seat.tableLabel
+    const res = await updateReservationTableLabel(tenantSlug, {
+      id: reservation.id,
+      table_label: label,
+      ...(seat.area ? { area_id: seat.area.id } : {}),
+    })
+    if (!res.ok) {
+      toast.error(res.message ?? 'No pudimos guardarlo.')
+      return false
     }
-    run(
-      updateReservationTableLabel(tenantSlug, { id: reservation.id, table_label: label }),
-      label ? `Mesa ${label}` : 'Mesa quitada',
-    )
+    toast.success(label ? `Mesa ${label}` : seat.area ? seat.area.name : 'Mesa quitada')
+    return true
   }
 
   return (
@@ -325,12 +313,9 @@ export function ReservationCard({
             size="lg"
             disabled={pending}
             onClick={() => {
-              // `actual_guests` primero: si el encargado ya contó desde la
-              // agenda, arrancar en el estimado haría que el mozo le pise el
-              // dato sin enterarse.
-              setArriveGuests(reservation.actual_guests ?? reservation.estimated_guests)
-              setArriveTable(table)
-              setArriveOpen(true)
+              // El aviso del anterior taparía las mesas del que sigue.
+              toast.dismiss()
+              setSeating('arrive')
             }}
             className="h-12 shrink-0 gap-1.5 px-4"
           >
@@ -352,8 +337,8 @@ export function ReservationCard({
               type="button"
               disabled={pending}
               onClick={() => {
-                setTableDraft(table)
-                setTableOpen(true)
+                toast.dismiss()
+                setSeating('table')
               }}
               aria-label={
                 table
@@ -384,73 +369,16 @@ export function ReservationCard({
         ) : null}
       </motion.li>
 
-      {/* El contador de llegada. Sheet propio y no el de excepciones: este ES el
-          camino normal del turno, y tiene que abrir directo en el número, sin
-          nada más que mirar. */}
-      <Sheet open={arriveOpen} onOpenChange={setArriveOpen}>
-        <SheetContent side="bottom">
-          <SheetHeader className="text-left">
-            <SheetTitle className="flex items-center gap-2.5">
-              <span className="font-mono text-lg tabular-nums">{time}</span>
-              <span className="truncate">{reservation.guest_name}</span>
-            </SheetTitle>
-            <SheetDescription>¿Cuántos llegaron?</SheetDescription>
-          </SheetHeader>
-
-          {/* Los avisos también acá: es el momento en que el mozo la sienta. */}
-          <ServiceAlertChips alerts={alerts} className="px-4 pb-2" />
-
-          <div className="px-4 pb-4">
-            <GuestCountStepper
-              value={arriveGuests}
-              onChange={setArriveGuests}
-              size="lg"
-              disabled={pending}
-              className="py-2"
-            />
-            <p className="mb-4 text-center text-xs text-muted-foreground">
-              Reservó {reservation.estimated_guests}{' '}
-              {reservation.estimated_guests === 1 ? 'persona' : 'personas'}
-              {arriveGuests !== reservation.estimated_guests
-                ? ` · ${arriveGuests > reservation.estimated_guests ? 'vinieron' : 'faltaron'} ${Math.abs(arriveGuests - reservation.estimated_guests)}`
-                : ''}
-            </p>
-
-            {/* La mesa, en el mismo paso: el mozo sienta a la gente y anota
-                dónde de una. Opcional y sin foco automático — el teclado
-                taparía el contador, que es lo que se toca siempre. */}
-            <div className="mb-4">
-              <label
-                htmlFor={`mesa-llegada-${reservation.id}`}
-                className="mb-1.5 block text-sm font-medium"
-              >
-                Mesa <span className="font-normal text-muted-foreground">(opcional)</span>
-              </label>
-              <TableField
-                id={`mesa-llegada-${reservation.id}`}
-                value={arriveTable}
-                onChange={setArriveTable}
-                disabled={pending}
-                onSubmit={confirmArrival}
-              />
-            </div>
-
-            <Button
-              size="xl"
-              disabled={pending}
-              className="h-14 w-full justify-center gap-3"
-              onClick={confirmArrival}
-            >
-              {pending ? (
-                <Loader2 className="size-5 animate-spin" aria-hidden />
-              ) : (
-                <Check className="size-5" aria-hidden />
-              )}
-              Confirmar {arriveGuests} {arriveGuests === 1 ? 'persona' : 'personas'}
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      {/* Cuántos vinieron y dónde se sientan. Sheet propio y no el de excepciones: este ES el camino normal del turno. */}
+      <SeatSheet
+        tenantSlug={tenantSlug}
+        reservation={reservation}
+        reservations={reservations}
+        mode={seating}
+        onClose={() => setSeating(null)}
+        onArrive={confirmArrival}
+        onSeat={saveSeat}
+      />
 
       {/* Excepciones. No es el camino normal: acá se entra solo si algo se salió
           del libreto. */}
@@ -581,52 +509,6 @@ export function ReservationCard({
                 Me equivoqué, no llegó
               </Button>
             ) : null}
-          </div>
-        </SheetContent>
-      </Sheet>
-
-      {/* Cambiar la mesa de una que ya está adentro: los cambian de mesa todo
-          el tiempo. Sheet chico, un campo y un botón — se entra tocando la mesa
-          en la tarjeta, así que no hay nada más que decidir acá. */}
-      <Sheet open={tableOpen} onOpenChange={setTableOpen}>
-        <SheetContent side="bottom">
-          <SheetHeader className="text-left">
-            <SheetTitle className="flex items-center gap-2.5">
-              <Armchair className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="truncate">Mesa de {reservation.guest_name}</span>
-            </SheetTitle>
-            <SheetDescription>
-              Podés poner varias ("12+13") o un lugar ("Barra"). Vacío = sin mesa.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="px-4 pb-4">
-            <TableField
-              id={`mesa-${reservation.id}`}
-              label={`Mesa de ${reservation.guest_name}`}
-              value={tableDraft}
-              onChange={setTableDraft}
-              disabled={pending}
-              autoFocus
-              onSubmit={saveTable}
-            />
-            <Button
-              size="xl"
-              disabled={pending || cleanTableLabel(tableDraft) === table}
-              className="mt-4 h-14 w-full justify-center gap-3"
-              onClick={saveTable}
-            >
-              {pending ? (
-                <Loader2 className="size-5 animate-spin" aria-hidden />
-              ) : (
-                <Check className="size-5" aria-hidden />
-              )}
-              {cleanTableLabel(tableDraft)
-                ? `Guardar mesa ${cleanTableLabel(tableDraft)}`
-                : table
-                  ? 'Quitar la mesa'
-                  : 'Guardar mesa'}
-            </Button>
           </div>
         </SheetContent>
       </Sheet>
