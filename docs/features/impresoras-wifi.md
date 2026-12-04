@@ -36,6 +36,17 @@ la mesa 5 salió partida en Cocina y Plancha, la pizza en su comandera, la prueb
 desde el programa de antes con el programa de antes abierto. **No se probó en una compu con Windows de
 verdad ni con las impresoras reales**: lo primero a mirar al instalarla.
 
+**Si dejan de salir todas las comandas a la vez** (viernes 04/12/2026, de 18:01 a la noche): lo más probable es que se le haya
+cerrado la sesión. La ventana dice «Hay que entrar de nuevo» con el botón **Entrar de nuevo**; al entrar sale lo pendiente de
+las últimas 3 horas, y las comanderas configuradas no se tocan aunque entre otra persona. Se ve desde afuera en los logs de la
+base: `pos_kitchen_queue` contesta 401. Ese día el programa estaba con la cuenta de una encargada: a las 17:14 le cambiaron la
+contraseña y a las 17:23 eligió la suya, y **cambiar una contraseña cierra esa cuenta en los demás equipos**. Se cayó recién a
+las 18:01, al vencerse el permiso que tenía. Por eso conviene que entre siempre con **la cuenta de la cocina** y no con la de una
+persona.
+
+Al revisarlo apareció otro camino al mismo problema: «Cerrar sesión» en la app también cerraba la cuenta en todos los equipos.
+Ahora cierra solo ese (`components/shell/sign-out-action.ts`).
+
 El programa de la ventana negra (lo que sigue abajo) queda para Mac o Linux.
 
 ## Por qué un programa aparte
