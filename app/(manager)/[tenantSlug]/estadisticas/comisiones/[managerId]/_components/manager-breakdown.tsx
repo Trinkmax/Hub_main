@@ -266,7 +266,7 @@ export function ManagerCommissionsBreakdown({
               <th className="px-3 py-2 text-right">Reservó → vino</th>
               <th className="px-3 py-2 text-right">Tarifa</th>
               <th className="px-3 py-2 text-right">Base</th>
-              <th className="px-3 py-2 text-right">Bonus</th>
+              <th className="px-3 py-2 text-right">Extra</th>
               <th className="px-3 py-2 text-right">Cobra</th>
               <th className="px-3 py-2 text-right">Split</th>
               <th className="px-3 py-2">Estado</th>

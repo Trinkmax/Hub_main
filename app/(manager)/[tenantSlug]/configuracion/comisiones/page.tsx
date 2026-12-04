@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/page-header'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { todayInCordoba } from '@/lib/salon/date-presets'
 import { getBonusRule, listManagers, listRateTiers } from '@/lib/salon/queries'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -57,12 +58,17 @@ export default async function ComisionesConfigPage({
   }
 
   const supabase = await createClient()
-  const [tiers, bonus, managers, membersRes] = await Promise.all([
+  const [tiers, bonus, managers, membersRes, online] = await Promise.all([
     listRateTiers({ tenantId: access.tenant.id }),
     getBonusRule({ tenantId: access.tenant.id }),
     listManagers({ tenantId: access.tenant.id, onlyActive: false }),
     // Misma vía que la página de Equipo: RPC owner-only con email/full_name.
     supabase.rpc('get_tenant_members', { p_tenant: access.tenant.id }),
+    // ¿Vende eventos online? Si no, el extra no lleva condiciones.
+    supabase
+      .from('event_experiences')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', access.tenant.id),
   ])
   if (membersRes.error) {
     console.error('[config.comisiones] get_tenant_members', membersRes.error)
@@ -86,19 +92,24 @@ export default async function ComisionesConfigPage({
           </Link>
         }
         title="Comisiones"
-        description="Tarifas por tipo de servicio + bonus por evento lleno + qué gestores cobran."
+        description="Tarifas por tipo de servicio, el extra por función llena y qué gestores cobran."
       />
       <Tabs defaultValue={activeTab}>
         <TabsList>
           <TabsTrigger value="tarifas">Tarifas</TabsTrigger>
-          <TabsTrigger value="bonus">Bonus full</TabsTrigger>
+          <TabsTrigger value="bonus">Función llena</TabsTrigger>
           <TabsTrigger value="gestores">Gestores</TabsTrigger>
         </TabsList>
         <TabsContent value="tarifas" className="mt-4">
           <RateTiersEditor tenantSlug={tenantSlug} initial={tiers} />
         </TabsContent>
         <TabsContent value="bonus" className="mt-4">
-          <BonusRuleCard tenantSlug={tenantSlug} initial={bonus} />
+          <BonusRuleCard
+            tenantSlug={tenantSlug}
+            initial={bonus}
+            sellsOnline={(online.count ?? 0) > 0}
+            today={todayInCordoba()}
+          />
         </TabsContent>
         <TabsContent value="gestores" className="mt-4">
           <ManagersList tenantSlug={tenantSlug} initial={managers} members={members} />

@@ -1598,8 +1598,11 @@ export async function upsertScheduledEvent(
     action: id === parsed.data.id ? 'scheduled_event.updated' : 'scheduled_event.created',
     entity: 'scheduled_event',
     entityId: id ?? null,
-    // Sacar una fecha de los reportes del dueño queda registrado, y quién.
+    // Sacar una fecha de los reportes del dueño queda registrado, y quién. El cupo también: decide cuándo está llena, y de eso sale
+    // el extra de quien reserva.
     payload: {
+      capacity: parsed.data.capacity,
+      full_bonus_active: parsed.data.full_bonus_active,
       ...(privateGroup === undefined ? {} : { private_group: privateGroup, role: access.role }),
       ...(branchId ? { branch_id: branchId } : {}),
     },
@@ -2002,6 +2005,9 @@ export async function upsertBonusRule(
   }
 
   const supabase = (await createClient()) as SBAny
+  const { online } = parsed.data
+  // Sin ninguna condición tildada no queda fecha: así «no valen» se dice de una sola manera.
+  const conditioned = Boolean(online && (online.requires_ads || online.max_direct_pct !== null))
   // Idempotente: upsert por (tenant, scope) único.
   const { error } = await supabase.from('commission_bonus_rules').upsert(
     {
@@ -2009,12 +2015,36 @@ export async function upsertBonusRule(
       scope: parsed.data.scope,
       bonus_per_guest_cents: parsed.data.bonus_per_guest_cents,
       active: parsed.data.active,
+      ...(online
+        ? {
+            online_requires_ads: online.requires_ads,
+            online_max_direct_pct: online.max_direct_pct,
+            online_from: conditioned ? online.from : null,
+          }
+        : {}),
     },
     { onConflict: 'tenant_id,scope' },
   )
   if (error) return { ok: false, message: humanizeSalonError(error.message) }
 
+  await logAudit({
+    tenantId: access.tenant.id,
+    userId: access.user.id,
+    action: 'commission_bonus_rule.saved',
+    entity: 'commission_bonus_rule',
+    payload: {
+      bonus_per_guest_cents: parsed.data.bonus_per_guest_cents,
+      active: parsed.data.active,
+      ...(online ? { online } : {}),
+    },
+  })
   revalidatePath(`/${slug}/configuracion/comisiones`)
+  if (online) {
+    // Las condiciones cambian el extra de lo que todavía no se pagó.
+    revalidatePath(`/${slug}/ventas-online/funciones`)
+    revalidatePath(`/${slug}/estadisticas/comisiones`, 'layout')
+    revalidatePath(`/${slug}/mis-numeros`)
+  }
   return { ok: true }
 }
 

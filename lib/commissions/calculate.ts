@@ -16,6 +16,9 @@
  *   3) Bonus full event: si la reserva está atada a un scheduled_event con
  *      full_bonus_active=true Y total_used >= capacity → aplicar bonus_per_guest.
  *      `total_used` se suma con lo RESERVADO: "lleno" es que se agotó el cupo.
+ *      En lo que se vende online, desde la fecha que pone el bar, además tiene que
+ *      haber tenido pauta y haberse vendido solo menos de un tope (`online`; la
+ *      cuenta es `extraApplies`, en paridad con `private.event_extra`).
  *   4) Split:
  *        - ambos elegibles → 50/50. Si payable es impar, el primario se lleva el peso extra.
  *        - solo primario   → 100% primario.
@@ -26,6 +29,7 @@
  */
 
 import type { MealType } from '@/lib/salon/types'
+import { type EventExtra, extraApplies } from './event-extra'
 
 export type RateTier = {
   meal_type: MealType
@@ -51,6 +55,11 @@ export type CommissionInput = {
     capacity: number
     total_used: number
     full_bonus_active: boolean
+    /** Las condiciones de lo que se vende online, si valen para esta fecha. */
+    online?: Pick<
+      EventExtra,
+      'minParty' | 'direct' | 'advertised' | 'requiresAds' | 'maxDirectPct'
+    > | null
   } | null
   status: 'pending' | 'arrived' | 'seated' | 'closed' | 'no_show' | 'cancelled'
 }
@@ -96,10 +105,13 @@ export function calculateCommission(
   const tier = pickRateTier(tiers, input.meal_type, input.bookedGuests ?? input.guests)
   const rate = tier?.rate_per_guest_cents ?? 0
 
+  const event = input.scheduledEvent
   let bonusPerGuest = 0
   if (
-    input.scheduledEvent?.full_bonus_active &&
-    input.scheduledEvent.total_used >= input.scheduledEvent.capacity
+    event?.full_bonus_active &&
+    (event.online
+      ? extraApplies({ ...event.online, capacity: event.capacity, sold: event.total_used })
+      : event.total_used >= event.capacity)
   ) {
     bonusPerGuest = Math.max(0, bonusFullPerGuestCents | 0)
   }

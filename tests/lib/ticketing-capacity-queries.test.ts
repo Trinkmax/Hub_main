@@ -35,6 +35,7 @@ vi.mock('@/lib/supabase/service', () => ({
           if (op === 'eq') out = out.filter((r) => r[column] === value)
           if (op === 'in') out = out.filter((r) => (value as unknown[]).includes(r[column]))
           if (op === 'gte') out = out.filter((r) => String(r[column]) >= String(value))
+          if (op === 'neq') out = out.filter((r) => r[column] !== value)
         }
         // Como la consulta real: por fecha y hora.
         return [...out].sort((a, b) =>
@@ -46,6 +47,11 @@ vi.mock('@/lib/supabase/service', () => ({
       const chain = {
         select: () => chain,
         order: () => chain,
+        limit: () => chain,
+        neq: (column: string, value: unknown) => {
+          filters.push(['neq', column, value])
+          return chain
+        },
         eq: (column: string, value: unknown) => {
           if (column === 'tenant_id') db.tenantFilters.push([table, value])
           filters.push(['eq', column, value])
@@ -74,8 +80,10 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 
 import {
+  countFunctionsElsewhere,
   getCapacityFunction,
   getPublicCatalog,
+  getPublicExperience,
   listCapacityFunctions,
 } from '@/lib/ticketing/queries'
 
@@ -103,28 +111,34 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-11T21:30:00.000Z'))
   db.films = [
     {
+      id: 'cora',
       tenant_id: T,
       template_id: 'tpl-cora',
       slug: 'coraline',
       title: 'Coraline',
       accent_hex: '#2f4f7f',
       published: true,
+      listed: true,
     },
     {
+      id: 'chi',
       tenant_id: T,
       template_id: 'tpl-chi',
       slug: 'chihiro',
       title: 'El viaje de Chihiro',
       accent_hex: null,
       published: false,
+      listed: true,
     },
     {
+      id: 'otro',
       tenant_id: OTHER,
       template_id: 'tpl-otro',
       slug: 'otro',
       title: 'De otro bar',
       accent_hex: null,
       published: true,
+      listed: true,
     },
   ]
   db.events = [
@@ -328,5 +342,65 @@ describe('getPublicCatalog — frenada y «Avisar»', () => {
       showLeft: true,
       shownLeft: 2,
     })
+  })
+})
+
+/**
+ * Mirando el Cerro, «sin fechas» se leía como que las películas no tenían ninguna, y estaban todas en Alta Córdoba
+ * (reunión con Nacho Badra, 02/12/2026).
+ */
+describe('countFunctionsElsewhere', () => {
+  it('cuántas hay en las otras sucursales, por sucursal', async () => {
+    expect(await countFunctionsElsewhere(T, { ids: [CERRO] })).toEqual([
+      { branchId: ALTA, count: 2 },
+    ])
+    expect(await countFunctionsElsewhere(T, { ids: [ALTA] })).toEqual([
+      { branchId: CERRO, count: 1 },
+    ])
+  })
+
+  it('mirando todas no hay «otras»', async () => {
+    expect(await countFunctionsElsewhere(T, { ids: null })).toEqual([])
+  })
+})
+
+/** Un evento que se vende con su link (Noche Coreana): se compra igual, pero no está en la cartelera. */
+describe('lo que no va en la cartelera', () => {
+  beforeEach(() => {
+    db.films = [
+      ...db.films,
+      {
+        id: 'sushi',
+        tenant_id: T,
+        template_id: 'tpl-sushi',
+        slug: 'sushi-libre',
+        title: 'Sushi libre',
+        accent_hex: null,
+        published: true,
+        listed: false,
+      },
+    ]
+  })
+
+  it('no aparece en la cartelera, ni en la vista previa del dueño', async () => {
+    const slugs = async (includeUnpublished: boolean) =>
+      (await getPublicCatalog('bar', { includeUnpublished }))?.experiences.map((e) => e.slug)
+    expect(await slugs(false)).toEqual(['coraline'])
+    expect(await slugs(true)).toEqual(['coraline', 'chihiro'])
+  })
+
+  it('con su link se abre y trae sus fechas', async () => {
+    const page = await getPublicExperience('bar', 'sushi-libre')
+    expect(page?.experience).toMatchObject({ title: 'Sushi libre', listed: false })
+    expect(page?.experience.functions.map((fn) => fn.eventId)).toEqual([id(6)])
+  })
+
+  it('no sale en «También en cartelera» de una película', async () => {
+    const page = await getPublicExperience('bar', 'coraline')
+    expect(page?.others.map((other) => other.slug)).toEqual([])
+  })
+
+  it('su cupo se maneja igual que el de las películas', async () => {
+    expect((await listCapacityFunctions(T)).map((fn) => fn.slug)).toContain('sushi-libre')
   })
 })

@@ -527,12 +527,40 @@ export const rateTierSchema = z.object({
   active: z.coerce.boolean().default(true),
 })
 
-export const bonusRuleSchema = z.object({
-  id: z.string().uuid().optional(),
-  scope: z.literal('scheduled_event_full').default('scheduled_event_full'),
-  bonus_per_guest_cents: z.coerce.number().int().min(0).max(99_999_999),
-  active: z.coerce.boolean().default(true),
-})
+export const bonusRuleSchema = z
+  .object({
+    id: z.string().uuid().optional(),
+    scope: z.literal('scheduled_event_full').default('scheduled_event_full'),
+    bonus_per_guest_cents: z.coerce.number().int().min(0).max(99_999_999),
+    active: z.coerce.boolean().default(true),
+    /**
+     * Las condiciones de lo que se vende online. Pueden faltar (Tex y las pestañas abiertas de antes guardan solo el
+     * monto): entonces no se tocan. Van las tres juntas: sin fecha no valen.
+     */
+    online: z
+      .object({
+        requires_ads: z.boolean(),
+        max_direct_pct: z
+          .number({ error: 'Poné el porcentaje.' })
+          .int('El porcentaje va sin decimales.')
+          .min(1, 'El porcentaje va de 1 a 100.')
+          .max(100, 'El porcentaje va de 1 a 100.')
+          .nullable(),
+        from: dateField.nullable(),
+      })
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    const online = value.online
+    if (!online || online.from !== null) return
+    if (online.requires_ads || online.max_direct_pct !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['online', 'from'],
+        message: 'Elegí desde qué función valen.',
+      })
+    }
+  })
 
 export const zoneCapacityOverrideSchema = z.object({
   id: z.string().uuid().optional(),

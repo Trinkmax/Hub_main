@@ -1,13 +1,17 @@
 import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { ExtraFunctions } from '@/components/commissions/extra-functions'
 import { PageHeader } from '@/components/ui/page-header'
 import { branchFilterOf } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
+import { extraRuleText } from '@/lib/commissions/event-extra'
+import { listManagerExtras } from '@/lib/commissions/event-extra-queries'
 import { resolveCommissionPeriod } from '@/lib/commissions/period'
 import { todayInCordoba } from '@/lib/salon/date-presets'
-import { listCommissionBreakdown, listManagers } from '@/lib/salon/queries'
+import { getBonusRule, listCommissionBreakdown, listManagers } from '@/lib/salon/queries'
 import {
+  can,
   RoleRequiredError,
   requirePermission,
   requireTenantAccess,
@@ -55,7 +59,7 @@ export default async function ManagerCommissionsPage({
   // Por la sucursal de cada reserva: lo que se ve es lo que se liquida (el botón
   // de pagar manda este mismo filtro).
   const branch = branchFilterOf(await getBranchScope(tenantSlug))
-  const [breakdown, managers] = await Promise.all([
+  const [breakdown, managers, bonusRule] = await Promise.all([
     listCommissionBreakdown({
       tenantId: access.tenant.id,
       managerId,
@@ -64,9 +68,15 @@ export default async function ManagerCommissionsPage({
       branch,
     }),
     listManagers({ tenantId: access.tenant.id, onlyActive: false }),
+    getBonusRule({ tenantId: access.tenant.id }),
   ])
   const manager = managers.find((m) => m.id === managerId)
   if (!manager) notFound()
+  const extras = await listManagerExtras({
+    tenantId: access.tenant.id,
+    entries: breakdown.entries,
+    today,
+  })
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
@@ -82,6 +92,12 @@ export default async function ManagerCommissionsPage({
         }
         title={manager.display_name}
         description={`Comisiones de ${period.label}`}
+      />
+      <ExtraFunctions
+        tenantSlug={tenantSlug}
+        functions={extras}
+        rule={extraRuleText(bonusRule)}
+        canAdvertise={can(access, 'event_results')}
       />
       <ManagerCommissionsBreakdown
         tenantSlug={tenantSlug}
