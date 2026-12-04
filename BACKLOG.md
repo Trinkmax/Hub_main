@@ -2041,16 +2041,13 @@ Detalle en `docs/features/impresoras-wifi.md`.
 
 - Interruptor «Espera el aviso de cocina» en Carta › Cocina y aclaraciones › Editar estaciones
   (`kitchen_stations.waits_for_kitchen`). Hoy se prende por soporte (HUB: Pizzeros).
+- Marcar desde el panel qué rubro o producto espera a la cocina (`waits_for_kitchen` en `menu_categories` y
+  `menu_items`), al lado de «Sale primero». Hoy por soporte (HUB: «Bebidas Calientes» y los tés).
 - Marcar desde el panel qué producto trae una infusión de otra estación (`menu_items.kitchen_companion_station_id`).
   Hoy por soporte (HUB: los 13 combos → Barra). Un combo nuevo no lo trae hasta que se marque.
 - El café del combo no le avisa al mozo cuando está listo (los avisos salen de `ticket_items`).
-- La comandera de la barra imprime por tanda una sola vez: si esa tanda ya tenía algo de la barra impreso (una
-  cerveza), el café que se pide después sale en la pantalla pero no en el papel.
 - «Nombre en cocina» (`menu_items.kitchen_name`): editarlo desde el panel, y que la reimpresión a mano de una
   tanda (sale del detalle de la mesa) también lo use.
-- Comandera de un solo tique por tanda (todas las estaciones juntas, como la del navegador por defecto): la pizza
-  avisada después no se imprime (la clave de la tanda ya está impresa). Recordar qué renglones se imprimieron por
-  clave e imprimir un «agregado» con lo nuevo.
 - Deshacer un aviso no recupera el papel: la comandera imprime al segundo y «−» da siete. Esperar el plazo de
   deshacer antes de imprimir lo avisado, o imprimir «ANULADO».
 - «En vivo» (Resumen) mide la pizzería desde `fired_at`: con «Preparar pizza» la espera a propósito cuenta como

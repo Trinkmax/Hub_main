@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { holdReload } from '@/lib/app-version/hold'
-import { refreshKitchen } from '@/lib/pos/actions'
+import { refreshPaperQueue } from '@/lib/pos/actions'
 import { comandaDocs, type DuePrint, duePrints, rememberPrinted } from '@/lib/pos/print/station'
 import { usePosPoke } from '@/lib/pos/use-poke'
 import { printJob } from './print-frame'
@@ -55,7 +55,7 @@ function Runner({ slug, branchId, timeZone, logoUrl = null }: Props) {
 
   const once = useCallback(async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-    const result = await refreshKitchen(slug, branchId)
+    const result = await refreshPaperQueue(slug, branchId)
     if (!result.ok) return
     const queue = result.data
     // Los ajustes se leen recién ahora: pueden haber cambiado mientras viajaba la lectura.

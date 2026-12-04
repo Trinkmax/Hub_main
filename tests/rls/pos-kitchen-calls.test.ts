@@ -34,8 +34,16 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
   let barra: string
   let ticketId: string
   let comboItemId: string
+  let categoryId: string
+  let cocinaId: string
 
   const queueOf = async (client: (typeof owner)['client']): Promise<Queue> => {
+    const { data, error } = await client.rpc('pos_kitchen_board', { p_branch_id: branchId })
+    if (error) throw new Error(`board failed: ${error.message}`)
+    return data as Queue
+  }
+  /** Lo que leen las comanderas: cada aviso, una tanda aparte. */
+  const paperOf = async (client: (typeof owner)['client']): Promise<Queue> => {
     const { data, error } = await client.rpc('pos_kitchen_queue', { p_branch_id: branchId })
     if (error) throw new Error(`queue failed: ${error.message}`)
     return data as Queue
@@ -114,6 +122,8 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
       .select('id')
       .single()
     if (!category) throw new Error('category failed')
+    categoryId = category.id
+    cocinaId = cocina
     const { data: items, error: itemsError } = await svc
       .from('menu_items')
       .insert([
@@ -339,5 +349,79 @@ describeIfRls('Pase — pos_kitchen_call y el café de los combos', () => {
       .select('station_id')
       .eq('ticket_item_id', line.id)
     expect(parts).toEqual([{ station_id: barra }])
+  })
+  it('el café pedido aparte espera a la cocina; el jugo no, y lo avisado tiene su propio papel', async () => {
+    const svc = getServiceClient()
+    const { data: calientes } = await svc
+      .from('menu_categories')
+      .insert({ tenant_id: tenant.id, name: 'Calientes', waits_for_kitchen: true })
+      .select('id')
+      .single()
+    if (!calientes) throw new Error('sin rubro')
+    const carta = [
+      { name: 'Latte', category_id: calientes.id, station_id: barra },
+      { name: 'Jugo', category_id: categoryId, station_id: barra },
+      { name: 'Torta', category_id: categoryId, station_id: cocinaId },
+    ]
+    const { data: items, error: itemsError } = await svc
+      .from('menu_items')
+      .insert(carta.map((entry) => ({ ...entry, tenant_id: tenant.id, price_cents: 100 })))
+      .select('id, name, station_id')
+    if (itemsError || !items) throw new Error(`items failed: ${itemsError?.message}`)
+    const { data: first } = await svc
+      .from('tickets')
+      .select('session_id')
+      .eq('id', ticketId)
+      .single()
+    const { data: tanda, error: tandaError } = await svc
+      .from('tickets')
+      .insert({
+        tenant_id: tenant.id,
+        session_id: first?.session_id,
+        status: 'accepted',
+        fired_at: new Date().toISOString(),
+        created_by_user_id: owner.userId,
+      })
+      .select('id')
+      .single()
+    if (tandaError || !tanda) throw new Error(`ticket failed: ${tandaError?.message}`)
+    const lines = await svc.from('ticket_items').insert(
+      items.map((entry) => ({
+        ticket_id: tanda.id,
+        menu_item_id: entry.id,
+        quantity: 1,
+        unit_price_cents: 100,
+        line_total_cents: 100,
+        station_id: entry.station_id,
+      })),
+    )
+    if (lines.error) throw new Error(`lines failed: ${lines.error.message}`)
+
+    const enPantalla = (await queueOf(owner.client)).tickets.find((t) => t.id === tanda.id)
+    expect(enPantalla?.items.map((entry) => entry.name).sort()).toEqual(['Jugo', 'Torta'])
+    expect(enPantalla?.waiting.map((entry) => entry.name)).toEqual(['Latte'])
+
+    const call = await owner.client.rpc('pos_kitchen_call', {
+      p_ticket_ids: [tanda.id],
+      p_station_id: barra,
+    })
+    expect(call.error).toBeNull()
+    // Solo el café: el jugo ya había salido (y ya se había impreso).
+    expect(call.data).toMatchObject({ called: 1 })
+
+    const papel = (await paperOf(owner.client)).tickets.filter((t) => t.id.startsWith(tanda.id))
+    const barraDe = (entries: Queue['tickets'][number]['items']) =>
+      entries.filter((entry) => entry.station_id === barra).map((entry) => entry.name)
+    expect(barraDe(papel.find((t) => t.id === tanda.id)?.items ?? [])).toEqual(['Jugo'])
+    const avisado = papel.filter((t) => t.id !== tanda.id)
+    expect(avisado).toHaveLength(1)
+    expect(barraDe(avisado[0]?.items ?? [])).toEqual(['Latte'])
+  })
+
+  it('otro bar no lee la cocina', async () => {
+    const board = await other.client.rpc('pos_kitchen_board', { p_branch_id: branchId })
+    expect(board.error?.code).toBe('42501')
+    const paper = await other.client.rpc('pos_kitchen_queue', { p_branch_id: branchId })
+    expect(paper.error?.code).toBe('42501')
   })
 })

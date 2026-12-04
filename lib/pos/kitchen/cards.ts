@@ -89,12 +89,17 @@ export type CardLine = {
    * cobra y se mueve con su propia función (`pos_kitchen_companion_move`).
    */
   companion: boolean
+  /**
+   * De sus renglones, los que llegaron por aviso de cocina (la pizza, el café): entran a una tanda que la
+   * estación quizá ya conocía (por el jugo de la misma mesa), así que suenan por renglón y no por tanda.
+   */
+  calledIds: string[]
 }
 
 /**
  * Un aviso que la comanda de cocina puede dar a otra estación (pedido de Nacho, 28/11/2026): «Preparar pizza»
- * (la pizza de esta mesa espera para salir junto con el resto) o «Preparar café» (el café de los combos, en la
- * barra). Es un paso antes de «Listo»: Enter lo da, y también se toca en la comanda.
+ * (la pizza de esta mesa espera para salir junto con el resto) o «Preparar café» (el de los combos y el que se
+ * pidió aparte con algo de comer, en la barra). Es un paso antes de «Listo»: Enter lo da, y también se toca en la comanda.
  */
 export type CardCall = {
   /** La estación a la que se avisa. */
@@ -319,6 +324,7 @@ export type LineSource = {
   category_order?: number | null
   priority?: boolean | null
   companion_of?: string | null
+  called_at?: string | null
 }
 
 /**
@@ -359,6 +365,7 @@ export function groupSameProducts(items: readonly LineSource[]): CardLine[] {
           priority: item.priority === true,
           fresh: false,
           companion,
+          calledIds: [],
         },
         specs: new Map(),
       }
@@ -366,6 +373,7 @@ export function groupSameProducts(items: readonly LineSource[]): CardLine[] {
       order.push(group)
     }
     group.line.itemIds.push(item.id)
+    if (companion || item.called_at) group.line.calledIds.push(item.id)
     group.line.quantity += item.quantity
     const spec = specKey(modifiers, notes)
     const variant = group.specs.get(spec)
@@ -475,7 +483,7 @@ function blocksOf(lines: readonly CardLine[], stations: StationIndex, mixed: boo
 
 type Sourced = { item: KitchenItem; ticket: KitchenTicket; index: number }
 
-/** El botón del café de los combos (Nacho: «un botón para decirle a barra “preparar café”»). */
+/** El botón del café, de un combo o pedido aparte (Nacho: «un botón para decirle a barra “preparar café”»). */
 export const CALL_COFFEE = 'Preparar café'
 
 function isCompanion(item: Pick<KitchenItem, 'companion_of'>): boolean {
@@ -494,11 +502,15 @@ function givesCalls(filter: readonly string[], stations: StationIndex): boolean 
   })
 }
 
-/** «Preparar pizza» (por el rubro de lo que espera), o «Preparar café» si es el café de los combos. */
+/**
+ * «Preparar pizza» (por el rubro de lo que espera), o «Preparar café» si es para la barra: el de un combo o el
+ * que se pidió aparte con una torta. Lo único que espera en una estación de bebidas es lo caliente.
+ */
 function callLabel(
   entries: readonly KitchenItem[],
   station: (MenuStation & { index: number }) | undefined,
 ): string {
+  if (station?.kind === 'drink') return CALL_COFFEE
   if (entries.length > 0 && entries.every(isCompanion)) return CALL_COFFEE
   const what = clean(entries[0]?.category) ?? station?.name ?? 'lo que espera'
   return `Preparar ${what.toLocaleLowerCase('es')}`
@@ -584,6 +596,12 @@ function assembleCard(
 
   const rank = RANK[slowest(pending.map(({ item }) => item.prep_status))]
   const status = BY_RANK[Math.min(rank, 2)] ?? 'queued'
+  // Desde cuándo es trabajo de esta estación: desde que se pidió o, si esperó a la cocina, desde el aviso.
+  const startOf = ({ item, ticket }: Sourced): number => {
+    const fired = time(ticket.fired_at) ?? 0
+    const called = time(item.called_at)
+    return called !== null && called > fired ? called : fired
+  }
   // Se sumó algo a una comanda en marcha: hay renglones sin empezar que SALIERON DESPUÉS de que la
   // estación arrancara con los otros. Dar por listo un renglón suelto de la misma tanda (la cerveza
   // antes que los tragos) no es sumar nada: ahí todo salió junto, antes de empezar.
@@ -597,11 +615,7 @@ function assembleCard(
   const grew =
     status === 'queued' &&
     firstStart !== null &&
-    pending.some(
-      ({ item, ticket }) =>
-        item.prep_status === 'queued' &&
-        (time(ticket.fired_at) ?? Number.NEGATIVE_INFINITY) > firstStart,
-    )
+    pending.some((entry) => entry.item.prep_status === 'queued' && startOf(entry) > firstStart)
 
   let doneMs: number | null = null
   if (status === 'ready') {
@@ -661,11 +675,6 @@ function assembleCard(
       .map(({ ticket }) => ticket.id),
   )
   const clock = live.find((ticket) => unfinished.has(ticket.id)) ?? live[0] ?? head
-  const startOf = ({ item, ticket }: Sourced): number => {
-    const fired = time(ticket.fired_at) ?? 0
-    const called = time(item.called_at)
-    return called !== null && called > fired ? called : fired
-  }
   const working = pending.filter(
     ({ item }) => item.prep_status === 'queued' || item.prep_status === 'preparing',
   )
@@ -1005,17 +1014,17 @@ export function totalsOf(cards: readonly KitchenCard[]): TotalEntry[] {
 
 // ─── Lo que acaba de entrar ─────────────────────────────────────────────────
 
-/** El café de un combo que llegó por aviso de cocina: entra a una tanda que la barra quizá ya conocía. */
-function companionKeys(card: KitchenCard): string[] {
-  return card.lines.flatMap((line) => (line.companion ? line.itemIds : []))
+/** Lo que llegó por aviso de cocina: entra a una tanda que la estación quizá ya conocía. */
+function calledKeys(card: KitchenCard): string[] {
+  return card.lines.flatMap((line) => line.calledIds)
 }
 
 /**
  * Las comandas que recibieron algo desde la última vez que se miró: suenan y se destacan. Se mira por
  * TANDA (`before` son las tandas que ya se conocían): una mesa que ya tenía su comanda y pide algo más
  * también avisa. La primera lectura (`before` vacío) no cuenta: al prender la tele no entró nada, ya
- * estaba. Lo que aparece ya listo tampoco. El café de un combo que la cocina acaba de pedir también suena,
- * aunque su tanda ya estuviera en la barra (una cerveza de la misma mesa).
+ * estaba. Lo que aparece ya listo tampoco. El café que la cocina acaba de pedir también suena, aunque su tanda
+ * ya estuviera en la barra (un jugo de la misma mesa).
  */
 export function newArrivals(
   before: ReadonlySet<string> | null,
@@ -1027,14 +1036,14 @@ export function newArrivals(
       (card) =>
         card.status !== 'ready' &&
         (card.ticketIds.some((id) => !before.has(id)) ||
-          companionKeys(card).some((id) => !before.has(id))),
+          calledKeys(card).some((id) => !before.has(id))),
     )
     .map((card) => card.id)
 }
 
-/** Las tandas (y los cafés de combos) que hay en pantalla: lo que `newArrivals` compara la próxima vez. */
+/** Las tandas (y lo avisado por cocina) que hay en pantalla: lo que `newArrivals` compara la próxima vez. */
 export function knownTickets(cards: readonly KitchenCard[]): Set<string> {
-  return new Set(cards.flatMap((card) => [...card.ticketIds, ...companionKeys(card)]))
+  return new Set(cards.flatMap((card) => [...card.ticketIds, ...calledKeys(card)]))
 }
 
 /** «Cocina lo vio»: las tandas que esta pantalla muestra por primera vez y nadie avisó todavía. */

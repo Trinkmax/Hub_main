@@ -11,6 +11,7 @@ import {
   newArrivals,
   nextStep,
 } from '@/lib/pos/kitchen/cards'
+import { DEFAULT_PRINTER, duePrints, rememberPrinted } from '@/lib/pos/print/station'
 import type { KitchenItem, KitchenQueue, KitchenTicket } from '@/lib/pos/types'
 
 /**
@@ -336,5 +337,94 @@ describe('el café de los combos en la barra', () => {
     // Y una vez visto, no vuelve a sonar.
     const visto = knownTickets(buildTableCards(despues, [BARRA]))
     expect(newArrivals(visto, buildTableCards(despues, [BARRA]))).toEqual([])
+  })
+})
+
+/**
+ * Audio de los socios, 04/12/2026: «el tipo puede pedir una torta por un lado y una infusión por el otro. ¿El
+ * sistema identifica que hay un café en la misma comanda?». La base lo manda en `waiting`, en la barra.
+ */
+describe('el café pedido aparte, con algo de comer', () => {
+  const cafe = (over: Partial<KitchenItem> = {}) =>
+    item({
+      id: 'latte',
+      name: 'Café con Leche / Latte',
+      station_id: BARRA,
+      category: 'Bebidas Calientes',
+      category_id: 'c-calientes',
+      ...over,
+    })
+  const jugo = () => item({ id: 'jugo', name: 'Licuado de frutas', station_id: BARRA })
+  const torta = () => item({ id: 'torta', name: 'Chocotorta' })
+  const mesa = () => ticket({ items: [torta(), jugo()], waiting: [cafe()] })
+
+  it('la cocina lo ve como «Preparar café», no por el nombre del rubro', () => {
+    const [cocina] = buildTableCards(queue([mesa()]), [COCINA])
+    expect(cocina?.calls).toEqual([
+      expect.objectContaining({ stationId: BARRA, label: CALL_COFFEE, quantity: 1, parentIds: [] }),
+    ])
+  })
+
+  it('junto con el de un combo es un solo aviso', () => {
+    const combo = mesaConCombo()
+    const junta = { ...combo, waiting: [...(combo.waiting ?? []), cafe()] }
+    const [cocina] = buildTableCards(queue([junta]), [COCINA])
+    expect(cocina?.calls).toHaveLength(1)
+    expect(cocina?.calls[0]).toMatchObject({
+      label: CALL_COFFEE,
+      quantity: 3,
+      parentIds: ['combo'],
+    })
+  })
+
+  it('mientras espera, la barra hace el jugo y ve qué viene', () => {
+    const [barra] = buildTableCards(queue([mesa()]), [BARRA])
+    expect(barra?.lines.map((line) => line.name)).toEqual(['Licuado de frutas'])
+    expect(buildWaitingTables(queue([mesa()]), [BARRA]).map((table) => table.summary)).toEqual([
+      '1 Café con Leche / Latte',
+    ])
+  })
+
+  it('al avisar suena en la barra, aunque ya tuviera el jugo de la misma tanda, y una sola vez', () => {
+    const conocidas = knownTickets(buildTableCards(queue([mesa()]), [BARRA]))
+    const avisada = applyCall(queue([mesa()]), new Set(['t1']), BARRA, ago(0))
+    const cards = buildTableCards(avisada, [BARRA])
+    expect(newArrivals(conocidas, cards)).toEqual(['s1'])
+    expect(newArrivals(knownTickets(cards), cards)).toEqual([])
+  })
+
+  it('si la barra ya arrancó con el jugo, el café avisado se marca como sumado', () => {
+    const arrancada = ticket({
+      items: [
+        torta(),
+        { ...jugo(), prep_status: 'preparing', started_at: ago(3) },
+        cafe({ called_at: ago(1) }),
+      ],
+    })
+    const [barra] = buildTableCards(queue([arrancada]), [BARRA])
+    expect(barra?.grew).toBe(true)
+    expect(barra?.lines.filter((line) => line.fresh).map((line) => line.id)).toEqual(['latte'])
+  })
+
+  it('en el papel, lo avisado es otra comanda: sale aunque el jugo ya se haya impreso', () => {
+    // Así lo manda `pos_kitchen_queue` a las comanderas: la tanda y, aparte, lo que cocina avisó después.
+    const impresora = {
+      ...DEFAULT_PRINTER,
+      auto: true,
+      stations: [BARRA],
+      since: NOW - 60 * 60_000,
+    }
+    const antes = queue([ticket({ items: [torta(), jugo()] })])
+    const primera = duePrints(antes, impresora, {})
+    expect(primera.map((due) => due.key)).toEqual(['t1'])
+    const impreso = rememberPrinted({}, ['t1'], NOW)
+    const despues = queue([
+      ticket({ items: [torta(), jugo()] }),
+      ticket({ id: 't1:aviso:1', fired_at: ago(0), items: [cafe({ called_at: ago(0) })] }),
+    ])
+    const segunda = duePrints(despues, impresora, impreso)
+    expect(segunda.map((due) => due.key)).toEqual(['t1:aviso:1'])
+    expect(segunda[0]?.card.lines.map((line) => line.name)).toEqual(['Café con Leche / Latte'])
+    expect(segunda[0]?.card.title).toBe('12')
   })
 })

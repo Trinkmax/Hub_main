@@ -1067,7 +1067,8 @@ tener un botón de “preparar pizza” antes del “listo para retirar” […]
 «cuando se comande un producto que va con café, la cocina general tiene que tener un botón para decirle a barra
 “preparar café”, cuando falten x minutos para que salga la comida». Del café eligió: **solo los combos** que
 traen infusión («Infusión + …», Clásico en Córdoba y Full, Marquise MAS INFUSION, Cheesecake + infusión), que
-van enteros a Cocina y de los que la barra ni se enteraba. Los cafés pedidos sueltos siguen yendo directo.
+van enteros a Cocina y de los que la barra ni se enteraba. El 04/12 los socios pidieron también el café **pedido
+aparte** («el tipo puede pedir una torta por un lado y una infusión por el otro»).
 
 - **La pizza espera.** Una estación puede «esperar el aviso de cocina» (`kitchen_stations.waits_for_kitchen`;
   en HUB, Pizzeros). Si una tanda trae algo de esa estación y comida de otra que no espera (Cocina, Plancha),
@@ -1079,6 +1080,17 @@ van enteros a Cocina y de los que la barra ni se enteraba. Los cafés pedidos su
   cuenta: vive en `ticket_item_companions`, nace con el aviso y tiene su propio paso (en cola → en preparación
   → listo, con `pos_kitchen_companion_move`). En la barra se ve como «Infusión · Chocotorta», con la nota del
   mozo («café con leche»), y suena aunque la barra ya tuviera algo de esa tanda.
+- **El café pedido aparte** (04/12/2026). Un producto o un rubro también puede esperar a la cocina
+  (`menu_items.waits_for_kitchen`, vacío = lo que diga su rubro; `menu_categories.waits_for_kitchen`, que heredan
+  los hijos). En HUB: «Bebidas Calientes» y los tés. Si la tanda trae comida, el café espera; el jugo o la gaseosa
+  de esa misma tanda salen al toque. Un café solo, sin nada de comer, va directo. La regla está en un solo lugar:
+  `private.pos_item_waiting`.
+- **Si a los quince minutos nadie avisó, la bebida sale sola** (`private.pos_kitchen_overdue_drinks`, cada minuto):
+  la cocina no siempre toca la pantalla y un café no puede quedar olvidado. La pizza no tiene límite.
+- **El papel de lo avisado** es una tanda aparte. Las comanderas anotan lo impreso por tanda: si la barra ya había
+  impreso el jugo, el café no salía nunca. Por eso hay dos lecturas de la cocina: `pos_kitchen_board` (las
+  pantallas: cada tanda entera) y `pos_kitchen_queue` (las comanderas, también los programas ya instalados: cada
+  aviso aparte, con su hora, y un id que no sirve para mover nada).
 - **En la comanda de cocina** (Cocina o Plancha), al pie, el botón «Preparar pizza» / «Preparar café» en el
   color de la estación que lo recibe. El café lo pide solo la estación del combo. Enter lo da como un paso:
   Nuevo → En preparación → Preparar pizza → (Preparar café) → Listo. «+» (listo de una) da los avisos que
@@ -1098,11 +1110,9 @@ van enteros a Cocina y de los que la barra ni se enteraba. Los cafés pedidos su
   minutos aunque el combo ya se haya servido.
 - **Al prenderlo en un bar**, primero recargar todas las pantallas de cocina (con la alarma armada no se
   actualizan solas): una pantalla vieja no muestra «Preparar pizza» y no sabe mover el café de un combo.
-- **Límites conocidos (BACKLOG)**: prenderlo y apagarlo desde el panel (por estación y por producto); el aviso al
-  mozo cuando el café está listo; una comandera que imprime todas las estaciones en un solo tique (sin «tique
-  aparte por estación») no imprime la pizza avisada después, porque la tanda ya figura impresa; y deshacer un aviso
-  no recupera el papel que ya salió. En HUB cada estación tiene su comandera, así que la pizza se imprime al
-  avisar. «En vivo» todavía mide el tiempo de la pizzería desde que se pidió, no desde el aviso.
+- **Límites conocidos (BACKLOG)**: prenderlo y apagarlo desde el panel (por estación, rubro y producto); el aviso al
+  mozo cuando el café está listo; y deshacer un aviso no recupera el papel que ya salió (si se vuelve a avisar, sale
+  otro). «En vivo» todavía mide el tiempo de la pizzería desde que se pidió, no desde el aviso.
 
 ### El teclado numérico
 

@@ -6530,6 +6530,7 @@ export type Database = {
           position: number
           station_id: string | null
           tenant_id: string
+          waits_for_kitchen: boolean
         }
         ComputedFields: never
         Insert: {
@@ -6544,6 +6545,7 @@ export type Database = {
           position?: number
           station_id?: string | null
           tenant_id: string
+          waits_for_kitchen?: boolean
         }
         Update: {
           active?: boolean
@@ -6557,6 +6559,7 @@ export type Database = {
           position?: number
           station_id?: string | null
           tenant_id?: string
+          waits_for_kitchen?: boolean
         }
         Relationships: [
           {
@@ -6717,6 +6720,7 @@ export type Database = {
           tenant_id: string
           updated_at: string
           video_url: string | null
+          waits_for_kitchen: boolean | null
         }
         ComputedFields: never
         Insert: {
@@ -6738,6 +6742,7 @@ export type Database = {
           tenant_id: string
           updated_at?: string
           video_url?: string | null
+          waits_for_kitchen?: boolean | null
         }
         Update: {
           active?: boolean
@@ -6758,6 +6763,7 @@ export type Database = {
           tenant_id?: string
           updated_at?: string
           video_url?: string | null
+          waits_for_kitchen?: boolean | null
         }
         Relationships: [
           {
@@ -14663,6 +14669,7 @@ export type Database = {
         }
         Returns: Json
       }
+      pos_kitchen_board: { Args: { p_branch_id: string }; Returns: Json }
       pos_kitchen_queue: { Args: { p_branch_id: string }; Returns: Json }
       pos_kitchen_seen: { Args: { p_ticket_ids: string[] }; Returns: number }
       pos_mark_served: {
