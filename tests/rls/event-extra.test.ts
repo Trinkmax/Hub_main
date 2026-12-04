@@ -538,8 +538,14 @@ describeIfRls('RLS — pauta por función y extra de quien reserva', () => {
       expect(pageError).toBeNull()
       // Se vende online y nadie dijo que tuviera pauta.
       expect((await bonusTotal()) - before).toBe(0)
-      const gone = await service.from('salon_reservations').delete().eq('id', table?.id)
-      expect(gone.error).toBeNull()
+
+      for (const [name, id] of [
+        ['salon_reservations', table?.id],
+        ['scheduled_events', night?.id],
+        ['scheduled_event_templates', template?.id],
+      ] as const) {
+        expect((await service.from(name).delete().eq('id', id)).error).toBeNull()
+      }
     },
     TEST_TIMEOUT,
   )
