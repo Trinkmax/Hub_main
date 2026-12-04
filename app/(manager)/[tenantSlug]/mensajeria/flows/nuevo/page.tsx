@@ -36,7 +36,7 @@ export default async function NewFlowPage({ params }: { params: Promise<{ tenant
       .eq('status', 'connected'),
     supabase
       .from('message_templates')
-      .select('id, name, language, channel_id')
+      .select('id, name, language, channel_id, status, components, variable_hints')
       .eq('tenant_id', access.tenant.id)
       .eq('status', 'approved'),
     supabase.from('customer_tags').select('id, name').eq('tenant_id', access.tenant.id),

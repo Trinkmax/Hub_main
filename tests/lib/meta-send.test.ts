@@ -22,7 +22,7 @@ vi.mock('@/lib/meta/env', async () => {
   }
 })
 
-import { MetaApiError, mapMetaErrorToStatus } from '@/lib/meta/errors'
+import { isRetryableMetaError, MetaApiError, mapMetaErrorToStatus } from '@/lib/meta/errors'
 import { sendDM } from '@/lib/meta/instagram'
 import { sendOtpTemplate, sendTemplate, sendText } from '@/lib/meta/whatsapp'
 
@@ -86,14 +86,14 @@ describe('whatsapp.sendText', () => {
     expect(headers.Authorization).toBe('Bearer TEST_ACCESS_TOKEN')
   })
 
-  it('mapea error 131026 (fuera de ventana 24h) a failed con razón legible', async () => {
+  it('un error de Meta llega con un motivo que se entiende', async () => {
     mockFetchOnce(() => ({
       status: 400,
       body: {
         error: {
           message: 'Re-engagement message',
           type: 'OAuthException',
-          code: 131026,
+          code: 131047,
         },
       },
     }))
@@ -104,7 +104,26 @@ describe('whatsapp.sendText', () => {
     } catch (e) {
       const mapped = mapMetaErrorToStatus(e as MetaApiError)
       expect(mapped.status).toBe('failed')
-      expect(mapped.reason).toMatch(/ventana de 24/i)
+      expect(mapped.reason).toMatch(/24 h/)
+    }
+  })
+
+  // 131026 es «no se puede entregar» (casi siempre, un número sin WhatsApp) y no la ventana de 24 h, que es 131047.
+  it('un número sin WhatsApp no se confunde con la ventana de 24 h', () => {
+    const { reason } = mapMetaErrorToStatus(
+      new MetaApiError(400, { code: 131026, message: 'Message undeliverable' }),
+    )
+    expect(reason).toMatch(/puede no tener WhatsApp/)
+    expect(reason).not.toMatch(/24 h/)
+  })
+
+  it('solo se reintenta lo que se puede arreglar solo', () => {
+    const retry = (status: number, code?: number) =>
+      isRetryableMetaError(new MetaApiError(status, { code, message: 'x' }))
+    expect(retry(503)).toBe(true)
+    for (const code of [4, 80007, 130429, 131016, 131056]) expect(retry(400, code)).toBe(true)
+    for (const code of [100, 190, 131026, 131049, 131050, 132000, 132001, 132015]) {
+      expect(retry(400, code)).toBe(false)
     }
   })
 })

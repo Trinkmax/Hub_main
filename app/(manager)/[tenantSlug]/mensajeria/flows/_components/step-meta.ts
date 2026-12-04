@@ -7,6 +7,7 @@ import {
   Zap,
 } from 'lucide-react'
 import type { FlowTriggerConfig } from '@/lib/flows/schemas'
+import { sendHourLabel } from '@/lib/flows/send-window'
 
 // Metadatos compartidos entre el editor de grafo y el builder legacy:
 // mismas etiquetas, mismos iconos y mismos colores por tipo de paso,
@@ -79,10 +80,11 @@ export function triggerSummary(
       return 'Después de una visita'
     case 'birthday': {
       const d = cfg.offset_days ?? 0
-      if (d === 0) return 'El día del cumpleaños'
+      const hour = cfg.send_hour === undefined ? '' : `, a las ${sendHourLabel(cfg.send_hour)}`
+      if (d === 0) return `El día del cumpleaños${hour}`
       const abs = Math.abs(d)
       const unit = abs === 1 ? 'día' : 'días'
-      return d < 0 ? `${abs} ${unit} antes del cumpleaños` : `${abs} ${unit} después del cumpleaños`
+      return `${abs} ${unit} ${d < 0 ? 'antes' : 'después'} del cumpleaños${hour}`
     }
     case 'customer_inactive':
       return cfg.days === 1 ? 'Hace 1 día que no viene' : `Hace ${cfg.days} días que no viene`

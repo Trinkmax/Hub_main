@@ -1,12 +1,13 @@
 import 'server-only'
 import { processScheduledBroadcasts } from '@/lib/broadcasts/engine'
-import { markFailed, tickFlowExecution } from '@/lib/flows/runtime'
+import { dueExecutions, markFailed, tickFlowExecution } from '@/lib/flows/runtime'
 import { evaluateTimeTriggers } from '@/lib/flows/triggers'
 import { messagingJobHandler } from '@/lib/jobs/handlers'
 import { runWorker } from '@/lib/jobs/runner'
 import { syncTemplates } from '@/lib/meta/templates'
 import { refreshExpiringMetaTokens } from '@/lib/meta/token-refresh'
 import { createServiceClient } from '@/lib/supabase/service'
+import { retryMetaPurchases } from '@/lib/ticketing/meta-conversions'
 import { reconcileRecentTicketOrders } from '@/lib/ticketing/reconcile'
 import { type GatedTask, gatedTasksDue } from './schedule'
 
@@ -51,6 +52,8 @@ export async function runDispatch(now: Date = new Date()): Promise<DispatchResul
         await refreshExpiringMetaTokens()
       } else if (task === 'reconcile_ticket_orders') {
         await reconcileRecentTicketOrders()
+        // Después: lo que se acaba de conciliar también se le cuenta a Meta.
+        await retryMetaPurchases()
       }
     } catch (e) {
       console.error(`[dispatch.${task}]`, (e as Error).message)
@@ -66,30 +69,22 @@ async function tickDueFlows(
   service: ServiceClient,
   limit: number,
 ): Promise<{ ok: number; failed: number }> {
-  const { data: executions } = await service
-    .from('flow_executions')
-    .select('id')
-    .eq('status', 'running')
-    .lte('next_run_at', new Date().toISOString())
-    .order('next_run_at', { ascending: true })
-    .limit(limit)
-
   let ok = 0
   let failed = 0
-  for (const exec of executions ?? []) {
+  for (const id of await dueExecutions(limit)) {
     try {
-      await tickFlowExecution(exec.id)
+      await tickFlowExecution(id)
       ok += 1
     } catch (e) {
       const msg = (e as Error).message ?? 'unknown'
       const recoverable = (e as { recoverable?: boolean }).recoverable !== false
       if (!recoverable) {
-        await markFailed(exec.id, msg)
+        await markFailed(id, msg)
       } else {
         await service
           .from('flow_executions')
           .update({ next_run_at: new Date(Date.now() + 30_000).toISOString(), error: msg })
-          .eq('id', exec.id)
+          .eq('id', id)
       }
       failed += 1
     }

@@ -46,19 +46,28 @@ export default async function EditFlowPage({
       .eq('status', 'connected'),
     supabase
       .from('message_templates')
-      .select('id, name, language, channel_id')
-      .eq('tenant_id', access.tenant.id)
-      .eq('status', 'approved'),
+      .select('id, name, language, channel_id, status, components, variable_hints')
+      .eq('tenant_id', access.tenant.id),
     supabase.from('customer_tags').select('id, name').eq('tenant_id', access.tenant.id),
     // Try the graph representation first
     getFlowGraph(access.tenant.id, id),
   ])
 
   const channels = chRes.data ?? []
-  const templates = visibleTemplates(tplRes.data ?? [])
   const tags = tagsRes.data ?? []
 
   if (!graphData) notFound()
+
+  // Las que se pueden elegir son las aprobadas. La que esta automatización ya usa va siempre, aunque Meta todavía la esté
+  // revisando: si no, el paso se veía vacío («Falta elegir el mensaje»).
+  const inUse = new Set(
+    graphData.nodes
+      .map((node) => node.config.template_id)
+      .filter((value): value is string => typeof value === 'string'),
+  )
+  const templates = visibleTemplates(tplRes.data ?? []).filter(
+    (template) => template.status === 'approved' || inUse.has(template.id),
+  )
 
   const isGraphFlow = graphData.nodes.length > 0
 

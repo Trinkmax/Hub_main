@@ -148,7 +148,7 @@ export type LogFlowEventInput = {
 export async function logFlowEvent(input: LogFlowEventInput): Promise<void> {
   try {
     const service = createServiceClient()
-    const { error } = await service.from('flow_execution_events').insert({
+    const row = {
       tenant_id: input.execution.tenant_id,
       flow_id: input.execution.flow_id,
       execution_id: input.execution.id,
@@ -160,7 +160,13 @@ export async function logFlowEvent(input: LogFlowEventInput): Promise<void> {
       status: input.status,
       detail: (input.detail ?? {}) as Json,
       error: input.error ?? null,
-    })
+    }
+    let { error } = await service.from('flow_execution_events').insert(row)
+    // Están guardando la automatización y ese paso se borró para crearse de nuevo: lo que pasó se anota igual. De acá sale que a
+    // esa persona ya le llegó.
+    if (error?.code === '23503' && row.node_id) {
+      ;({ error } = await service.from('flow_execution_events').insert({ ...row, node_id: null }))
+    }
     if (error) {
       console.error(
         `[flows.log] insert falló (execution=${input.execution.id}, action=${input.actionType}): ${error.message}`,

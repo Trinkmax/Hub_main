@@ -15,19 +15,28 @@ import {
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
-import { listFlows } from '@/lib/flows/queries'
+import { BIRTHDAY_RECIPE } from '@/lib/flows/birthday-recipe'
+import { type FlowListRow, listFlows } from '@/lib/flows/queries'
+import { getBirthdayRecipeFlow } from '@/lib/flows/recipe-queries'
 import {
   RoleRequiredError,
   requirePermission,
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
+import { BirthdayRecipeCard } from './_components/birthday-recipe-card'
 // Misma fuente de labels que el editor, para que la lista y el canvas
 // digan exactamente lo mismo sobre cada disparador.
 import { TRIGGER_TYPE_LABEL } from './_components/step-meta'
 
 export const metadata = { title: 'Automatizaciones' }
 export const dynamic = 'force-dynamic'
+
+/** La de la receta se abre en su pantalla, que dice en qué anda; el editor está ahí adentro. */
+function flowHref(tenantSlug: string, flow: FlowListRow): string {
+  const base = `/${tenantSlug}/mensajeria/flows`
+  return flow.recipe === BIRTHDAY_RECIPE ? `${base}/cumpleanos` : `${base}/${flow.id}`
+}
 
 export default async function FlowsPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params
@@ -42,6 +51,10 @@ export default async function FlowsPage({ params }: { params: Promise<{ tenantSl
   }
 
   const flows = await listFlows(access.tenant.id)
+  // La receta se lee aparte solo si el bar la armó: si no, la tarjeta la ofrece.
+  const birthday = flows.some((flow) => flow.recipe === BIRTHDAY_RECIPE)
+    ? await getBirthdayRecipeFlow(access.tenant.id)
+    : null
 
   return (
     <PageShell width="comfortable">
@@ -58,6 +71,8 @@ export default async function FlowsPage({ params }: { params: Promise<{ tenantSl
           </Button>
         }
       />
+
+      <BirthdayRecipeCard tenantSlug={tenantSlug} flow={birthday} />
 
       {flows.length === 0 ? (
         <EmptyState
@@ -92,7 +107,7 @@ export default async function FlowsPage({ params }: { params: Promise<{ tenantSl
                   <tr key={f.id} className="group transition-colors hover:bg-secondary/40">
                     <DataTableCell>
                       <Link
-                        href={`/${tenantSlug}/mensajeria/flows/${f.id}`}
+                        href={flowHref(tenantSlug, f)}
                         className="font-medium group-hover:text-primary"
                       >
                         {f.name}

@@ -9,30 +9,59 @@ export type FlowListRow = {
   active: boolean
   updated_at: string
   step_count: number
+  /** De qué receta salió (`lib/flows/birthday-recipe.ts`), o `null` si se armó a mano. */
+  recipe?: string | null
 }
 
 export async function listFlows(tenantId: string): Promise<FlowListRow[]> {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('flows')
-    .select('id, name, trigger_type, active, updated_at, steps:flow_steps(count)')
+    .select('id, name, trigger_type, trigger_config, active, updated_at, steps:flow_steps(count)')
     .eq('tenant_id', tenantId)
     .order('updated_at', { ascending: false })
   if (error) {
     console.error('[flows.list]', error.message)
     return []
   }
-  return (data ?? []).map((row) => {
+  const rows = data ?? []
+  const nodes = await countNodes(rows.map((row) => row.id))
+  return rows.map((row) => {
     const stepsArr = (row as unknown as { steps?: Array<{ count: number }> }).steps ?? []
+    const recipe = (row.trigger_config as { recipe?: unknown } | null)?.recipe
     return {
       id: row.id,
       name: row.name,
       trigger_type: row.trigger_type,
       active: row.active,
       updated_at: row.updated_at,
-      step_count: stepsArr[0]?.count ?? 0,
+      step_count: nodes.get(row.id) ?? stepsArr[0]?.count ?? 0,
+      recipe: typeof recipe === 'string' ? recipe : null,
     }
   })
+}
+
+/**
+ * Los pasos de las automatizaciones de ahora, que se guardan como nodos (el disparador es uno más y no se cuenta). Las viejas
+ * no tienen ninguno y siguen contando por `flow_steps`. Antes la lista decía «0» en todas las nuevas.
+ */
+async function countNodes(flowIds: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  if (flowIds.length === 0) return counts
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('flow_nodes')
+    .select('flow_id, kind')
+    .in('flow_id', flowIds)
+  if (error) {
+    console.error('[flows.list.nodes]', error.message)
+    return counts
+  }
+  for (const node of data ?? []) {
+    if (node.kind === 'trigger') continue
+    counts.set(node.flow_id, (counts.get(node.flow_id) ?? 0) + 1)
+  }
+  return counts
 }
 
 export type FlowDetail = {

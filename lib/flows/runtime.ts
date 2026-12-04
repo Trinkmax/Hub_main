@@ -1,22 +1,71 @@
 import 'server-only'
+import { fillTemplate } from '@/lib/broadcasts/template-fill'
 import { findOrCreateConversation } from '@/lib/meta/conversations'
+import { classifySendFailure, MetaApiError } from '@/lib/meta/errors'
+import { isTransactional } from '@/lib/meta/template-schemas'
 import { sendTemplate, type WhatsAppChannelLike } from '@/lib/meta/whatsapp'
 import { createServiceClient } from '@/lib/supabase/service'
-import type { Database, Json } from '@/types/database'
+import type { Database } from '@/types/database'
 import { describeFlowAction, logFlowEvent } from './execution-log'
-import { type FlowStepConfig, flowStepConfigSchema } from './schemas'
+import {
+  type EngineState,
+  engineState,
+  type HoldKind,
+  planHold,
+  sendBy,
+  withEngineState,
+} from './hold'
+import { messageProblem, readStep } from './readiness'
+import type { FlowStepConfig } from './schemas'
+import { isQuietTime, nextSendingTime } from './send-window'
 
 type FlowExecutionRow = Database['public']['Tables']['flow_executions']['Row']
 type FlowStepRow = Database['public']['Tables']['flow_steps']['Row']
 type FlowNodeRow = Database['public']['Tables']['flow_nodes']['Row']
 type FlowEdgeRow = Database['public']['Tables']['flow_edges']['Row']
+type StepConfig<K extends FlowStepConfig['type']> = Extract<FlowStepConfig, { type: K }>
 
+/** Un tropiezo de la base: se prueba de nuevo en medio minuto, desde el mismo lugar. */
 export class RecoverableFlowError extends Error {
   readonly recoverable = true
 }
 
+/** No va a andar para esta persona (o ya pasó demasiado tiempo): se corta acá, con el motivo que lee el dueño en Registros. */
 export class FatalFlowError extends Error {
   readonly recoverable = false
+}
+
+/** Algo del bar o de Meta, que le pasa a todas: la ejecución espera a que se arregle (`lib/flows/hold.ts`). */
+class SetupFlowError extends Error {
+  constructor(
+    message: string,
+    readonly kind: HoldKind = 'setup',
+  ) {
+    super(message)
+  }
+}
+
+/** Lo que se lee una vez por pasada: la ejecución, su automatización, la hora del bar y lo que el motor tenía anotado. */
+type Run = {
+  execution: FlowExecutionRow
+  flow: { active: boolean; trigger_type: string; trigger_config: unknown }
+  timezone: string | null
+  /** `due`: cuándo le tocaba a este paso. */
+  state: EngineState & { due: string }
+  /** Hasta cuándo tiene sentido que salga. */
+  until: Date
+}
+
+type DbError = { code?: string; message: string } | null | undefined
+
+/**
+ * «No pude leer» no es «no está». La base no tira: devuelve el error al lado de los datos vacíos, y seguir así es mandar dos
+ * veces, mandar de noche o dar por terminado un flujo que no mandó nada.
+ */
+function mustRead(...results: ReadonlyArray<{ error: DbError }>): void {
+  const failed = results.find((result) => result.error)?.error
+  if (failed)
+    throw new RecoverableFlowError(`No pudimos leer la base (${failed.code ?? 'sin código'}).`)
 }
 
 // ---------------------------------------------------------------------------
@@ -56,9 +105,7 @@ export function canSendFlowTemplate(params: {
   category: string | null | undefined
   optInMarketing: boolean
 }): boolean {
-  const cat = (params.category ?? '').trim().toUpperCase()
-  const transactional = cat === 'UTILITY' || cat === 'AUTHENTICATION'
-  return transactional || params.optInMarketing
+  return isTransactional(params.category) || params.optInMarketing
 }
 
 // ---------------------------------------------------------------------------
@@ -69,6 +116,9 @@ export function canSendFlowTemplate(params: {
  * Procesa el step/node actual de una execution. Avanza, programa wait, o
  * termina. Si el flow tiene flow_nodes → modo grafo; de lo contrario → modo
  * lineal heredado.
+ *
+ * Tira `RecoverableFlowError` (se prueba en un rato) o `FatalFlowError` (se corta): los atrapa quien la llama. Todo lo demás que
+ * pueda fallar queda esperando, con un límite: nada se reintenta para siempre ni se pierde sin dejar dicho por qué.
  */
 export async function tickFlowExecution(executionId: string): Promise<void> {
   const service = createServiceClient()
@@ -88,91 +138,180 @@ export async function tickFlowExecution(executionId: string): Promise<void> {
     .maybeSingle()
   if (!execution) return // no vencida, ya completada, o reclamada por otro tick
 
-  const { data: nodes } = await service
-    .from('flow_nodes')
-    .select('*')
-    .eq('flow_id', execution.flow_id)
+  const [flowRow, tenantRow, nodeRows] = await Promise.all([
+    service
+      .from('flows')
+      .select('active, trigger_type, trigger_config')
+      .eq('id', execution.flow_id)
+      .maybeSingle(),
+    service.from('tenants').select('timezone').eq('id', execution.tenant_id).maybeSingle(),
+    service.from('flow_nodes').select('*').eq('flow_id', execution.flow_id),
+  ])
+  mustRead(flowRow, tenantRow, nodeRows)
+  if (!flowRow.data) return // la borraron: sus ejecuciones se van con ella
+  // En pausa no sale nada, tampoco para quien ya estaba adentro. Queda donde está: si la prenden a tiempo sigue, y si no, se corta
+  // recién ahí. (El proceso automático ni la trae: `dueExecutions`.)
+  if (!flowRow.data.active) return
+  const state = engineState(execution.context)
+  const justIn = execution.current_node_id === null && execution.current_step === 0
+  const due = new Date(state.due ?? (justIn ? execution.started_at : nowIso))
+  const run: Run = {
+    execution,
+    flow: flowRow.data,
+    timezone: tenantRow.data?.timezone ?? null,
+    state: { ...state, due: due.toISOString() },
+    until: sendBy({
+      triggerType: flowRow.data.trigger_type,
+      triggerConfig: flowRow.data.trigger_config,
+      context: execution.context,
+      due,
+    }),
+  }
 
-  const nodeList = (nodes ?? []) as FlowNodeRow[]
-
-  if (nodeList.length >= 1) {
-    await tickGraph(execution, nodeList)
-  } else {
-    await tickLinear(execution)
+  const nodes = (nodeRows.data ?? []) as FlowNodeRow[]
+  try {
+    if (nodes.length > 0) await tickGraph(run, nodes)
+    else await tickLinear(run)
+  } catch (error) {
+    if (error instanceof FatalFlowError || error instanceof RecoverableFlowError) throw error
+    if (error instanceof SetupFlowError) {
+      await hold(run, error.kind, error.message)
+      return
+    }
+    console.error('[flows.tick]', { execution: execution.id, error: (error as Error).message })
+    await hold(run, 'later', 'Algo falló de nuestro lado.')
   }
 }
 
+/**
+ * Las que ya tienen que seguir, las más atrasadas primero. Las de una automatización en pausa no: con miles de personas adentro se
+ * comerían el turno de las demás, de este bar y de los otros.
+ */
+export async function dueExecutions(limit: number): Promise<string[]> {
+  const { data, error } = await createServiceClient()
+    .from('flow_executions')
+    .select('id, flow:flows!inner(active)')
+    .eq('status', 'running')
+    .eq('flow.active', true)
+    .lte('next_run_at', new Date().toISOString())
+    .order('next_run_at', { ascending: true })
+    .limit(limit)
+  if (error) {
+    console.error('[flows.due]', { code: error.code })
+    return []
+  }
+  return (data ?? []).map((row) => row.id)
+}
+
+/**
+ * Todavía no puede salir: queda para dentro de un rato, con el motivo a la vista. La primera vez que es algo del bar se anota en
+ * Registros; si se pasa del límite, se corta.
+ */
+async function hold(run: Run, kind: HoldKind, reason: string): Promise<void> {
+  const { execution } = run
+  const plan = planHold({ state: run.state, kind, until: run.until, now: new Date() })
+  if (plan.over) throw new FatalFlowError(`No salió a tiempo. ${reason}`)
+  const { error } = await createServiceClient()
+    .from('flow_executions')
+    .update({
+      next_run_at: plan.nextRunAt,
+      error: reason,
+      context: withEngineState(execution.context, plan.state),
+    })
+    .eq('id', execution.id)
+  if (error) throw new RecoverableFlowError(reason)
+  if (!plan.note) return
+  await logFlowEvent({
+    execution,
+    actionType: 'wait',
+    actionLabel: 'Frenado: todavía no sale',
+    status: 'waiting',
+    error: reason,
+    detail: { next_run_at: plan.nextRunAt },
+  })
+}
+
+/** Pasa a lo que sigue (ahora o a una hora). De lo que el motor tenía anotado queda solo cuándo le toca al paso nuevo. */
+async function moveOn(
+  run: Run,
+  to: { current_node_id: string } | { current_step: number },
+  at: Date = new Date(),
+): Promise<void> {
+  const { error } = await createServiceClient()
+    .from('flow_executions')
+    .update({
+      ...to,
+      next_run_at: at.toISOString(),
+      error: null,
+      context: withEngineState(run.execution.context, { due: at.toISOString() }),
+    })
+    .eq('id', run.execution.id)
+  if (error) throw new RecoverableFlowError(`No pudimos pasar al paso que sigue (${error.code}).`)
+}
+
+/** El paso, leído y completo. Uno a medio armar frena a todos hasta que lo completen: no se saltea ni se repite para siempre. */
+function stepConfig<K extends FlowStepConfig['type']>(kind: K, config: unknown): StepConfig<K> {
+  const read = readStep(kind, config)
+  if (!read.ok) throw new SetupFlowError(`${read.problem} Se arregla en el editor.`)
+  return read.config as StepConfig<K>
+}
+
+/**
+ * Entró y no hay nada para hacer: la están guardando justo ahora, o no tiene pasos. Terminar sería decir que hizo algo. Se prueba
+ * enseguida, y si sigue así, es para arreglar.
+ */
+function noSteps(run: Run): SetupFlowError {
+  return new SetupFlowError(
+    'No tiene ningún paso unido al disparador. Se arregla en el editor.',
+    run.state.tries ? 'setup' : 'later',
+  )
+}
+
 // ---------------------------------------------------------------------------
-// LINEAR MODE (unchanged logic)
+// LINEAR MODE (las automatizaciones viejas, por pasos)
 // ---------------------------------------------------------------------------
 
-async function tickLinear(execution: FlowExecutionRow): Promise<void> {
-  const service = createServiceClient()
-
-  const { data: steps } = await service
+async function tickLinear(run: Run): Promise<void> {
+  const { execution } = run
+  const steps = await createServiceClient()
     .from('flow_steps')
     .select('*')
     .eq('flow_id', execution.flow_id)
     .order('position', { ascending: true })
-  const list = (steps ?? []) as FlowStepRow[]
-
-  if (execution.current_step >= list.length) {
-    await markCompleted(execution.id)
-    return
-  }
-
+  mustRead(steps)
+  const list = (steps.data ?? []) as FlowStepRow[]
+  if (list.length === 0) throw noSteps(run)
   const stepRow = list[execution.current_step]
   if (!stepRow) {
     await markCompleted(execution.id)
     return
   }
-  const config = parseStep(stepRow)
   // En modo lineal no hay node_id: el registro se ancla a la posición del paso.
   const ref = { stepPosition: stepRow.position }
+  const next = (by = 1) => ({ current_step: execution.current_step + by })
 
-  switch (config.type) {
+  switch (stepRow.type) {
     case 'send_template': {
-      const result = await runSendTemplate(execution, config)
-      await logSendTemplate(execution, result, ref)
-      await advance(execution, 1)
+      const config = stepConfig('send_template', stepRow.config)
+      if ((await runSendTemplate(run, config, ref)) === 'done') await moveOn(run, next())
       return
     }
     case 'wait': {
-      const nextRun = await scheduleWait(execution, config.minutes)
-      await logFlowEvent({
-        execution,
-        ...ref,
-        actionType: 'wait',
-        actionLabel: describeFlowAction('wait', config),
-        status: 'waiting',
-        detail: { wait_minutes: config.minutes, next_run_at: nextRun },
-      })
+      const config = stepConfig('wait', stepRow.config)
+      await startWait(run, config, ref, next())
       return
     }
     case 'condition': {
-      const branchTrue = await evalCondition(execution, config)
-      await logFlowEvent({
-        execution,
-        ...ref,
-        actionType: 'condition',
-        actionLabel: describeFlowAction('condition', config),
-        status: 'executed',
-        detail: { branch: pickConditionBranch(branchTrue), field: config.field, op: config.op },
-      })
-      await advance(execution, branchTrue ? 1 : config.else_offset)
+      const config = stepConfig('condition', stepRow.config)
+      const passes = await evalCondition(execution, config)
+      await logCondition(run, config, ref, passes)
+      await moveOn(run, next(passes ? 1 : config.else_offset))
       return
     }
     case 'add_tag': {
-      const { tagName } = await runAddTag(execution, config.tag_id)
-      await logFlowEvent({
-        execution,
-        ...ref,
-        actionType: 'add_tag',
-        actionLabel: describeFlowAction('add_tag', config, { tagName }),
-        status: 'executed',
-        detail: { tag_id: config.tag_id, tag_name: tagName },
-      })
-      await advance(execution, 1)
+      const config = stepConfig('add_tag', stepRow.config)
+      await runAddTag(run, config, ref)
+      await moveOn(run, next())
       return
     }
   }
@@ -182,165 +321,86 @@ async function tickLinear(execution: FlowExecutionRow): Promise<void> {
 // GRAPH MODE
 // ---------------------------------------------------------------------------
 
-async function tickGraph(execution: FlowExecutionRow, nodes: FlowNodeRow[]): Promise<void> {
+async function tickGraph(run: Run, nodes: FlowNodeRow[]): Promise<void> {
+  const { execution } = run
   const service = createServiceClient()
+  const edgeRows = await service.from('flow_edges').select('*').eq('flow_id', execution.flow_id)
+  mustRead(edgeRows)
+  const edges = (edgeRows.data ?? []) as FlowEdgeRow[]
 
-  // Load all edges for this flow.
-  const { data: edgesData } = await service
-    .from('flow_edges')
-    .select('*')
-    .eq('flow_id', execution.flow_id)
-  const edges = (edgesData ?? []) as FlowEdgeRow[]
-
-  // Resolve current node.
   let currentNodeId = execution.current_node_id
-
   if (currentNodeId === null) {
-    // Find the trigger node and follow its outgoing edge to reach the entry.
-    const triggerNode = nodes.find((n) => n.kind === 'trigger')
-    if (!triggerNode) {
-      await markCompleted(execution.id)
-      return
-    }
-    const entryNodeId = nextNodeId(edges, triggerNode.id, null)
-    if (!entryNodeId) {
-      await markCompleted(execution.id)
-      return
-    }
-    currentNodeId = entryNodeId
-    // Persist current_node_id so we can resume here if we crash mid-tick.
-    await service
+    // Recién entra: el primero es el que sigue al disparador.
+    const trigger = nodes.find((node) => node.kind === 'trigger')
+    currentNodeId = trigger ? nextNodeId(edges, trigger.id, null) : null
+    if (!currentNodeId) throw noSteps(run)
+    // Queda anotado dónde está y cuándo le tocaba, para seguir desde acá si algo se corta en el medio.
+    const { error } = await service
       .from('flow_executions')
-      .update({ current_node_id: currentNodeId })
+      .update({
+        current_node_id: currentNodeId,
+        context: withEngineState(execution.context, run.state),
+      })
       .eq('id', execution.id)
+    if (error) throw new RecoverableFlowError(`No pudimos empezar (${error.code}).`)
   }
 
-  const currentNode = nodes.find((n) => n.id === currentNodeId)
-  if (!currentNode) {
+  const node = nodes.find((candidate) => candidate.id === currentNodeId)
+  if (!node) {
     // Node was deleted; treat as completed.
     await markCompleted(execution.id)
     return
   }
-
-  await executeGraphNode(execution, currentNode, nodes, edges)
+  await executeGraphNode(run, node, edges)
 }
 
-async function executeGraphNode(
-  execution: FlowExecutionRow,
-  node: FlowNodeRow,
-  _nodes: FlowNodeRow[],
-  edges: FlowEdgeRow[],
-): Promise<void> {
-  const service = createServiceClient()
+async function executeGraphNode(run: Run, node: FlowNodeRow, edges: FlowEdgeRow[]): Promise<void> {
+  const ref = { nodeId: node.id }
+  /** Al que sigue por esa salida. Sin nada después, terminó. */
+  const follow = async (branch: 'true' | 'false' | null = null) => {
+    const nextId = nextNodeId(edges, node.id, branch)
+    if (nextId) await moveOn(run, { current_node_id: nextId })
+    else await markCompleted(run.execution.id)
+  }
 
   switch (node.kind) {
-    case 'trigger': {
+    case 'trigger':
       // Should not normally be the current node, but handle defensively.
-      const nextId = nextNodeId(edges, node.id, null)
-      if (!nextId) {
-        await markCompleted(execution.id)
-        return
-      }
-      await service
-        .from('flow_executions')
-        .update({ current_node_id: nextId, next_run_at: new Date().toISOString() })
-        .eq('id', execution.id)
+      await follow()
       return
-    }
-
     case 'send_template': {
-      const config = parseNodeConfig(node, 'send_template')
-      const result = await runSendTemplate(execution, config)
-      await logSendTemplate(execution, result, { nodeId: node.id })
-      const nextId = nextNodeId(edges, node.id, null)
-      if (!nextId) {
-        await markCompleted(execution.id)
-        return
-      }
-      await service
-        .from('flow_executions')
-        .update({ current_node_id: nextId, next_run_at: new Date().toISOString() })
-        .eq('id', execution.id)
+      const config = stepConfig('send_template', node.config)
+      if ((await runSendTemplate(run, config, ref)) === 'done') await follow()
       return
     }
-
     case 'wait': {
-      const config = parseNodeConfig(node, 'wait')
+      const config = stepConfig('wait', node.config)
       const nextId = nextNodeId(edges, node.id, null)
       // Wait sin sucesor = fin del flow. Sin esto current_node_id quedaría en
       // null y el próximo tick reiniciaría desde el trigger (loop de reenvío).
       if (!nextId) {
-        await markCompleted(execution.id)
+        await markCompleted(run.execution.id)
         return
       }
-      const nextRun = new Date(Date.now() + config.minutes * 60 * 1000).toISOString()
-      // Avanzar el puntero al nodo posterior al delay y programar next_run_at.
-      await service
-        .from('flow_executions')
-        .update({ current_node_id: nextId, next_run_at: nextRun })
-        .eq('id', execution.id)
-      // La fila "Esperando" del registro: el cliente quedó frenado acá hasta nextRun.
-      await logFlowEvent({
-        execution,
-        nodeId: node.id,
-        actionType: 'wait',
-        actionLabel: describeFlowAction('wait', config),
-        status: 'waiting',
-        detail: { wait_minutes: config.minutes, next_run_at: nextRun },
-      })
+      await startWait(run, config, ref, { current_node_id: nextId })
       return
     }
-
     case 'condition': {
-      const config = parseNodeConfig(node, 'condition')
-      const result = await evalConditionFromConfig(execution, config)
-      const branch = pickConditionBranch(result)
-      await logFlowEvent({
-        execution,
-        nodeId: node.id,
-        actionType: 'condition',
-        actionLabel: describeFlowAction('condition', config),
-        status: 'executed',
-        detail: { branch, field: config.field, op: config.op },
-      })
-      const nextId = nextNodeId(edges, node.id, branch)
-      if (!nextId) {
-        await markCompleted(execution.id)
-        return
-      }
-      await service
-        .from('flow_executions')
-        .update({ current_node_id: nextId, next_run_at: new Date().toISOString() })
-        .eq('id', execution.id)
+      const config = stepConfig('condition', node.config)
+      const passes = await evalCondition(run.execution, config)
+      await logCondition(run, config, ref, passes)
+      await follow(pickConditionBranch(passes))
       return
     }
-
     case 'add_tag': {
-      const config = parseNodeConfig(node, 'add_tag')
-      const { tagName } = await runAddTag(execution, config.tag_id)
-      await logFlowEvent({
-        execution,
-        nodeId: node.id,
-        actionType: 'add_tag',
-        actionLabel: describeFlowAction('add_tag', config, { tagName }),
-        status: 'executed',
-        detail: { tag_id: config.tag_id, tag_name: tagName },
-      })
-      const nextId = nextNodeId(edges, node.id, null)
-      if (!nextId) {
-        await markCompleted(execution.id)
-        return
-      }
-      await service
-        .from('flow_executions')
-        .update({ current_node_id: nextId, next_run_at: new Date().toISOString() })
-        .eq('id', execution.id)
+      const config = stepConfig('add_tag', node.config)
+      await runAddTag(run, config, ref)
+      await follow()
       return
     }
-
     default:
       // Unknown node kind — skip and complete defensively.
-      await markCompleted(execution.id)
+      await markCompleted(run.execution.id)
   }
 }
 
@@ -348,72 +408,142 @@ async function executeGraphNode(
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-function parseStep(row: FlowStepRow): FlowStepConfig {
-  const candidate = { type: row.type, ...(row.config as Record<string, unknown>) }
-  return flowStepConfigSchema.parse(candidate)
-}
+/** Dónde está parada la ejecución: un nodo (los flows de ahora) o una posición (los viejos). */
+type StepRef = { nodeId?: string | null; stepPosition?: number | null }
+
+/** El mismo dato, como texto. Se guarda aparte del nodo: al editar una automatización sus nodos se borran y se crean de nuevo. */
+const stepKey = (ref: StepRef): string => ref.nodeId ?? `paso ${ref.stepPosition ?? 0}`
 
 /**
- * Parse a graph node's config field into a typed FlowStepConfig variant.
- * node.kind maps 1:1 to FlowStepConfig type values.
+ * La fila «Esperando» del registro: el cliente quedó frenado acá hasta esa hora. El puntero ya queda en lo que sigue.
  */
-function parseNodeConfig<K extends FlowStepConfig['type']>(
-  node: FlowNodeRow,
-  expectedKind: K,
-): Extract<FlowStepConfig, { type: K }> {
-  const candidate = { type: expectedKind, ...(node.config as Record<string, unknown>) }
-  const result = flowStepConfigSchema.parse(candidate)
-  return result as Extract<FlowStepConfig, { type: K }>
+async function startWait(
+  run: Run,
+  config: StepConfig<'wait'>,
+  ref: StepRef,
+  to: { current_node_id: string } | { current_step: number },
+): Promise<void> {
+  const until = new Date(Date.now() + config.minutes * 60 * 1000)
+  await moveOn(run, to, until)
+  await logFlowEvent({
+    execution: run.execution,
+    ...ref,
+    actionType: 'wait',
+    actionLabel: describeFlowAction('wait', config),
+    status: 'waiting',
+    detail: { wait_minutes: config.minutes, next_run_at: until.toISOString() },
+  })
 }
+
+async function logCondition(
+  run: Run,
+  config: StepConfig<'condition'>,
+  ref: StepRef,
+  passes: boolean,
+): Promise<void> {
+  await logFlowEvent({
+    execution: run.execution,
+    ...ref,
+    actionType: 'condition',
+    actionLabel: describeFlowAction('condition', config),
+    status: 'executed',
+    detail: { branch: pickConditionBranch(passes), field: config.field, op: config.op },
+  })
+}
+
+/** Cuánto se espera la respuesta de Meta. Menos que los 2 minutos que dura la reserva de la ejecución. */
+const SEND_TIMEOUT_MS = 30_000
 
 /**
- * Resultado del envío para que el caller lo registre. Devolvemos el motivo del
- * salto (en vez de sólo loguear en consola) porque "¿por qué a este cliente no
- * le llegó?" es la pregunta que el dueño hace mirando la pantalla de registros.
+ * Manda el mensaje del paso, o deja dicho por qué no. `done`: se puede pasar al que sigue. `waiting`: es de noche y quedó
+ * programado para la mañana. Lo que frena a todos tira `SetupFlowError`; lo que es de esta persona, `FatalFlowError`.
  */
-type SendTemplateResult = {
-  status: 'executed' | 'skipped'
-  reason?: 'blocked' | 'no_opt_in'
-  templateId: string
-  templateName: string | null
-  channelType: string | null
-}
-
 async function runSendTemplate(
-  execution: FlowExecutionRow,
-  config: Extract<FlowStepConfig, { type: 'send_template' }>,
-): Promise<SendTemplateResult> {
+  run: Run,
+  config: StepConfig<'send_template'>,
+  ref: StepRef,
+): Promise<'done' | 'waiting'> {
+  const { execution } = run
   const service = createServiceClient()
-  const [{ data: customer }, { data: channel }, { data: template }] = await Promise.all([
+  const [customerRow, channelRow, templateRow, sentRows] = await Promise.all([
     service
       .from('customers')
-      .select('id, phone, first_name, last_name, opt_in_marketing, is_blocked')
+      .select(
+        'id, phone, first_name, last_name, birthdate, points_balance, opt_in_marketing, is_blocked, deleted_at, last_visit_at',
+      )
       .eq('id', execution.customer_id)
+      .eq('tenant_id', execution.tenant_id)
       .maybeSingle(),
-    service.from('channels').select('*').eq('id', config.channel_id).maybeSingle(),
+    service
+      .from('channels')
+      .select('*')
+      .eq('id', config.channel_id)
+      .eq('tenant_id', execution.tenant_id)
+      .maybeSingle(),
     service
       .from('message_templates')
-      .select('name, language, category')
+      .select('name, language, category, status, components, variable_hints')
       .eq('id', config.template_id)
+      .eq('tenant_id', execution.tenant_id)
       .maybeSingle(),
+    // ¿Este paso ya le mandó el mensaje? Pasa si el proceso se cortó entre el envío y el avance.
+    service
+      .from('flow_execution_events')
+      .select('id')
+      .eq('execution_id', execution.id)
+      .eq('action_type', 'send_template')
+      .eq('status', 'executed')
+      .eq('detail->>step', stepKey(ref))
+      .limit(1),
   ])
-  if (!customer || !channel || !template) {
-    throw new FatalFlowError('missing customer/channel/template')
+  mustRead(customerRow, channelRow, templateRow, sentRows)
+  if ((sentRows.data ?? []).length > 0) return 'done'
+
+  const { data: customer } = customerRow
+  const { data: channel } = channelRow
+  const { data: template } = templateRow
+  if (!customer) throw new FatalFlowError('Ese cliente ya no está en la lista.')
+
+  /** Lo que pasó con este mensaje, en Registros. */
+  const note = (
+    status: 'executed' | 'skipped' | 'error',
+    extra: { reason?: string; error?: string; messageId?: string } = {},
+  ) =>
+    logFlowEvent({
+      execution,
+      ...ref,
+      actionType: 'send_template',
+      actionLabel: describeFlowAction('send_template', null, {
+        templateName: template?.name,
+        channelType: channel?.type,
+      }),
+      status,
+      error: extra.error,
+      // Motivos en clave estable; la UI los traduce (nunca guardamos el texto visible en la DB para poder reescribirlo sin migrar
+      // filas viejas). `message_id` es el de la bandeja: con él se sabe si después le llegó.
+      detail: {
+        template_id: config.template_id,
+        template_name: template?.name ?? null,
+        channel_type: channel?.type ?? null,
+        step: stepKey(ref),
+        ...(extra.reason ? { skip_reason: extra.reason } : {}),
+        ...(extra.messageId ? { message_id: extra.messageId } : {}),
+      },
+    })
+
+  if (run.state.sending === stepKey(ref)) {
+    // Se estaba mandando y el proceso se cortó sin saber si salió.
+    await note('error', { error: MAYBE_SENT })
+    return 'done'
   }
 
-  const ref = {
-    templateId: config.template_id,
-    templateName: template.name,
-    channelType: channel.type,
+  if (customer.is_blocked || customer.deleted_at) {
+    // No contactar (hard opt-out) o una ficha borrada: ni siquiera un template transaccional.
+    await note('skipped', { reason: customer.is_blocked ? 'blocked' : 'deleted' })
+    return 'done'
   }
-
-  if (customer.is_blocked) {
-    // No contactar (hard opt-out): ni siquiera un template transaccional.
-    console.warn(`[flows.runSendTemplate] skip: cliente bloqueado (execution=${execution.id})`)
-    return { status: 'skipped', reason: 'blocked', ...ref }
-  }
-
   if (
+    template &&
     !canSendFlowTemplate({
       category: template.category,
       optInMarketing: customer.opt_in_marketing,
@@ -421,135 +551,173 @@ async function runSendTemplate(
   ) {
     // Compliance §8: no mandamos un template MARKETING a quien no dio opt-in.
     // El flow sigue (el caller avanza al próximo nodo); sólo se suprime el envío.
-    console.warn(
-      `[flows.runSendTemplate] skip marketing sin opt-in (execution=${execution.id}, template=${template.name})`,
+    await note('skipped', { reason: 'no_opt_in' })
+    return 'done'
+  }
+
+  if (
+    run.flow.trigger_type === 'customer_inactive' &&
+    customer.last_visit_at &&
+    new Date(customer.last_visit_at) > new Date(execution.started_at)
+  ) {
+    // «Hace rato que no venís» a alguien que vino anoche.
+    await note('skipped', { reason: 'came_back' })
+    return 'done'
+  }
+
+  // Lo que Meta va a rechazar seguro se dice una vez, no persona por persona contra su API.
+  const problem = messageProblem({ template, channel, written: config.variables })
+  if (problem) throw new SetupFlowError(problem)
+  if (!template || !channel) throw new SetupFlowError('El mensaje de este paso ya no está.')
+
+  // Exactamente los huecos que tiene la plantilla, ni uno más: Meta rechaza si no coinciden.
+  const filled = fillTemplate({
+    components: template.components,
+    hints: template.variable_hints,
+    written: config.variables,
+    customer,
+  })
+  if (!filled.ok) {
+    await note('skipped', { reason: 'missing_data' })
+    return 'done'
+  }
+
+  const wakeAt = quietUntil(run, template.category)
+  if ((wakeAt ?? new Date()) > run.until) {
+    throw new FatalFlowError(
+      execution.error ? `No salió a tiempo. ${execution.error}` : 'No salió a tiempo.',
     )
-    return { status: 'skipped', reason: 'no_opt_in', ...ref }
+  }
+  if (wakeAt) {
+    await sleepUntil(run, wakeAt)
+    return 'waiting'
   }
 
-  const variables =
-    config.variables.length > 0
-      ? config.variables.map((tpl) => resolveVariable(tpl, customer))
-      : [customer.first_name]
-
-  const { meta_message_id } = await sendTemplate(
-    channel as WhatsAppChannelLike,
-    customer.phone,
-    template.name,
-    template.language,
-    variables,
-  )
-
-  // Insert message para auditar.
-  await service.from('messages').insert({
-    tenant_id: execution.tenant_id,
-    conversation_id: await findOrCreateConversation({
-      tenantId: execution.tenant_id,
-      channelId: channel.id,
-      externalUserId: customer.phone,
-      customerId: customer.id,
-    }),
-    direction: 'outbound',
-    content: `[template:${template.name}] ${variables.join(' | ')}`,
-    meta_message_id,
-    status: 'sent',
-    sent_at: new Date().toISOString(),
-    flow_execution_id: execution.id,
-  })
-
-  return { status: 'executed', ...ref }
-}
-
-// Motivos de salto en clave estable; la UI los traduce (nunca guardamos el
-// texto visible en la DB para poder reescribirlo sin migrar filas viejas).
-async function logSendTemplate(
-  execution: FlowExecutionRow,
-  result: SendTemplateResult,
-  ref: { nodeId?: string | null; stepPosition?: number | null },
-): Promise<void> {
-  const detail: Record<string, Json> = {
-    template_id: result.templateId,
-    template_name: result.templateName,
-    channel_type: result.channelType,
-  }
-  if (result.reason) detail.skip_reason = result.reason
-  await logFlowEvent({
-    execution,
-    ...ref,
-    actionType: 'send_template',
-    actionLabel: describeFlowAction('send_template', null, {
-      templateName: result.templateName,
-      channelType: result.channelType,
-    }),
-    status: result.status,
-    detail,
-  })
-}
-
-function resolveVariable(
-  tpl: string,
-  customer: { first_name: string; last_name: string; phone: string },
-): string {
-  // Resolución simple v1: {{first_name}} | {{last_name}} | {{phone}}; cualquier
-  // otra cosa se devuelve verbatim (queda en el template).
-  return tpl
-    .replace(/\{\{first_name\}\}/g, customer.first_name)
-    .replace(/\{\{last_name\}\}/g, customer.last_name)
-    .replace(/\{\{phone\}\}/g, customer.phone)
-}
-
-async function scheduleWait(execution: FlowExecutionRow, minutes: number): Promise<string> {
-  const service = createServiceClient()
-  // En wait: avanzamos el step (lo damos por consumido) y dejamos next_run_at en
-  // el futuro. El cron volverá a procesar la execution cuando llegue el momento.
-  const nextRun = new Date(Date.now() + minutes * 60 * 1000).toISOString()
-  await service
+  // Se anota antes de llamar: si el proceso se muere en el medio, o algo falla después, al volver se sabe que pudo haber salido.
+  const before = run.state
+  run.state = { ...before, sending: stepKey(ref) }
+  const marked = await service
     .from('flow_executions')
-    .update({ current_step: execution.current_step + 1, next_run_at: nextRun })
+    .update({ context: withEngineState(execution.context, run.state) })
     .eq('id', execution.id)
-  return nextRun
+  if (marked.error) throw new RecoverableFlowError('No pudimos anotar el envío.')
+
+  let metaMessageId: string
+  try {
+    const sent = await sendTemplate(
+      channel as WhatsAppChannelLike,
+      customer.phone,
+      template.name,
+      template.language,
+      filled.values,
+      { timeoutMs: SEND_TIMEOUT_MS },
+    )
+    metaMessageId = sent.meta_message_id
+  } catch (error) {
+    const failure = classifySendFailure(error)
+    if (!(error instanceof MetaApiError)) {
+      console.error('[flows.send]', {
+        execution: execution.id,
+        kind: failure.kind,
+        error: (error as Error)?.message,
+      })
+    }
+    switch (failure.kind) {
+      case 'person':
+        throw new FatalFlowError(failure.reason)
+      case 'unknown':
+        await note('error', { error: MAYBE_SENT })
+        return 'done'
+      default:
+        // Es seguro que no salió: se puede volver a mandar.
+        run.state = before
+        await hold(run, failure.kind, failure.reason)
+        return 'waiting'
+    }
+  }
+
+  // Desde acá el mensaje YA salió. Primero se anota, que es lo que evita repetirlo; la bandeja va después y si falla no importa.
+  const messageId = crypto.randomUUID()
+  await note('executed', { messageId })
+  try {
+    const { error } = await service.from('messages').insert({
+      id: messageId,
+      tenant_id: execution.tenant_id,
+      conversation_id: await findOrCreateConversation({
+        tenantId: execution.tenant_id,
+        channelId: channel.id,
+        externalUserId: customer.phone,
+        customerId: customer.id,
+      }),
+      direction: 'outbound',
+      content: `[template:${template.name}] ${filled.values.join(' | ')}`,
+      meta_message_id: metaMessageId,
+      status: 'sent',
+      sent_at: new Date().toISOString(),
+      flow_execution_id: execution.id,
+    })
+    if (error) throw new Error(error.message)
+  } catch (error) {
+    console.error(
+      `[flows.send] salió pero no se guardó en la bandeja (execution=${execution.id}): ${(error as Error).message}`,
+    )
+  }
+  return 'done'
+}
+
+const MAYBE_SENT =
+  'WhatsApp no contestó a tiempo y puede que le haya llegado. Para no repetírselo, no se manda de nuevo.'
+
+/** Con más atraso que esto, un mensaje ya no está saliendo «cuando toca». */
+const LATE_MS = 15 * 60_000
+
+/**
+ * Las promos que mueve el calendario (un cumpleaños, «hace rato que no venís») no salen de noche, aunque la ejecución venga de una
+ * espera. Las que responden a algo que la persona acaba de hacer (vino al bar, tiene un evento) salen cuando tocan; pero si
+ * estuvieron frenadas, o en pausa, ya no es cuando tocaba, y a las 3 de la mañana no las espera nadie. `null`: se puede mandar ya.
+ */
+function quietUntil(run: Run, category: string): Date | null {
+  const { trigger_type: type } = run.flow
+  const onCalendar = type === 'birthday' || type === 'customer_inactive'
+  const now = new Date()
+  const late = now.getTime() - new Date(run.state.due).getTime() > LATE_MS
+  if (!late && (!onCalendar || isTransactional(category))) return null
+  if (!isQuietTime(now, run.timezone)) return null
+  const morning = nextSendingTime(now, run.timezone)
+  // Un «en un rato es la función» que se atrasó media hora sirve esta noche; mañana, no.
+  return type === 'event_starting' && morning > run.until ? null : morning
+}
+
+async function sleepUntil(run: Run, wakeAt: Date): Promise<void> {
+  const { error } = await createServiceClient()
+    .from('flow_executions')
+    .update({ next_run_at: wakeAt.toISOString() })
+    .eq('id', run.execution.id)
+  if (error) throw new RecoverableFlowError('No pudimos dejarlo para la mañana.')
+  await logFlowEvent({
+    execution: run.execution,
+    actionType: 'wait',
+    actionLabel: 'Esperar a la mañana',
+    status: 'waiting',
+    detail: { next_run_at: wakeAt.toISOString() },
+  })
 }
 
 async function evalCondition(
   execution: FlowExecutionRow,
-  config: Extract<FlowStepConfig, { type: 'condition' }>,
+  config: StepConfig<'condition'>,
 ): Promise<boolean> {
-  const service = createServiceClient()
-  const { data: customer } = await service
+  const customer = await createServiceClient()
     .from('customers')
     .select('opt_in_marketing, total_visits, total_spent_cents, points_balance, last_visit_at')
     .eq('id', execution.customer_id)
+    .eq('tenant_id', execution.tenant_id)
     .maybeSingle()
-  return evalConditionFromConfig(execution, config, customer)
-}
-
-/**
- * Shared condition evaluation that works for both linear and graph mode.
- * Accepts an optional pre-fetched customer row so graph mode can re-use it.
- */
-async function evalConditionFromConfig(
-  execution: FlowExecutionRow,
-  config: Extract<FlowStepConfig, { type: 'condition' }>,
-  customer?: Record<string, unknown> | null,
-): Promise<boolean> {
-  let customerData = customer
-  if (customerData === undefined) {
-    const service = createServiceClient()
-    const { data } = await service
-      .from('customers')
-      .select('opt_in_marketing, total_visits, total_spent_cents, points_balance, last_visit_at')
-      .eq('id', execution.customer_id)
-      .maybeSingle()
-    customerData = data as Record<string, unknown> | null
-  }
-  const ctx = (execution.context ?? {}) as Record<string, unknown>
-  const [scope, key] = config.field.split('.')
-  const lookup =
-    scope === 'context'
-      ? ctx[key ?? '']
-      : scope === 'customer'
-        ? (customerData as Record<string, unknown> | null)?.[key ?? '']
-        : undefined
+  mustRead(customer)
+  const [scope, key = ''] = config.field.split('.')
+  const source =
+    scope === 'context' ? execution.context : scope === 'customer' ? customer.data : undefined
+  const lookup = (source as Record<string, unknown> | null | undefined)?.[key]
   return compare(lookup, config.op, config.value)
 }
 
@@ -567,34 +735,35 @@ export function compare(left: unknown, op: string, right: unknown): boolean {
   return false
 }
 
-async function runAddTag(
-  execution: FlowExecutionRow,
-  tagId: string,
-): Promise<{ tagName: string | null }> {
+async function runAddTag(run: Run, config: StepConfig<'add_tag'>, ref: StepRef): Promise<void> {
+  const { execution } = run
   const service = createServiceClient()
   // El nombre se lee en paralelo sólo para el registro: en la grilla el dueño
   // tiene que ver "Etiquetar: VIP", no un uuid.
-  const [, tagRes] = await Promise.all([
+  const [assigned, tag] = await Promise.all([
     service
       .from('customer_tag_assignments')
       .upsert(
-        { customer_id: execution.customer_id, tag_id: tagId },
+        { customer_id: execution.customer_id, tag_id: config.tag_id },
         { onConflict: 'customer_id,tag_id', ignoreDuplicates: true },
       ),
-    service.from('customer_tags').select('name').eq('id', tagId).maybeSingle(),
+    service.from('customer_tags').select('name').eq('id', config.tag_id).maybeSingle(),
   ])
-  return { tagName: tagRes.data?.name ?? null }
-}
-
-async function advance(execution: FlowExecutionRow, by: number): Promise<void> {
-  const service = createServiceClient()
-  await service
-    .from('flow_executions')
-    .update({
-      current_step: execution.current_step + by,
-      next_run_at: new Date().toISOString(),
-    })
-    .eq('id', execution.id)
+  mustRead(tag)
+  // 23503: esa etiqueta la borraron.
+  if (assigned.error?.code === '23503') {
+    throw new SetupFlowError('La etiqueta de este paso ya no está. Se elige otra en el editor.')
+  }
+  mustRead(assigned)
+  const tagName = tag.data?.name ?? null
+  await logFlowEvent({
+    execution,
+    ...ref,
+    actionType: 'add_tag',
+    actionLabel: describeFlowAction('add_tag', config, { tagName }),
+    status: 'executed',
+    detail: { tag_id: config.tag_id, tag_name: tagName },
+  })
 }
 
 async function markCompleted(executionId: string): Promise<void> {
@@ -603,7 +772,7 @@ async function markCompleted(executionId: string): Promise<void> {
   // completó, no vuelve fila y no duplicamos el evento de cierre.
   const { data } = await service
     .from('flow_executions')
-    .update({ status: 'completed', completed_at: new Date().toISOString() })
+    .update({ status: 'completed', completed_at: new Date().toISOString(), error: null })
     .eq('id', executionId)
     .eq('status', 'running')
     .select('id, tenant_id, flow_id, customer_id')
@@ -634,6 +803,3 @@ export async function markFailed(executionId: string, err: string): Promise<void
     error: err,
   })
 }
-
-// Marker export para que TS no se queje del Json import si fuera unused.
-export const _flowsRuntimeMarker: Json = {}
