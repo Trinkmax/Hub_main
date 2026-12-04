@@ -121,6 +121,15 @@ export function getPosMenu(branchId: string): Promise<PosRead<PosMenu>> {
   return read<PosMenu>('pos_menu', { p_branch_id: branchId })
 }
 
+/** La cocina como la muestran las pantallas: cada tanda entera. */
 export function getKitchenQueue(branchId: string): Promise<PosRead<KitchenQueue>> {
+  return read<KitchenQueue>('pos_kitchen_board', { p_branch_id: branchId })
+}
+
+/**
+ * La misma cocina para imprimir: lo que cocina avisó después («Preparar café») viene como una tanda aparte, así
+ * tiene su propio papel. Es la que leen también los programas de las comanderas. Sus ids no sirven para mover nada.
+ */
+export function getPaperQueue(branchId: string): Promise<PosRead<KitchenQueue>> {
   return read<KitchenQueue>('pos_kitchen_queue', { p_branch_id: branchId })
 }

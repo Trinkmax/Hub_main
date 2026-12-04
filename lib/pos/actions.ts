@@ -28,6 +28,7 @@ import {
   branchCookieName,
   getFloorSnapshot,
   getKitchenQueue,
+  getPaperQueue,
   getPosMenu,
   getSessionDetail,
 } from './queries'
@@ -227,6 +228,19 @@ export async function refreshKitchen(
   if (isDenied(access)) return access
   if (!id.safeParse(branchId).success) return invalid
   const result = await getKitchenQueue(branchId)
+  if (!result.ok) return { ok: false, message: result.error.message, code: result.error.code }
+  return { ok: true, data: result.data }
+}
+
+/** La cocina para la comandera de esta compu (`getPaperQueue`). */
+export async function refreshPaperQueue(
+  slug: string,
+  branchId: string,
+): Promise<ActionResult<KitchenQueue>> {
+  const access = await authorize(slug, VIEW)
+  if (isDenied(access)) return access
+  if (!id.safeParse(branchId).success) return invalid
+  const result = await getPaperQueue(branchId)
   if (!result.ok) return { ok: false, message: result.error.message, code: result.error.code }
   return { ok: true, data: result.data }
 }

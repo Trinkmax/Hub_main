@@ -71,7 +71,7 @@ export default async function KitchenTvPage({
   const queue = await getKitchenQueue(active.id)
   if (!queue.ok) {
     if (queue.error.code === 'forbidden') notFound()
-    throw new Error(`pos_kitchen_queue: ${queue.error.code}`)
+    throw new Error(`pos_kitchen_board: ${queue.error.code}`)
   }
 
   return (
