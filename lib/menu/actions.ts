@@ -22,6 +22,7 @@ import {
   reorderCategoriesSchema,
   reorderItemsSchema,
   setCategoryAvailabilitySchema,
+  setCategoryPosOnlySchema,
   updateCategorySchema,
   updateMenuItemSchema,
 } from './schemas'
@@ -239,6 +240,60 @@ export async function setCategoryAvailability(
 
   revalidatePath(`/${slug}/menu`)
   return { ok: true, message: 'Horario guardado.' }
+}
+
+/**
+ * «Solo para cobrar»: lo del rubro se cobra en el salón y no sale en la carta del QR ni va a cocina (los eventos por
+ * persona; docs/features/promos.md). Lo que ya está pedido no cambia.
+ */
+export async function setCategoryPosOnly(
+  slug: string,
+  payload: { id: string; pos_only: boolean },
+): Promise<MenuActionState> {
+  let tenantId: string
+  let userId: string
+  try {
+    const access = await requireTenantAccess(slug)
+    requirePermission(access, 'menu')
+    tenantId = access.tenant.id
+    userId = access.user.id
+  } catch (error) {
+    if (
+      error instanceof RoleRequiredError ||
+      error instanceof TenantNotFoundError ||
+      error instanceof UnauthenticatedError
+    ) {
+      return { ok: false, message: 'No tenés permiso.' }
+    }
+    throw error
+  }
+  const parsed = setCategoryPosOnlySchema.safeParse(payload)
+  if (!parsed.success) return { ok: false, message: 'No se entendió qué cambiar.' }
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('menu_categories')
+    .update({ pos_only: parsed.data.pos_only })
+    .eq('id', parsed.data.id)
+    .eq('tenant_id', tenantId)
+    .select('id')
+    .maybeSingle()
+  if (error) {
+    console.error('[menu.setCategoryPosOnly]', error.code, error.message)
+    return { ok: false, message: 'No pudimos guardarlo. Probá de nuevo.' }
+  }
+  if (!data) return { ok: false, message: 'Esa categoría ya no existe. Recargá la página.' }
+
+  await logAudit({
+    tenantId,
+    userId,
+    action: 'menu_category.pos_only_set',
+    entity: 'menu_category',
+    entityId: parsed.data.id,
+    payload: { pos_only: parsed.data.pos_only },
+  })
+  revalidatePath(`/${slug}/menu`)
+  return { ok: true }
 }
 
 export async function moveCategory(

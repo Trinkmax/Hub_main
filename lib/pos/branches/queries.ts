@@ -1,5 +1,6 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { withoutCharges } from '@/lib/menu/pos-only'
 import { SETTINGS_COLUMNS, type SettingsRow, settingsFromRow } from '@/lib/pos/settings/row'
 import { createClient } from '@/lib/supabase/server'
 import { sellableItems, unassignedCategories } from './checklist'
@@ -205,6 +206,7 @@ type CategoryRow = {
   name: string
   parent_id: string | null
   station_id: string | null
+  pos_only: boolean | null
 }
 type StationRow = { id: string; name: string; color: string }
 type ItemBranchRow = {
@@ -287,7 +289,7 @@ export async function getBranchBoard(tenantId: string): Promise<BranchBoardSnaps
     readAll<CategoryRow>('categories', (from, to) =>
       supabase
         .from('menu_categories')
-        .select('id, name, parent_id, station_id')
+        .select('id, name, parent_id, station_id, pos_only')
         .eq('tenant_id', tenantId)
         .order('id', { ascending: true })
         .range(from, to),
@@ -327,7 +329,9 @@ export async function getBranchBoard(tenantId: string): Promise<BranchBoardSnaps
   }
 
   // ── La carta ───────────────────────────────────────────────────────────────────────────────
-  const menuItems = items.map((item) => ({
+  // Lo que es solo para cobrar no lleva estación: no falta nada por asignar.
+  const prepared = withoutCharges({ categories, items })
+  const menuItems = prepared.items.map((item) => ({
     id: item.id,
     categoryId: item.category_id,
     stationId: item.station_id,
@@ -342,7 +346,7 @@ export async function getBranchBoard(tenantId: string): Promise<BranchBoardSnaps
       color: station.color,
     })),
     unassigned: unassignedCategories(
-      categories.map((category) => ({
+      prepared.categories.map((category) => ({
         id: category.id,
         name: category.name,
         parentId: category.parent_id,

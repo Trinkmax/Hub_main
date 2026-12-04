@@ -50,6 +50,24 @@ Configuración › Equipo › Roles). Necesita el punto de venta (`pos`).
 - **Quién**: los clientes la ven en la carta del QR solo si se marca; un combo lo cargan todos los que atienden, o solo quien
   tiene la caja.
 
+## Los eventos, que se cobran por persona (04/12/2026)
+
+Pedido de Nacho: que «E-Pizza libre», «E-Ramen» o «E-Noche Astral» estén en el sistema, con un precio en efectivo y otro con
+los demás medios. Un evento no es un plato: se cobra por persona y lo que comen no se comanda.
+
+- Son productos de un rubro **«Solo para cobrar»** (`menu_categories.pos_only`, migración `rubro_solo_para_cobrar`): se carga como
+  cualquier otro («E-Pizza libre» × 15), **no sale en la carta del QR** y **no va a cocina** ni a las comanderas: se anota ya
+  entregado (`private.pos_is_charge`, disparador `ticket_items_charge_served`). Vale para el rubro y lo que tenga adentro
+  (`lib/menu/pos-only.ts`). Se prende en Carta › Editar categoría.
+- El producto lleva el precio con cualquier medio y una promo de **precio especial** con su nombre («E-Pizza libre-Efectivo»)
+  lo baja si pagan en efectivo. Nadie elige entre dos versiones: la cuenta dice los dos precios y cobra el que corresponde.
+- Sacar uno que se anotó de más no cuenta como comida tirada en «Salió sin venderse».
+
+**Las de HUB** salen de su manual comercial (la página `reservas-trabajo-orden`, sección Promos) y llevan esos nombres. Las de
+cada día corren desde las 19; el Happy Hour, todos los días de 18 a 21. Lo que el manual dice en dos renglones, «-Efectivo» y
+«-Transfer», acá es uno con dos precios. El 10 % en efectivo, el 20 % en hamburguesas con otros medios y el de las tablas no
+estaban en la lista de «cómo figuran en el sistema»: se siguen haciendo a mano.
+
 ## Con qué se paga
 
 Una promo puede valer con cualquier medio o solo con algunos. Quien paga con otro **paga su parte a precio normal**, y la

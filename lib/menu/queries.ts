@@ -7,6 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { type Availability, parseAvailability } from './availability'
 import type { BranchSaleRow } from './branch-sales'
 import type { ItemBranchOverride } from './carta-branch'
+import { withoutCharges } from './pos-only'
 
 export type MenuCategory = {
   id: string
@@ -20,6 +21,8 @@ export type MenuCategory = {
    * rubro. `null` o ausente = siempre. Lo heredan sus subcategorías.
    */
   availability?: Availability
+  /** Solo para cobrar en el salón (`lib/menu/pos-only.ts`): no sale en la carta del QR ni va a cocina. */
+  pos_only?: boolean
 }
 
 export type MenuItem = {
@@ -44,8 +47,8 @@ const MENU_ITEM_COLUMNS =
   'id, category_id, name, description, price_cents, points_override, position, active, image_url, video_url, featured'
 
 const CATEGORY_COLUMNS = 'id, name, position, active, image_url, parent_id'
-/** Con el horario del rubro (`menu_categories.availability`, migración `pos_revisiones_socios`). */
-const CATEGORY_COLUMNS_WITH_HOURS = `${CATEGORY_COLUMNS}, availability` as const
+/** Con el horario del rubro y si es solo para cobrar (`availability` y `pos_only` de `menu_categories`). */
+const CATEGORY_COLUMNS_WITH_HOURS = `${CATEGORY_COLUMNS}, availability, pos_only` as const
 
 type CategoryRow = Omit<MenuCategory, 'availability'> & { availability?: unknown }
 type CategoryClient =
@@ -181,10 +184,8 @@ export async function listActiveMenuPublic(opts: { tenantId: string }): Promise<
     tags: tagsByItem.get(i.id) ?? [],
   }))
 
-  return {
-    categories: cats,
-    items: mergedItems,
-  }
+  // Los eventos que se cobran por persona no son de la carta: el cliente no los ve.
+  return withoutCharges({ categories: cats, items: mergedItems })
 }
 
 /**

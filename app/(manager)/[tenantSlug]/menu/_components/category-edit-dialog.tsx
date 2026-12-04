@@ -13,7 +13,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { setCategoryAvailability, updateCategory } from '@/lib/menu/actions'
+import { Switch } from '@/components/ui/switch'
+import { setCategoryAvailability, setCategoryPosOnly, updateCategory } from '@/lib/menu/actions'
 import { fromDrafts, sameAvailability, toDrafts, type WindowDraft } from '@/lib/menu/availability'
 import type { MenuCategory } from '@/lib/menu/queries'
 import { deleteMenuImageByUrl } from '@/lib/menu/upload-image'
@@ -46,6 +47,7 @@ export function CategoryEditDialog({
     const initial = toDrafts(saved)
     return initial.length === 0 ? null : initial
   })
+  const [posOnly, setPosOnly] = useState(category.pos_only === true)
   const [pending, start] = useTransition()
 
   const onSave = () => {
@@ -81,6 +83,13 @@ export function CategoryEditDialog({
           })
           if (!hours.ok) {
             toast.error(`El nombre y la foto quedaron guardados; el horario no. ${hours.message}`)
+            return
+          }
+        }
+        if (posOnly !== (category.pos_only === true)) {
+          const only = await setCategoryPosOnly(tenantSlug, { id: category.id, pos_only: posOnly })
+          if (!only.ok) {
+            toast.error(`Lo demás quedó guardado; «Solo para cobrar» no. ${only.message}`)
             return
           }
         }
@@ -123,13 +132,40 @@ export function CategoryEditDialog({
               onChange={setImageUrl}
               label="Foto de la categoría"
             />
+            <div className="flex items-start gap-3 border-t border-border/60 pt-4">
+              <Switch
+                id="cat-edit-pos-only"
+                checked={posOnly}
+                onCheckedChange={setPosOnly}
+                disabled={pending}
+                aria-describedby="cat-edit-pos-only-hint"
+                data-testid="categoria-solo-cobrar"
+              />
+              <div className="grid gap-1">
+                <Label htmlFor="cat-edit-pos-only">Solo para cobrar</Label>
+                <p
+                  id="cat-edit-pos-only-hint"
+                  className="text-xs text-muted-foreground text-pretty"
+                >
+                  Para lo que se cobra por persona, como un evento. Lo cargan los mozos; no sale en
+                  la carta del QR ni va a cocina.
+                </p>
+              </div>
+            </div>
           </div>
-          <AvailabilityField
-            drafts={drafts}
-            onChange={setDrafts}
-            timeZone={timeZone}
-            disabled={pending}
-          />
+          {posOnly ? (
+            <p className="text-sm text-muted-foreground text-pretty">
+              No hace falta un horario: los clientes no la ven. Si el precio en efectivo es otro, se
+              arma en Promos como «Un precio especial» para ese producto.
+            </p>
+          ) : (
+            <AvailabilityField
+              drafts={drafts}
+              onChange={setDrafts}
+              timeZone={timeZone}
+              disabled={pending}
+            />
+          )}
         </div>
         <DialogFooter className="border-t border-border/60 px-6 py-4">
           <Button variant="outline" onClick={onClose} disabled={pending}>
