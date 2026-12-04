@@ -130,10 +130,12 @@ export function MobileAccountButton({
   email,
   roleLabel,
   tenantName,
+  tutorialsHref = null,
 }: {
   email: string
   roleLabel: string
   tenantName: string
+  tutorialsHref?: string | null
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -151,12 +153,13 @@ export function MobileAccountButton({
         open={open}
         onOpenChange={setOpen}
         title="Tu cuenta"
-        description="Apariencia, ver como otro rol, contraseña y cerrar sesión."
+        description="Apariencia, ver como otro rol, tutoriales, contraseña y cerrar sesión."
       >
         <AccountPanel
           email={email}
           roleLabel={roleLabel}
           tenantName={tenantName}
+          tutorialsHref={tutorialsHref}
           onDone={() => setOpen(false)}
         />
       </AppSheet>

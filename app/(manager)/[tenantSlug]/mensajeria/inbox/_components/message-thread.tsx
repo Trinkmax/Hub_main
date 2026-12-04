@@ -126,7 +126,9 @@ function friendlyError(raw: string): string {
   if (r.includes('131026') || r.includes('undeliverable') || r.includes('not a whatsapp')) {
     return 'No se pudo entregar'
   }
-  if (r.includes('block')) return 'El cliente bloqueó los mensajes'
+  if (r.includes('130403') || r.includes('block') || r.includes('bloque')) {
+    return 'El cliente bloqueó los mensajes'
+  }
   return 'No se pudo enviar'
 }
 

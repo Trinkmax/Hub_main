@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FIRST_SEND_HOUR, QUIET_HOUR } from './send-window'
 
 const sendTemplateConfig = z.object({
   type: z.literal('send_template'),
@@ -44,9 +45,18 @@ const inactiveTriggerCfg = z.object({
 // offset_days: cuántos días *antes* del cumple disparar (0 = el día,
 // -15 = 15 días antes, +1 = un día después). Compatibilidad con flows
 // existentes sin offset_days → se asume 0.
+// send_hour: a qué hora del bar sale, de 9 a 20 (sin ella, a las 11; lib/flows/send-window.ts).
+// recipe: de qué receta salió (lib/flows/birthday-recipe.ts), para que su pantalla la encuentre. El editor la conserva.
 const birthdayTriggerCfg = z.object({
   type: z.literal('birthday'),
   offset_days: z.coerce.number().int().min(-90).max(90).default(0),
+  send_hour: z.coerce
+    .number()
+    .int()
+    .min(FIRST_SEND_HOUR)
+    .max(QUIET_HOUR - 1)
+    .optional(),
+  recipe: z.string().max(40).optional(),
 })
 const afterVisitTriggerCfg = z.object({ type: z.literal('after_visit') })
 const eventStartingTriggerCfg = z.object({

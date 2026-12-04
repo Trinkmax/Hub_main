@@ -1,12 +1,14 @@
 'use server'
 
 import { formatInTimeZone } from 'date-fns-tz'
+import { cookies, headers } from 'next/headers'
 import { getAppUrl } from '@/lib/app-url'
 import { getRequestIp } from '@/lib/ip'
 import { createPreference, mercadoPagoPhone, type PreferenceInput } from '@/lib/mercadopago/client'
 import { RateLimitedError, rateLimit } from '@/lib/rate-limit'
 import { mealTypeToSave } from '@/lib/salon/segments'
 import { createServiceClient } from '@/lib/supabase/service'
+import { metaAttribution } from './attribution'
 import { partySizeError } from './availability'
 import { type CheckoutResult, createOrderErrorMessage } from './checkout-errors'
 import { getMercadoPagoCredentials } from './credentials'
@@ -16,6 +18,7 @@ import { getOrderEntry, isOrderExpired, orderHasRoom } from './queries'
 import { type CheckoutInput, checkoutSchema, orderIdSchema } from './schemas'
 import { reconcileOrder, reconcilePaymentById } from './settle'
 import type { OrderEntry, OrderStatus, TicketOrderRow } from './types'
+import { viewerIsTeam } from './viewer'
 
 /**
  * Las acciones de la compra pública: las llama gente SIN cuenta desde
@@ -32,6 +35,68 @@ import type { OrderEntry, OrderStatus, TicketOrderRow } from './types'
 type SBAny = any
 
 const MP_DATE = "yyyy-MM-dd'T'HH:mm:ss.SSSxxx"
+
+/**
+ * De dónde vino la compra: la página de marketing y, solo si el bar tiene píxel, lo que Meta pide para reconocer el clic de su
+ * anuncio. Con sesión del equipo no: es una prueba o una venta hecha por alguien del bar, y Meta aprendería de eso. Es
+ * información, no parte de la venta: si algo falla, se compra igual.
+ */
+async function saveAttribution(
+  service: SBAny,
+  input: { tenantId: string; orderId: string; source: string | null },
+): Promise<void> {
+  try {
+    const [{ data: landing }, { data: settings }, jar, head, team] = await Promise.all([
+      input.source
+        ? service
+            .from('landing_pages')
+            .select('id')
+            .eq('tenant_id', input.tenantId)
+            .eq('slug', input.source)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      service
+        .from('ticketing_settings')
+        .select('meta_pixel_id')
+        .eq('tenant_id', input.tenantId)
+        .maybeSingle(),
+      cookies(),
+      headers(),
+      viewerIsTeam(),
+    ])
+    const values = {
+      ...(landing ? { landing_page_id: landing.id as string } : {}),
+      ...(settings?.meta_pixel_id && !team
+        ? metaAttribution({
+            fbp: jar.get('_fbp')?.value,
+            fbc: jar.get('_fbc')?.value,
+            referer: head.get('referer'),
+            userAgent: head.get('user-agent'),
+            now: Date.now(),
+          })
+        : {}),
+    }
+    if (Object.keys(values).length === 0) return
+    const { error } = await service
+      .from('ticket_orders')
+      .update(values)
+      .eq('tenant_id', input.tenantId)
+      .eq('id', input.orderId)
+    if (error) {
+      console.error('[ticketing.checkout] no se guardó de dónde vino', {
+        tenantId: input.tenantId,
+        orderId: input.orderId,
+        code: error.code,
+      })
+    }
+  } catch (error) {
+    console.error('[ticketing.checkout] no se guardó de dónde vino', {
+      tenantId: input.tenantId,
+      orderId: input.orderId,
+      error: error instanceof Error ? error.name : 'unknown',
+    })
+  }
+}
 
 export async function startCheckout(input: CheckoutInput): Promise<CheckoutResult> {
   const ip = await getRequestIp()
@@ -112,7 +177,7 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
     allowFullPayment: experience.allow_full_payment !== false,
   })
   if (data.option === 'full' && !options.full) {
-    return { ok: false, message: 'Esta película se reserva con seña.', field: 'option' }
+    return { ok: false, message: 'Se reserva con seña.', field: 'option' }
   }
 
   const { data: created, error: createError } = await service.rpc('ticketing_create_order', {
@@ -145,6 +210,12 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
   }
   const order = created as TicketOrderRow
 
+  // A la par de lo que sigue y terminado antes de mandarlo a pagar: el aviso del pago ya lo encuentra.
+  const attributed = saveAttribution(service, {
+    tenantId: tenant.id,
+    orderId: order.id,
+    source: data.source,
+  })
   const appUrl = await getAppUrl()
   const secure = appUrl.startsWith('https://')
   const ticketUrl = `${appUrl}/entradas/${tenant.slug}/mi-entrada/${order.id}`
@@ -214,6 +285,7 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
         code: prefError.code,
       })
     }
+    await attributed
     const redirectUrl = creds.live ? pref.init_point : (pref.sandbox_init_point ?? pref.init_point)
     return { ok: true, redirectUrl, orderId: order.id }
   } catch (error) {

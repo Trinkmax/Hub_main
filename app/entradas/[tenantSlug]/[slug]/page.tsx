@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
 import { getAppUrl } from '@/lib/app-url'
 import { parseBranchParam } from '@/lib/ticketing/branches'
@@ -75,11 +75,23 @@ export default async function ExperiencePage({
     fecha?: string | string[]
     ver?: string | string[]
     sucursal?: string | string[]
+    desde?: string | string[]
+    fbclid?: string | string[]
   }>
 }) {
   const [{ tenantSlug, slug }, sp] = await Promise.all([params, searchParams])
   const page = await resolvePage(tenantSlug, slug)
   if (!page) notFound()
+  // Un evento que no está en la cartelera no tiene una película que contar: lo cuenta su página de marketing, y acá se compra.
+  if (!page.experience.listed) {
+    const query = new URLSearchParams()
+    for (const key of ['fecha', 'sucursal', 'desde', 'fbclid'] as const) {
+      const value = sp[key]
+      if (typeof value === 'string') query.set(key, value)
+    }
+    const suffix = query.size > 0 ? `?${query}` : ''
+    redirect(`/entradas/${tenantSlug}/${page.experience.slug}/comprar${suffix}`)
+  }
   const fecha = typeof sp.fecha === 'string' && DATE_RE.test(sp.fecha) ? sp.fecha : null
   // Viene de la cartelera filtrada por «Disponibles».
   const onlyAvailable = sp.ver === 'disponibles'

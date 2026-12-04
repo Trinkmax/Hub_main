@@ -45,6 +45,7 @@ import {
   createExperienceSchema,
   type ExperienceFormInput,
   experienceFormSchema,
+  experienceOrderSchema,
   mercadoPagoCredentialsSchema,
   type OrderMarkInput,
   orderIdSchema,
@@ -161,7 +162,13 @@ async function ensureOnlineManager(tenantId: string): Promise<void> {
 /** Crea la página de un formato del calendario, apagada y con lo básico. */
 export async function createExperience(
   slug: string,
-  input: { template_id: string; price?: number | null; deposit?: number | null },
+  input: {
+    template_id: string
+    price?: number | null
+    deposit?: number | null
+    /** `false`: se vende solo con su link, no va en la cartelera. */
+    listed?: boolean
+  },
 ): Promise<TicketingActionState> {
   const access = await authorizeOwner(slug)
   if (!access) return NO_ACCESS
@@ -188,7 +195,7 @@ export async function createExperience(
     supabase
       .from('event_experiences')
       .select(
-        'slug, price_cents, deposit_cents, cash_price_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, series, schedule_note, updated_at',
+        'slug, price_cents, deposit_cents, cash_price_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, series, schedule_note, listed, sort_order, updated_at',
       )
       .eq('tenant_id', tenantId)
       .order('updated_at', { ascending: false }),
@@ -208,12 +215,19 @@ export async function createExperience(
       terms: string | null
       series: string | null
       schedule_note: string | null
+      listed: boolean
+      sort_order: number
     }> | null) ?? []
+  const listed = parsed.data.listed
   // Los precios, las formas de pago, las personas por compra, la aclaración
   // del precio, las condiciones y la colección arrancan como los de la última
   // película cargada: en Cine y degustación cambian por edición, no por
   // película. Mínimo y máximo van juntos (la base pide mínimo ≤ máximo).
-  const last = rows[0]
+  // Un evento que no es de la cartelera arranca como el último de los suyos: de una película solo
+  // toma las condiciones de la seña, que son del bar (ni la colección, ni el horario, ni «incluye
+  // todos los pasos de la película»).
+  const last = rows.find((r) => (r.listed !== false) === listed)
+  const lastTerms = last?.terms ?? rows[0]?.terms ?? null
   const priceCents =
     parsed.data.price && parsed.data.price > 0
       ? pesosToCents(parsed.data.price)
@@ -245,12 +259,15 @@ export async function createExperience(
       accent_hex: (template as { color_hex: string }).color_hex.toLowerCase(),
       price_cents: priceCents,
       deposit_cents: depositCents,
+      listed,
+      // Al final: la nueva no se cuela arriba de las que el bar ya ordenó.
+      sort_order: Math.max(0, ...rows.map((r) => Number(r.sort_order ?? 0))) + 1,
+      terms: lastTerms,
       ...(last
         ? {
             min_party_size: last.min_party_size,
             max_party_size: last.max_party_size,
             price_note: last.price_note,
-            terms: last.terms,
             // Solo seña necesita una seña (la base lo exige).
             allow_full_payment: depositCents > 0 ? last.allow_full_payment : true,
             // El de efectivo solo si sigue dejando algo para pagar en el bar
@@ -286,10 +303,51 @@ export async function createExperience(
       template_id: parsed.data.template_id,
       price_cents: priceCents,
       deposit_cents: depositCents,
+      listed,
     },
   })
   revalidateTicketing(slug)
   return { ok: true, message: 'Página creada.', data: { id } }
+}
+
+/**
+ * El orden de la cartelera (pedido de Nacho Badra, 02/12/2026: «que yo lo vaya moviendo a mi criterio, cuál sale más
+ * arriba y cuál no»). La primera de la lista es la primera que ve la gente; también ordena el abanico de afiches y
+ * «También en cartelera». Se guarda de una sola vez, con la sesión del dueño.
+ */
+export async function reorderExperiences(
+  slug: string,
+  orderedIds: string[],
+): Promise<TicketingActionState> {
+  const access = await authorizeOwner(slug)
+  if (!access) return NO_ACCESS
+  const parsed = experienceOrderSchema.safeParse(orderedIds)
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? 'No pudimos ordenar.' }
+  }
+  const supabase = (await createClient()) as SBAny
+  const { data, error } = await supabase.rpc('ticketing_reorder_experiences', {
+    p_tenant_id: access.tenant.id,
+    p_ordered_ids: parsed.data,
+  })
+  if (error) {
+    console.error('[ticketing.reorderExperiences]', {
+      tenantId: access.tenant.id,
+      code: error.code,
+    })
+    return { ok: false, message: 'No pudimos guardar el orden. Probá de nuevo.' }
+  }
+  if (Number(data ?? 0) > 0) {
+    await logAudit({
+      tenantId: access.tenant.id,
+      userId: access.user.id,
+      action: 'event_experience.reordered',
+      entity: 'event_experience',
+      payload: { order: parsed.data },
+    })
+    revalidateTicketing(slug)
+  }
+  return { ok: true, message: 'Orden guardado.' }
 }
 
 export async function saveExperience(
@@ -336,6 +394,7 @@ export async function saveExperience(
       max_party_size: v.max_party_size,
       price_note: v.price_note,
       terms: v.terms,
+      ...(v.listed === undefined ? {} : { listed: v.listed }),
       updated_by: access.user.id,
     })
     .eq('tenant_id', access.tenant.id)
@@ -367,6 +426,7 @@ export async function saveExperience(
       max_party_size: v.max_party_size,
       slug: v.slug,
       video: v.video_url !== null,
+      ...(v.listed === undefined ? {} : { listed: v.listed }),
     },
   })
   revalidateTicketing(slug)

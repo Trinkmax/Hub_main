@@ -1,8 +1,15 @@
 import { z } from 'zod'
 import { VARIABLE_SOURCES } from '@/lib/broadcasts/variables'
+import { isOptOutReply } from './opt-out'
 import { extractPositionalVars, isContiguousFrom1 } from './template-components'
 
 export const TEMPLATE_CATEGORIES = ['MARKETING', 'UTILITY', 'AUTHENTICATION'] as const
+
+/** Avisos y códigos: los espera quien los recibe. Todo lo demás, también lo que no se conoce, es una promo. */
+export function isTransactional(category: string | null | undefined): boolean {
+  const name = (category ?? '').trim().toUpperCase()
+  return name === 'UTILITY' || name === 'AUTHENTICATION'
+}
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number]
 
 export const createTemplateSchema = z
@@ -88,6 +95,16 @@ export const createTemplateSchema = z
 
     if (data.footerText && extractPositionalVars(data.footerText).length > 0) {
       ctx.addIssue({ code: 'custom', path: ['footerText'], message: 'El pie no admite variables.' })
+    }
+
+    // Cuando alguien lo toca, WhatsApp manda el texto del botón: si no se entiende que es la baja, no pasaría nada.
+    if (data.optOut && !isOptOutReply(data.optOutLabel)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['optOutLabel'],
+        message:
+          'El botón tiene que decir que es la baja, por ejemplo «No recibir promociones» o «Darme de baja».',
+      })
     }
 
     if (data.urlButtonText && !data.urlButtonUrl) {

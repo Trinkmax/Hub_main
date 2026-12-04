@@ -7,6 +7,8 @@ import {
   CalendarPlus,
   Check,
   CirclePlay,
+  Clapperboard,
+  FileCode2,
   FileText,
   Globe,
   ImageIcon,
@@ -18,6 +20,7 @@ import {
   Plus,
   ReceiptText,
   ScrollText,
+  Sparkles,
   Trash2,
   Wallet,
 } from 'lucide-react'
@@ -41,6 +44,7 @@ import {
   useWatch,
 } from 'react-hook-form'
 import { toast } from 'sonner'
+import { ElsewhereNote } from '@/components/branches/elsewhere-note'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -57,6 +61,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { reach } from '@/lib/actions/reach'
 import { eventInk } from '@/lib/salon/event-ink'
 import { deleteExperience, saveExperience, setExperiencePublished } from '@/lib/ticketing/actions'
 import type { AdminExperience } from '@/lib/ticketing/queries'
@@ -107,12 +112,15 @@ export function ExperienceEditor({
   tenantId,
   experience,
   publicBase,
+  pages = [],
 }: {
   tenantSlug: string
   tenantId: string
   experience: AdminExperience
   /** `https://…/entradas/<bar>`: el link de la película es `${publicBase}/${slug}`. */
   publicBase: string
+  /** Las páginas de marketing que lo venden (Páginas › Vender). */
+  pages?: ReadonlyArray<{ id: string; title: string }>
 }) {
   const router = useRouter()
   // Una sola vez por película (el editor va con `key={experience.id}`): son los valores del
@@ -136,6 +144,9 @@ export function ExperienceEditor({
   const title = useWatch({ control, name: 'title' })
   const slug = useWatch({ control, name: 'slug' })
   const published = useWatch({ control, name: 'published' })
+  // En la cartelera es una película, con su página; si no, un evento que se vende con su link, y
+  // lo que cuenta la historia (menú, fotos, video) lo tiene su página de marketing.
+  const listed = useWatch({ control, name: 'listed' }) !== false
   const price = useWatch({ control, name: 'price' })
   const deposit = useWatch({ control, name: 'deposit' })
   const cashPrice = useWatch({ control, name: 'cash_price' })
@@ -153,9 +164,10 @@ export function ExperienceEditor({
   const calendarHref = `/${tenantSlug}/eventos/programados`
   // El link guardado (el que ya anda) y el que va a quedar si se guarda.
   const savedSlug = experience.slug
-  const publicHref = `/entradas/${tenantSlug}/${savedSlug}`
-  const publicUrl = `${publicBase}/${savedSlug}`
-  const previewUrl = `${publicBase}/${slug || '…'}`
+  const suffix = listed ? '' : '/comprar'
+  const publicHref = `/entradas/${tenantSlug}/${savedSlug}${suffix}`
+  const publicUrl = `${publicBase}/${savedSlug}${suffix}`
+  const previewUrl = `${publicBase}/${slug || '…'}${suffix}`
   const busy = saving || publishing || deleting
   const example = priceExample({
     price,
@@ -186,7 +198,7 @@ export function ExperienceEditor({
         void handleSubmit(
           (values) => {
             startSaving(async () => {
-              const result = await saveExperience(tenantSlug, values)
+              const result = await reach(saveExperience(tenantSlug, values))
               if (result.ok) {
                 // keepValues: si siguió escribiendo mientras se guardaba, eso
                 // sigue en pantalla (y vuelve a marcar «sin guardar»).
@@ -256,7 +268,7 @@ export function ExperienceEditor({
           return
         }
         const values = getValues()
-        const result = await saveExperience(tenantSlug, values)
+        const result = await reach(saveExperience(tenantSlug, values))
         if (result.ok) {
           reset(values, { keepValues: true })
           toast.success(result.message ?? 'Guardado y publicado.')
@@ -267,7 +279,7 @@ export function ExperienceEditor({
         }
         return
       }
-      const result = await setExperiencePublished(tenantSlug, experience.id, next)
+      const result = await reach(setExperiencePublished(tenantSlug, experience.id, next))
       if (result.ok) {
         // Solo cambia «publicada»: lo demás que no se guardó sigue sin guardar.
         resetField('published', { defaultValue: next })
@@ -281,7 +293,7 @@ export function ExperienceEditor({
 
   function onDelete() {
     startDeleting(async () => {
-      const result = await deleteExperience(tenantSlug, experience.id)
+      const result = await reach(deleteExperience(tenantSlug, experience.id))
       if (result.ok) {
         setConfirmDelete(false)
         // Ya no hay nada que perder: que no salte el aviso de cambios sin guardar.
@@ -335,7 +347,7 @@ export function ExperienceEditor({
               </span>
               {published ? (
                 <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-foreground">
-                  Publicada
+                  {listed ? 'Publicada' : 'A la venta con su link'}
                 </span>
               ) : (
                 <span className="rounded-full border border-dashed border-border px-2 py-0.5 font-medium text-muted-foreground">
@@ -352,7 +364,7 @@ export function ExperienceEditor({
           </div>
         </header>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr]">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_auto_1fr]">
           {/* ── Publicación (arriba en el celu, a la derecha en la compu) ── */}
           <PanelSection
             id="publicacion"
@@ -369,11 +381,17 @@ export function ExperienceEditor({
                 )}
               >
                 <span className="min-w-0">
-                  <span className="block text-sm font-medium">Publicada en la cartelera</span>
+                  <span className="block text-sm font-medium">
+                    {listed ? 'Publicada en la cartelera' : 'A la venta'}
+                  </span>
                   <span className="block text-xs text-muted-foreground text-pretty">
-                    {published
-                      ? 'Se ve en la cartelera y se puede comprar.'
-                      : 'Apagada: no aparece en la cartelera y el link no abre para el público.'}
+                    {listed
+                      ? published
+                        ? 'Se ve en la cartelera y se puede comprar.'
+                        : 'Apagada: no aparece en la cartelera y el link no abre para el público.'
+                      : published
+                        ? 'Se puede comprar con su link.'
+                        : 'Apagado: su link no abre para el público.'}
                   </span>
                 </span>
                 {publishing ? (
@@ -394,11 +412,53 @@ export function ExperienceEditor({
                       checked={Boolean(field.value)}
                       onCheckedChange={togglePublished}
                       disabled={busy}
-                      aria-label="Publicada en la cartelera"
+                      aria-label={listed ? 'Publicada en la cartelera' : 'A la venta'}
                     />
                   )}
                 />
               </label>
+
+              <Controller
+                control={control}
+                name="listed"
+                render={({ field }) => (
+                  <fieldset className="min-w-0">
+                    <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+                      ¿Dónde se vende?
+                    </legend>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          [true, Clapperboard, 'En la cartelera'],
+                          [false, Sparkles, 'Solo con su link'],
+                        ] as const
+                      ).map(([value, Icon, label]) => (
+                        <label key={label} className="cursor-pointer">
+                          <input
+                            type="radio"
+                            name="listed"
+                            checked={(field.value !== false) === value}
+                            onChange={() => field.onChange(value)}
+                            onBlur={field.onBlur}
+                            className="peer sr-only"
+                          />
+                          <span
+                            className={cn(
+                              'flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-2 text-center text-xs font-medium transition-colors',
+                              'border-border bg-background/60 text-muted-foreground hover:bg-secondary',
+                              'peer-checked:border-primary peer-checked:bg-primary/10 peer-checked:text-foreground',
+                              'peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50',
+                            )}
+                          >
+                            <Icon className="size-3.5 shrink-0" aria-hidden />
+                            {label}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+              />
 
               <div className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 py-1 pr-1 pl-3">
                 <code className="min-w-0 flex-1 truncate font-mono text-xs" title={publicUrl}>
@@ -408,7 +468,7 @@ export function ExperienceEditor({
                   value={publicUrl}
                   iconOnly
                   variant="ghost"
-                  label="Copiar el link de la película"
+                  label={listed ? 'Copiar el link de la película' : 'Copiar el link de compra'}
                   copiedLabel="¡Copiado!"
                 />
               </div>
@@ -429,15 +489,19 @@ export function ExperienceEditor({
           </PanelSection>
 
           {/* ── El formulario ───────────────────────────────── */}
-          <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-span-3 lg:row-start-1">
+          <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-span-4 lg:row-start-1">
             <PanelSection
               id="textos"
               icon={FileText}
               title="Textos"
-              description="Lo que se lee en la cartelera y en la página de la película."
+              description={
+                listed
+                  ? 'Lo que se lee en la cartelera y en la página de la película.'
+                  : 'Lo que se lee al comprar. La historia la cuenta su página.'
+              }
             >
               <div className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className={cn('grid gap-4', listed && 'sm:grid-cols-2')}>
                   <Field id="title" label="Título" required error={errors.title?.message}>
                     <Input
                       id="title"
@@ -450,27 +514,29 @@ export function ExperienceEditor({
                       {...register('title')}
                     />
                   </Field>
-                  <Field
-                    id="series"
-                    label="Colección"
-                    optional
-                    hint="Agrupa las películas en la cartelera."
-                    error={errors.series?.message}
-                  >
-                    <Input
+                  {listed ? (
+                    <Field
                       id="series"
-                      maxLength={60}
-                      placeholder="Cine y degustación"
-                      className="h-11"
-                      aria-invalid={errors.series ? true : undefined}
-                      aria-describedby={describedBy('series', {
-                        hint: true,
-                        error: !!errors.series,
-                      })}
-                      defaultValue={initial.series ?? ''}
-                      {...register('series')}
-                    />
-                  </Field>
+                      label="Colección"
+                      optional
+                      hint="Agrupa las películas en la cartelera."
+                      error={errors.series?.message}
+                    >
+                      <Input
+                        id="series"
+                        maxLength={60}
+                        placeholder="Cine y degustación"
+                        className="h-11"
+                        aria-invalid={errors.series ? true : undefined}
+                        aria-describedby={describedBy('series', {
+                          hint: true,
+                          error: !!errors.series,
+                        })}
+                        defaultValue={initial.series ?? ''}
+                        {...register('series')}
+                      />
+                    </Field>
+                  ) : null}
                 </div>
 
                 <Field
@@ -483,7 +549,11 @@ export function ExperienceEditor({
                   <Input
                     id="tagline"
                     maxLength={160}
-                    placeholder="Un ogro, un burro y un menú de pantano."
+                    placeholder={
+                      listed
+                        ? 'Un ogro, un burro y un menú de pantano.'
+                        : 'Cinco pasos de cocina coreana.'
+                    }
                     className="h-11"
                     aria-invalid={errors.tagline ? true : undefined}
                     aria-describedby={describedBy('tagline', {
@@ -495,24 +565,26 @@ export function ExperienceEditor({
                   />
                 </Field>
 
-                <Field
-                  id="synopsis"
-                  label="Sinopsis"
-                  optional
-                  error={errors.synopsis?.message}
-                  counter={<CharCount value={synopsis} max={1500} />}
-                >
-                  <Textarea
+                {listed ? (
+                  <Field
                     id="synopsis"
-                    rows={5}
-                    maxLength={1500}
-                    placeholder="De qué va la película y qué se vive esa noche."
-                    aria-invalid={errors.synopsis ? true : undefined}
-                    aria-describedby={describedBy('synopsis', { error: !!errors.synopsis })}
-                    defaultValue={initial.synopsis ?? ''}
-                    {...register('synopsis')}
-                  />
-                </Field>
+                    label="Sinopsis"
+                    optional
+                    error={errors.synopsis?.message}
+                    counter={<CharCount value={synopsis} max={1500} />}
+                  >
+                    <Textarea
+                      id="synopsis"
+                      rows={5}
+                      maxLength={1500}
+                      placeholder="De qué va la película y qué se vive esa noche."
+                      aria-invalid={errors.synopsis ? true : undefined}
+                      aria-describedby={describedBy('synopsis', { error: !!errors.synopsis })}
+                      defaultValue={initial.synopsis ?? ''}
+                      {...register('synopsis')}
+                    />
+                  </Field>
+                ) : null}
 
                 <Field
                   id="schedule_note"
@@ -524,7 +596,9 @@ export function ExperienceEditor({
                   <Input
                     id="schedule_note"
                     maxLength={120}
-                    placeholder="Ingreso 21:00 · Película 21:20"
+                    placeholder={
+                      listed ? 'Ingreso 21:00 · Película 21:20' : 'Ingreso desde las 20:30'
+                    }
                     className="h-11"
                     aria-invalid={errors.schedule_note ? true : undefined}
                     aria-describedby={describedBy('schedule_note', {
@@ -607,46 +681,48 @@ export function ExperienceEditor({
               {/* Tres imágenes con su medida exacta (pedido de Nacho Badra, 02/11): la
                   de la cartelera ya no es la vertical de la página, que se recortaba. */}
               <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-4 sm:gap-6">
-                  <Controller
-                    control={control}
-                    name="card_image_url"
-                    render={({ field }) => (
-                      <ImageField
-                        id="card"
-                        label="Imagen de previsualización"
-                        hint="La que se ve en la cartelera. 1000 × 1500 px (vertical, 2:3). Vacía: va la vertical de cine."
-                        tenantId={tenantId}
-                        value={field.value ?? ''}
-                        onChange={field.onChange}
-                        shape="poster"
-                        size={POSTER_SIZE}
-                        onBusyChange={onBusyChange}
-                        buttonRef={field.ref}
-                        error={errors.card_image_url?.message}
-                      />
-                    )}
-                  />
-                  <Controller
-                    control={control}
-                    name="poster_url"
-                    render={({ field }) => (
-                      <ImageField
-                        id="poster"
-                        label="Imagen vertical de cine"
-                        hint="La que se ve al entrar a la película. 1000 × 1500 px (vertical, 2:3)."
-                        tenantId={tenantId}
-                        value={field.value ?? ''}
-                        onChange={field.onChange}
-                        shape="poster"
-                        size={POSTER_SIZE}
-                        onBusyChange={onBusyChange}
-                        buttonRef={field.ref}
-                        error={errors.poster_url?.message}
-                      />
-                    )}
-                  />
-                </div>
+                {listed ? (
+                  <div className="grid grid-cols-2 gap-4 sm:gap-6">
+                    <Controller
+                      control={control}
+                      name="card_image_url"
+                      render={({ field }) => (
+                        <ImageField
+                          id="card"
+                          label="Imagen de previsualización"
+                          hint="La que se ve en la cartelera. 1000 × 1500 px (vertical, 2:3). Vacía: va la vertical de cine."
+                          tenantId={tenantId}
+                          value={field.value ?? ''}
+                          onChange={field.onChange}
+                          shape="poster"
+                          size={POSTER_SIZE}
+                          onBusyChange={onBusyChange}
+                          buttonRef={field.ref}
+                          error={errors.card_image_url?.message}
+                        />
+                      )}
+                    />
+                    <Controller
+                      control={control}
+                      name="poster_url"
+                      render={({ field }) => (
+                        <ImageField
+                          id="poster"
+                          label="Imagen vertical de cine"
+                          hint="La que se ve al entrar a la película. 1000 × 1500 px (vertical, 2:3)."
+                          tenantId={tenantId}
+                          value={field.value ?? ''}
+                          onChange={field.onChange}
+                          shape="poster"
+                          size={POSTER_SIZE}
+                          onBusyChange={onBusyChange}
+                          buttonRef={field.ref}
+                          error={errors.poster_url?.message}
+                        />
+                      )}
+                    />
+                  </div>
+                ) : null}
                 <Controller
                   control={control}
                   name="hero_url"
@@ -654,7 +730,11 @@ export function ExperienceEditor({
                     <ImageField
                       id="hero"
                       label="Imagen de portada"
-                      hint="De fondo, arriba de la página de la película. 1920 × 1080 px (horizontal, 16:9). Sin portada va una escena o la vertical."
+                      hint={
+                        listed
+                          ? 'De fondo, arriba de la página de la película. 1920 × 1080 px (horizontal, 16:9). Sin portada va una escena o la vertical.'
+                          : 'Arriba de la compra, y al compartir el link. 1920 × 1080 px (horizontal, 16:9).'
+                      }
                       tenantId={tenantId}
                       value={field.value ?? ''}
                       onChange={field.onChange}
@@ -669,61 +749,67 @@ export function ExperienceEditor({
               </div>
             </PanelSection>
 
-            <PanelSection
-              id="video"
-              icon={CirclePlay}
-              title="Video"
-              description="Un video vertical de YouTube (un Short) que muestre cómo es la experiencia. Va en la página de la película, en «Mirá cómo es»."
-            >
-              <Field
-                id="video_url"
-                label="Link de YouTube"
-                optional
-                hint={
-                  videoId ? (
-                    <>
-                      Se ve en la página.{' '}
-                      <a
-                        href={youtubeWatchUrl(videoId)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-foreground underline underline-offset-4"
-                      >
-                        Ver el video en YouTube
-                      </a>
-                    </>
-                  ) : (
-                    'Pegá el link de «Compartir» del Short o del video.'
-                  )
-                }
-                error={
-                  errors.video_url?.message ??
-                  (videoUrl && !videoId ? 'Ese link no es de un video de YouTube.' : undefined)
-                }
+            {listed ? (
+              <PanelSection
+                id="video"
+                icon={CirclePlay}
+                title="Video"
+                description="Un video vertical de YouTube (un Short) que muestre cómo es la experiencia. Va en la página de la película, en «Mirá cómo es»."
               >
-                <Input
+                <Field
                   id="video_url"
-                  type="url"
-                  inputMode="url"
-                  autoComplete="off"
-                  placeholder="https://youtube.com/shorts/…"
-                  className="h-11"
-                  aria-invalid={errors.video_url || (videoUrl && !videoId) ? true : undefined}
-                  aria-describedby={describedBy('video_url', {
-                    hint: true,
-                    error: Boolean(errors.video_url || (videoUrl && !videoId)),
-                  })}
-                  defaultValue={initial.video_url ?? ''}
-                  {...register('video_url')}
-                />
-              </Field>
-            </PanelSection>
+                  label="Link de YouTube"
+                  optional
+                  hint={
+                    videoId ? (
+                      <>
+                        Se ve en la página.{' '}
+                        <a
+                          href={youtubeWatchUrl(videoId)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-foreground underline underline-offset-4"
+                        >
+                          Ver el video en YouTube
+                        </a>
+                      </>
+                    ) : (
+                      'Pegá el link de «Compartir» del Short o del video.'
+                    )
+                  }
+                  error={
+                    errors.video_url?.message ??
+                    (videoUrl && !videoId ? 'Ese link no es de un video de YouTube.' : undefined)
+                  }
+                >
+                  <Input
+                    id="video_url"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="off"
+                    placeholder="https://youtube.com/shorts/…"
+                    className="h-11"
+                    aria-invalid={errors.video_url || (videoUrl && !videoId) ? true : undefined}
+                    aria-describedby={describedBy('video_url', {
+                      hint: true,
+                      error: Boolean(errors.video_url || (videoUrl && !videoId)),
+                    })}
+                    defaultValue={initial.video_url ?? ''}
+                    {...register('video_url')}
+                  />
+                </Field>
+              </PanelSection>
+            ) : null}
 
             <PanelSection
               id="color"
               icon={Palette}
               title="Color de la página"
-              description="El de los botones y los detalles de la página de la película."
+              description={
+                listed
+                  ? 'El de los botones y los detalles de la página de la película.'
+                  : 'El de la compra y el botón de su página.'
+              }
             >
               <Controller
                 control={control}
@@ -910,7 +996,11 @@ export function ExperienceEditor({
                   <Input
                     id="price_note"
                     maxLength={140}
-                    placeholder="Incluye todos los pasos de la película."
+                    placeholder={
+                      listed
+                        ? 'Incluye todos los pasos de la película.'
+                        : 'Incluye los cinco pasos.'
+                    }
                     className="h-11"
                     aria-invalid={errors.price_note ? true : undefined}
                     aria-describedby={describedBy('price_note', {
@@ -958,47 +1048,51 @@ export function ExperienceEditor({
               </div>
             </PanelSection>
 
-            <PanelSection
-              id="menu"
-              icon={ListOrdered}
-              title="Menú paso a paso"
-              description="Un paso por momento de la película. Se muestran en este orden."
-            >
-              <div className="space-y-5">
-                <StepsEditor />
-                <Field
-                  id="steps_note"
-                  label="Nota del menú"
-                  optional
-                  hint="Se lee mientras el menú no tenga pasos (por ejemplo, si todavía se está armando)."
-                  error={errors.steps_note?.message}
-                  counter={<CharCount value={stepsNote} max={400} />}
-                >
-                  <Textarea
+            {listed ? (
+              <PanelSection
+                id="menu"
+                icon={ListOrdered}
+                title="Menú paso a paso"
+                description="Un paso por momento de la película. Se muestran en este orden."
+              >
+                <div className="space-y-5">
+                  <StepsEditor />
+                  <Field
                     id="steps_note"
-                    rows={2}
-                    maxLength={400}
-                    placeholder="El menú se confirma una semana antes de cada función."
-                    aria-invalid={errors.steps_note ? true : undefined}
-                    aria-describedby={describedBy('steps_note', {
-                      hint: true,
-                      error: !!errors.steps_note,
-                    })}
-                    defaultValue={initial.steps_note ?? ''}
-                    {...register('steps_note')}
-                  />
-                </Field>
-              </div>
-            </PanelSection>
+                    label="Nota del menú"
+                    optional
+                    hint="Se lee mientras el menú no tenga pasos (por ejemplo, si todavía se está armando)."
+                    error={errors.steps_note?.message}
+                    counter={<CharCount value={stepsNote} max={400} />}
+                  >
+                    <Textarea
+                      id="steps_note"
+                      rows={2}
+                      maxLength={400}
+                      placeholder="El menú se confirma una semana antes de cada función."
+                      aria-invalid={errors.steps_note ? true : undefined}
+                      aria-describedby={describedBy('steps_note', {
+                        hint: true,
+                        error: !!errors.steps_note,
+                      })}
+                      defaultValue={initial.steps_note ?? ''}
+                      {...register('steps_note')}
+                    />
+                  </Field>
+                </div>
+              </PanelSection>
+            ) : null}
 
-            <PanelSection
-              id="fotos"
-              icon={Images}
-              title="Fotos"
-              description="Escenas de la película y fotos reales de una función en el bar."
-            >
-              <GalleryEditor tenantId={tenantId} onBusyChange={onBusyChange} />
-            </PanelSection>
+            {listed ? (
+              <PanelSection
+                id="fotos"
+                icon={Images}
+                title="Fotos"
+                description="Escenas de la película y fotos reales de una función en el bar."
+              >
+                <GalleryEditor tenantId={tenantId} onBusyChange={onBusyChange} />
+              </PanelSection>
+            ) : null}
 
             <PanelSection
               id="condiciones"
@@ -1036,9 +1130,12 @@ export function ExperienceEditor({
             className="lg:col-start-2 lg:row-start-2"
           >
             <div className="space-y-3">
+              <ElsewhereNote counts={experience.elsewhere ?? []} one="fecha" many="fechas" />
               {experience.functions.length === 0 ? (
                 <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                  No hay fechas a la venta. Programalas en el Calendario con este formato.
+                  {(experience.elsewhere ?? []).length > 0
+                    ? 'Acá no tiene fechas.'
+                    : 'No hay fechas a la venta. Programalas en el Calendario con este formato.'}
                 </p>
               ) : (
                 <ul
@@ -1074,15 +1171,53 @@ export function ExperienceEditor({
             </div>
           </PanelSection>
 
+          {/* ── Desde dónde se vende ─────────────────────────── */}
+          <PanelSection
+            id="paginas"
+            icon={FileCode2}
+            title="Páginas que lo venden"
+            className="lg:col-start-2 lg:row-start-3"
+          >
+            <div className="space-y-3">
+              {pages.length > 0 ? (
+                <ul className="space-y-1">
+                  {pages.map((page) => {
+                    const href = `/${tenantSlug}/paginas/${page.id}`
+                    return (
+                      <li key={page.id}>
+                        <Link
+                          href={href}
+                          onClick={(event) => guard(event, href)}
+                          className="flex min-h-9 items-center justify-between gap-2 rounded-md px-2 text-sm font-medium hover:bg-secondary pointer-coarse:min-h-11"
+                        >
+                          <span className="truncate">{page.title}</span>
+                          <ArrowUpRight
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                            aria-hidden
+                          />
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p className="text-xs text-muted-foreground text-pretty">
+                  Ninguna todavía. En Marketing › Páginas, abrí una y en «Vender» elegí «
+                  {experience.title}»: le aparece el botón de comprar.
+                </p>
+              )}
+            </div>
+          </PanelSection>
+
           {/* ── Borrar ───────────────────────────────────────── */}
           <section
             aria-label="Borrar la página"
-            className="rounded-xl border border-dashed border-destructive/40 p-4 lg:col-start-2 lg:row-start-3 lg:self-start"
+            className="rounded-xl border border-dashed border-destructive/40 p-4 lg:col-start-2 lg:row-start-4 lg:self-start"
           >
             <p className="text-sm font-medium">Borrar la página</p>
             <p className="mt-1 text-xs text-muted-foreground text-pretty">
-              Se borra la página de la película. Las fechas del Calendario, las compras y sus
-              reservas no se tocan.
+              Se borra {listed ? 'la página de la película' : 'la venta online de este evento'}. Las
+              fechas del Calendario, las compras y sus reservas no se tocan.
             </p>
             <Button
               type="button"
@@ -1187,7 +1322,9 @@ export function ExperienceEditor({
             <AlertDialogTitle>¿Borrar la página de «{experience.title}»?</AlertDialogTitle>
             <AlertDialogDescription>
               {experience.published
-                ? 'Está publicada: sale de la cartelera y su link deja de andar al instante. '
+                ? listed
+                  ? 'Está publicada: sale de la cartelera y su link deja de andar al instante. '
+                  : 'Está a la venta: su link deja de andar al instante, también el botón de sus páginas. '
                 : ''}
               Las fechas del Calendario, las compras que ya entraron y sus reservas quedan como
               están. No se puede deshacer.

@@ -32,6 +32,8 @@ export function Topbar({
   email: string
 }) {
   const canManageBranches = viewer.role === 'owner'
+  // Cada uno tiene los suyos, menos la contadora (entra solo a Administración).
+  const tutorialsHref = viewer.role === 'accountant' ? null : `/${tenant.slug}/tutoriales`
   return (
     <header
       data-app-topbar
@@ -53,10 +55,15 @@ export function Topbar({
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden items-center gap-2 lg:flex">
           <ThemeToggle />
-          <UserMenu email={email} role={roleLabel} />
+          <UserMenu email={email} role={roleLabel} tutorialsHref={tutorialsHref} />
         </div>
         <BranchMobileButton canManage={canManageBranches} />
-        <MobileAccountButton email={email} roleLabel={roleLabel} tenantName={tenant.name} />
+        <MobileAccountButton
+          email={email}
+          roleLabel={roleLabel}
+          tenantName={tenant.name}
+          tutorialsHref={tutorialsHref}
+        />
       </div>
 
       {/* El fleco del toldo: el color de la sucursal que se mira, colgando del borde de la barra. */}

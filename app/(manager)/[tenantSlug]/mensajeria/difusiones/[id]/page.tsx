@@ -14,6 +14,7 @@ import {
 import { PageHeader } from '@/components/ui/page-header'
 import { StatCard } from '@/components/ui/stat-card'
 import { getBroadcastDetail } from '@/lib/broadcasts/queries'
+import { deliveryFailureText } from '@/lib/meta/delivery-reason'
 import { formatPhoneForDisplay } from '@/lib/phone'
 import {
   RoleRequiredError,
@@ -46,32 +47,6 @@ const RECIPIENT_META: Record<RecipientStatus, { label: string; variant: Recipien
   read: { label: 'Leído', variant: 'success' },
   replied: { label: 'Respondió', variant: 'default' },
   failed: { label: 'Falló', variant: 'destructive' },
-}
-
-// Traduce los errores más comunes de WhatsApp a algo accionable. El código
-// crudo queda en el tooltip por si soporte lo necesita.
-function friendlyError(raw: string | null): string {
-  if (!raw) return ''
-  const r = raw.toLowerCase()
-  if (r.includes('131047') || r.includes('re-engagement') || r.includes('24 h')) {
-    return 'Pasaron más de 24 h; hacía falta un mensaje aprobado.'
-  }
-  if (r.includes('131030') || r.includes('allowed list')) {
-    return 'El número todavía no está habilitado para recibir.'
-  }
-  if (r.includes('131026') || r.includes('undeliverable') || r.includes('not a whatsapp')) {
-    return 'No se pudo entregar (puede no tener WhatsApp).'
-  }
-  if (r.includes('131042') || r.includes('payment')) {
-    return 'Falta configurar el método de pago en Meta.'
-  }
-  if (r.includes('opt_out')) {
-    return 'El cliente dejó de aceptar promos antes del envío.'
-  }
-  if (r.includes('block')) {
-    return 'El cliente bloqueó los mensajes.'
-  }
-  return 'No se pudo enviar.'
 }
 
 export default async function BroadcastDetailPage({
@@ -269,7 +244,10 @@ export default async function BroadcastDetailPage({
                         {r.sent_at ? formatDateTime(r.sent_at, { withYear: true }) : '—'}
                       </DataTableCell>
                       <DataTableCell className="text-xs text-destructive">
-                        <span title={r.error ?? undefined}>{friendlyError(r.error)}</span>
+                        {/* El código crudo queda en el tooltip por si soporte lo necesita. */}
+                        <span title={r.error ?? undefined}>
+                          {r.error ? deliveryFailureText(r.error) : null}
+                        </span>
                       </DataTableCell>
                     </tr>
                   )

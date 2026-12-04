@@ -43,6 +43,7 @@ type Device = 'movil' | 'escritorio'
 
 export function PreviewPanel({
   html,
+  source,
   checks,
   note,
   viewingLabel,
@@ -51,7 +52,10 @@ export function PreviewPanel({
   onRestoreViewing,
   pending,
 }: {
+  /** Lo que se ve: la página con su barra de compra, si tiene. */
   html: string
+  /** El código de la página, sin agregados: lo que se descarga. */
+  source: string
   checks: LandingCheck[]
   /** Aclaración fija sobre lo que esta previa no puede mostrar. */
   note: string | null
@@ -119,7 +123,7 @@ export function PreviewPanel({
                 restaurarla y pisar lo que hay en el editor. */}
             {viewingFileName ? (
               <DownloadHtmlButton
-                html={html}
+                html={source}
                 fileName={() => viewingFileName}
                 label="Descargar esta versión como .html"
                 showLabel={false}

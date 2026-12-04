@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { clampBranchFilter } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
 import type { BranchRef } from '@/lib/branches/types'
+import { withEventExtras } from '@/lib/commissions/event-extra-queries'
 import { resolveReservationAlerts } from '@/lib/salon/alerts'
 import { singleBranchSegmentScope } from '@/lib/salon/branch-scope'
 import { type ReservationReturnTo, reservationBackLink } from '@/lib/salon/calendar-links'
@@ -126,7 +127,7 @@ export default async function ReservaDetailPage({
             tenantId: access.tenant.id,
             date: r.reservation_date,
             branch: { ids: [r.branch_id] },
-          })
+          }).then((events) => withEventExtras(access.tenant.id, events))
         : [],
     ),
     reservationPromise.then((r) =>

@@ -76,6 +76,7 @@ export function branchScopeForPath(pathname: string, slug: string): BranchSectio
 /** El nombre de la sección de todo el bar, para explicar por qué el selector no filtra («Mensajería es…»). */
 const BAR_SECTION_NAMES: ReadonlyArray<[string, string]> = [
   ['mensajeria', 'Mensajería'],
+  ['tutoriales', 'La lista de tutoriales'],
   ['club', 'El club'],
   ['clientes', 'Clientes'],
   ['menu/cocina', 'Cocina y aclaraciones'],

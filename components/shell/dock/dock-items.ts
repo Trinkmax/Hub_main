@@ -18,6 +18,10 @@ import { activeSectionTab, type ResolvedSection, type SectionKey } from '../sect
  *
  * Lo que abre en otra pestaña del navegador («Salón en vivo», «Cocina») nunca va en la barra: una pestaña
  * que te saca de la app no es una pestaña. Queda en «Más».
+ *
+ * Lo que es de consulta (`aside`: los tutoriales) no cuenta para armarla: le sacaría el lugar a algo que se usa todo el
+ * día, o le desarmaría las pestañas sueltas a quien tiene dos secciones. Va en «Más» si hay (y ahí se puede elegir para la
+ * barra, como cualquiera); si no, queda en la cuenta, que lo tiene siempre.
  */
 
 /** Cuántas pestañas entran en la cápsula en un celular de 360 px sin cortar los nombres. */
@@ -108,7 +112,9 @@ export function planDock(
   chosen: readonly string[] | null,
   sections: DockSections = {},
 ): DockPlan | null {
-  const all = groups.flatMap((group) => group.items)
+  const everything = groups.flatMap((group) => group.items)
+  const all = everything.filter((item) => !item.aside)
+  const asides = everything.filter((item) => item.aside)
   const tabs = all.filter((item) => !item.newTab)
 
   // Una o dos secciones: lo que hay adentro va suelto (si entra).
@@ -128,14 +134,14 @@ export function planDock(
     const flat = flatten(only, sections)
     const rest = tabs.filter((item) => item !== only)
     if (flat.length <= DOCK_PINNED && flat.length + rest.length > DOCK_SLOTS) {
-      return { bar: flat, more: rest }
+      return { bar: flat, more: [...rest, ...asides] }
     }
   }
   if (tabs.length <= 1) return null
 
   if (all.length <= DOCK_SLOTS && tabs.length === all.length) return { bar: tabs, more: [] }
 
-  const byKey = new Map(tabs.map((item) => [item.key, item]))
+  const byKey = new Map(everything.filter((item) => !item.newTab).map((item) => [item.key, item]))
   const bar: ResolvedNavItem[] = []
   for (const key of chosen ?? DEFAULT_DOCK[role] ?? []) {
     const item = byKey.get(key)
@@ -147,7 +153,7 @@ export function planDock(
     if (!bar.includes(item)) bar.push(item)
   }
   const inBar = new Set(bar.map((item) => item.key))
-  return { bar, more: all.filter((item) => !inBar.has(item.key)) }
+  return { bar, more: everything.filter((item) => !inBar.has(item.key)) }
 }
 
 /**

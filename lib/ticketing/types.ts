@@ -69,6 +69,8 @@ export type ExperienceRow = {
   /** Aclaración del precio en la entrada: «Incluye todos los pasos de la película». */
   price_note: string | null
   terms: string | null
+  /** Va en la cartelera. En false se vende solo con su link (los eventos con su propia página). */
+  listed: boolean
   sort_order: number
   created_at: string
   updated_at: string
@@ -116,6 +118,8 @@ export type TicketOrderRow = {
   dismissed_reason: OrderDismissReason | null
   dismissed_at: string | null
   dismissed_by: string | null
+  /** Desde qué página de marketing llegó a comprar (`?desde=`). null = por la cartelera o un link suelto. */
+  landing_page_id: string | null
   created_at: string
   updated_at: string
 }
@@ -138,6 +142,14 @@ export type TicketingSettingsView = {
   contact_whatsapp: string | null
   transfer_alias: string | null
   transfer_holder: string | null
+  /** El píxel de Meta: mide la cartelera, la compra y las páginas de marketing. */
+  meta_pixel_id: string | null
+  /** El token de la API de conversiones está puesto (el token no sale nunca del server). */
+  meta_capi_connected_at: string | null
+  /** La última vez que Meta aceptó un aviso del servidor. */
+  meta_capi_ok_at: string | null
+  /** Por qué Meta rechazó el último, o null si el último salió bien. */
+  meta_capi_error: string | null
   updated_at: string | null
 }
 
@@ -226,6 +238,11 @@ export type PublicExperience = {
   priceNote: string | null
   terms: string | null
   functions: PublicFunction[]
+  /**
+   * Está en la cartelera. Un evento que no está (Noche Coreana, Merienda y arte) se vende con su link, desde su
+   * página de marketing, y su página de venta no cuenta una película.
+   */
+  listed: boolean
   /** Sin publicar: solo aparece en la vista previa del dueño. */
   draft?: boolean
 }
@@ -248,6 +265,8 @@ export type PublicVenue = {
   /** Hay cuenta de Mercado Pago conectada: se puede pagar online. */
   canSell: boolean
   holdMinutes: number
+  /** El píxel de Meta del bar (Entradas › Píxel de Meta), o null. Es público: viaja en la página. */
+  pixelId: string | null
 }
 
 /** La cuenta del bar para pagar por transferencia. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   SALON_TABBAR_SLOTS,
+  salonTitleFor,
   splitSalonTabs,
   visibleSalonTabs,
 } from '@/components/shell/salon/salon-nav'
@@ -143,5 +144,21 @@ describe('splitSalonTabs — cinco lugares; con más, cuatro y «Más»', () => 
     const { bar, more } = splitSalonTabs(tabs)
     expect([...bar, ...more]).toEqual(tabs)
     expect(bar.length).toBe(SALON_TABBAR_SLOTS - 1)
+  })
+})
+
+describe('el título de la barra de arriba', () => {
+  it('el de la pestaña, o el de una pantalla que se abre desde «Tu cuenta»', () => {
+    expect(salonTitleFor('/hub/salon/escanear', 'hub')).toBe('Sumar puntos')
+    expect(salonTitleFor('/hub/salon/tutoriales', 'hub')).toBe('Tutoriales')
+    expect(salonTitleFor('/hub/salon/plano', 'hub')).toBeNull()
+  })
+
+  it('los tutoriales no son una pestaña: no le sacan lugar a lo del turno', () => {
+    for (const role of ['owner', 'cashier', 'waiter', 'kitchen', 'host'] as const) {
+      expect(keys(role, { pos: true, purchasing: true, ticket_door: true })).not.toContain(
+        'tutoriales',
+      )
+    }
   })
 })

@@ -44,6 +44,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { calculateCommission, type RateTier } from '@/lib/commissions/calculate'
+import { extraWithReservation } from '@/lib/commissions/event-extra'
 import { type CustomerSearchResult, searchCustomers } from '@/lib/customers/search'
 import { createSalonReservation, updateSalonReservation } from '@/lib/salon/actions'
 import {
@@ -783,6 +784,28 @@ export function ReservationForm({
     const event = values.scheduled_event_id
       ? (eventsForDate.find((e) => e.id === values.scheduled_event_id) ?? null)
       : null
+    // Lo que se vende online tiene más condiciones (pauta y cuánto se vendió solo) y cuenta lo vendido, no
+    // lo que vino: los números son los de la base, con esta reserva adentro.
+    const online =
+      event?.extra?.ruled && event.extra
+        ? extraWithReservation(event.extra, {
+            before:
+              mode === 'edit' &&
+              initialValues?.scheduled_event_id === event.id &&
+              reservationStatus !== 'cancelled'
+                ? {
+                    guests: initialValues.estimated_guests ?? 0,
+                    managerId: initialValues.primary_manager_id,
+                    web: initialValues.origin === 'web',
+                  }
+                : null,
+            after: {
+              guests: values.estimated_guests,
+              managerId: values.primary_manager_id,
+              web: values.origin === 'web',
+            },
+          })
+        : null
     const eventInfo = event
       ? {
           capacity: event.capacity,
@@ -790,13 +813,15 @@ export function ReservationForm({
           // queda el evento CON esta reserva (la proyección ya la suma, o la
           // reemplaza en la edición). Sin cupo leído todavía, al menos cuenta
           // la propia en el alta, como antes.
-          total_used:
-            projection?.event?.id === event.id
+          total_used: online
+            ? online.sold
+            : projection?.event?.id === event.id
               ? projection.event.used
               : mode === 'create'
                 ? values.estimated_guests
                 : 0,
           full_bonus_active: event.full_bonus_active,
+          online,
         }
       : null
     const entries = calculateCommission(
@@ -824,6 +849,7 @@ export function ReservationForm({
     values.scheduled_event_id,
     values.estimated_guests,
     values.meal_type,
+    values.origin,
     managers,
     eventsForDate,
     projection,
@@ -831,6 +857,8 @@ export function ReservationForm({
     bonusPerGuestCents,
     mode,
     loadedActualGuests,
+    initialValues,
+    reservationStatus,
   ])
 
   // ── Coherencia fecha ↔ evento ─────────────────────────────

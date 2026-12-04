@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { clampBranchFilter } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
 import type { BranchRef } from '@/lib/branches/types'
+import { withEventExtras } from '@/lib/commissions/event-extra-queries'
 import { branchHasFloors, singleBranchSegmentScope } from '@/lib/salon/branch-scope'
 import { type ReservationReturnTo, reservationBackLink } from '@/lib/salon/calendar-links'
 import { todayInCordoba } from '@/lib/salon/date-presets'
@@ -177,6 +178,8 @@ export default async function NuevaReservaPage({
       snapshotOrNull(tenantId, requestedEvent.event_date, branch),
     ])
   }
+  // La comisión estimada de abajo necesita saber si ese evento da extra.
+  eventsForDate = await withEventExtras(tenantId, eventsForDate)
 
   const resolved = resolveNewReservationDefaults({
     params: query,

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { canonicalPhone } from '@/lib/phone'
+import { parseSource } from './attribution'
 import { pesosToCents } from './pricing'
 import type { ExperienceStep, GalleryItem } from './types'
 import { youtubeVideoId } from './video'
@@ -13,8 +14,8 @@ import { youtubeVideoId } from './video'
 // Piezas
 // ──────────────────────────────────────────────
 
-/** «mi-entrada» es la ruta de la entrada del cliente: no puede ser una película. */
-export const RESERVED_EXPERIENCE_SLUGS = new Set(['mi-entrada'])
+/** «mi-entrada» y «muestra» son rutas de la cartelera: no pueden ser una película. */
+export const RESERVED_EXPERIENCE_SLUGS = new Set(['mi-entrada', 'muestra'])
 
 export const experienceSlugField = z
   .string()
@@ -156,6 +157,9 @@ export const experienceFormSchema = z
       .max(30, 'Máximo 30 personas por compra'),
     price_note: optionalText(140),
     terms: optionalText(800),
+    // Si va en la cartelera o se vende solo con su link. Puede faltar (una pestaña del panel abierta
+    // desde antes): entonces no se toca.
+    listed: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.price < 100) {
@@ -213,7 +217,16 @@ export const createExperienceSchema = z.object({
   template_id: z.string().uuid('Elegí un formato del calendario.'),
   price: optionalPesosAmount('Precio'),
   deposit: optionalPesosAmount('Seña'),
+  /** En la cartelera (una película) o solo con su link (un evento con su propia página). */
+  listed: z.boolean().default(true),
 })
+
+/** El orden de la cartelera: todas las que se ven en la lista, de arriba para abajo. */
+export const experienceOrderSchema = z
+  .array(z.string().uuid('Esa película no existe.'))
+  .min(1, 'No hay nada para ordenar.')
+  .max(200, 'Son demasiadas para ordenar de una vez.')
+  .refine((ids) => new Set(ids).size === ids.length, 'Hay una película repetida.')
 
 // ──────────────────────────────────────────────
 // Panel — configuración y Mercado Pago
@@ -312,6 +325,9 @@ export const checkoutSchema = z.object({
   marketing_opt_in: z.boolean().default(false),
   // Honeypot: un humano nunca ve ni llena este campo.
   website: z.string().max(0).optional().default(''),
+  // El link de la página de marketing desde la que llegó (`?desde=`). Si falta (una pestaña abierta desde antes de publicar) o
+  // vino algo raro, se compra igual y no se anota.
+  source: z.unknown().optional().transform(parseSource),
 })
 
 export type CheckoutInput = z.input<typeof checkoutSchema>

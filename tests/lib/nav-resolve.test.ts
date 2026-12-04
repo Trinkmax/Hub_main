@@ -14,7 +14,13 @@ import {
   getTenantFeatures,
   type TenantFeatures,
 } from '@/lib/platform/features'
-import { canOpenPanelPath, canOpenSalonPath, PERMISSIONS } from '@/lib/tenant/permissions'
+import {
+  canOpenPanelPath,
+  canOpenSalonPath,
+  homePathFor,
+  opensPanel,
+  PERMISSIONS,
+} from '@/lib/tenant/permissions'
 import { type AccountingAccess, TENANT_ROLES } from '@/lib/tenant/types'
 import { factoryPermissions, viewerAs } from './_permissions'
 
@@ -54,6 +60,7 @@ function entry(groups: ResolvedNavGroup[], label: string) {
 }
 
 // 15/11/2026: Operativo, Calendario y Ventas online son pestañas de Reservas, y Club de Clientes.
+// 04/12/2026: Tutoriales, anclada abajo con Configuración. La ve cualquiera que use el panel, menos la contadora.
 const OWNER_ENTRIES = [
   'Resumen',
   'Reservas',
@@ -62,19 +69,20 @@ const OWNER_ENTRIES = [
   'Carta',
   'Marketing',
   'Estadísticas',
+  'Tutoriales',
   'Configuración',
 ]
 
 describe('resolveNavGroups — una entrada por sección, por rol', () => {
-  it('dueño (flags de HUB): 8 entradas en bloques, Configuración anclada al fondo', () => {
+  it('dueño (flags de HUB): 9 entradas en bloques, Tutoriales y Configuración ancladas al fondo', () => {
     const groups = resolveNavGroups('owner', SLUG, HUB, false)
     expect(entries(groups)).toEqual(OWNER_ENTRIES)
-    expect(clusters(groups)).toEqual(['Inicio', 'Agenda y clientes', 'Negocio', 'Ajustes'])
+    expect(clusters(groups)).toEqual(['Inicio', 'Agenda y clientes', 'Negocio', 'Ayuda y ajustes'])
     expect(itemLabels(groups, 'Inicio')).toEqual(['Resumen'])
     expect(itemLabels(groups, 'Agenda y clientes')).toEqual(['Reservas', 'Clientes', 'Mensajería'])
     expect(itemLabels(groups, 'Negocio')).toEqual(['Carta', 'Marketing', 'Estadísticas'])
-    expect(groups.filter((g) => g.pinned).map((g) => g.label)).toEqual(['Ajustes'])
-    expect(itemLabels(groups, 'Ajustes')).toEqual(['Configuración'])
+    expect(groups.filter((g) => g.pinned).map((g) => g.label)).toEqual(['Ayuda y ajustes'])
+    expect(itemLabels(groups, 'Ayuda y ajustes')).toEqual(['Tutoriales', 'Configuración'])
   })
 
   it('Reservas y Clientes llevan sus pestañas (las otras partes de la sección)', () => {
@@ -103,8 +111,8 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
 
   it('host (anfitrión): Reservas (con sus cuatro pestañas), Mis números y Tareas — nada del dueño', () => {
     const groups = resolveNavGroups('host', SLUG, HUB, false)
-    expect(entries(groups)).toEqual(['Reservas', 'Mis números', 'Tareas'])
-    expect(clusters(groups)).toEqual(['Agenda y clientes', 'Negocio'])
+    expect(entries(groups)).toEqual(['Reservas', 'Mis números', 'Tareas', 'Tutoriales'])
+    expect(clusters(groups)).toEqual(['Agenda y clientes', 'Negocio', 'Ayuda y ajustes'])
     expect(entry(groups, 'Tareas')?.href).toBe('/hub/tareas')
     expect(entry(groups, 'Reservas')?.activePaths).toEqual([
       '/hub/operativo',
@@ -116,14 +124,14 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
 
   it('editor (contenido): Carta («Ver carta» vive en la página) y Marketing, sin las entradas', () => {
     const groups = resolveNavGroups('editor', SLUG, HUB, false)
-    expect(entries(groups)).toEqual(['Carta', 'Marketing'])
+    expect(entries(groups)).toEqual(['Carta', 'Marketing', 'Tutoriales'])
     expect(entry(groups, 'Marketing')?.href).toBe('/hub/tareas')
     // «Entradas» (Mercado Pago) es del dueño: ni como pestaña ni para resaltar.
     expect(entry(groups, 'Marketing')?.activePaths).toEqual(['/hub/enlaces', '/hub/paginas'])
     expect(entry(groups, 'Carta')?.href).toBe('/hub/menu')
   })
 
-  it('contadora: sólo Administración', () => {
+  it('contadora: sólo Administración (ni los tutoriales)', () => {
     const groups = resolveNavGroups('accountant', SLUG, HUB_WITH_ACCOUNTING, false, ACCOUNTANT)
     expect(entries(groups)).toEqual(['Administración'])
   })
@@ -136,6 +144,8 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
     const mine = (permissions: (typeof PERMISSIONS)[number][], features = ALL_ON) =>
       resolveNavGroups('editor', SLUG, features, false, undefined, permissions)
         .flatMap((g) => g.items)
+        // Tutoriales la tienen todos: acá se mira qué abre cada permiso.
+        .filter((item) => item.key !== 'tutoriales')
         .map((item) => [item.label, item.href])
     expect(mine(['event_results'])).toEqual([['Cómo nos fue', '/hub/estadisticas/como-nos-fue']])
     expect(mine(['event_results', 'stats'])).toEqual([['Estadísticas', '/hub/estadisticas']])
@@ -157,7 +167,14 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
       { ...OWNER_WITH_ACCESS, read: false, write: false, admin: false, buyRead: true },
       [...factoryPermissions('cashier'), ...factoryPermissions('editor')],
     )
-    expect(entries(groups)).toEqual(['Reservas', 'Carta', 'Marketing', 'Administración', 'Salón'])
+    expect(entries(groups)).toEqual([
+      'Reservas',
+      'Carta',
+      'Marketing',
+      'Administración',
+      'Salón',
+      'Tutoriales',
+    ])
   })
 
   it('el mozo, Reservas (como el encargado) y la vuelta al salón (01/12/2026)', () => {
@@ -167,6 +184,7 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
     expect(items.map((item) => [item.key, item.href])).toEqual([
       ['reservas', '/hub/reservas'],
       ['salon', '/hub/salon'],
+      ['tutoriales', '/hub/tutoriales'],
     ])
   })
 
@@ -189,8 +207,8 @@ describe('resolveNavGroups — sin desplegables', () => {
       }
       for (const item of g.items) {
         for (const key of Object.keys(item)) {
-          // `key` y `short` son de la barra de abajo del celular (la clave que guarda la cookie y el
-          // nombre corto): datos de la misma entrada, no sub-ítems.
+          // `key`, `short` y `aside` son de la barra de abajo del celular (la clave que guarda la cookie, el
+          // nombre corto y si no ocupa un lugar): datos de la misma entrada, no sub-ítems.
           expect([
             'key',
             'label',
@@ -201,6 +219,7 @@ describe('resolveNavGroups — sin desplegables', () => {
             'newTab',
             'activePaths',
             'section',
+            'aside',
           ]).toContain(key)
         }
       }
@@ -264,6 +283,7 @@ describe('resolveNavGroups — hrefs, íconos y rutas de cada sección', () => {
     expect(entry(groups, 'Marketing')?.href).toBe('/hub/tareas')
     expect(entry(groups, 'Estadísticas')?.href).toBe('/hub/estadisticas')
     expect(entry(groups, 'Administración')?.href).toBe('/hub/administracion')
+    expect(entry(groups, 'Tutoriales')?.href).toBe('/hub/tutoriales')
     expect(entry(groups, 'Configuración')?.href).toBe('/hub/configuracion')
   })
 
@@ -301,6 +321,7 @@ describe('resolveNavGroups — hrefs, íconos y rutas de cada sección', () => {
       Marketing: 'ListChecks',
       Estadísticas: 'BarChart3',
       Administración: 'Landmark',
+      Tutoriales: 'CirclePlay',
       Configuración: 'Settings2',
     })
   })
@@ -328,7 +349,7 @@ describe('resolveNavGroups — bloque Salón (el punto de venta)', () => {
       'Negocio',
       'Gestión',
       'Salón',
-      'Ajustes',
+      'Ayuda y ajustes',
     ])
   })
 
@@ -399,6 +420,20 @@ describe('resolveNavGroups — cada entrada lleva a una página que ese rol pued
         }
       }
     }
+  })
+
+  it('Tutoriales: la abre cualquiera del equipo, en el panel y en el salón, menos la contadora', () => {
+    for (const role of TENANT_ROLES) {
+      const viewer = viewerAs(role)
+      const open = role !== 'accountant'
+      expect(canOpenPanelPath(viewer, ['tutoriales']), role).toBe(open)
+      expect(canOpenSalonPath(viewer, ['tutoriales']), role).toBe(open)
+    }
+    // Aunque el dueño le haya sacado casi todo.
+    expect(canOpenSalonPath(viewerAs('kitchen', ['stock']), ['tutoriales'])).toBe(true)
+    // Tenerla no es «usar el panel»: la cocina sigue viviendo en el salón y no ve el menú de acá.
+    expect(opensPanel(viewerAs('kitchen'))).toBe(false)
+    expect(homePathFor(viewerAs('kitchen'), SLUG)).toBe('/hub/salon')
   })
 
   it('ningún href ni activePath apunta a una ruta que no existe', () => {

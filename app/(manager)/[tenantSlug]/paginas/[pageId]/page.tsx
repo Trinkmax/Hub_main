@@ -5,8 +5,10 @@ import {
   getLandingViewSeries,
   listLandingVersions,
 } from '@/lib/landings/queries'
+import { getLandingSelling, listSalesByPage } from '@/lib/landings/sell-queries'
 import { getLandingsBase } from '@/lib/landings/urls'
 import {
+  can,
   RoleRequiredError,
   requirePermission,
   requireTenantAccess,
@@ -39,11 +41,14 @@ export default async function EditarPaginaPage({
   const page = await getLandingPage(access.tenant.id, pageId)
   if (!page) notFound()
 
-  const [versions, views, landingsBase, resultCounts] = await Promise.all([
+  const seesSales = can(access, 'online_sales')
+  const [versions, views, landingsBase, resultCounts, selling, sales] = await Promise.all([
     listLandingVersions(access.tenant.id, page.id),
     getLandingViewSeries(access.tenant.id, page.id),
     getLandingsBase(),
     countExamResultsByPage(access.tenant.id),
+    getLandingSelling(access.tenant.id),
+    seesSales ? listSalesByPage(access.tenant.id, page.id) : null,
   ])
 
   return (
@@ -55,6 +60,10 @@ export default async function EditarPaginaPage({
       views={views}
       landingsBase={landingsBase}
       resultsCount={resultCounts[page.id] ?? 0}
+      selling={selling}
+      sales={sales ? (sales[page.id] ?? { orders: 0, people: 0, paidCents: 0 }) : null}
+      // Las películas y sus precios son del dueño.
+      canEditSales={access.role === 'owner'}
     />
   )
 }

@@ -10,10 +10,18 @@ import {
   UnauthenticatedError,
 } from '@/lib/tenant'
 import { saveFlowGraphPayloadSchema, validateFlowGraph } from './graph-schemas'
+import { findFlowProblem } from './readiness-queries'
 
 export type FlowGraphActionState =
-  | { ok: true; id: string; message?: string }
+  | {
+      ok: true
+      id: string
+      /** Algo que conviene saber además de que se guardó. */
+      message?: string
+    }
   | { ok: false; message: string }
+
+const PAUSE_MS = 60_000
 
 async function authorizeOwner(slug: string) {
   try {
@@ -48,6 +56,17 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
   const graphError = validateFlowGraph(parsed)
   if (graphError) return { ok: false, message: graphError }
 
+  // Prenderla es lo único que pide todo en regla. Si le falta algo, lo armado se guarda igual y queda en pausa: no se pierde el
+  // trabajo ni queda «activa» una que no puede mandar nada.
+  const edgeRefs = parsed.edges.map((edge) => ({
+    source_node_id: edge.source,
+    target_node_id: edge.target,
+  }))
+  const problem = parsed.active
+    ? await findFlowProblem(access.tenant.id, { nodes: parsed.nodes, edges: edgeRefs })
+    : null
+  const active = parsed.active && problem === null
+
   const service = createServiceClient()
 
   // Upsert the flow row
@@ -59,7 +78,7 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
       .from('flows')
       .update({
         name: parsed.name,
-        active: parsed.active,
+        active,
         trigger_type: parsed.trigger.type,
         trigger_config: parsed.trigger as unknown as never,
       })
@@ -78,7 +97,7 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
       .insert({
         tenant_id: access.tenant.id,
         name: parsed.name,
-        active: parsed.active,
+        active,
         trigger_type: parsed.trigger.type,
         trigger_config: parsed.trigger as unknown as never,
       })
@@ -93,21 +112,45 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
   // ON DELETE SET NULL, así que borrar los nodos anularía el puntero y el próximo
   // tick reenviaría desde el trigger (bug de la auditoría). Capturamos el puntero
   // ANTES de borrar y (en edición) pausamos los ticks mientras reescribimos el grafo.
-  const runningExecs = parsed.id
-    ? ((
-        await service
-          .from('flow_executions')
-          .select('id, current_node_id')
-          .eq('flow_id', flowId)
-          .eq('status', 'running')
-      ).data ?? [])
-    : []
-  if (runningExecs.length > 0) {
+  const running = parsed.id
+    ? await service
+        .from('flow_executions')
+        .select('id, current_node_id, next_run_at')
+        .eq('flow_id', flowId)
+        .eq('status', 'running')
+    : { data: [], error: null }
+  // Sin saber quiénes están adentro no se tocan los pasos: les volvería a llegar todo desde el principio.
+  if (running.error) {
+    console.error('[flows.save] no se pudo leer quiénes están adentro', running.error.code)
+    return { ok: false, message: 'No pudimos guardar. Probá de nuevo.' }
+  }
+  const runningExecs = running.data ?? []
+  const resumeAt = new Date(Date.now() + PAUSE_MS)
+  // Solo los que están por seguir: a quien espera una semana no se le toca la hora.
+  if (runningExecs.some((ex) => new Date(ex.next_run_at) < resumeAt)) {
     await service
       .from('flow_executions')
-      .update({ next_run_at: new Date(Date.now() + 60_000).toISOString() })
+      .update({ next_run_at: resumeAt.toISOString() })
       .eq('flow_id', flowId)
       .eq('status', 'running')
+      .lt('next_run_at', resumeAt.toISOString())
+  }
+
+  /** Los pasos de antes ya no están y los nuevos no entraron: en pausa, para que nadie pase de largo, y que se vuelva a guardar. */
+  const brokenSave = async (code: string): Promise<FlowGraphActionState> => {
+    console.error('[flows.save] quedó sin sus pasos', { flow: flowId, code })
+    const row = service.from('flows')
+    if (!parsed.id) {
+      // Recién se creaba: al volver a guardar nace de nuevo, no quedan dos.
+      await row.delete().eq('id', flowId).eq('tenant_id', access.tenant.id)
+      return { ok: false, message: 'No pudimos guardarla. Probá de nuevo.' }
+    }
+    await row.update({ active: false }).eq('id', flowId).eq('tenant_id', access.tenant.id)
+    return {
+      ok: false,
+      message:
+        'No pudimos guardar los pasos y quedó en pausa. Volvé a guardar sin cerrar esta pantalla.',
+    }
   }
 
   // Replace graph: delete existing nodes (cascades edges) then re-insert
@@ -124,7 +167,7 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
     }))
 
     const { error: nodesErr } = await service.from('flow_nodes').insert(nodeRows)
-    if (nodesErr) return { ok: false, message: nodesErr.message }
+    if (nodesErr) return brokenSave(nodesErr.code)
   }
 
   if (parsed.edges.length > 0) {
@@ -137,7 +180,7 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
     }))
 
     const { error: edgesErr } = await service.from('flow_edges').insert(edgeRows)
-    if (edgesErr) return { ok: false, message: edgesErr.message }
+    if (edgesErr) return brokenSave(edgesErr.code)
   }
 
   // Restaurar/cancelar ejecuciones según si su paso sobrevivió a la reescritura.
@@ -146,12 +189,16 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
     const survivingNodeIds = new Set(parsed.nodes.map((n) => n.id))
     const nowIso = new Date().toISOString()
     for (const ex of runningExecs) {
+      // Sigue a la hora que tenía. Antes seguía ya: guardar cualquier cambio le mandaba a todos el mensaje de la semana que viene.
+      const at = new Date(ex.next_run_at) > new Date(nowIso) ? ex.next_run_at : nowIso
       if (ex.current_node_id && survivingNodeIds.has(ex.current_node_id)) {
-        // El paso sigue existiendo → restauramos el puntero (el delete lo anuló) y reanudamos.
+        // El paso sigue existiendo → restauramos el puntero (el delete lo anuló) y reanudamos. Si justo avanzó mientras
+        // guardábamos, no se lo vuelve atrás: le llegaría otra vez lo que acaba de salir.
         await service
           .from('flow_executions')
-          .update({ current_node_id: ex.current_node_id, next_run_at: nowIso })
+          .update({ current_node_id: ex.current_node_id, next_run_at: at })
           .eq('id', ex.id)
+          .is('current_node_id', null)
       } else if (ex.current_node_id) {
         // El paso donde estaba fue eliminado → no se puede continuar coherentemente.
         await service
@@ -165,18 +212,19 @@ export async function saveFlowGraph(slug: string, payload: unknown): Promise<Flo
         cancelled += 1
       } else {
         // Aún no había arrancado (current_node_id null) → reanudamos desde el trigger.
-        await service.from('flow_executions').update({ next_run_at: nowIso }).eq('id', ex.id)
+        await service.from('flow_executions').update({ next_run_at: at }).eq('id', ex.id)
       }
     }
   }
 
   revalidatePath(`/${slug}/mensajeria/flows`)
-  return {
-    ok: true,
-    id: flowId,
-    message:
-      cancelled > 0
-        ? `Flow guardado. Se cancelaron ${cancelled} ejecución(es) en curso porque su paso fue eliminado.`
-        : undefined,
-  }
+  const notes = [
+    problem ? `Quedó guardada, pero en pausa. ${problem}` : null,
+    cancelled > 0
+      ? cancelled === 1
+        ? 'Una persona estaba en un paso que sacaste: ya no sigue.'
+        : `${cancelled} personas estaban en un paso que sacaste: ya no siguen.`
+      : null,
+  ].filter(Boolean)
+  return { ok: true, id: flowId, ...(notes.length > 0 ? { message: notes.join(' ') } : {}) }
 }

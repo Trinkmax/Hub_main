@@ -12,6 +12,7 @@ import {
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { BranchTag } from '@/components/branches/branch-tag'
+import { ExtraFunctions } from '@/components/commissions/extra-functions'
 import { CommissionPeriodFilter } from '@/components/commissions/period-filter'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -20,16 +21,20 @@ import { StatCard } from '@/components/ui/stat-card'
 import { branchFilterOf } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
 import { formatARS } from '@/lib/commissions/calculate'
+import { extraRuleText } from '@/lib/commissions/event-extra'
+import { listManagerExtras } from '@/lib/commissions/event-extra-queries'
 import { resolveCommissionPeriod } from '@/lib/commissions/period'
 import { todayInCordoba } from '@/lib/salon/date-presets'
 import {
   type CommissionBreakdownEntry,
+  getBonusRule,
   getManagerForUser,
   listManagers,
   listMyCommissionEntries,
 } from '@/lib/salon/queries'
 import type { ReservationManagerRow } from '@/lib/salon/types'
 import {
+  can,
   getCurrentUser,
   RoleRequiredError,
   requirePermission,
@@ -160,13 +165,19 @@ export default async function MisNumerosPage({
   // Por la sucursal de cada reserva (docs/features/sucursales.md): mirando el
   // Cerro, lo que se ganó con las reservas del Cerro; en «Todas», todo.
   const branch = branchFilterOf(await getBranchScope(tenantSlug))
-  const { entries, truncated } = await listMyCommissionEntries({
-    tenantId: access.tenant.id,
-    managerId: manager.id,
-    from: period.from,
-    to: period.to,
-    branch,
-  })
+  const today = todayInCordoba()
+  const [{ entries, truncated }, bonusRule] = await Promise.all([
+    listMyCommissionEntries({
+      tenantId: access.tenant.id,
+      managerId: manager.id,
+      from: period.from,
+      to: period.to,
+      branch,
+    }),
+    getBonusRule({ tenantId: access.tenant.id }),
+  ])
+  const ruleText = extraRuleText(bonusRule)
+  const extras = await listManagerExtras({ tenantId: access.tenant.id, entries, today })
 
   let pendingCents = 0
   let paidCents = 0
@@ -238,7 +249,8 @@ export default async function MisNumerosPage({
             Cobrás una tarifa por persona, que depende de la franja (almuerzo o cena) y de cuánta
             gente trae la reserva.
           </li>
-          <li>Si la reserva es de un evento y el evento se llena, se suma un bonus por persona.</li>
+          <li>Si la reserva es de un evento y el evento se llena, se suma un extra por persona.</li>
+          {ruleText ? <li>{ruleText} Abajo ves cómo viene cada función.</li> : null}
           <li>
             El dueño marca cada pago cuando te lo liquida: ahí pasa de «Pendiente» a «Pagado».
           </li>
@@ -274,6 +286,14 @@ export default async function MisNumerosPage({
         <StatCard label="Reservas" value={entries.length} icon={CalendarCheck} />
         <StatCard label="Cubiertos" value={guestsTotal} icon={Users} />
       </div>
+
+      <ExtraFunctions
+        tenantSlug={tenantSlug}
+        functions={extras}
+        rule={null}
+        canAdvertise={can(access, 'event_results')}
+        own={!spying}
+      />
 
       {/* Detalle del período */}
       {entries.length === 0 ? (
@@ -318,7 +338,7 @@ function EntryRow({ entry }: { entry: CommissionBreakdownEntry }) {
           {entry.bonus_total_cents > 0 ? (
             <span className="text-amber-700 dark:text-amber-300">
               {' '}
-              + bonus {formatARS(entry.bonus_total_cents)}
+              + extra {formatARS(entry.bonus_total_cents)}
             </span>
           ) : null}
           {isSplit

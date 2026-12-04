@@ -27,6 +27,12 @@ import {
 } from '@/lib/ticketing/copy'
 import { buildIcs, formatLongDate } from '@/lib/ticketing/dates'
 import { clearLastOrder } from '@/lib/ticketing/last-order'
+import {
+  type PurchaseMeasure,
+  sendPurchase,
+  takeBuying,
+  ticketContent,
+} from '@/lib/ticketing/pixel'
 import { formatPesos } from '@/lib/ticketing/pricing'
 import { tornClipBottom, tornClipTop, tornProfile } from '@/lib/ticketing/ticket-art'
 import { isManualTransfer } from '@/lib/ticketing/transfer'
@@ -96,6 +102,7 @@ export function OrderView({
   whatsapp,
   transfer,
   paymentId,
+  measure = null,
 }: {
   order: PublicOrder
   tenantSlug: string
@@ -104,6 +111,8 @@ export function OrderView({
   whatsapp: string | null
   transfer: TransferAccount | null
   paymentId: string | null
+  /** Para avisarle la compra a Meta. `null`: el bar no tiene píxel, o mira alguien del equipo. */
+  measure?: PurchaseMeasure | null
 }) {
   const [live, setLive] = useState<Live>({
     status: order.status,
@@ -219,6 +228,29 @@ export function OrderView({
   useEffect(() => {
     if (live.status === 'approved') clearLastOrder()
   }, [live.status])
+  // La compra para el píxel: una vez, y solo en el navegador desde donde se compró. Con el mismo id con el que la avisa el
+  // servidor: Meta cuenta una sola.
+  useEffect(() => {
+    if (!measure || order.sample || live.status !== 'approved' || !takeBuying(order.id)) return
+    sendPurchase(
+      measure,
+      ticketContent({
+        slug: order.experienceSlug ?? 'entrada',
+        title: order.title,
+        priceCents: order.fullPriceCents,
+        people: order.partySize,
+      }),
+    )
+  }, [
+    measure,
+    live.status,
+    order.sample,
+    order.id,
+    order.experienceSlug,
+    order.title,
+    order.fullPriceCents,
+    order.partySize,
+  ])
   const isToday = order.date === order.today
   const [doorGrace, setDoorGrace] = useState(false)
   const watchDoor =

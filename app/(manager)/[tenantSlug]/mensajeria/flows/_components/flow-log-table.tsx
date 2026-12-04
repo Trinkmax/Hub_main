@@ -30,10 +30,11 @@ import {
   DETAIL_LABEL,
   type FlowActionType,
   formatWaitLabel,
+  logStatus,
   SKIP_REASON_LABEL,
-  STATUS_META,
 } from '@/lib/flows/execution-log-labels'
 import type { FlowLogRow } from '@/lib/flows/execution-log-queries'
+import { deliveryFailureText } from '@/lib/meta/delivery-reason'
 // Mismo mapa de íconos que el editor de grafo: el registro tiene que "verse"
 // como el canvas donde el dueño armó el paso.
 import { KIND_ICON, type StepKind } from './step-meta'
@@ -84,7 +85,7 @@ export function FlowLogTable({ rows, tenantSlug }: { rows: FlowLogRow[]; tenantS
       <ul className="flex flex-col gap-2 sm:hidden">
         {rows.map((row) => {
           const Icon = actionIcon(row.action_type)
-          const status = STATUS_META[row.status]
+          const status = logStatus(row)
           return (
             <li
               key={row.id}
@@ -135,7 +136,7 @@ export function FlowLogTable({ rows, tenantSlug }: { rows: FlowLogRow[]; tenantS
               <DataTableBody>
                 {rows.map((row) => {
                   const Icon = actionIcon(row.action_type)
-                  const status = STATUS_META[row.status]
+                  const status = logStatus(row)
                   return (
                     <tr key={row.id} className="group transition-colors hover:bg-secondary/40">
                       <DataTableCell>
@@ -210,7 +211,7 @@ function FlowLogDetailSheet({ row, onClose }: { row: FlowLogRow | null; onClose:
       ? (row.detail as Record<string, unknown>)
       : {}
   const known = Object.entries(detail).filter(([key]) => key in DETAIL_LABEL)
-  const status = row ? STATUS_META[row.status] : null
+  const status = row ? logStatus(row) : null
 
   return (
     <Sheet open={row !== null} onOpenChange={(open) => (open ? null : onClose())}>
@@ -230,8 +231,21 @@ function FlowLogDetailSheet({ row, onClose }: { row: FlowLogRow | null; onClose:
               </div>
 
               {row.error ? (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <p
+                  className={
+                    row.status === 'waiting'
+                      ? 'rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm'
+                      : 'rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive'
+                  }
+                >
                   {row.error}
+                </p>
+              ) : row.delivery?.status === 'failed' ? (
+                <p
+                  title={row.delivery.error ?? undefined}
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                >
+                  {deliveryFailureText(row.delivery.error)}
                 </p>
               ) : null}
 

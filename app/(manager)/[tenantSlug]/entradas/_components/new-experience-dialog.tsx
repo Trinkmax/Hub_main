@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarPlus, Loader2, Plus } from 'lucide-react'
+import { CalendarPlus, Clapperboard, Loader2, type LucideIcon, Plus, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { reach } from '@/lib/actions/reach'
 import { createExperience } from '@/lib/ticketing/actions'
 import { cn } from '@/lib/utils'
 import { parsePesosInput, pesosToInput } from '../_lib/experience-form'
@@ -21,16 +22,37 @@ import { PesosField } from './pesos-field'
 
 export type TemplateOption = { id: string; name: string; color: string }
 
+type Prices = { price: number; deposit: number }
+
+/** Los precios (en pesos) del último de cada tipo: el próximo arranca igual. */
+export type PriceDefaults = { film: Prices | null; event: Prices | null }
+
+type Kind = 'film' | 'event'
+
 type Props = {
   tenantSlug: string
   /** Formatos del calendario que todavía no tienen página. */
   templates: TemplateOption[]
-  /** Precios (en pesos) de la última película: la próxima arranca igual. */
-  defaults: { price: number; deposit: number } | null
+  defaults: PriceDefaults
   className?: string
 }
 
-/** «Agregar película»: abre el alta. Remonta el diálogo en cada apertura para que arranque limpio. */
+const KINDS: ReadonlyArray<{ kind: Kind; icon: LucideIcon; label: string; what: string }> = [
+  {
+    kind: 'film',
+    icon: Clapperboard,
+    label: 'Una película',
+    what: 'Va en la cartelera, con su página, su afiche y su menú.',
+  },
+  {
+    kind: 'event',
+    icon: Sparkles,
+    label: 'Otro evento',
+    what: 'Se vende con un link, desde su página de marketing. No va en la cartelera.',
+  },
+]
+
+/** «Agregar»: abre el alta. Remonta el diálogo en cada apertura para que arranque limpio. */
 export function NewExperienceButton({ className, ...props }: Props) {
   const [open, setOpen] = useState(false)
   const [session, setSession] = useState(0)
@@ -45,7 +67,7 @@ export function NewExperienceButton({ className, ...props }: Props) {
         }}
       >
         <Plus className="size-4" aria-hidden />
-        Agregar película
+        Agregar
       </Button>
       <NewExperienceDialog key={session} {...props} open={open} onOpenChange={setOpen} />
     </>
@@ -62,13 +84,23 @@ function NewExperienceDialog({
   onOpenChange,
 }: Omit<Props, 'className'> & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter()
+  const [kind, setKind] = useState<Kind>('film')
   const [templateId, setTemplateId] = useState(
     templates.length === 1 ? (templates[0]?.id ?? '') : '',
   )
-  const [price, setPrice] = useState(defaults ? pesosToInput(defaults.price) : '')
-  const [deposit, setDeposit] = useState(defaults ? pesosToInput(defaults.deposit) : '')
+  const [price, setPrice] = useState(defaults.film ? pesosToInput(defaults.film.price) : '')
+  const [deposit, setDeposit] = useState(defaults.film ? pesosToInput(defaults.film.deposit) : '')
   const [errors, setErrors] = useState<Errors>({})
   const [pending, startTransition] = useTransition()
+
+  function chooseKind(next: Kind) {
+    setKind(next)
+    // Cada tipo arranca con los precios del último de los suyos: un evento no sale lo que el cine.
+    const prices = defaults[next]
+    setPrice(prices ? pesosToInput(prices.price) : '')
+    setDeposit(prices ? pesosToInput(prices.deposit) : '')
+    setErrors({})
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -87,14 +119,21 @@ function NewExperienceDialog({
     if (Object.keys(next).length > 0 || priceValue === null || depositValue === null) return
 
     startTransition(async () => {
-      const result = await createExperience(tenantSlug, {
-        template_id: templateId,
-        price: priceValue,
-        deposit: depositValue,
-      })
+      const result = await reach(
+        createExperience(tenantSlug, {
+          template_id: templateId,
+          price: priceValue,
+          deposit: depositValue,
+          listed: kind === 'film',
+        }),
+      )
       const id = result.ok && typeof result.data?.id === 'string' ? result.data.id : null
       if (result.ok && id) {
-        toast.success('Página creada. Completala y publicala cuando esté lista.')
+        toast.success(
+          kind === 'film'
+            ? 'Página creada. Completala y publicala cuando esté lista.'
+            : 'Listo. Revisá las condiciones y ponelo a la venta.',
+        )
         onOpenChange(false)
         router.push(`/${tenantSlug}/entradas/${id}`)
         return
@@ -114,18 +153,17 @@ function NewExperienceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="font-serif text-xl">Agregar película</DialogTitle>
+          <DialogTitle className="font-serif text-xl">¿Qué vas a vender?</DialogTitle>
           <DialogDescription>
-            Elegí el formato del calendario y los precios por persona. Los textos, el afiche y el
-            menú los completás en la pantalla siguiente.
+            Cuando alguien paga, la reserva se carga sola en el calendario, igual que en el cine.
           </DialogDescription>
         </DialogHeader>
 
         {noTemplates ? (
           <div className="space-y-4">
             <p className="rounded-xl border border-dashed border-border/80 bg-card/50 p-4 text-sm text-muted-foreground text-pretty">
-              Todos los formatos activos del calendario ya tienen su página. Para sumar otra
-              película, primero creala como formato en Calendario → Formatos y programá sus fechas.
+              Todos los formatos activos del calendario ya se venden. Para sumar otro, primero
+              crealo en Calendario → Formatos y programá sus fechas.
             </p>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -141,6 +179,43 @@ function NewExperienceDialog({
           </div>
         ) : (
           <form onSubmit={submit} noValidate className="space-y-5">
+            <fieldset className="min-w-0">
+              <legend className="sr-only">Qué es</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {KINDS.map((option) => {
+                  const Icon = option.icon
+                  return (
+                    <label key={option.kind} className="cursor-pointer">
+                      <input
+                        type="radio"
+                        name="kind"
+                        value={option.kind}
+                        checked={kind === option.kind}
+                        onChange={() => chooseKind(option.kind)}
+                        className="peer sr-only"
+                      />
+                      <span
+                        className={cn(
+                          'flex h-full gap-3 rounded-xl border p-3 transition-colors',
+                          'border-border bg-card/40 hover:bg-secondary',
+                          'peer-checked:border-primary peer-checked:bg-primary/10',
+                          'peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50',
+                        )}
+                      >
+                        <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium">{option.label}</span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground text-pretty">
+                            {option.what}
+                          </span>
+                        </span>
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+
             <fieldset
               className="min-w-0"
               aria-describedby={
@@ -217,8 +292,8 @@ function NewExperienceDialog({
                   setPrice(value)
                   setErrors((current) => ({ ...current, price: undefined }))
                 }}
-                placeholder="35.000"
-                hint="Lo que paga cada persona si paga todo online."
+                placeholder={kind === 'film' ? '45.000' : '30.000'}
+                hint="Lo que sale por persona."
                 error={errors.price}
               />
               <PesosField
@@ -229,8 +304,8 @@ function NewExperienceDialog({
                   setDeposit(value)
                   setErrors((current) => ({ ...current, deposit: undefined }))
                 }}
-                placeholder="5.000"
-                hint="Por persona; el resto se paga el día de la función. Vacía o 0: solo pago total."
+                placeholder={kind === 'film' ? '20.000' : '10.000'}
+                hint="Por persona; el resto se paga ese día en el bar. Vacía o 0: se paga todo online."
                 error={errors.deposit}
               />
             </div>
@@ -246,7 +321,11 @@ function NewExperienceDialog({
               </Button>
               <Button type="submit" className="h-11 sm:h-9" disabled={pending}>
                 {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                {pending ? 'Creando…' : 'Crear y completar la página'}
+                {pending
+                  ? 'Creando…'
+                  : kind === 'film'
+                    ? 'Crear y completar la página'
+                    : 'Crear y seguir'}
               </Button>
             </DialogFooter>
           </form>

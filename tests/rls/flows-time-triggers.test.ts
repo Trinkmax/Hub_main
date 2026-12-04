@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatInTimeZone } from 'date-fns-tz'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getAnonClient, getServiceClient, RLS_TESTS_ENABLED, uniqueSlug } from './setup'
 
@@ -73,7 +74,8 @@ describeIfRls('Automatizaciones de tiempo: una vez por ocasión', () => {
       .single()
     if (error || !tenant) throw new Error(`tenant: ${error?.message}`)
     tenantId = (tenant as { id: string }).id
-    const today = new Date().toISOString().slice(0, 10)
+    // El día del bar, como lo cuenta la base: de noche en Londres ya es mañana.
+    const today = formatInTimeZone(new Date(), 'America/Argentina/Cordoba', 'yyyy-MM-dd')
     const { data: customer, error: customerError } = await service
       .from('customers')
       .insert({

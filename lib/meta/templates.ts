@@ -96,6 +96,40 @@ export async function syncTemplates(channel: ChannelRow): Promise<{ synced: numb
   return { synced }
 }
 
+export type TemplateReview = {
+  status: TemplateStatus
+  /** El motivo que da Meta si la rechazó (`PROMOTIONAL`, `INVALID_FORMAT`…), o `null`. */
+  rejectedReason: string | null
+}
+
+/**
+ * Cómo va la revisión de UNA plantilla, preguntándole a Meta en el momento. El cron trae todas cada 30 minutos; esto es
+ * para quien está esperando la respuesta mirando la pantalla.
+ */
+export async function reviewTemplate(
+  channel: ChannelRow,
+  template: { id: string; meta_template_id: string | null },
+): Promise<TemplateReview> {
+  if (!channel.encrypted_access_token) throw new Error('Canal sin token; reconectá el canal.')
+  if (!template.meta_template_id) throw new Error('La plantilla todavía no tiene número en Meta.')
+
+  const accessToken = await decryptToken(channel.encrypted_access_token)
+  const res = await metaFetch<{ status?: MetaTemplateStatus; rejected_reason?: string }>(
+    graphUrl(`${template.meta_template_id}?fields=status,rejected_reason`),
+    { accessToken, timeoutMs: 10_000 },
+  )
+  const status = mapStatus(res.status ?? 'PENDING')
+  const service = createServiceClient()
+  const { error } = await service
+    .from('message_templates')
+    .update({ status, last_synced_at: new Date().toISOString() })
+    .eq('id', template.id)
+    .eq('tenant_id', channel.tenant_id)
+  if (error) throw new Error(`Template status update failed: ${error.message}`)
+  const reason = res.rejected_reason
+  return { status, rejectedReason: reason && reason !== 'NONE' ? reason : null }
+}
+
 type CreateTemplateResponse = {
   id?: string
   status?: string

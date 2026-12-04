@@ -173,6 +173,96 @@ compra pública nunca la manda). Ver `docs/features/sucursales.md` y `lib/ticket
 
 ---
 
+### La cartelera la ordena el bar, y lo que se vende sin estar en ella (04/12/2026)
+
+Reunión con Nacho Badra del 02/12/2026.
+
+- **El orden.** «Que yo lo vaya moviendo a mi criterio, cuál sale más arriba y cuál no»: en Entradas las películas se
+  arrastran de la manija, igual que en la Carta (`components/sortable/sortable.tsx`), y la flecha manda una derecho al
+  primer lugar. El número de cada una es el lugar en el que la ve la gente: una apagada ocupa su lugar en la lista, no en la
+  cartelera. Se guarda con la sesión del dueño (`ticketing_reorder_experiences`) y no cuenta como editarla: «la última que se
+  tocó» es de donde una película nueva copia precios y condiciones.
+- **«Otro evento».** Al agregar se elige «Una película» o «Otro evento» (`event_experiences.listed`). El segundo se vende con
+  la misma venta online (seña, cupo, puerta, transferencias), pero con su link: no está en la cartelera, en «También en
+  cartelera» ni en el abanico de afiches. Su historia la cuenta su página de marketing, así que el editor no le pide menú,
+  fotos, video ni sinopsis. Se puede pasar de un tipo al otro («¿Dónde se vende?»).
+- **La compra directa** (`/entradas/[bar]/[slug]/comprar`): solo la entrada, con «¿Qué día?» o «¿Qué noche?» según la hora. Es
+  el link de los botones de las páginas (`?desde=<página>`, ver `paginas-html.md` › Vender) y sirve también para una película.
+  La flecha vuelve a la página de la que vino, si es una página publicada de ese bar; la marca no lleva a la cartelera, para
+  no sacar de la compra a quien está por pagar. El link sin `/comprar` de un evento que no está en la cartelera redirige acá.
+- **«Sin fechas a la venta».** Mirando el Cerro decía eso de todas las películas, que tenían sus fechas en Alta Córdoba.
+  Ahora el aviso (`components/branches/elsewhere-note.tsx`) dice qué sucursal se está mirando y cuántas fechas hay en las
+  otras, y se cambia con un toque. Está en Entradas, en el editor y en Funciones y cupos vacío; cuenta solo las sucursales que
+  esa persona ve.
+- **Sin «Consultas».** «El que llega a la página no me interesa que después vaya al WhatsApp»: salieron el botón de arriba y
+  «¿Dudas? Escribinos» del pie. Una película agotada ofrece «Ver las que tienen lugar» si hay alguna; si no, avisar por
+  WhatsApp como antes. El número sigue donde hace falta: para el comprobante de una transferencia y si algo falla al pagar.
+- **Los afiches se veían cortados.** El transformador de imágenes, pidiéndole solo el ancho, deja el alto original y recorta
+  los costados: «RATATOUILLE» se leía «TATOUI». Ahora se pide `resize=contain` (`lib/images/supabase-loader.ts`, para toda la
+  app). HUB había subido los afiches con un marco transparente para compensarlo: al subir una imagen vertical, ese marco se
+  saca solo (`lib/images/trim.ts`).
+
+### El píxel de Meta: cuánto cuesta cada compra (04/12/2026)
+
+«Que entre, ponga comprar y efectivamente compre, y yo poder ver cuánto me cuesta la compra.» El dueño carga el número del
+píxel en Entradas › Píxel de Meta y, si quiere, el token de la API de conversiones (`ticketing_settings.meta_*`; el token va
+cifrado, lo escribe y lo lee solo el servidor, y se prueba contra Meta antes de guardarlo).
+
+| Evento | Cuándo | Desde dónde |
+|---|---|---|
+| `PageView` | cada pantalla de `/entradas` y cada página de marketing que se mide | navegador |
+| `ViewContent` | una película, una compra directa, una página que vende algo | navegador |
+| `InitiateCheckout` | pasó a poner sus datos | navegador |
+| `Purchase` | el pago se aprobó, también una transferencia confirmada a mano | navegador **y** servidor |
+
+- La compra lleva el mismo id en los dos avisos y Meta cuenta una. Ese id sale del pedido (`purchaseEventId`) pero no es el
+  pedido, que es la llave de la entrada: abre el nombre y el QR que vale en la puerta. Por lo mismo, en la pantalla de la
+  entrada no se carga el programa de Meta, que manda siempre la dirección entera: la compra se avisa con una imagen, con la
+  dirección de la película (`sendPurchase`), y al salir de ahí la dirección no viaja (`referrer`).
+- El servidor la manda después de contestar (`after` en `settle.ts`) y lo que no sale lo reintenta la conciliación de cada 15 minutos
+  (`retryMetaPurchases`, dos días). El navegador la manda una vez, solo desde donde se compró y hasta 40 horas después: Meta
+  junta los dos avisos si llegan con menos de 48.
+- El valor es el de la compra entera (precio por persona × personas), no la seña de ese día.
+- A Meta le llega qué se compró, cuánto vale, la IP, el navegador y las dos cookies del propio píxel. Ni el nombre ni el
+  teléfono. Esos datos se guardan en el pedido solo si el bar tiene píxel.
+- El píxel va sin la configuración automática (no manda qué botones se tocan ni lo que dice la página). En Meta conviene dejar
+  apagadas las coincidencias avanzadas automáticas: prendidas, el píxel lee el nombre y el teléfono de los formularios.
+- No se cuenta a quien tiene sesión en el sistema (`viewerIsTeam`), ni lo que mira ni lo que compra: el equipo está en estas
+  páginas todo el día. Para probar, una ventana de incógnito.
+- Si Meta rechaza un aviso, la tarjeta dice por qué en castellano y hasta que se arregle cuenta el navegador.
+
+### La pauta de cada fecha y el extra de quien reserva (04/12/2026)
+
+Cómo lo contó Nacho Badra: si la película se llena sola, sin publicidad, no hay extra; si el 65 % o más compró directo, tampoco;
+hay extra ($ 200 por persona gestionada) cuando se gastó en pauta y quien reserva llenó más de lo que se vendió solo.
+
+- **Las condiciones son del bar** (Configuración › Comisiones › Función llena): que haya tenido pauta, que menos de N % haya
+  comprado sola, y desde qué función valen (`commission_bonus_rules.online_*`). Sin fecha no valen, y el extra sigue siendo
+  solo por llenarse.
+- **La pauta** es un interruptor en Funciones y cupos (`scheduled_events.advertised`). La marca quien ve «Cómo nos fue»
+  (`event_results`), nunca quien cobra el extra: lo controla la base (`tg_event_advertised_guard`). Cargar el gasto en «Cómo
+  nos fue» la marca sola, y con gasto cargado no se puede decir que no hubo. Lo que alguien marcó con el botón no se pisa de
+  costado: guardar otra cosa de la noche no lo toca, cargar el costo con gasto 0 vale como «no» solo si nadie había dicho nada,
+  y deshacer «No tuvo pauta» vuelve a lo que decía antes (`scheduled_event_marketing.advertised_before`).
+- **Una sola respuesta:** `private.event_extra` decide si corresponde y por qué; la usan la liquidación y las pantallas
+  (`public.event_extras`). Se llena cuando quedan menos lugares que el mínimo por compra, y cuenta a quien no vino, porque la
+  seña no se devuelve. «Compró sola» es lo que entró por la web y quedó a nombre de la venta online: si alguien del equipo la
+  tomó como suya, es gestionada. Cambiar en Entradas a nombre de quién quedan las compras no toca las de antes
+  (`ticketing_settings.past_online_manager_ids`): si no, todo lo que la gente compró sola pasaba a ser «gestionado».
+- **Es de la función entera:** si cambia la respuesta (se marcó la pauta, entró una compra, se canceló o se mudó una reserva,
+  alguien tomó como suya una venta de la web, cambió el cupo, el mínimo por compra o el monto, o se corrigió la película), cambia
+  en todas las comisiones impagas de esa noche. Lo empareja la base con disparadores, entre por donde entre el cambio. Lo pagado no
+  se toca. Un problema al emparejar no frena una compra: se avisa en el log.
+- **Vale para todo lo que se vende online,** no solo el cine: un evento que se reservaba a mano y se empieza a vender con su link
+  pasa a tener las condiciones desde ese momento, también en las comisiones sin pagar de sus fechas.
+- **Los candados van siempre en el mismo orden** (la reserva, la función o las funciones, los renglones). Quien toca varias las toma
+  todas antes de escribir (`private.lock_event_extras`); pagar comisiones también.
+- **El cupo también cuenta:** «llena» es contra el cupo que la función tiene en ese momento, y lo cambia quien lleva Funciones y
+  cupos, que puede ser quien cobra. Cada cambio queda en el historial (`scheduled_event.capacity_changed`, `scheduled_event.updated`).
+- **Lo ven las dos partes** igual, condición por condición: Mis números y el detalle del gestor
+  (`components/commissions/extra-functions.tsx`), y una línea en cada función. La comisión estimada al cargar o editar una
+  reserva usa los números de la base con esa reserva adentro (`extraWithReservation`, en paridad con `private.event_extra`).
+
 ## 1. El modelo
 
 Cada **formato del calendario** (Shrek, Ratatouille, Pizza libre…) puede tener **una**
@@ -473,7 +563,7 @@ quedarse tranquilo. En la puerta se corta el talón, como en el cine.
 
 **La hora del lugar guardado con la cuenta a la vista (06/11/2026).** Con cuenta cargada, la línea del rechazo es el plazo para transferir: «Transferí antes de las 19:23 y el lugar es tuyo» (sin cuenta sigue «Te guardamos el lugar hasta las…», para reintentar). Pasada esa hora la entrada ya no cambia a «Se venció el tiempo para pagar» mientras la función tenga lugar para todo el grupo (`orderHasRoom` en `lib/ticketing/queries.ts`: la misma cuenta que la cartelera, y ante la duda, no): sigue la cuenta con «Si ya transferiste, no hagas nada. Si no, todavía hay lugar» (con WhatsApp, «mandanos el comprobante») y desaparece «Reintentar con Mercado Pago», porque su link vence con el lugar. Lo calculan la página y el polling (`roomLeft` en `PublicOrder` y en `refreshOrder`), así que el cambio de las 19:23 no le saca la cuenta a quien la está mirando. Sin lugar, función pasada o sin cuenta, queda la pantalla de vencido; si el pago fue rechazado y la función no pasó, suma «Si ya transferiste, no hagas nada: cuando nos llegue, te confirmamos» (con WhatsApp, el botón del comprobante). Solo para pagos rechazados: el que cerró Mercado Pago sin pagar ve el vencido de siempre.
 
-**Comprobante obligatorio y el número de reservas (11/11/2026).** Pedido de los socios: «muchos ponen transferir y no mandan nada y no sabemos si es real o no». HUB cargó su número de reservas en «WhatsApp para consultas» (por soporte, auditado), así que la cuenta para transferir muestra el botón del comprobante y, arriba, un sello «Comprobante obligatorio» con el texto que pidieron: «Si transferís, tenés que mandar el comprobante sí o sí a nuestro número de reservas: +54 9 … Si no, la reserva no se efectuará». El número va escrito y no solo en el botón, para quien transfiere desde otro lado. La línea del plazo suma el comprobante: «Transferí antes de las 19:23 y mandanos el comprobante: el lugar es tuyo». Sin número cargado no se exige nada, porque no habría a dónde mandarlo. El mismo número aparece como «Consultas» arriba de la cartelera, en las películas agotadas y en la entrada.
+**Comprobante obligatorio y el número de reservas (11/11/2026).** Pedido de los socios: «muchos ponen transferir y no mandan nada y no sabemos si es real o no». HUB cargó su número de reservas en «WhatsApp para consultas» (por soporte, auditado), así que la cuenta para transferir muestra el botón del comprobante y, arriba, un sello «Comprobante obligatorio» con el texto que pidieron: «Si transferís, tenés que mandar el comprobante sí o sí a nuestro número de reservas: +54 9 … Si no, la reserva no se efectuará». El número va escrito y no solo en el botón, para quien transfiere desde otro lado. La línea del plazo suma el comprobante: «Transferí antes de las 19:23 y mandanos el comprobante: el lugar es tuyo». Sin número cargado no se exige nada, porque no habría a dónde mandarlo. El mismo número aparece en la entrada, en los errores de pago y en una película agotada cuando no queda otra para comprar. Arriba y abajo de la cartelera ya no: se sacó el 04/12/2026 (§ «La cartelera la ordena el bar»).
 
 **El cupo de cada función (11/11/2026).** Los socios: el cine lleva 54, no 50, «a veces vamos a ir a 100» y lo tiene que poder cambiar Luz. Se cargó 54 en los formatos de las películas de HUB (`default_capacity`, lo que usan el calendario y la importación del Excel) y en las funciones que venían (por soporte, auditado). Ventas online tiene una pestaña «Funciones y cupos» (`/ventas-online/funciones`, dueño y anfitriona): las funciones que vienen, mes por mes, con lo reservado, lo que se está pagando y lo que queda; el cupo se toca y se cambia (menos y más, o se escribe). `setFunctionCapacity` guarda con la sesión de quien toca (la RLS del calendario, `sev_staff_write`), nunca por debajo de lo reservado y solo en funciones de la cartelera que no empezaron, y deja `scheduled_event.capacity_changed` en `audit_log`. La cartelera lee el cupo cada vez que se muestra, así que se actualiza sola. En Entradas, cada película tiene «Cupos», que abre la pestaña filtrada por esa película (`?pelicula=`). En el calendario la cena es 120 menos el cupo del evento: subir una función a 100 deja 20 lugares de cena normal ese día.
 

@@ -13,6 +13,7 @@ import { StickyCta } from './sticky-cta'
 import { ActHeading, OtherFilms, VenuePolaroids } from './story-sections'
 import { TicketCheckout } from './ticket-checkout'
 import { VideoShort } from './video-short'
+import { ViewContent } from './view-content'
 
 /** La película ya con sus datos (la página solo los busca y valida ?fecha y ?sucursal). */
 export function ExperienceView({
@@ -72,6 +73,12 @@ export function ExperienceView({
         <TopBar
           venue={venue}
           back={{ href: `/entradas/${venue.tenantSlug}`, label: 'Volver a la cartelera' }}
+        />
+
+        <ViewContent
+          slug={experience.slug}
+          title={experience.title}
+          priceCents={experience.priceCents}
         />
 
         {preview ? (
@@ -194,6 +201,7 @@ export function ExperienceView({
                 experience={{
                   slug: experience.slug,
                   title: experience.title,
+                  listed: experience.listed,
                   priceCents: experience.priceCents,
                   depositCents: experience.depositCents,
                   cashPriceCents: experience.cashPriceCents,

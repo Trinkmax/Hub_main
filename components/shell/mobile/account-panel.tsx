@@ -3,6 +3,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  CirclePlay,
   KeyRound,
   Loader2,
   LogOut,
@@ -129,11 +130,14 @@ export function AccountPanel({
   email,
   roleLabel,
   tenantName,
+  tutorialsHref = null,
   onDone,
 }: {
   email: string
   roleLabel: string
   tenantName: string
+  /** Los videos de cómo se usa. Va en la hoja del avatar; en «Más» ya está entre las secciones. */
+  tutorialsHref?: string | null
   /** Cierra la hoja (después de cambiar de rol con «Ver como»). */
   onDone?: () => void
 }) {
@@ -164,6 +168,15 @@ export function AccountPanel({
       ) : null}
 
       <div className="app-group app-group-list">
+        {tutorialsHref ? (
+          <Link href={tutorialsHref} className="app-row" onClick={onDone}>
+            <span className="app-row-icon">
+              <CirclePlay aria-hidden />
+            </span>
+            <span className="flex-1">Tutoriales</span>
+            <ChevronRight aria-hidden className="app-row-chevron" />
+          </Link>
+        ) : null}
         <InstallRow />
         <Link href="/auth/update-password" className="app-row" onClick={onDone}>
           <span className="app-row-icon">

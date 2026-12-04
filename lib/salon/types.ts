@@ -229,6 +229,12 @@ export type CommissionBonusRuleRow = {
   scope: 'scheduled_event_full'
   bonus_per_guest_cents: number
   active: boolean
+  /** En lo que se vende online, el extra es solo para las fechas con pauta (02/12/2026). */
+  online_requires_ads: boolean
+  /** …y solo si compró sola por la web menos de este porcentaje. null = no se mira. */
+  online_max_direct_pct: number | null
+  /** Desde qué fecha de función valen esas condiciones (YYYY-MM-DD). null = no valen. */
+  online_from: string | null
   created_at: string
   updated_at: string
 }

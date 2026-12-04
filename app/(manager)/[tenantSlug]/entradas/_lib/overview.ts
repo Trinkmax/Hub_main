@@ -123,3 +123,43 @@ export function seatsText(fn: Pick<PublicFunction, 'left' | 'capacity' | 'state'
   if (fn.state === 'paused') return `Quedan ${fn.left} de ${fn.capacity}`
   return availabilityLabel(fn) ?? `Quedan ${fn.left} de ${fn.capacity}`
 }
+
+// ─── El orden de la cartelera ────────────────────────────────────────────────
+
+/**
+ * Las filas en el orden pedido. Una que no está en el orden (la sumó otro dueño recién) va al final, en el lugar en que
+ * vino; un id que ya no existe se ignora.
+ */
+export function orderedBy<T extends { id: string }>(
+  rows: ReadonlyArray<T>,
+  order: ReadonlyArray<string>,
+): T[] {
+  const place = new Map(order.map((id, index) => [id, index]))
+  const last = order.length
+  return [...rows].sort((a, b) => (place.get(a.id) ?? last) - (place.get(b.id) ?? last))
+}
+
+/** Derecho al primer lugar; las demás corren uno. */
+export function moveToTop(order: ReadonlyArray<string>, id: string): string[] {
+  return [id, ...order.filter((other) => other !== id)]
+}
+
+/**
+ * Lo que queda dicho al mover una: dónde la va a ver la gente. El lugar cuenta solo las publicadas, que son las que están
+ * en la cartelera.
+ */
+export function reorderedMessage(
+  ordered: ReadonlyArray<{ id: string; title: string; published: boolean }>,
+  movedId: string,
+): string {
+  const moved = ordered.find((film) => film.id === movedId)
+  if (!moved) return 'Orden guardado.'
+  if (!moved.published) {
+    return `Guardado. ${moved.title} está apagada: cuando la publiques sale en ese lugar.`
+  }
+  const shown = ordered.filter((film) => film.published)
+  const place = shown.findIndex((film) => film.id === movedId) + 1
+  if (place === 1) return `${moved.title} es la primera que ve la gente.`
+  if (place === shown.length) return `${moved.title} quedó última en la cartelera.`
+  return `${moved.title} quedó en el lugar ${place} de la cartelera.`
+}

@@ -1,15 +1,24 @@
 import 'server-only'
 import { formatInTimeZone } from 'date-fns-tz'
 import { getAppUrl } from '@/lib/app-url'
-import { applyBranchFilter, type BranchFilter, WHOLE_BAR } from '@/lib/branches/filter'
+import {
+  applyBranchFilter,
+  type BranchFilter,
+  inBranchFilter,
+  WHOLE_BAR,
+} from '@/lib/branches/filter'
+import type { EventExtra } from '@/lib/commissions/event-extra'
 import { namePattern, parseCustomerQuery } from '@/lib/customers/search-query'
+import type { SellContext, SellOption } from '@/lib/landings/selling'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   functionState,
   isOnSale,
+  isOpen,
   publicFunctionView,
   SHOW_LEFT_FLOOR,
+  saleStatus,
   seatsLeft,
   shownSeatsLeft,
 } from './availability'
@@ -74,7 +83,7 @@ type SBAny = any
 export const DEFAULT_ACCENT = '#c0573e'
 
 const EXPERIENCE_COLUMNS =
-  'id, tenant_id, template_id, slug, published, series, title, tagline, synopsis, schedule_note, poster_url, hero_url, card_image_url, video_url, accent_hex, steps, steps_note, gallery, price_cents, deposit_cents, cash_price_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, sort_order, created_at, updated_at'
+  'id, tenant_id, template_id, slug, published, series, title, tagline, synopsis, schedule_note, poster_url, hero_url, card_image_url, video_url, accent_hex, steps, steps_note, gallery, price_cents, deposit_cents, cash_price_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, listed, sort_order, created_at, updated_at'
 
 type TenantRow = {
   id: string
@@ -147,13 +156,14 @@ type SettingsPublicRow = {
   transfer_holder: string | null
   hold_minutes: number | null
   mp_connected_at: string | null
+  meta_pixel_id: string | null
 }
 
 async function loadVenue(service: SBAny, tenant: TenantRow): Promise<PublicVenue> {
   const { data, error } = await service
     .from('ticketing_settings')
     .select(
-      'headline, intro, venue_address, contact_whatsapp, transfer_alias, transfer_holder, hold_minutes, mp_connected_at',
+      'headline, intro, venue_address, contact_whatsapp, transfer_alias, transfer_holder, hold_minutes, mp_connected_at, meta_pixel_id',
     )
     .eq('tenant_id', tenant.id)
     .maybeSingle()
@@ -175,6 +185,7 @@ async function loadVenue(service: SBAny, tenant: TenantRow): Promise<PublicVenue
       : null,
     canSell: Boolean(row?.mp_connected_at),
     holdMinutes: row?.hold_minutes ?? 15,
+    pixelId: row?.meta_pixel_id ?? null,
   }
 }
 
@@ -195,18 +206,16 @@ type FunctionSeats = {
 }
 
 /**
- * Las funciones de los formatos pedidos, desde hoy, con sus lugares. Las que ya
- * empezaron (hoy, pasada la hora) y las de grupos privados no se ofrecen.
- *
- * `branch`: las de qué sucursales (el panel pasa lo que se mira; lo público, todo el bar).
+ * Las fechas de los formatos pedidos que todavía no empezaron, de la más cercana a la más lejana. Las de grupos privados
+ * no se ofrecen.
  */
-async function loadFunctionSeats(
+async function loadUpcomingEvents(
   service: SBAny,
   tenantId: string,
   templateIds: string[],
   tz: string,
   branch: BranchFilter = WHOLE_BAR,
-): Promise<FunctionSeats[]> {
+): Promise<EventRow[]> {
   if (templateIds.length === 0) return []
 
   const { data: events, error } = await applyBranchFilter(
@@ -229,9 +238,25 @@ async function loadFunctionSeats(
   }
 
   const nowLocal = nowLocalIn(tz)
-  const upcoming = ((events as EventRow[] | null) ?? []).filter((e) =>
+  return ((events as EventRow[] | null) ?? []).filter((e) =>
     isOnSale(e.event_date, e.starts_at_local, nowLocal),
   )
+}
+
+/**
+ * Las funciones de los formatos pedidos, desde hoy, con sus lugares. Las que ya
+ * empezaron (hoy, pasada la hora) y las de grupos privados no se ofrecen.
+ *
+ * `branch`: las de qué sucursales (el panel pasa lo que se mira; lo público, todo el bar).
+ */
+async function loadFunctionSeats(
+  service: SBAny,
+  tenantId: string,
+  templateIds: string[],
+  tz: string,
+  branch: BranchFilter = WHOLE_BAR,
+): Promise<FunctionSeats[]> {
+  const upcoming = await loadUpcomingEvents(service, tenantId, templateIds, tz, branch)
   if (upcoming.length === 0) return []
 
   const { data: seats, error: seatsError } = await service.rpc('ticketing_event_seats', {
@@ -363,6 +388,7 @@ function toPublicExperience<F extends Omit<PublicFunction, 'branch'>>(
     maxPartySize: row.max_party_size,
     priceNote: row.price_note,
     terms: row.terms,
+    listed: row.listed !== false,
     // Con menos lugares que el mínimo, para la venta online es «Agotado». La que tiene la venta
     // frenada lo sigue estando (en el panel; lo público ya llega como agotada).
     functions: functions.map((fn) => {
@@ -399,7 +425,10 @@ export type PublicCatalog = {
   preview?: boolean
 }
 
-/** La cartelera: todas las películas publicadas del bar con sus funciones. */
+/**
+ * La cartelera: todas las películas publicadas del bar con sus funciones, en el orden que les puso el dueño. Lo que se
+ * vende solo con su link (`listed` en false) no está, tampoco en la vista previa.
+ */
 export async function getPublicCatalog(
   tenantSlug: string,
   opts: { includeUnpublished?: boolean } = {},
@@ -416,6 +445,7 @@ export async function getPublicCatalog(
         .from('event_experiences')
         .select(EXPERIENCE_COLUMNS)
         .eq('tenant_id', tenant.id)
+        .eq('listed', true)
       // La vista previa del dueño trae también las apagadas (marcadas).
       if (!opts.includeUnpublished) query = query.eq('published', true)
       return query.order('sort_order', { ascending: true }).order('title', { ascending: true })
@@ -463,6 +493,7 @@ async function loadSellingBranchIds(
     .select('template_id')
     .eq('tenant_id', tenantId)
     .eq('published', true)
+    .eq('listed', true)
   if (error) {
     console.error('[ticketing.loadSellingBranchIds]', { tenantId, code: error.code })
     return []
@@ -545,6 +576,7 @@ export async function getPublicExperience(
       .select('slug, title, poster_url, card_image_url, accent_hex')
       .eq('tenant_id', tenant.id)
       .eq('published', true)
+      .eq('listed', true)
       .neq('id', experience.id)
       .order('sort_order', { ascending: true })
       .limit(6),
@@ -582,6 +614,91 @@ export async function getPublicExperience(
     today: todayIn(tz),
     preview: !experience.published,
   }
+}
+
+/**
+ * Lo que se vende online, para enlazarlo con una página de marketing (Páginas › Vender) y para la barra de compra que esa
+ * página muestra. Con service_role: el editor lo usa marketing, que no es dueño, y la página la abre gente sin cuenta. Sale
+ * solo lo que la venta ya muestra. `experienceId` = uno solo.
+ */
+export async function listSellOptions(
+  tenantId: string,
+  experienceId?: string,
+): Promise<{
+  options: SellOption[]
+  context: Omit<SellContext, 'entradasBase'>
+  pixelId: string | null
+  tenantSlug: string
+} | null> {
+  const service = createServiceClient() as SBAny
+  const { data: tenantRow, error: tenantError } = await service
+    .from('tenants')
+    .select('id, slug, name, logo_url, timezone')
+    .eq('id', tenantId)
+    .maybeSingle()
+  if (tenantError) {
+    console.error('[ticketing.listSellOptions.tenant]', { tenantId, code: tenantError.code })
+    return null
+  }
+  const tenant = tenantRow as TenantRow | null
+  if (!tenant) return null
+
+  let query = service.from('event_experiences').select(EXPERIENCE_COLUMNS).eq('tenant_id', tenantId)
+  if (experienceId) query = query.eq('id', experienceId)
+  const [venue, { data, error }] = await Promise.all([
+    loadVenue(service, tenant),
+    query.order('sort_order', { ascending: true }).order('title', { ascending: true }),
+  ])
+  if (error) {
+    console.error('[ticketing.listSellOptions]', { tenantId, code: error.code })
+    return null
+  }
+  const rows = (data as ExperienceRow[] | null) ?? []
+  const functions = await loadFunctions(
+    service,
+    tenantId,
+    rows.map((row) => row.template_id),
+    tenant.timezone ?? DEFAULT_TZ,
+  )
+  return {
+    context: { tenantName: venue.tenantName, whatsapp: venue.whatsapp, canSell: venue.canSell },
+    pixelId: venue.pixelId,
+    tenantSlug: tenant.slug,
+    options: rows.map((row) => {
+      const experience = toPublicExperience(
+        row,
+        toPublicFunctions(functions.get(row.template_id) ?? [], () => null),
+      )
+      return {
+        id: row.id,
+        slug: row.slug,
+        title: row.title,
+        listed: experience.listed,
+        published: row.published,
+        priceCents: experience.priceCents,
+        depositCents: experience.depositCents,
+        accent: experience.accent,
+        sale: saleStatus(experience.functions),
+        dates: [...new Set(experience.functions.filter(isOpen).map((fn) => fn.date))].slice(0, 4),
+      }
+    }),
+  }
+}
+
+/** El píxel del bar, para las páginas públicas de entradas (una sola consulta liviana). */
+export async function getPublicPixelId(tenantSlug: string): Promise<string | null> {
+  const service = createServiceClient() as SBAny
+  const { data, error } = await service
+    .from('ticketing_settings')
+    .select('meta_pixel_id, tenant:tenants!inner(slug)')
+    .eq('tenant.slug', tenantSlug)
+    .maybeSingle()
+  if (error) {
+    // Sin medir se vende igual.
+    console.error('[ticketing.getPublicPixelId]', { code: error.code })
+    return null
+  }
+  return (data as { meta_pixel_id: string | null } | null)?.meta_pixel_id ?? null
 }
 
 // ──────────────────────────────────────────────
@@ -1019,7 +1136,7 @@ export async function getSampleOrder(
 // ──────────────────────────────────────────────
 
 const SETTINGS_VIEW_COLUMNS =
-  'tenant_id, mp_user_id, mp_nickname, mp_live, mp_connected_at, online_manager_id, hold_minutes, headline, intro, venue_address, contact_whatsapp, transfer_alias, transfer_holder, updated_at'
+  'tenant_id, mp_user_id, mp_nickname, mp_live, mp_connected_at, online_manager_id, hold_minutes, headline, intro, venue_address, contact_whatsapp, transfer_alias, transfer_holder, meta_pixel_id, meta_capi_connected_at, meta_capi_ok_at, meta_capi_error, updated_at'
 
 export async function getTicketingSettings(tenantId: string): Promise<TicketingSettingsView> {
   const supabase = (await createClient()) as SBAny
@@ -1047,6 +1164,10 @@ export async function getTicketingSettings(tenantId: string): Promise<TicketingS
       contact_whatsapp: null,
       transfer_alias: null,
       transfer_holder: null,
+      meta_pixel_id: null,
+      meta_capi_connected_at: null,
+      meta_capi_ok_at: null,
+      meta_capi_error: null,
       updated_at: null,
     }
   )
@@ -1055,6 +1176,8 @@ export async function getTicketingSettings(tenantId: string): Promise<TicketingS
 export type AdminExperience = Omit<PublicExperience, 'functions'> & {
   /** Las funciones de la sucursal que se mira (en «Todas», las de todas, cada una con la suya). */
   functions: AdminFunction[]
+  /** Las fechas que tiene en otras sucursales, que no están en `functions` por la que se mira. */
+  elsewhere?: BranchCount[]
   published: boolean
   templateId: string
   templateName: string
@@ -1078,11 +1201,52 @@ async function loadTemplates(supabase: SBAny, tenantId: string): Promise<Templat
   return (data as TemplateRow[] | null) ?? []
 }
 
+/** Cuántas fechas hay en una sucursal que no es la que se mira. */
+export type BranchCount = { branchId: string; count: number }
+
+function branchCounts(
+  branchIds: ReadonlyArray<string | null>,
+  branch: BranchFilter,
+): BranchCount[] {
+  const counts = new Map<string, number>()
+  for (const id of branchIds) {
+    if (id && !inBranchFilter(id, branch)) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return [...counts].map(([branchId, count]) => ({ branchId, count }))
+}
+
 export type AdminOverview = {
   experiences: AdminExperience[]
+  /** Lo que hay a la venta en las otras sucursales: «sin fechas» mirando una no quiere decir que no haya. */
+  elsewhere: BranchCount[]
   /** Formatos del calendario que todavía no tienen página. */
   availableTemplates: Array<{ id: string; name: string; color: string }>
   today: string
+}
+
+/** Una fila del panel: con las funciones de la sucursal que se mira, y dicho cuántas hay en las otras. */
+function toAdminExperience(
+  row: ExperienceRow,
+  template: TemplateRow | undefined,
+  all: AdminFunction[],
+  branch: BranchFilter,
+): AdminExperience {
+  return {
+    ...toPublicExperience(
+      row,
+      all.filter((fn) => inBranchFilter(fn.branchId, branch)),
+    ),
+    elsewhere: branchCounts(
+      all.map((fn) => fn.branchId),
+      branch,
+    ),
+    published: row.published,
+    templateId: row.template_id,
+    templateName: template?.name ?? 'Formato',
+    templateColor: template?.color_hex ?? '#7c3aed',
+    sortOrder: row.sort_order,
+    updatedAt: row.updated_at,
+  }
 }
 
 /**
@@ -1109,29 +1273,30 @@ export async function getAdminOverview(
   }
   const experiences = (rows as ExperienceRow[] | null) ?? []
   const templateById = new Map(templates.map((t) => [t.id, t]))
-  const functions = await loadFunctions(
+  // Las de todo el bar, y acá se separan las de la sucursal que se mira: así, mirando el Cerro, la pantalla puede decir
+  // que las fechas están en Alta Córdoba en vez de «sin fechas» a secas.
+  const allFunctions = await loadFunctions(
     createServiceClient() as SBAny,
     tenantId,
     experiences.map((e) => e.template_id),
     DEFAULT_TZ,
-    branch,
   )
   const used = new Set(experiences.map((e) => e.template_id))
 
   return {
     today: todayIn(DEFAULT_TZ),
-    experiences: experiences.map((e) => {
-      const tpl = templateById.get(e.template_id)
-      return {
-        ...toPublicExperience(e, functions.get(e.template_id) ?? []),
-        published: e.published,
-        templateId: e.template_id,
-        templateName: tpl?.name ?? 'Formato',
-        templateColor: tpl?.color_hex ?? '#7c3aed',
-        sortOrder: e.sort_order,
-        updatedAt: e.updated_at,
-      }
-    }),
+    experiences: experiences.map((e) =>
+      toAdminExperience(
+        e,
+        templateById.get(e.template_id),
+        allFunctions.get(e.template_id) ?? [],
+        branch,
+      ),
+    ),
+    elsewhere: branchCounts(
+      [...allFunctions.values()].flatMap((list) => list.map((fn) => fn.branchId)),
+      branch,
+    ),
     availableTemplates: templates
       .filter((t) => t.active && !used.has(t.id))
       .map((t) => ({ id: t.id, name: t.name, color: t.color_hex })),
@@ -1159,18 +1324,14 @@ export async function getAdminExperience(
   if (!row) return null
   const [templates, functions] = await Promise.all([
     loadTemplates(supabase, tenantId),
-    loadFunctions(createServiceClient() as SBAny, tenantId, [row.template_id], DEFAULT_TZ, branch),
+    loadFunctions(createServiceClient() as SBAny, tenantId, [row.template_id], DEFAULT_TZ),
   ])
-  const tpl = templates.find((t) => t.id === row.template_id)
-  return {
-    ...toPublicExperience(row, functions.get(row.template_id) ?? []),
-    published: row.published,
-    templateId: row.template_id,
-    templateName: tpl?.name ?? 'Formato',
-    templateColor: tpl?.color_hex ?? '#7c3aed',
-    sortOrder: row.sort_order,
-    updatedAt: row.updated_at,
-  }
+  return toAdminExperience(
+    row,
+    templates.find((t) => t.id === row.template_id),
+    functions.get(row.template_id) ?? [],
+    branch,
+  )
 }
 
 /** Una función que viene, con su cupo y cómo va, para la pestaña Funciones de Ventas online. */
@@ -1210,6 +1371,8 @@ export type CapacityFunction = {
   shownLeft?: number
   /** La sucursal de la función: el cupo es de esa sala y nunca se suma con el de otra. */
   branchId: string | null
+  /** Cómo viene el extra de quien reserva, si en esa fecha tiene condiciones (pauta y cuánto se vendió solo). */
+  extra?: EventExtra | null
 }
 
 type FilmRow = {
@@ -1293,6 +1456,24 @@ export async function listCapacityFunctions(
       },
     ]
   })
+}
+
+/**
+ * Cuántas funciones vienen en las sucursales que NO son la que se mira. Es para cuando la lista queda vacía: mirando el
+ * Cerro, Nacho Badra creyó que las películas se habían quedado sin fechas (02/12/2026), y estaban en Alta Córdoba.
+ */
+export async function countFunctionsElsewhere(
+  tenantId: string,
+  branch: BranchFilter,
+): Promise<BranchCount[]> {
+  if (branch.ids === null) return []
+  const service = createServiceClient() as SBAny
+  const films = await loadFilmsByTemplate(service, tenantId)
+  const events = await loadUpcomingEvents(service, tenantId, [...films.keys()], DEFAULT_TZ)
+  return branchCounts(
+    events.map((event) => event.branch_id),
+    branch,
+  )
 }
 
 /**

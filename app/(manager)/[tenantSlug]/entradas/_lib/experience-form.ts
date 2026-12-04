@@ -135,12 +135,14 @@ export function experienceToFormValues(experience: AdminExperience): ExperienceF
     max_party_size: experience.maxPartySize,
     price_note: experience.priceNote ?? '',
     terms: experience.terms ?? '',
+    listed: experience.listed,
   }
 }
 
 /** En qué sección del editor vive cada campo (para el aviso de «revisá…»). */
 const FIELD_SECTION: Record<string, string> = {
   published: 'Publicación',
+  listed: 'Publicación',
   title: 'Textos',
   series: 'Textos',
   tagline: 'Textos',

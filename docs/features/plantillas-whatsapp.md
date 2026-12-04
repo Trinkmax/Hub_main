@@ -36,6 +36,9 @@ capa linda vive de este lado:
 - Al enviar, `resolveTemplateVariables` saca el dato del cliente. Si falta
   (nadie cargó el cumpleaños), usa el texto de respaldo — Meta rechaza los
   parámetros vacíos.
+- Las **automatizaciones** usan los mismos hints (`lib/broadcasts/template-fill.ts`)
+  y mandan exactamente los huecos que la plantilla tiene. No tienen texto de
+  respaldo: si falta un dato, a esa persona se la saltea y se dice por qué.
 
 **Si agregás un dato al catálogo** hay que enseñarle a `resolveOne` a sacarlo del
 cliente y sumar la columna al `select` de `lib/broadcasts/engine.ts`. El type de
@@ -61,3 +64,11 @@ manda Meta. El error crudo va a `console.error` para diagnosticar.
 
 `pending` → `approved` / `rejected`, sincronizado por el cron. Solo las
 `approved` aparecen en el combo de difusiones.
+
+## La baja
+
+El botón para dejar de recibir promos es una respuesta rápida: al tocarlo, WhatsApp
+manda su texto como un mensaje. `lib/meta/opt-out.ts` reconoce esos pedidos y
+`lib/meta/inbound.ts` le saca el permiso a la ficha. Por eso el alta no acepta un
+botón de baja que diga cualquier cosa. La receta de cumpleaños lo pide por el pie
+(«Respondé BAJA…»): ver `whatsapp-perfil-y-cumpleanos.md`.

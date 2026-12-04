@@ -32,6 +32,19 @@ export function formatWaitLabel(minutes: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`
 }
 
+/** Cómo se llama cada paso en el editor (`step-meta.ts`), para los avisos que se escriben del lado del servidor. */
+const STEP_LABEL: Record<string, string> = {
+  trigger: 'Disparador',
+  send_template: 'Mandar mensaje',
+  wait: 'Esperar',
+  condition: 'Si se cumple…',
+  add_tag: 'Poner etiqueta',
+}
+
+export function describeStep(kind: string): string {
+  return STEP_LABEL[kind] ?? kind
+}
+
 export const ACTION_LABEL: Record<FlowActionType, string> = {
   enrolled: 'Entró al flujo',
   trigger: 'Inicio',
@@ -60,6 +73,35 @@ export const STATUS_META: Record<
   error: { label: 'Error', variant: 'destructive' },
 }
 
+/** Qué pasó con un mensaje después de mandarlo: lo avisa WhatsApp. */
+export type FlowDelivery = {
+  status: 'queued' | 'sent' | 'delivered' | 'read' | 'failed'
+  error: string | null
+}
+
+/**
+ * Cómo terminó, para la columna «Estado». «Ejecutado» en un mensaje es que WhatsApp lo aceptó; que le haya llegado se sabe
+ * después, y casi todas las promos que no llegan se avisan así.
+ */
+export function logStatus(row: { status: FlowEventStatus; delivery?: FlowDelivery | null }): {
+  label: string
+  variant: 'success' | 'warning' | 'muted' | 'destructive'
+} {
+  switch (row.delivery?.status) {
+    case 'failed':
+      return { label: 'No le llegó', variant: 'destructive' }
+    case 'delivered':
+      return { label: 'Le llegó', variant: 'success' }
+    case 'read':
+      return { label: 'Lo leyó', variant: 'success' }
+    case 'sent':
+    case 'queued':
+      return { label: 'Enviado', variant: 'muted' }
+    default:
+      return STATUS_META[row.status]
+  }
+}
+
 export const STATUS_OPTIONS: Array<{ value: FlowEventStatus; label: string }> = (
   ['executed', 'waiting', 'skipped', 'error'] as const
 ).map((value) => ({ value, label: STATUS_META[value].label }))
@@ -71,6 +113,9 @@ export const STATUS_OPTIONS: Array<{ value: FlowEventStatus; label: string }> = 
 export const SKIP_REASON_LABEL: Record<string, string> = {
   blocked: 'El cliente está bloqueado: no se le manda nada',
   no_opt_in: 'No aceptó recibir promos y la plantilla es de marketing',
+  deleted: 'Se borró de la lista de clientes',
+  missing_data: 'Le falta un dato que lleva el mensaje (por ejemplo, el apellido)',
+  came_back: 'Vino al bar mientras tanto: ya no hacía falta',
 }
 
 /** Claves conocidas de `detail`, para mostrarlas con nombre y no como JSON crudo. */

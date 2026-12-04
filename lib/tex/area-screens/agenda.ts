@@ -97,7 +97,7 @@ export const agendaScreens: readonly TexScreenDef[] = [
   {
     id: 'entradas.lista',
     label: 'Marketing › Entradas',
-    what: 'La venta online: el link de la cartelera, Mercado Pago, las películas y la configuración. Las compras están en Ventas online.',
+    what: 'La venta online: el link de la cartelera, Mercado Pago, las películas (se arrastran para cambiar el orden de la cartelera), los otros eventos que se venden con su link, el píxel de Meta y la configuración. Las compras están en Ventas online.',
     path: '/entradas',
     root: true,
   },
@@ -122,7 +122,7 @@ export const agendaScreens: readonly TexScreenDef[] = [
   {
     id: 'ventas.funciones',
     label: 'Ventas online › Funciones y cupos',
-    what: 'Las funciones que vienen de cada película: cuántos entran, cuántos reservaron y cuánto queda a la venta. El cupo de cada una se cambia ahí, nunca por debajo de lo reservado, y cada fecha tiene su interruptor de venta: frenada, en la cartelera dice «Agotado» (aunque tenga lugar) y no se puede comprar. Con «Avisar» prendido, la cartelera dice cuántos lugares quedan (el número real) aunque no sean los últimos 10. La cartelera se actualiza sola.',
+    what: 'Las funciones que vienen de cada película: cuántos entran, cuántos reservaron y cuánto queda a la venta. El cupo de cada una se cambia ahí, nunca por debajo de lo reservado, y cada fecha tiene su interruptor de venta: frenada, en la cartelera dice «Agotado» (aunque tenga lugar) y no se puede comprar. Con «Avisar» prendido, la cartelera dice cuántos lugares quedan aunque no sean los últimos 10. Si el extra de quien reserva tiene condiciones, cada función dice cómo viene, y quien carga la pauta la marca ahí. La cartelera se actualiza sola.',
     path: '/ventas-online/funciones',
     root: true,
   },

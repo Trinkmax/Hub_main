@@ -99,6 +99,46 @@ describe('parseWhatsAppPayload', () => {
     expect(m.contactName).toBe('Jessica')
   })
 
+  it('tocar un botón es un mensaje con lo que dice el botón', () => {
+    const message = (extra: object) => ({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: 'x' },
+                messages: [
+                  { from: '543510000000', id: 'wamid.B', timestamp: '1758254144', ...extra },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    })
+    const text = (extra: object) => parseWhatsAppPayload(message(extra)).messages[0]?.text
+    expect(
+      text({
+        type: 'button',
+        button: { text: 'No recibir promociones', payload: 'No recibir promociones' },
+      }),
+    ).toBe('No recibir promociones')
+    expect(
+      text({
+        type: 'interactive',
+        interactive: { type: 'button_reply', button_reply: { title: 'Sí' } },
+      }),
+    ).toBe('Sí')
+    expect(
+      text({
+        type: 'interactive',
+        interactive: { type: 'list_reply', list_reply: { title: 'A las 21' } },
+      }),
+    ).toBe('A las 21')
+  })
+
   it('idempotencia: mismo payload genera el mismo metaMessageId', () => {
     const a = parseWhatsAppPayload(WA_INBOUND_PAYLOAD)
     const b = parseWhatsAppPayload(WA_INBOUND_PAYLOAD)

@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { type NextRequest, NextResponse } from 'next/server'
 import { firstPasswordRedirect } from '@/lib/auth/first-password'
+import { canonicalAppUrl, isLocalUrl } from '@/lib/canonical-url'
 import { getSupabaseClientEnv } from '@/lib/env'
 import { isLandingsHost } from '@/lib/landings/security'
 import {
@@ -194,20 +195,21 @@ function serveLandingsHost(request: NextRequest): NextResponse | null {
     return NextResponse.rewrite(url)
   }
 
-  // Todo lo demás no vive acá. Si sabemos cuál es el dominio del panel, lo
-  // mandamos ahí; si no, 404 seco (mejor eso que servir el panel en un origen
-  // donde el HTML de terceros corre suelto).
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL
-  if (appUrl) {
-    const target = new URL(pathname, appUrl)
-    // Guard anti-loop: si alguien configuró el host de landings igual al del
-    // panel, redirigir acá sería un rebote infinito. Mejor 404 seco.
-    // OJO AL PROBAR EN LOCAL: si usás `localhost` y `127.0.0.1` como los dos
-    // hosts, el dev server los toma como el MISMO origen y devuelve el
-    // `Location` relativo, con lo que parece un rebote infinito. Con dos hosts
-    // de verdad (que es el caso en producción) el redirect sale absoluto.
-    if (!isLandingsHost(target.host)) return NextResponse.redirect(target, 307)
-  }
+  // Todo lo demás no vive acá: va al dominio de la app, con la query entera
+  // (`?desde=` dice de qué página vino una compra). Nunca a localhost desde un
+  // dominio de verdad: en producción la variable decía eso y un link a las
+  // entradas puesto en una página terminaba en la nada. Si no sabemos cuál es,
+  // 404 seco (mejor eso que servir el panel en un origen donde el HTML de
+  // terceros corre suelto).
+  const target = new URL(`${pathname}${request.nextUrl.search}`, canonicalAppUrl())
+  // Guard anti-loop: si alguien configuró el host de landings igual al del
+  // panel, redirigir acá sería un rebote infinito. Mejor 404 seco.
+  // OJO AL PROBAR EN LOCAL: si usás `localhost` y `127.0.0.1` como los dos
+  // hosts, el dev server los toma como el MISMO origen y devuelve el
+  // `Location` relativo, con lo que parece un rebote infinito. Con dos hosts
+  // de verdad (que es el caso en producción) el redirect sale absoluto.
+  const strands = isLocalUrl(target.host) && !isLocalUrl(request.headers.get('host') ?? '')
+  if (!isLandingsHost(target.host) && !strands) return NextResponse.redirect(target, 307)
   return new NextResponse('No encontrado', {
     status: 404,
     headers: { 'content-type': 'text/plain; charset=utf-8' },
@@ -295,7 +297,12 @@ export async function updateSession(request: NextRequest) {
   if (!userId && !isPublicPath(pathname)) {
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = '/login'
-    loginUrl.searchParams.set('redirectTo', pathname)
+    loginUrl.search = ''
+    // Con sus parámetros: el link de un tutorial (`?v=`) o el de una reserva vuelve a lo mismo después de entrar.
+    const asked = new URLSearchParams(request.nextUrl.search)
+    asked.delete('_rsc')
+    const query = asked.toString()
+    loginUrl.searchParams.set('redirectTo', query ? `${pathname}?${query}` : pathname)
     return NextResponse.redirect(loginUrl)
   }
 

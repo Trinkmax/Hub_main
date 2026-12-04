@@ -99,7 +99,7 @@ export const negocioScreens: readonly TexScreenDef[] = [
   {
     id: 'marketing.paginas',
     label: 'Marketing › Páginas',
-    what: 'Las landings en HTML: subirlas, publicarlas y cuántas visitas tienen.',
+    what: 'Las landings en HTML: subirlas, publicarlas, cuántas visitas tienen y cuántas compras trajo cada una. Adentro de una, «Vender»: qué se compra desde ahí, la barra con «Comprar» y «WhatsApp», y el link y el prompt para poner el botón en el diseño.',
     path: '/paginas',
     root: true,
   },
@@ -116,6 +116,13 @@ export const negocioScreens: readonly TexScreenDef[] = [
     label: 'Marketing › Link de Instagram',
     what: 'El link único de la bio de Instagram y los botones que tiene adentro.',
     path: '/enlaces',
+    root: true,
+  },
+  {
+    id: 'tutoriales',
+    label: 'Tutoriales',
+    what: 'Videos cortos de cómo se usa el sistema, cada uno los de su rol. Un dueño los agrega (pega el link de YouTube), elige para quiénes son, los ordena y ve quién los vio.',
+    path: '/tutoriales',
     root: true,
   },
   {

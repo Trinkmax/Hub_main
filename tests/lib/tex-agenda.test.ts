@@ -730,10 +730,13 @@ describe('el encargado (01/12/2026: Tex en el panel, para las reservas)', () => 
     expect(agendaArea.visible({ ...CTX, ...viewerAs('kitchen') })).toBe(false)
   })
 
-  it('de Reservas llega a la lista, la ficha y el alta, al Operativo y al Calendario; del resto del panel, a la Carta', () => {
+  it('de Reservas llega a la lista, la ficha y el alta, al Operativo y al Calendario; del resto del panel, a la Carta y a los tutoriales', () => {
     const all = texScreensFor(viewer('cashier'))
     const mine = all.filter((s) => agendaScreens.includes(s))
-    expect(all.filter((s) => !mine.includes(s)).map((s) => s.id)).toEqual(['carta.items'])
+    expect(all.filter((s) => !mine.includes(s)).map((s) => s.id)).toEqual([
+      'carta.items',
+      'tutoriales',
+    ])
     expect(mine.map((s) => s.id)).toEqual([
       'reservas.lista',
       'reservas.ficha',
@@ -937,7 +940,8 @@ describe('las herramientas', () => {
 
 describe('el manual', () => {
   it('entra en lo pedido y cuenta lo que hay que saber', () => {
-    expect(agendaManual.length).toBeLessThan(6500)
+    // 6500 hasta el 04/12/2026: el extra de lo que se vende online, los eventos con su link y el píxel.
+    expect(agendaManual.length).toBeLessThan(7000)
     for (const word of [
       'cupo',
       'Sin ubicar',
