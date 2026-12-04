@@ -19,6 +19,7 @@ import {
   shownSubtotalCents,
 } from '@/lib/pos/pay/lines'
 import { resumeParts } from '@/lib/pos/pay/plan'
+import { placeTitle, placeWithName } from '@/lib/pos/place'
 import { methodPrices } from '@/lib/promos/methods'
 import { priceGroups, priceGroupWords } from '@/lib/promos/prices'
 import { type PrintDoc, type PrintLine, p, ticketDateTime, ticketMoney } from './doc'
@@ -37,14 +38,9 @@ type BillLike = Pick<
   'now' | 'session' | 'bill' | 'lines' | 'discounts' | 'payments' | 'reservation' | 'settings'
 >
 
+/** «Mesa 12» (el nombre va en su renglón) o «Mostrador 205 · Martín». */
 function who(session: BillLike['session']): string {
-  if (session.table_label) return `Mesa ${session.table_label}`
-  if (session.alias) return session.alias
-  return session.kind === 'delivery'
-    ? 'Delivery'
-    : session.kind === 'quick'
-      ? 'Para llevar'
-      : 'Pedido'
+  return session.table_label ? placeTitle(session) : placeWithName(session)
 }
 
 export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {

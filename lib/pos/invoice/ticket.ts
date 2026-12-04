@@ -94,7 +94,7 @@ export type DetailInput = {
   }
   /** Cuántos cobros vigentes tiene la mesa. */
   readonly paymentsOk: number
-  /** «Mesa 12», «Para llevar». */
+  /** «Mesa 12», «Mostrador 205 · Martín». */
   readonly place: string
 }
 
@@ -308,7 +308,7 @@ export type InvoiceTicketInput = {
   readonly totalCents: number
   readonly receiver: InvoiceReceiver
   readonly issuer: InvoiceIssuerData
-  /** «Mesa 12», «Para llevar». */
+  /** «Mesa 12», «Mostrador 205 · Martín». */
   readonly place: string
   readonly waiter: string | null
   readonly method: PayMethod | null

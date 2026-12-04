@@ -1,6 +1,7 @@
 import { Panel } from '@/components/administracion/kit/panel'
 import { formatCentsShort } from '@/lib/money'
 import { clockAt } from '@/lib/pos/order/clock'
+import { spotWords } from '@/lib/pos/place'
 import type { UnsoldEntry, UnsoldReason, UnsoldReport } from '@/lib/pos/unsold/report'
 
 /**
@@ -23,7 +24,7 @@ function reasonNote(row: UnsoldReason): string {
 }
 
 function where(entry: UnsoldEntry): string {
-  return entry.tableLabel ? `Mesa ${entry.tableLabel}` : 'Sin mesa'
+  return entry.tableLabel ? spotWords(entry.tableLabel) : 'Sin mesa'
 }
 
 function itemsText(entry: UnsoldEntry): string {

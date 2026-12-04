@@ -9,6 +9,7 @@ import { StatusPill } from '@/components/administracion/kit/status-pill'
 import { formatCentsShort } from '@/lib/money'
 import { METHOD_LABEL } from '@/lib/pos/cash/types'
 import { clockAt } from '@/lib/pos/order/clock'
+import { spotWords, tablesAndSales } from '@/lib/pos/place'
 import type { LiveReport } from '@/lib/pos/today/live'
 import { branchLabel } from '@/lib/pos/today/summary'
 import type { SalesPeriod, TodayShift } from '@/lib/pos/today/types'
@@ -92,7 +93,16 @@ export function TeamPanel({ report }: { report: LiveReport }) {
             key: person.key,
             label: person.name,
             cents: person.cents,
-            sub: `${count(person.tickets, 'comanda', 'comandas')} · ${count(person.tables, 'mesa', 'mesas')} · ${count(person.units, 'producto', 'productos')}`,
+            sub: [
+              count(person.tickets, 'comanda', 'comandas'),
+              person.tables > 0 || person.counter === 0
+                ? count(person.tables, 'mesa', 'mesas')
+                : null,
+              person.counter > 0 ? `${person.counter} en el mostrador` : null,
+              count(person.units, 'producto', 'productos'),
+            ]
+              .filter(Boolean)
+              .join(' · '),
           }))}
           ariaLabel={`Comandado por persona: ${report.team.map((person) => `${person.name} ${money(person.cents)}`).join(', ')}`}
         />
@@ -176,6 +186,7 @@ export function OpenTablesPanel({
     return () => window.clearInterval(timer)
   }, [])
   const tables = report.openTables
+  const sales = tables.filter((table) => table.counter).length
   const many = report.branchId === null && report.branches.length > 1
   const nameOf = (branchId: string) => {
     const branch = report.branches.find((item) => item.id === branchId)
@@ -186,7 +197,7 @@ export function OpenTablesPanel({
       title={
         tables.length === 0
           ? 'No hay mesas abiertas'
-          : `${count(tables.length, 'mesa abierta', 'mesas abiertas')}, ${money(report.money.openCents)} por cobrar`
+          : `${tablesAndSales(tables.length - sales, sales, 'mesa abierta', 'mesas abiertas')}, ${money(report.money.openCents)} por cobrar`
       }
       description="De la que más debe a la que menos."
       action={
@@ -209,7 +220,7 @@ export function OpenTablesPanel({
         <ul className="-my-1 divide-y divide-border/60" data-testid="hoy-mesas-abiertas">
           {tables.slice(0, OPEN_SHOWN).map((table) => (
             <li key={table.sessionId} className="flex items-center gap-3 py-2.5 text-sm">
-              <span className="w-16 shrink-0 font-medium">Mesa {table.label}</span>
+              <span className="min-w-16 shrink-0 font-medium">{spotWords(table.label)}</span>
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {table.partySize ? (
                   <span className="inline-flex items-center gap-1">
@@ -260,7 +271,7 @@ export function WatchPanel({ report }: { report: LiveReport }) {
               .slice(0, 3)
               .map(
                 (table) =>
-                  `Mesa ${table.label}, desde el ${new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'numeric', timeZone: report.timeZone }).format(new Date(table.openedAt))}`,
+                  `${spotWords(table.label)}, desde el ${new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'numeric', timeZone: report.timeZone }).format(new Date(table.openedAt))}`,
               )
               .join(' · ')}
             flag

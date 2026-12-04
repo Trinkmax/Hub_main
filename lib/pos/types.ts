@@ -5,6 +5,7 @@
  */
 
 import type { BillNumbers, PayMethod } from '@/lib/pos/cash/types'
+import type { CounterOrder } from '@/lib/pos/counter/types'
 import type { ComboPick } from '@/lib/promos/combo'
 import type { PromoKind } from '@/lib/promos/types'
 
@@ -157,6 +158,8 @@ export type FloorSnapshot = {
   elements: FloorElement[]
   loose_tables: { id: string; label: string; capacity: number | null }[]
   sessions: FloorSession[]
+  /** Las ventas de mostrador que piden algo (cobrarlas o entregarlas). Llega desde la migración `venta_mostrador`. */
+  counter?: CounterOrder[]
   reservations: FloorReservation[]
   /** Las estaciones del bar (cocina, barra, pizzeros), con su tipo y su dibujo. */
   stations?: MenuStation[]
@@ -243,6 +246,8 @@ export type SessionDetail = {
     total_cents: number
     is_practice: boolean
     kind: 'table' | 'quick' | 'delivery'
+    /** El número de una venta de mostrador (docs/features/pos.md). */
+    counter_number?: number | null
     paid_at: string | null
     /** Quién atiende la mesa (ver `FloorSession.waiter_id`). */
     waiter_id?: string | null
@@ -387,6 +392,8 @@ export type KitchenTicket = {
   alias: string | null
   party_size: number | null
   kind: 'table' | 'quick' | 'delivery'
+  /** El número de una venta de mostrador: se lo teclea igual que el de una mesa. */
+  counter_number?: number | null
   /** Nombre del evento, si la mesa vino por una reserva de evento. */
   event: string | null
   alerts: string[] | null

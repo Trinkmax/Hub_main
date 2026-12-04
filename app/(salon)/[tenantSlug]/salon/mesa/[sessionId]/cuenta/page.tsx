@@ -5,7 +5,7 @@ import { PayScreen } from '@/components/pos/pay/pay-screen'
 import { AccountSheet } from '@/components/shell/salon/account-sheet'
 import { signOutAction } from '@/components/shell/sign-out-action'
 import { requireFeature } from '@/lib/platform/guards'
-import { releaseTable, requestBill } from '@/lib/pos/actions'
+import { releaseTable, renameSale, requestBill } from '@/lib/pos/actions'
 import {
   addDiscount,
   addItemDiscount,
@@ -97,6 +97,7 @@ export default async function PosBillPage({
           voidPromo: voidPromo.bind(null, tenantSlug),
           requestVoid: requestVoid.bind(null, tenantSlug),
           unrequestBill: requestBill.bind(null, tenantSlug, sessionId, false),
+          rename: renameSale.bind(null, tenantSlug, sessionId),
           releaseTable: releaseTable.bind(null, tenantSlug, sessionId),
           // La factura de cada cobro: se pide sola a ARCA; la cuenta muestra cómo va y deja reimprimir.
           invoices: {

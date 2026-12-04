@@ -22,15 +22,9 @@ import {
   updateTable,
 } from '@/lib/pos/actions'
 import { freshKey, keepFreshest } from '@/lib/pos/freshest'
-import {
-  cartReducer,
-  type DraftLine,
-  MAX_LINES,
-  priceDraft,
-  quantityByItem,
-} from '@/lib/pos/order/cart'
+import { priceDraft, quantityByItem } from '@/lib/pos/order/cart'
 import { clockAt, minutesSince } from '@/lib/pos/order/clock'
-import { buildMenuIndex, needsChoice, offHoursItems } from '@/lib/pos/order/menu-index'
+import { buildMenuIndex, offHoursItems } from '@/lib/pos/order/menu-index'
 import { entryStatus, entryTotalCents, makeEntry, type OutboxEntry } from '@/lib/pos/order/outbox'
 import { pickRepeatRound } from '@/lib/pos/order/repeat-round'
 import {
@@ -44,34 +38,34 @@ import {
   tandaNumbers,
   ticketDisplay,
 } from '@/lib/pos/order/tickets'
+import { isCounterSale, placeTitle } from '@/lib/pos/place'
 import { comandaDoc } from '@/lib/pos/print/comanda'
 import { reprintCard } from '@/lib/pos/print/station'
 import type { MenuItem, PosMenu, SessionDetail, SessionItem } from '@/lib/pos/types'
 import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
-import type { ComboPick } from '@/lib/promos/combo'
-import { openPairs, type PairGap } from '@/lib/promos/pairs'
-import { type ComboOffer, runningPromos } from '@/lib/promos/running'
-import { type FreePour, freePours, pourFor, tableTotals, ticketRows } from '@/lib/promos/session'
+import { runningPromos } from '@/lib/promos/running'
+import { freePours, tableTotals, ticketRows } from '@/lib/promos/session'
 import { parsePromos } from '@/lib/promos/types'
 import { useDebouncedRefresh } from '@/lib/realtime/use-debounced-refresh'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
+import { cn } from '@/lib/utils'
+import { NamePill } from '../counter/name-pill'
+import { NameSheet } from '../counter/name-sheet'
 import { ActionBar, BlockedNote, SendRow } from './action-bar'
 import { buzz } from './haptics'
 import { InfoStrip, ServiceAlerts } from './info-strip'
 import { LineSheet, type LineTarget, REASON_SOLD_OUT } from './line-sheet'
-import { type OptionsChoice, OptionsSheet, type OptionsTarget } from './options-sheet'
 import { newId } from './order-storage'
 import { PosOutboxRunner } from './outbox-runner'
-import { PairSheet } from './pair-sheet'
 import { PartySheet } from './party-sheet'
 import { ProductPicker } from './product-picker'
 import { PourButton, TableTotal } from './promo-bits'
-import { PourAskSheet, PromoSheet } from './promo-sheet'
 import { StockSheet } from './stock-sheet'
 import { DraftTicket, PendingTicket, SentTicket } from './ticket-card'
 import { useLocalOrder } from './use-local-order'
 import { useNow } from './use-now'
 import { useOnline } from './use-online'
+import { useOrderBuilder } from './use-order-builder'
 import './order.css'
 import '../ui/pos-toast.css'
 
@@ -103,17 +97,19 @@ type Props = {
 
 type Echo = { entry: OutboxEntry; ticketId: string }
 type Failure = { ok: false; message: string; code: string }
-const NO_MARKS: ReadonlySet<string> = new Set()
 const NO_SIGNAL: Failure = {
   ok: false,
   message: 'No hay señal: no se guardó. Probá de nuevo cuando vuelva.',
   code: 'network',
 }
 
-/** «Mesa 12». Lo que no es una mesa del salón se llama por lo que es. */
+/** «Mesa 12», «Mostrador 205». */
 function tableTitle(detail: SessionDetail): string {
-  if (detail.table) return `Mesa ${detail.table.label}`
-  return detail.session.kind === 'delivery' ? 'Delivery' : 'Venta rápida'
+  return placeTitle({
+    table_label: detail.table?.label ?? null,
+    kind: detail.session.kind,
+    counter_number: detail.session.counter_number,
+  })
 }
 
 /**
@@ -160,8 +156,14 @@ export function OrderScreen({
   const router = useRouter()
   const sessionId = initial.session.id
   const branchId = initial.session.branch_id
+  // Una venta de mostrador (a la que se le suma algo antes de cobrarla): no tiene gente ni lugar en el mapa.
+  const onCounter = isCounterSale({
+    table_label: initial.table?.label ?? null,
+    kind: initial.session.kind,
+  })
   // Al salón de ESTA mesa: un dispositivo que estaba mirando la otra sucursal no cae en la otra.
-  const mapHref = `/${slug}/salon/mapa${branchSlug ? `?sucursal=${encodeURIComponent(branchSlug)}` : ''}`
+  const mapHref = `/${slug}/salon/${onCounter ? 'mostrador' : 'mapa'}${branchSlug ? `?sucursal=${encodeURIComponent(branchSlug)}` : ''}`
+  const backWords = onCounter ? 'Volver al mostrador' : 'Volver al salón'
 
   // Nunca más viejo que lo último que vio esta pestaña (la copia guardada del navegador, al volver, sí lo es).
   const freshSession = freshKey.session(initial.session.id)
@@ -170,17 +172,6 @@ export function OrderScreen({
   const [overlay, setOverlay] = useState<Overlay>(NO_OVERLAY)
   const [pickerOpen, setPickerOpen] = useState(startAdding)
   const [echoes, setEchoes] = useState<Echo[]>([])
-  const [options, setOptions] = useState<OptionsTarget | null>(null)
-  const [combo, setCombo] = useState<ComboOffer | null>(null)
-  const [pourAsk, setPourAsk] = useState<{ pour: FreePour; item: MenuItem } | null>(null)
-  // Un 2x1 al que le falta algo: con qué se completa. `sending` = se preguntó al enviar (docs/features/promos.md).
-  const [pairAsk, setPairAsk] = useState<{ gap: PairGap; sending: 'fire' | 'hold' | null } | null>(
-    null,
-  )
-  const [pairsAlone, setPairsAlone] = useState<{ key: string | null; marks: ReadonlySet<string> }>({
-    key: null,
-    marks: NO_MARKS,
-  })
   const [lineTarget, setLineTarget] = useState<LineTarget | null>(null)
   const [partyOpen, setPartyOpen] = useState(false)
   const [stockItem, setStockItem] = useState<MenuItem | null>(null)
@@ -455,7 +446,8 @@ export function OrderScreen({
   const openBill = async () => {
     if (billBusy) return
     const billHref = `/${slug}/salon/mesa/${sessionId}/cuenta`
-    if (session.bill_requested_at === null) {
+    // En el mostrador nadie «pide la cuenta»: se cobra, y listo.
+    if (session.bill_requested_at === null && !onCounter) {
       buzz(10)
       setBillBusy(true)
       setOverlay((o) => ({ ...o, bill: true }))
@@ -504,7 +496,7 @@ export function OrderScreen({
         toast.error(result.message)
         return
       }
-      toast.success(`${title} quedó libre`)
+      toast.success(onCounter ? 'Venta descartada' : `${title} quedó libre`)
       router.push(mapHref)
     })()
   }
@@ -513,7 +505,7 @@ export function OrderScreen({
   const leftEmpty =
     session.status === 'open' && nothingLoaded && pending.length === 0 && totals.lines.length === 0
   const onLeave = () => {
-    if (!leftEmpty) return
+    if (!leftEmpty || onCounter) return
     toast(`${title} quedó abierta sin pedido`, {
       description: '¿Se abrió sin querer?',
       duration: 8000,
@@ -563,121 +555,16 @@ export function OrderScreen({
   }
 
   // ── Armar la tanda ──
-  const addItem = (item: MenuItem) => {
-    if (closed || item.sold_out) return
-    // La mesa tiene esto libre y lo tocaron en la carta: se pregunta si es de la promo o aparte.
-    const pour = pourFor(pours, item.id)
-    if (pour) {
-      setPourAsk({ pour, item })
-      return
-    }
-    chargeItem(item)
-  }
-  const chargeItem = (item: MenuItem) => {
-    if (needsChoice(index, item.id)) {
-      setOptions({ mode: 'add', item })
-      return
-    }
-    const hasPlainLine = draft.lines.some(
-      (l) => l.menu_item_id === item.id && l.option_ids.length === 0 && !l.notes,
-    )
-    if (draft.lines.length >= MAX_LINES && !hasPlainLine) {
-      toast.error('El pedido es demasiado largo: mandalo en dos partes.')
-      return
-    }
-    addAndPair(item, {})
-  }
-  const addChosen = (item: MenuItem, choice: OptionsChoice) => addAndPair(item, choice)
-  /** Carga el producto y, si es de un 2x1 al que le falta algo, pregunta con qué se completa. */
-  const addAndPair = (item: MenuItem, choice: Partial<OptionsChoice>) => {
-    const action = {
-      type: 'add' as const,
-      menu_item_id: item.id,
-      ...choice,
-      lineKey: newId(),
-      draftKey: newId(),
-    }
-    dispatch(action)
-    buzz(10)
-    const next = cartReducer(draft, action)
-    // Solo por la promo de lo que se tocó: la de otra cosa ya se contestó.
-    const gap = openPairs(next.lines, running.autos, menu, item.id).find(
-      (each) => each.item.id === item.id,
-    )
-    setPairAsk(gap ? { gap, sending: null } : null)
-  }
-  /** Otra vez lo mismo, con las mismas opciones: dos iguales. */
-  const pairSame = (gap: PairGap) => {
-    const twin = [...draft.lines]
-      .reverse()
-      .find((line) => line.menu_item_id === gap.item.id && !line.promo && !line.refill)
-    dispatch({
-      type: 'add',
-      menu_item_id: gap.item.id,
-      quantity: gap.missing,
-      option_ids: twin?.option_ids ?? [],
-      notes: null,
-      lineKey: newId(),
-      draftKey: newId(),
-    })
-    buzz([10, 30, 10])
-    setPairAsk(null)
-  }
-  const pairOther = (_gap: PairGap, item: MenuItem) => {
-    setPairAsk(null)
-    chargeItem(item)
-  }
-  /** «Solo una»: vale mientras no cambie cuántas hay de esa promo en el pedido. */
-  const pairMark = (gap: PairGap) => `${gap.key}:${gap.units}`
-  const pairAlone = (gap: PairGap) => {
-    const sending = pairAsk?.sending ?? null
-    const marks = new Set(pairsAlone.key === draft.key ? pairsAlone.marks : []).add(pairMark(gap))
-    setPairsAlone({ key: draft.key, marks })
-    setPairAsk(null)
-    if (sending) send(sending === 'fire', marks)
-  }
-  /** Una promo con precio propio, con lo que se eligió para cada una. */
-  const addCombo = (offer: ComboOffer, lines: { quantity: number; picks: ComboPick[] }[]) => {
-    dispatch({
-      type: 'add_many',
-      draftKey: newId(),
-      lines: lines.map((line) => ({
-        menu_item_id: offer.promo.id,
-        quantity: line.quantity,
-        promo: { id: offer.promo.id, picks: line.picks },
-        lineKey: newId(),
-      })),
-    })
-    buzz([10, 30, 10])
-  }
-  /** Otra vuelta de lo libre: sin cargo, a nombre de la promo que menos lleva. */
-  const addPour = (pour: FreePour, itemId: string = pour.lastItemId) => {
-    if (closed) return
-    const item = index.items.get(itemId)
-    if (!item || item.sold_out) {
-      toast.error(`${item?.name ?? pour.label}: hoy no hay.`)
-      return
-    }
-    dispatch({
-      type: 'add',
-      menu_item_id: itemId,
-      refill: { use: pour.nextUse, promo_id: pour.promoId, name: pour.promoName },
-      lineKey: newId(),
-      draftKey: newId(),
-    })
-    buzz(10)
-  }
-  const savePick = (line: DraftLine, pick: number, choice: OptionsChoice) => {
-    if (!line.promo) return
-    const picks = line.promo.picks.map((each, at) =>
-      at === pick ? { ...each, option_ids: choice.option_ids, notes: choice.notes } : each,
-    )
-    dispatch({ type: 'edit', lineKey: line.key, promo: { ...line.promo, picks } })
-  }
-  const decItem = (item: MenuItem) => {
-    dispatch({ type: 'dec_item', menu_item_id: item.id })
-    buzz(6)
-  }
+  const builder = useOrderBuilder<'fire' | 'hold'>({
+    draft,
+    dispatch,
+    menu,
+    index,
+    running,
+    pours,
+    closed,
+    onResume: (how, alone) => send(how === 'fire', alone),
+  })
   const repeatRound = () => {
     if (!round || closed) return
     dispatch({
@@ -696,26 +583,10 @@ export function OrderScreen({
       toast(`No se repitió ${round.skipped.join(', ')}: hoy no hay.`)
     }
   }
-  const editLine = (lineKey: string) => {
-    const line = draft.lines.find((l) => l.key === lineKey)
-    if (!line) return
-    const item = index.items.get(line.menu_item_id)
-    setOptions({ mode: 'edit', line, name: item?.name ?? 'Producto que ya no está en la carta' })
-  }
-
-  const send = (
-    fireNow: boolean,
-    alone: ReadonlySet<string> = pairsAlone.key === draft.key ? pairsAlone.marks : NO_MARKS,
-  ) => {
+  const send = (fireNow: boolean, alone?: ReadonlySet<string>) => {
     if (closed || !draft.key || totals.lines.length === 0 || totals.blocked) return
-    // Un 2x1 al que le falta algo y nadie dijo que es así: cocina haría una sola.
-    const gap = openPairs(draft.lines, running.autos, menu).find(
-      (each) => !alone.has(pairMark(each)),
-    )
-    if (gap) {
-      setPairAsk({ gap, sending: fireNow ? 'fire' : 'hold' })
-      return
-    }
+    // Un 2x1 al que le falta algo y nadie dijo que es así: cocina haría una sola. Se pregunta y se sigue al contestar.
+    if (!builder.settled(fireNow ? 'fire' : 'hold', alone)) return
     local.enqueue(
       makeEntry({ key: draft.key, lines: totals.lines, fire: fireNow, course, now: Date.now() }),
     )
@@ -753,22 +624,30 @@ export function OrderScreen({
       data-testid="order-screen"
     >
       <PosTopbar account={account}>
-        <Link href={mapHref} className="cmd-back" aria-label="Volver al salón" onClick={onLeave}>
+        <Link href={mapHref} className="cmd-back" aria-label={backWords} onClick={onLeave}>
           <ChevronLeft aria-hidden strokeWidth={2.4} />
         </Link>
-        <h1 className="cmd-title">{title}</h1>
+        <h1 className={cn('cmd-title', onCounter && 'is-counter')}>{title}</h1>
         {session.is_practice ? <span className="cmd-practice">Prueba</span> : null}
-        <button
-          type="button"
-          className="cmd-people"
-          onClick={() => setPartyOpen(true)}
-          disabled={closed}
-          aria-label={`${session.party_size ?? 'Sin'} ${session.party_size === 1 ? 'persona' : 'personas'}. Cambiar cuántos son`}
-          data-testid="order-people"
-        >
-          <span>×{session.party_size ?? '?'}</span>
-        </button>
-        <span className="cmd-name">{name ? <span>{name}</span> : null}</span>
+        {onCounter ? (
+          closed ? null : (
+            <NamePill name={session.alias} onClick={() => setPartyOpen(true)} />
+          )
+        ) : (
+          <button
+            type="button"
+            className="cmd-people"
+            onClick={() => setPartyOpen(true)}
+            disabled={closed}
+            aria-label={`${session.party_size ?? 'Sin'} ${session.party_size === 1 ? 'persona' : 'personas'}. Cambiar cuántos son`}
+            data-testid="order-people"
+          >
+            <span>×{session.party_size ?? '?'}</span>
+          </button>
+        )}
+        <span className="cmd-name">
+          {name && (!onCounter || closed) ? <span>{name}</span> : null}
+        </span>
         <span className="pos-top-meta">
           {table?.area ? `${table.area} · ` : ''}
           <b>{clockAt(new Date(now).toISOString(), timeZone)}</b>
@@ -790,7 +669,11 @@ export function OrderScreen({
 
             {empty ? (
               <div className="cmd-empty" data-testid="order-empty">
-                <h2>{closed ? 'Esta mesa no tuvo pedidos' : 'Todavía no pidieron nada'}</h2>
+                <h2>
+                  {closed
+                    ? `Esta ${onCounter ? 'venta' : 'mesa'} no tuvo pedidos`
+                    : 'Todavía no pidieron nada'}
+                </h2>
                 {closed ? null : (
                   <p>
                     Tocá <b>Agregar</b> y cargá la primera tanda. Lo que elijas queda acá, sin
@@ -805,7 +688,7 @@ export function OrderScreen({
                     data-testid="order-release"
                   >
                     <DoorOpen className="size-5" aria-hidden />
-                    ¿Se abrió sin querer? Liberar la mesa
+                    {onCounter ? 'Descartar la venta' : '¿Se abrió sin querer? Liberar la mesa'}
                   </button>
                 ) : null}
               </div>
@@ -855,6 +738,7 @@ export function OrderScreen({
             <TableTotal
               totals={tableTotals(session.total_cents, promoOffs)}
               pendingCents={pendingCents}
+              label={onCounter ? 'Total' : undefined}
             />
             {closed
               ? null
@@ -864,7 +748,7 @@ export function OrderScreen({
                     pour={pour}
                     itemName={itemName}
                     unsent={unsent}
-                    onPour={addPour}
+                    onPour={builder.addPour}
                     onBoard
                   />
                 ))}
@@ -873,11 +757,8 @@ export function OrderScreen({
               <DraftTicket
                 totals={totals}
                 number={draftNumber}
-                onEdit={editLine}
-                onPart={(lineKey, pick, name) => {
-                  const line = draft.lines.find((each) => each.key === lineKey)
-                  if (line) setOptions({ mode: 'pick', line, pick, name })
-                }}
+                onEdit={builder.editLine}
+                onPart={builder.editPart}
                 onInc={(lineKey) => {
                   dispatch({ type: 'inc', lineKey })
                   buzz(8)
@@ -893,9 +774,9 @@ export function OrderScreen({
 
         {closed ? (
           <div className="cmd-closed">
-            <span>Esta mesa ya se cerró.</span>
+            <span>Esta {onCounter ? 'venta' : 'mesa'} ya se cerró.</span>
             <Link href={mapHref} className="cmd-go">
-              Volver al salón
+              {backWords}
             </Link>
           </div>
         ) : (
@@ -907,6 +788,7 @@ export function OrderScreen({
             blockedBy={totals.blocked_by}
             billOn={session.bill_requested_at !== null}
             billBusy={billBusy}
+            billLabel={onCounter ? 'Cobrar' : undefined}
             addRef={addRef}
             onAdd={openPicker}
             onBill={() => void openBill()}
@@ -927,14 +809,13 @@ export function OrderScreen({
           round={round}
           running={running}
           pours={shownPours}
-          // Siempre un objeto nuevo: abrir el mismo vale otra vez arranca de cero, sin lo que se marcó antes.
-          onCombo={(offer) => setCombo({ ...offer })}
-          onPour={addPour}
+          onCombo={builder.openCombo}
+          onPour={builder.addPour}
           tableTitle={title}
           offline={offline}
           searchRef={searchRef}
-          onAdd={addItem}
-          onDec={decItem}
+          onAdd={builder.addItem}
+          onDec={builder.decItem}
           onMenu={setStockItem}
           onRepeat={repeatRound}
           onClose={closePicker}
@@ -973,37 +854,7 @@ export function OrderScreen({
         />
       )}
 
-      <OptionsSheet
-        target={options}
-        index={index}
-        onClose={() => setOptions(null)}
-        onAdd={addChosen}
-        onSave={(lineKey, choice) => dispatch({ type: 'edit', lineKey, ...choice })}
-        onSavePick={savePick}
-      />
-      <PromoSheet
-        offer={combo}
-        people={session.party_size}
-        onClose={() => setCombo(null)}
-        onAdd={addCombo}
-      />
-      <PairSheet
-        gap={pairAsk?.gap ?? null}
-        sending={pairAsk?.sending != null}
-        onClose={() => setPairAsk(null)}
-        onSame={pairSame}
-        onOther={pairOther}
-        onAlone={pairAlone}
-      />
-      <PourAskSheet
-        ask={pourAsk}
-        onClose={() => setPourAsk(null)}
-        onFree={addPour}
-        onCharge={(itemId) => {
-          const item = index.items.get(itemId)
-          if (item) chargeItem(item)
-        }}
-      />
+      {builder.sheets(session.party_size)}
       <LineSheet
         target={lineTarget}
         slug={slug}
@@ -1030,8 +881,15 @@ export function OrderScreen({
           })
         }}
       />
+      <NameSheet
+        open={partyOpen && onCounter}
+        title={title}
+        name={session.alias ?? ''}
+        onClose={() => setPartyOpen(false)}
+        onSave={(alias) => saveParty({ alias })}
+      />
       <PartySheet
-        open={partyOpen}
+        open={partyOpen && !onCounter}
         title={title}
         capacity={table?.capacity ?? null}
         partySize={session.party_size}

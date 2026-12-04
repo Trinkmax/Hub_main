@@ -6,7 +6,9 @@ import {
   HandHeart,
   Printer,
   Send,
+  Trash2,
   Undo2,
+  UsersRound,
   Utensils,
   WifiOff,
 } from 'lucide-react'
@@ -18,6 +20,8 @@ import { type ApprovalsApi, liveApprovalsApi } from '@/components/pos/approvals/
 import { ApprovalsBell } from '@/components/pos/approvals/approvals-bell'
 import type { ApprovalRow } from '@/components/pos/approvals/approvals-sheet'
 import { useApprovalActs } from '@/components/pos/approvals/use-approval-acts'
+import { NamePill } from '@/components/pos/counter/name-pill'
+import { NameSheet } from '@/components/pos/counter/name-sheet'
 import { buzz } from '@/components/pos/order/haptics'
 import { newId, readStoredOrder } from '@/components/pos/order/order-storage'
 import { PosOutboxRunner } from '@/components/pos/order/outbox-runner'
@@ -65,12 +69,14 @@ import { groupLineIds, type ItemDiscountChoice, itemScopeLabel } from '@/lib/pos
 import { groupLines, type LineGroup, setChosen, tapChosen } from '@/lib/pos/pay/lines'
 import { billMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import { initialSplit, portionOf, reconcileSplit, type Split } from '@/lib/pos/pay/split'
+import { isCounterSale, placeNoun } from '@/lib/pos/place'
 import { billDoc } from '@/lib/pos/print/bill'
 import { paymentDoc } from '@/lib/pos/print/payment'
 import { useLiveReload } from '@/lib/pos/use-live-reload'
 import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
 import { quoteMethod } from '@/lib/promos/methods'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
+import { cn } from '@/lib/utils'
 import { BillPaper } from './bill-paper'
 import { Falta } from './falta'
 import { InvoiceCard, InvoiceChip, ReceiverSheet } from './invoice-bits'
@@ -122,6 +128,28 @@ type Props = {
   account?: React.ReactNode
   /** De dónde salen los pedidos de descuento y de baja. Sin dato, las acciones de verdad. */
   approvals?: ApprovalsApi
+  /** La cuenta se abrió adentro del mostrador: volver y seguir con otra venta no cambian de pantalla. */
+  counter?: CounterHost
+}
+
+/** Lo que el mostrador hace cuando la cuenta vive adentro suyo (`components/pos/counter/counter-screen.tsx`). */
+export type CounterHost = {
+  /** Es la que se está armando y todavía no salió a preparar: se puede cambiar, dejar a un lado o descartar. */
+  editable: boolean
+  /** La flecha: a cambiar el pedido, o a lo que se estaba armando. */
+  onBack: () => void
+  /** «Otra venta», con esta ya cobrada. */
+  onAnother: () => void
+  /** Cada vez que la cuenta cambia: al salir, el mostrador sabe cómo quedó. No cambia entre un dibujo y otro. */
+  onBill: (bill: Bill) => void
+  /** Ya no existe, la descartaron acá o en otro lado: se vuelve sin nada cargado. */
+  onGone: () => void
+  /** Dejarla sin cobrar, a la vista, y atender a otro. */
+  onAside: () => void
+  /** No la llevan. */
+  onDiscard: () => void
+  /** Está contestando algo de esto. */
+  busy: boolean
 }
 
 type OpenSheet =
@@ -146,6 +174,7 @@ export function PayScreen({
   canOpenShift,
   account,
   approvals,
+  counter,
 }: Props) {
   const sessionId = initial.session.id
   const branchId = initial.session.branch_id
@@ -175,6 +204,7 @@ export function PayScreen({
   const [releasing, setReleasing] = useState(false)
   const [sheet, setSheet] = useState<OpenSheet>(null)
   const [approvalsTick, setApprovalsTick] = useState(0)
+  const [naming, setNaming] = useState(false)
   const [alive, setAlive] = useState(false)
   const [unsentOrder, setUnsentOrder] = useState({ outbox: 0, draft: 0 })
   // La factura de cada cobro (si la sucursal factura sola con ARCA).
@@ -239,11 +269,12 @@ export function PayScreen({
         if (payment.status !== 'ok' || known.has(payment.id)) continue
         if (ownPayments.current.has(payment.id)) continue
         ownPayments.current.add(payment.id)
-        toast(`${payment.created_by_name} cobró ${money(payment.amount_cents)} de esta mesa`, {
+        const noun = placeNoun(next.session)
+        toast(`${payment.created_by_name} cobró ${money(payment.amount_cents)} de esta ${noun}`, {
           description:
             next.session.status === 'open'
               ? `${METHOD_LABEL[payment.method]}. Ahora faltan ${money(next.bill.remaining_cents)}.`
-              : `${METHOD_LABEL[payment.method]}. Con eso la mesa quedó cobrada.`,
+              : `${METHOD_LABEL[payment.method]}. Con eso la ${noun} quedó cobrada.`,
         })
       }
     },
@@ -365,7 +396,9 @@ export function PayScreen({
   // Con la sucursal de la mesa: un dispositivo que estaba en la otra (o que nunca eligió) vuelve al
   // salón de esta mesa y abre la caja de esta mesa, no la de la otra.
   const branchQuery = `?sucursal=${encodeURIComponent(branchSlug)}`
-  const mapHref = `/${slug}/salon/mapa${branchQuery}`
+  // Una venta de mostrador vuelve al mostrador.
+  const onCounter = isCounterSale(bill.session)
+  const mapHref = `/${slug}/salon/${onCounter ? 'mostrador' : 'mapa'}${branchQuery}`
   const cashHref = `/${slug}/salon/caja${branchQuery}`
 
   // ── Los pedidos de esta mesa: se contestan con las mismas reglas que en la bandeja ──
@@ -608,8 +641,33 @@ export function PayScreen({
       void reload()
       return
     }
-    toast.success(`${title} quedó libre`)
-    router.push(mapHref)
+    toast.success(onCounter ? 'Venta descartada' : `${title} quedó libre`)
+    if (counter) counter.onGone()
+    else router.push(mapHref)
+  }
+
+  const onBill = counter?.onBill
+  useEffect(() => onBill?.(bill), [bill, onBill])
+  // Adentro del mostrador se llega sin cambiar de página: en la compu, derecho a cómo paga.
+  const hosted = counter !== undefined
+  useEffect(() => {
+    if (!hosted || !window.matchMedia('(pointer: fine)').matches) return
+    dockRef.current?.querySelector<HTMLElement>('.pay-key')?.focus({ preventScroll: true })
+  }, [hosted])
+
+  const rename = async (next: string) => {
+    const run = actions.rename
+    if (!run) return
+    const before = billRef.current
+    const named = (alias: string | null): Bill => ({
+      ...billRef.current,
+      session: { ...billRef.current.session, alias },
+    })
+    land(named(next || null))
+    const result = await attempt(() => run(next))
+    if (result.ok) return
+    land(named(before.session.alias))
+    toast.error(result.message)
   }
 
   // ── Descuentos, bajas y anulaciones ──
@@ -689,7 +747,9 @@ export function PayScreen({
     await reload()
     const discountId = result.data.discount_id
     if (result.data.same) {
-      toast('La mesa ya tenía ese descuento', { description: 'Los descuentos no se suman.' })
+      toast(`La ${placeNoun(billRef.current.session)} ya tenía ese descuento`, {
+        description: 'Los descuentos no se suman.',
+      })
       return null
     }
     if (result.data.applied) {
@@ -725,7 +785,9 @@ export function PayScreen({
   const submitComp = async (reason: string): Promise<string | null> => {
     const before = billRef.current
     const amountCents = before.bill.remaining_cents
-    if (amountCents <= 0) return 'A esta mesa ya no le falta nada por cobrar.'
+    if (amountCents <= 0) {
+      return `A esta ${placeNoun(before.session)} ya no le falta nada por cobrar.`
+    }
     const result = await attempt(() =>
       actions.addDiscount({ sessionId, kind: 'amount', amountCents, reason }),
     )
@@ -741,7 +803,7 @@ export function PayScreen({
     }
     // Si mientras tanto alguien sumó algo, la cuenta lo muestra y se cobra o se bonifica lo que falta.
     if (billRef.current.bill.remaining_cents > 0) {
-      toast('Se sumó algo a la mesa mientras tanto: falta bonificar o cobrar eso.')
+      toast('Se sumó algo a la cuenta mientras tanto: falta bonificar o cobrar eso.')
       return null
     }
     // Una mesa sin ningún cobro la cierra quien puede aprobar.
@@ -764,7 +826,7 @@ export function PayScreen({
     })
     void reload()
     if (discount.promo_rule) {
-      toast(`${discount.reason}: esta mesa ya no la tiene`, {
+      toast(`${discount.reason}: esta ${placeNoun(previous.session)} ya no la tiene`, {
         action: { label: 'Deshacer', onClick: () => void restorePromo(discount.id) },
       })
     } else toast('Descuento quitado')
@@ -1012,23 +1074,48 @@ export function PayScreen({
       data-testid="pay-screen"
     >
       <PosTopbar account={account}>
-        <Link
-          href={open ? orderHref : mapHref}
-          className="pay-back"
-          aria-label={open ? 'Volver a la comanda' : 'Volver al salón'}
-          data-testid="pay-back"
-        >
-          <ChevronLeft aria-hidden strokeWidth={2.4} />
-        </Link>
-        <h1 className="pay-title">{title}</h1>
+        {counter ? (
+          <button
+            type="button"
+            className="pay-back"
+            aria-label={
+              counter.editable && open && !hasLivePayment
+                ? 'Cambiar el pedido'
+                : 'Volver al mostrador'
+            }
+            onClick={counter.onBack}
+            // Con un cobro sin respuesta no se sale: primero hay que saber si entró.
+            disabled={sending || unsent !== null || counter.busy}
+            data-testid="pay-back"
+          >
+            <ChevronLeft aria-hidden strokeWidth={2.4} />
+          </button>
+        ) : (
+          <Link
+            href={open ? orderHref : mapHref}
+            className="pay-back"
+            aria-label={
+              open ? 'Volver a la comanda' : onCounter ? 'Volver al mostrador' : 'Volver al salón'
+            }
+            data-testid="pay-back"
+          >
+            <ChevronLeft aria-hidden strokeWidth={2.4} />
+          </Link>
+        )}
+        <h1 className={cn('pay-title', onCounter && 'is-counter')}>{title}</h1>
         {bill.session.is_practice ? <span className="pay-practice">Prueba</span> : null}
+        {onCounter && open && actions.rename ? (
+          <NamePill name={bill.session.alias} onClick={() => setNaming(true)} />
+        ) : null}
         {people ? (
           <span className="pay-people">
             ×{people}
             <span className="sr-only"> {people === 1 ? 'persona' : 'personas'}</span>
           </span>
         ) : null}
-        <span className="pay-name">{name ? <span>{name}</span> : null}</span>
+        <span className="pay-name">
+          {name && !(onCounter && open && actions.rename) ? <span>{name}</span> : null}
+        </span>
         <span className="pos-top-meta">
           Cuenta · <b>{clockAt(new Date(now).toISOString(), timeZone)}</b>
         </span>
@@ -1109,6 +1196,18 @@ export function PayScreen({
 
               {canPrint || (open && (canDiscount || canUnrequest || canKeepGoing)) ? (
                 <div className="pay-acts">
+                  {open && counter?.editable && !hasLivePayment ? (
+                    <button
+                      type="button"
+                      className="pay-act"
+                      onClick={counter.onAside}
+                      disabled={sending || unsent !== null || counter.busy}
+                      data-testid="pay-aside"
+                    >
+                      <UsersRound aria-hidden strokeWidth={2.2} />
+                      Atender a otro
+                    </button>
+                  ) : null}
                   {canDiscount ? (
                     <button
                       type="button"
@@ -1153,6 +1252,18 @@ export function PayScreen({
                     >
                       <Utensils aria-hidden strokeWidth={2.2} />
                       La mesa sigue
+                    </button>
+                  ) : null}
+                  {open && counter?.editable && !hasLivePayment ? (
+                    <button
+                      type="button"
+                      className="pay-act"
+                      onClick={counter.onDiscard}
+                      disabled={sending || unsent !== null || counter.busy}
+                      data-testid="pay-discard"
+                    >
+                      <Trash2 aria-hidden strokeWidth={2.2} />
+                      No la llevan
                     </button>
                   ) : null}
                   {canPrint ? (
@@ -1228,6 +1339,7 @@ export function PayScreen({
           ) : mode.kind === 'empty' ? (
             <EmptyState
               orderHref={orderHref}
+              counter={onCounter}
               busy={releasing}
               onRelease={() => void releaseEmpty()}
             />
@@ -1250,13 +1362,21 @@ export function PayScreen({
               timeZone={timeZone}
               mapHref={mapHref}
               invoices={closedInvoices}
+              onAnother={counter?.onAnother}
             />
           ) : (
-            <GoneState mapHref={mapHref} />
+            <GoneState mapHref={mapHref} counter={onCounter} onBack={counter?.onGone} />
           )}
         </section>
       </div>
 
+      <NameSheet
+        open={naming}
+        title={title}
+        name={bill.session.alias ?? ''}
+        onClose={() => setNaming(false)}
+        onSave={(next) => void rename(next)}
+      />
       <DiscountSheet
         open={sheet?.kind === 'discount'}
         bill={bill}

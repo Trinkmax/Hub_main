@@ -51,6 +51,8 @@ export type PayActions = {
   requestVoid: (itemId: string, why: string | null) => Promise<ActionResult<RequestVoidResult>>
   /** «Todavía no la pidieron»: le saca a la mesa el aviso de cuenta. */
   unrequestBill: () => Promise<ActionResult>
+  /** A nombre de quién va una venta de mostrador. Sin dato, no se puede cambiar. */
+  rename?: (name: string) => Promise<ActionResult>
   /** Liberar la mesa abierta sin consumo (se abrió por error, o se fueron sin pedir). */
   releaseTable: () => Promise<ActionResult<{ duplicate: boolean }>>
   /** La factura de cada cobro (facturación del salón con ARCA). Sin dato, la cuenta no la muestra. */

@@ -1246,7 +1246,9 @@ button.pay-sum:active {
   padding: 0;
   border: 0;
 }
+/* El título de un grupo no entra en la grilla: su separación va a mano. */
 .pay-fieldset > legend {
+  margin-bottom: 0.4rem;
   padding: 0;
 }
 /* Lo que ya se contestó: escrito por el sistema, se toca para cambiarlo. */

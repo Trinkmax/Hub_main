@@ -4,6 +4,7 @@ import { cookies } from 'next/headers'
 import { cache } from 'react'
 import { branchCookieName, cookieDeviceId, parseBranchCookie } from '@/lib/branches/cookie'
 import { createClient } from '@/lib/supabase/server'
+import type { CounterBoard } from './counter/types'
 import { type PosError, toPosError } from './errors'
 import type { FloorSnapshot, KitchenQueue, PosBranch, PosMenu, SessionDetail } from './types'
 
@@ -115,6 +116,11 @@ export async function getFloorSnapshot(branchId: string): Promise<PosRead<FloorS
 
 export function getSessionDetail(sessionId: string): Promise<PosRead<SessionDetail>> {
   return read<SessionDetail>('pos_session_detail', { p_session_id: sessionId })
+}
+
+/** El mostrador: lo que falta cobrar o entregar, lo último que se cobró y lo que más sale por ahí. */
+export function getCounterBoard(branchId: string): Promise<PosRead<CounterBoard>> {
+  return read<CounterBoard>('pos_counter_board', { p_branch_id: branchId })
 }
 
 export function getPosMenu(branchId: string): Promise<PosRead<PosMenu>> {

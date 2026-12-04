@@ -251,6 +251,62 @@ describe('comandado y cobrado', () => {
     ])
   })
 
+  it('lo del mostrador suma a lo comandado y lo cobrado, pero no es una mesa ni gente sentada', () => {
+    const r = report({
+      lines: [
+        line({ sessionId: 's1', totalCents: 3_000_000 }),
+        line({ sessionId: 'v1', totalCents: 1_000_000, counter: true }),
+        line({ sessionId: 'v2', totalCents: 980_000, counter: true }),
+      ],
+      bills: [
+        bill({ sessionId: 's1', subtotalCents: 3_000_000, dueCents: 3_000_000, partySize: 2 }),
+        bill({
+          sessionId: 'v1',
+          subtotalCents: 1_000_000,
+          dueCents: 1_000_000,
+          partySize: null,
+          counter: true,
+        }),
+      ],
+      payments: [
+        pay({ sessionId: 's1', amountCents: 3_000_000 }),
+        pay({ sessionId: 'v1', amountCents: 1_000_000 }),
+      ],
+      openTables: [
+        open({
+          sessionId: 'v2',
+          label: 'Mostrador 206',
+          totalCents: 980_000,
+          partySize: null,
+          counter: true,
+        }),
+      ],
+    })
+    expect(r.money).toMatchObject({
+      orderedCents: 4_980_000,
+      collectedCents: 4_000_000,
+      openCents: 980_000,
+      openTables: 0,
+      openSales: 1,
+      otherCents: 0,
+    })
+    expect(r.floor).toMatchObject({
+      openTables: 0,
+      oldest: null,
+      closedTables: 1,
+      closedPeople: 2,
+      perPersonCents: 1_500_000,
+      averageTableCents: 3_000_000,
+      counterSales: 1,
+      counterCents: 1_000_000,
+    })
+    expect(r.openTables).toMatchObject([{ label: 'Mostrador 206', counter: true }])
+    expect(r.team).toMatchObject([{ name: 'Ana', tables: 1, counter: 2 }])
+    expect(moneySentence(r, money)).toBe(
+      'Ya se cobró $ 40.000 (el 80 %) y faltan $ 9.800 en 1 venta de mostrador.',
+    )
+  })
+
   it('un día que ya pasó: lo que quedó en mesas que siguen abiertas es lo que no se cobró', () => {
     const r = report({
       isToday: false,

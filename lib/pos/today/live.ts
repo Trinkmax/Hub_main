@@ -16,6 +16,7 @@
  */
 
 import { METHOD_LABEL } from '@/lib/pos/cash/types'
+import { tablesAndSales } from '@/lib/pos/place'
 import { type UnsoldReport, unsoldOfBranch } from '@/lib/pos/unsold/report'
 import { SEGMENT_CUTS, type SegmentKey } from '@/lib/salon/segments'
 import { serviceDayWindow, shiftWords, summarizeToday } from './summary'
@@ -112,8 +113,9 @@ export type LiveMoney = {
    * Lo comandado en el día que sigue en mesas abiertas, menos lo que esas mesas ya pagaron en el día.
    */
   openCents: number
-  /** En cuántas mesas abiertas está `openCents`. */
+  /** En cuántas mesas abiertas está `openCents`, y en cuántas ventas de mostrador sin cobrar. */
   openTables: number
+  openSales: number
   /** Descuentos e invitaciones de las mesas que cerraron (lo comandado que no se cobra). */
   discountCents: number
   /** Señas que se descontaron al cerrar: plata que entró otro día. */
@@ -129,6 +131,8 @@ export type LiveOpenTable = {
   sessionId: string
   branchId: string
   label: string
+  /** Es del mostrador: no es una mesa. */
+  counter: boolean
   partySize: number | null
   openedAt: string
   /** Lo que falta cobrar. */
@@ -152,6 +156,9 @@ export type LiveFloor = {
   perPersonCents: number | null
   /** Lo que deja, en promedio, una mesa cobrada. */
   averageTableCents: number | null
+  /** Lo vendido en el mostrador, aparte de las mesas. */
+  counterSales: number
+  counterCents: number
 }
 
 export type LiveHour = {
@@ -194,6 +201,8 @@ export type LivePerson = {
   units: number
   tickets: number
   tables: number
+  /** Ventas de mostrador: no son mesas. */
+  counter: number
 }
 
 /** Cómo viene cada estación de la cocina. */
@@ -347,11 +356,14 @@ function moneyAndFloor(
   }
   let openCents = 0
   let openWithDay = 0
+  let salesWithDay = 0
+  const onCounter = new Set(allOpen.filter((table) => table.counter).map((t) => t.sessionId))
   for (const [sessionId, cents] of dayLines) {
     const pending = Math.max(0, cents - (dayPaid.get(sessionId) ?? 0))
     if (pending > 0) {
       openCents += pending
-      openWithDay += 1
+      if (onCounter.has(sessionId)) salesWithDay += 1
+      else openWithDay += 1
     }
   }
 
@@ -380,6 +392,7 @@ function moneyAndFloor(
       sessionId: table.sessionId,
       branchId: table.branchId,
       label: table.label,
+      counter: table.counter === true,
       partySize: table.partySize,
       openedAt: table.openedAt,
       pendingCents: Math.max(0, table.totalCents - table.paidCents),
@@ -397,6 +410,7 @@ function moneyAndFloor(
 
   let oldest: LiveFloor['oldest'] = null
   for (const table of active) {
+    if (table.counter) continue
     if (oldest === null || table.openedAt < oldest.openedAt) {
       oldest = { label: table.label, openedAt: table.openedAt }
     }
@@ -411,12 +425,13 @@ function moneyAndFloor(
       tipCents: summary.tipCents,
       openCents,
       openTables: openWithDay,
+      openSales: salesWithDay,
       discountCents,
       depositCents,
       otherCents,
     },
     floor: {
-      openTables: active.length,
+      openTables: active.filter((table) => !table.counter).length,
       seatedPeople: active.reduce((sum, table) => sum + (table.partySize ?? 0), 0),
       waitingBill: active.filter((table) => table.billRequestedAt !== null).length,
       oldest,
@@ -428,6 +443,8 @@ function moneyAndFloor(
         summary.tables > 0
           ? Math.round(summary.consumptionCents / summary.tables / 100) * 100
           : null,
+      counterSales: summary.counterSales,
+      counterCents: summary.counterCents,
     },
     openTables,
   }
@@ -560,7 +577,10 @@ export function buildLiveReport(
 
   // ── El equipo: lo que comandó cada uno.
   const names = new Map(data.team.map((person) => [person.id, person.name]))
-  const people = new Map<string, LivePerson & { ticketIds: Set<string>; sessionIds: Set<string> }>()
+  const people = new Map<
+    string,
+    LivePerson & { ticketIds: Set<string>; sessionIds: Set<string>; saleIds: Set<string> }
+  >()
   for (const line of alive) {
     const key = line.byUserId ?? 'nadie'
     const entry = people.get(key) ?? {
@@ -570,20 +590,24 @@ export function buildLiveReport(
       units: 0,
       tickets: 0,
       tables: 0,
+      counter: 0,
       ticketIds: new Set<string>(),
       sessionIds: new Set<string>(),
+      saleIds: new Set<string>(),
     }
     entry.cents += line.totalCents
     entry.units += line.quantity
     entry.ticketIds.add(line.ticketId)
-    entry.sessionIds.add(line.sessionId)
+    if (line.counter) entry.saleIds.add(line.sessionId)
+    else entry.sessionIds.add(line.sessionId)
     people.set(key, entry)
   }
   const team: LivePerson[] = [...people.values()]
-    .map(({ ticketIds, sessionIds, ...person }) => ({
+    .map(({ ticketIds, sessionIds, saleIds, ...person }) => ({
       ...person,
       tickets: ticketIds.size,
       tables: sessionIds.size,
+      counter: saleIds.size,
     }))
     .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, 'es'))
 
@@ -811,8 +835,8 @@ export function moneySentence(
   const collected = `${report.isToday ? 'Ya se cobró' : 'Se cobró'} ${money(m.collectedCents)}${m.orderedCents > 0 ? ` (el ${Math.min(share, 100)} %)` : ''}`
   if (m.openCents > 0) {
     return report.isToday
-      ? `${collected} y faltan ${money(m.openCents)} en ${count(m.openTables, 'mesa abierta', 'mesas abiertas')}.`
-      : `${collected}. Quedaron ${money(m.openCents)} sin cobrar en ${count(m.openTables, 'mesa que sigue abierta', 'mesas que siguen abiertas')}.`
+      ? `${collected} y faltan ${money(m.openCents)} en ${tablesAndSales(m.openTables, m.openSales, 'mesa abierta', 'mesas abiertas')}.`
+      : `${collected}. Quedaron ${money(m.openCents)} sin cobrar en ${tablesAndSales(m.openTables, m.openSales, 'mesa que sigue abierta', 'mesas que siguen abiertas')}.`
   }
   return `${collected}.`
 }

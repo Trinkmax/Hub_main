@@ -38,6 +38,7 @@ import {
   type CardCall,
   type CardLine,
   type CardStatus,
+  cardName,
   type ItemsChange,
   itemsToMove,
   type KitchenCard,
@@ -1185,7 +1186,7 @@ export function PassScreen({
               ) : (
                 <>
                   {multi ? <span>{focusPane.station.name}</span> : null}
-                  <b>{current.titleFit === 'small' ? current.title : `Mesa ${current.title}`}</b>
+                  <b>{cardName(current)}</b>
                   <span>{current.grew ? GREW_LABEL : CARD_STATUS_LABEL[current.status]}</span>
                 </>
               )}

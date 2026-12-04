@@ -42,6 +42,7 @@ import {
 import { freeUnits, groupPriceCents, type LineGroup } from '@/lib/pos/pay/lines'
 import { twoForOne } from '@/lib/pos/pay/two-for-one'
 import { discountWindow } from '@/lib/pos/pay/typed'
+import { placeNoun } from '@/lib/pos/place'
 import {
   COMP_REASONS,
   compReasonText,
@@ -234,8 +235,9 @@ export function CompSheet({
               {direct ? 'No se cobra' : 'Pedir que no se cobre'}
             </SheetTitle>
             <SheetDescription className="pay-sheet-sub is-ink">
-              {partial ? 'Lo que falta' : 'La mesa'} ({money(bill.bill.remaining_cents)}) no se
-              cobra: no entra plata ni cuenta como venta. Queda anotado qué salió y por qué.
+              {partial ? 'Lo que falta' : `La ${placeNoun(bill.session)}`} (
+              {money(bill.bill.remaining_cents)}) no se cobra: no entra plata ni cuenta como venta.
+              Queda anotado qué salió y por qué.
             </SheetDescription>
           </div>
 
@@ -692,7 +694,7 @@ export function DiscountSheet({
                   onClick={chooseTable}
                   data-testid="discount-scope-table"
                 >
-                  Toda la mesa
+                  Toda la {placeNoun(bill.session)}
                 </button>
                 {categories.map((category, i) => (
                   <button
@@ -791,7 +793,7 @@ export function DiscountSheet({
                 <div className="pay-current" data-testid="discount-current">
                   <p className="pay-current-head">
                     <b>
-                      La mesa ya tiene{' '}
+                      La {placeNoun(bill.session)} ya tiene{' '}
                       {tableDiscounts
                         .map((item) =>
                           item.kind === 'percent' ? bpLabel(item.value) : money(item.amount_cents),
@@ -805,7 +807,8 @@ export function DiscountSheet({
                     </span>
                   </p>
                   <p className="pay-current-rule">
-                    Los de la mesa no se suman: el que elijas reemplaza al que está.
+                    Los de toda la {placeNoun(bill.session)} no se suman: el que elijas reemplaza al
+                    que está.
                   </p>
                 </div>
               ) : null}
@@ -913,7 +916,7 @@ export function DiscountSheet({
             <p className="pay-sheet-sub" data-testid="discount-same">
               {onItems
                 ? 'Esos productos ya tienen ese descuento: no hace falta ponerlo otra vez.'
-                : 'La mesa ya tiene ese descuento: no hace falta ponerlo otra vez.'}
+                : `La ${placeNoun(bill.session)} ya tiene ese descuento: no hace falta ponerlo otra vez.`}
             </p>
           ) : tooMuch ? (
             <SheetError message="Con ese descuento quedaría cobrado de más." />
@@ -1024,7 +1027,8 @@ export function DiscountInfoSheet({
               </SheetDescription>
               {shown.promo_rule ? (
                 <p className="pay-sheet-sub is-ink">
-                  {itemScopeLabel(shown.item_ids ?? [], lines)}. Si la sacás, es solo de esta mesa.
+                  {itemScopeLabel(shown.item_ids ?? [], lines)}. Si la sacás, es solo de esta
+                  cuenta.
                 </p>
               ) : null}
             </div>
@@ -1606,7 +1610,7 @@ export function PaymentSheet({
                   ? 'El medio y la factura se corrigen desde Caja, sin anular.'
                   : open
                     ? 'Para anular o corregir un cobro, avisale a la caja.'
-                    : 'La mesa ya se cerró: un cobro se corrige desde Caja, no se anula.'}
+                    : `La ${placeNoun(bill.session)} ya se cerró: un cobro se corrige desde Caja, no se anula.`}
               </p>
             ) : null}
 

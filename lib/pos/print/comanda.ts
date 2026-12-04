@@ -5,7 +5,7 @@
  * productos iguales juntos («x2 Cheese Burger») y debajo cómo va cada uno. Arriba, lo que el mozo
  * busca con la vista: el número de mesa, enorme. Los avisos de salud van en negativo.
  */
-import { type CardLine, type KitchenCard, PLAIN_VARIANT } from '@/lib/pos/kitchen/cards'
+import { type CardLine, cardName, type KitchenCard, PLAIN_VARIANT } from '@/lib/pos/kitchen/cards'
 import { type PrintDoc, type PrintLine, p, ticketTime } from './doc'
 
 export type ComandaContext = {
@@ -36,12 +36,6 @@ function itemLine(line: CardLine): PrintLine {
   }
 }
 
-/** A quién es la comanda, en una línea grande: «MESA 12», «MARTÍN», «DELIVERY». */
-function heading(card: KitchenCard): string {
-  // `titleFit` chico = no es un número de mesa (un nombre, «Mostrador», «Delivery»).
-  return card.titleFit === 'small' ? card.title : `Mesa ${card.title}`
-}
-
 /**
  * El tique de cada comanda (pedido de Nacho, 27/11/2026): «debe tener el logo de HUB y ser bien
  * vistosa la info, solo lo necesario, porque es para que el mozo identifique a qué mesa pertenece el
@@ -54,14 +48,22 @@ export function comandaDoc(card: KitchenCard, context: ComandaContext): PrintDoc
   if (context.reprint) lines.push(p.center('Reimpresión', { size: 'sm', bold: true, upper: true }))
 
   const numbered = card.titleFit !== 'small'
-  lines.push({ kind: 'hero', caption: numbered ? 'Mesa' : null, text: card.title })
-  if (card.waiter) lines.push(p.center(`Mozo: ${card.waiter}`, { size: 'lg', bold: true }))
+  // El número de una venta de mostrador no es de una mesa: se dice arriba, para que no salga a buscarla.
+  const caption = card.counter ? 'Mostrador' : 'Mesa'
+  lines.push({ kind: 'hero', caption: numbered ? caption : null, text: card.title })
+  if (card.counter && numbered && card.alias) {
+    lines.push(p.center(card.alias, { size: 'xl', bold: true }))
+  }
+  // En el mostrador no la lleva nadie: la buscan por el número.
+  if (card.waiter && !card.counter) {
+    lines.push(p.center(`Mozo: ${card.waiter}`, { size: 'lg', bold: true }))
+  }
 
   const meta = [
     ticketTime(card.firedAt, context.timeZone),
     card.course > 1 ? `Tanda ${card.course}` : null,
-    // El nombre de la mesa ayuda cuando hay mesas juntas; sin número, ya es el título.
-    numbered ? card.alias : null,
+    // El nombre de la mesa ayuda cuando hay mesas juntas; sin número, ya es el título (y el del mostrador va grande).
+    numbered && !card.counter ? card.alias : null,
   ].filter((part): part is string => Boolean(part))
   lines.push(p.center(meta.join(' · '), { bold: true }))
   if (card.event) lines.push(p.center(card.event, { bold: true, upper: true }))
@@ -79,5 +81,5 @@ export function comandaDoc(card: KitchenCard, context: ComandaContext): PrintDoc
     for (const line of group.lines) lines.push(itemLine(line))
   }
   lines.push(p.rule('solid'))
-  return { title: `Comanda ${heading(card)}`, lines }
+  return { title: `Comanda ${cardName(card)}`, lines }
 }

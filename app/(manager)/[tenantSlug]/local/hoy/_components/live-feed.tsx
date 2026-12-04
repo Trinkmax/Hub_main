@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Panel } from '@/components/administracion/kit/panel'
 import { formatCentsShort } from '@/lib/money'
 import { clockAt } from '@/lib/pos/order/clock'
+import { spotWords } from '@/lib/pos/place'
 import type { LiveReport } from '@/lib/pos/today/live'
 import { branchLabel } from '@/lib/pos/today/summary'
 import { cn } from '@/lib/utils'
@@ -90,7 +91,7 @@ export function LiveFeed({
                 <div className="min-w-0 flex-1">
                   <p className="flex items-baseline gap-2 text-sm">
                     <span className="min-w-0 truncate font-medium">
-                      Mesa {event.table}
+                      {spotWords(event.table)}
                       {many && branchName(event.branchId) ? (
                         <span className="font-normal text-muted-foreground">
                           {' '}

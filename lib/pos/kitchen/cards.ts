@@ -15,6 +15,7 @@
  * El estado de la comanda es el del renglón más atrasado de los que ESTA pantalla muestra: si falta
  * uno, la mesa no sale.
  */
+import { counterAlias } from '@/lib/pos/place'
 import { isServiceAlert, SERVICE_ALERT_META, SERVICE_ALERTS } from '@/lib/salon/alerts'
 import type { KitchenItem, KitchenQueue, KitchenTicket, MenuStation, PrepStatus } from '../types'
 
@@ -190,7 +191,9 @@ export type KitchenCard = {
   title: string
   /** Cuánto lugar pide el título: un número de mesa entra enorme; un nombre, no. */
   titleFit: 'big' | 'mid' | 'small'
-  /** Cómo se dice en una frase: «la mesa 12», «Martín». */
+  /** Es una venta de mostrador: el número no es de una mesa, se entrega en la barra. */
+  counter: boolean
+  /** Cómo se dice en una frase: «la mesa 12», «el mostrador 205», «Martín». */
   spoken: string
   /** Sector, o «Mostrador» / «Delivery» si no hay mesa. */
   where: string | null
@@ -275,13 +278,41 @@ function clean(value: string | null | undefined): string | null {
   return text ? text : null
 }
 
+/** «Mesa 12», «Mostrador 205», o el nombre si no tiene número. */
+export function cardName(card: Pick<KitchenCard, 'title' | 'titleFit' | 'counter'>): string {
+  if (card.titleFit === 'small') return card.title
+  return `${card.counter ? KIND_WORD.quick : 'Mesa'} ${card.title}`
+}
+
+/** Cuánto lugar pide un número: hasta tres cifras entra enorme. */
+const fitOf = (label: string) =>
+  label.length <= 3 ? 'big' : label.length <= 5 ? 'mid' : ('small' as const)
+
 function nameIt(ticket: KitchenTicket) {
   const label = clean(ticket.table_label)
   const alias = clean(ticket.alias)
   const area = clean(ticket.area)
   if (label) {
-    const fit = label.length <= 3 ? 'big' : label.length <= 5 ? 'mid' : 'small'
-    return { title: label, titleFit: fit, spoken: `la mesa ${label}`, where: area, alias } as const
+    return {
+      title: label,
+      titleFit: fitOf(label),
+      counter: false,
+      spoken: `la mesa ${label}`,
+      where: area,
+      alias,
+    } as const
+  }
+  // El mostrador se llama por su número, como una mesa: no choca con ninguna y se lo teclea igual.
+  if (ticket.kind === 'quick' && ticket.counter_number) {
+    const number = String(ticket.counter_number)
+    return {
+      title: number,
+      titleFit: fitOf(number),
+      counter: true,
+      spoken: `el mostrador ${number}`,
+      where: KIND_WORD.quick,
+      alias: counterAlias(alias),
+    } as const
   }
   // Sin mesa (mostrador, delivery): manda el nombre de quien lo pidió.
   const kind = ticket.kind in KIND_WORD ? ticket.kind : 'table'
@@ -289,6 +320,7 @@ function nameIt(ticket: KitchenTicket) {
     return {
       title: alias,
       titleFit: 'small',
+      counter: kind === 'quick',
       spoken: `el pedido de ${alias}`,
       where: KIND_WORD[kind],
       alias: null,
@@ -297,6 +329,7 @@ function nameIt(ticket: KitchenTicket) {
   return {
     title: KIND_WORD[kind],
     titleFit: 'small',
+    counter: kind === 'quick',
     spoken: KIND_SPOKEN[kind],
     where: area,
     alias: null,
@@ -704,6 +737,7 @@ function assembleCard(
     grew,
     title: named.title,
     titleFit: named.titleFit,
+    counter: named.counter,
     spoken,
     where: named.where,
     alias: named.alias,

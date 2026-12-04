@@ -76,6 +76,7 @@ export function ActionBar({
   blockedBy = null,
   billOn,
   billBusy,
+  billLabel,
   addRef,
   onAdd,
   onBill,
@@ -94,6 +95,8 @@ export function ActionBar({
   blockedBy?: string | null
   billOn: boolean
   billBusy: boolean
+  /** Cómo se llama ir a la cuenta. En el mostrador es «Cobrar». */
+  billLabel?: string
   addRef: React.Ref<HTMLButtonElement>
   onAdd: () => void
   onBill: () => void
@@ -131,13 +134,15 @@ export function ActionBar({
           type="button"
           className="cmd-util"
           aria-pressed={billOn}
-          aria-label={billOn ? 'Ver la cuenta: ya la pidieron' : 'Pedir la cuenta y abrirla'}
+          aria-label={
+            billLabel ?? (billOn ? 'Ver la cuenta: ya la pidieron' : 'Pedir la cuenta y abrirla')
+          }
           onClick={onBill}
           disabled={billBusy}
           data-testid="order-bill"
         >
           <Receipt aria-hidden strokeWidth={2.2} />
-          {billOn ? 'Ver cuenta' : 'Cuenta'}
+          {billLabel ?? (billOn ? 'Ver cuenta' : 'Cuenta')}
         </button>
         <button
           ref={addRef}

@@ -115,6 +115,7 @@ export function paymentTitle(payment: Pick<DayPayment, 'table_label' | 'alias' |
     const detail = [alias, payer].filter(Boolean).join(' · ')
     return { title: `Mesa ${payment.table_label}`, detail: detail || null }
   }
+  // Sin mesa, la base ya lo manda nombrado: «Mostrador 205 · Martín».
   return { title: alias ?? 'Sin mesa', detail: payer }
 }
 

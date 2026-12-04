@@ -430,11 +430,20 @@ export function cashSince(
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
+/** «En el mostrador hay 2 ventas sin cobrar ($ 18.000).» Vacío si no hay ninguna. */
+export function counterOwing(open: ShiftSummary['open_counter']): string | null {
+  if (!open || open.count === 0) return null
+  const money = open.pending_cents > 0 ? ` (${formatCentsShort(open.pending_cents)})` : ''
+  return `En el mostrador ${plural(open.count, 'hay 1 venta', `hay ${open.count} ventas`)} sin cobrar${money}.`
+}
+
 /**
  * La oración que explica el número grande de la caja abierta: en cuántos cobros entró y cuánto
  * falta cobrar en el salón.
  */
-export function liveSentence(live: Pick<ShiftSummary, 'payments_count' | 'open_tables'>): string {
+export function liveSentence(
+  live: Pick<ShiftSummary, 'payments_count' | 'open_tables' | 'open_counter'>,
+): string {
   const { count, pending_cents: pending } = live.open_tables
   const tables =
     count === 0
@@ -442,9 +451,11 @@ export function liveSentence(live: Pick<ShiftSummary, 'payments_count' | 'open_t
       : pending > 0
         ? `Hay ${formatCentsShort(pending)}${live.payments_count > 0 ? ' más' : ''} en ${count} ${plural(count, 'mesa abierta', 'mesas abiertas')}.`
         : `${plural(count, 'Hay 1 mesa abierta', `Hay ${count} mesas abiertas`)}, todavía sin nada para cobrar.`
-  if (live.payments_count === 0) return `Todavía no entró ningún cobro. ${tables}`
+  const counter = counterOwing(live.open_counter)
+  const pendingWords = [tables, counter].filter(Boolean).join(' ')
+  if (live.payments_count === 0) return `Todavía no entró ningún cobro. ${pendingWords}`
   const n = live.payments_count
-  return `Es lo que entró en ${n} ${plural(n, 'cobro', 'cobros')}. ${tables}`
+  return `Es lo que entró en ${n} ${plural(n, 'cobro', 'cobros')}. ${pendingWords}`
 }
 
 export type DrawerLine = { key: 'float' | 'cash' | 'in' | 'out'; label: string; cents: number }

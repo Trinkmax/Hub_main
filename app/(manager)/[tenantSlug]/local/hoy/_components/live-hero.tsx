@@ -4,6 +4,7 @@ import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { HeroPanel, MoneyHero } from '@/components/administracion/kit/hero'
 import { formatCents, formatCentsShort } from '@/lib/money'
+import { tablesAndSales } from '@/lib/pos/place'
 import {
   type LiveMoney,
   type LivePace,
@@ -13,7 +14,7 @@ import {
   moneySentence,
 } from '@/lib/pos/today/live'
 import { cn } from '@/lib/utils'
-import { count, weekdayWords } from './words'
+import { weekdayWords } from './words'
 
 const money = (cents: number) => formatCentsShort(cents)
 
@@ -56,7 +57,7 @@ export function LiveHero({
         </div>
         {pace ? <PaceLine pace={pace} isToday={report.isToday} /> : null}
       </section>
-      <MoneyBridge money={m} openTables={m.openTables} isToday={report.isToday} />
+      <MoneyBridge money={m} isToday={report.isToday} />
     </HeroPanel>
   )
 }
@@ -152,15 +153,7 @@ function partLabel(key: MoneyPartKey, isToday: boolean): string {
  * Lo comandado, partido: una barra alta (cada parte con su porcentaje adentro si entra) y debajo la
  * leyenda, que es la tabla. Las propinas y el recargo no son comandado: van aparte, en una línea.
  */
-function MoneyBridge({
-  money: m,
-  openTables,
-  isToday,
-}: {
-  money: LiveMoney
-  openTables: number
-  isToday: boolean
-}) {
+function MoneyBridge({ money: m, isToday }: { money: LiveMoney; isToday: boolean }) {
   const parts = moneyParts(m)
   const total = parts.reduce((sum, part) => sum + part.cents, 0)
   const share = (cents: number) => (total > 0 ? Math.round((cents / total) * 100) : 0)
@@ -236,8 +229,8 @@ function MoneyBridge({
               <div className="min-w-0">
                 <dt className="text-xs text-adm-hero-muted">
                   {partLabel(key, isToday)}
-                  {key === 'open' && openTables > 0
-                    ? ` · ${count(openTables, 'mesa', 'mesas')}`
+                  {key === 'open' && m.openTables + m.openSales > 0
+                    ? ` · ${tablesAndSales(m.openTables, m.openSales, 'mesa', 'mesas')}`
                     : ''}
                 </dt>
                 <dd className="font-serif text-xl font-semibold leading-tight text-adm-hero-fg">

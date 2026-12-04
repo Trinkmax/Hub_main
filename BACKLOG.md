@@ -57,8 +57,14 @@ la caja editando el plano desde el salón. Falta:
 - **2. Marca y medida en la carta para comandar.** Que cada bebida se elija por marca y medida y que el
   producto no sea la línea («Coca, Sprite, Coca Zero», «Agua o Soda», «Sprite o Coca-Cola 1,25 Lts»): que se
   pueda comandar una Fanta. Hace falta saber las medidas y si cada marca existe en cada medida.
-- **5. Mostrador.** Vender sin mesa desde la barra (anoche usaron las mesas del Lateral). La base ya tiene
-  `table_sessions.kind = 'quick'` y `physical_table_id` opcional; falta abrirla, mostrarla y cobrarla.
+- **5. Mostrador: hecho el 04/12** (`docs/features/pos.md`, «El mostrador»). Queda: publicar una versión nueva de HUB
+  Impresoras para que el número salga enorme, con «MOSTRADOR» arriba (la instalada imprime «MOSTRADOR 205 · MARTÍN» más
+  chico, porque titula por el nombre lo que no tiene mesa); que se pueda vender sin señal, como en una mesa; y **anular una
+  venta ya cobrada** (devolver la plata, la nota de crédito, los puntos, y que la cocina no la haga): hoy no se puede, ni en el
+  mostrador ni en una mesa (`table_already_closed`). Al 04/12, en 306 cobros hubo una sola anulación. Dos casos raros que se
+  vieron al revisarlo: dos pestañas del mismo usuario en la misma compu comparten la venta que se arma (la base no deja cobrar
+  dos veces, pero la segunda abre con lo de la primera); y, en cualquier cuenta, apretar «atrás» del navegador con un cobro
+  parcial viajando deja volver a cobrar esa parte (nunca más que el total).
 - **6. Editar → Confirmar para la caja.** Hoy la caja edita con el mismo editor del dueño y se guarda al
   instante. Nacho pidió un botón «Editar» y tener que confirmar: borrador local y un solo guardado.
 - **7. Números fijos como regla del editor.** El rango de cada sector va del `number_start` al siguiente;

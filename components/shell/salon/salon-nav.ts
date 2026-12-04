@@ -69,7 +69,10 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     title: 'Salón',
     icon: LayoutGrid,
     href: (s) => `/${s}/salon/mapa`,
-    match: (p, s) => p.startsWith(`/${s}/salon/mapa`) || p.startsWith(`/${s}/salon/mesa/`),
+    match: (p, s) =>
+      p.startsWith(`/${s}/salon/mapa`) ||
+      p.startsWith(`/${s}/salon/mesa/`) ||
+      p.startsWith(`/${s}/salon/mostrador`),
     need: 'floor',
     feature: 'pos',
   },

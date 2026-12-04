@@ -79,6 +79,7 @@ export function blindSummary(live: ShiftSummary): ShiftSummary {
     movements: live.movements,
     // Cuántas mesas quedan abiertas es del salón; cuánto deben, no.
     open_tables: { count: live.open_tables.count, pending_cents: 0 },
+    open_counter: { count: live.open_counter?.count ?? 0, pending_cents: 0 },
   }
 }
 

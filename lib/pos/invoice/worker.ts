@@ -29,6 +29,7 @@ import { rpcOf } from '@/lib/arca/store'
 import { getTransport } from '@/lib/arca/transport'
 import { todayInCordoba } from '@/lib/dates'
 import { isPayMethod } from '@/lib/pos/cash/types'
+import { placeTitle, placeWithName } from '@/lib/pos/place'
 import { broadcastToBranch } from '@/lib/pos/print/broadcast'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
@@ -172,6 +173,8 @@ type InvoiceContext = {
     kind: string
     alias: string | null
     table_label: string | null
+    /** El número de una venta de mostrador (no tiene mesa). */
+    counter_number: number | null
     waiter: string | null
   }
   bill: { subtotal_cents: number; discount_cents: number; deposit_cents: number; due_cents: number }
@@ -270,6 +273,7 @@ function parseContext(raw: unknown): InvoiceContext | null {
       kind: str(session.kind) ?? 'table',
       alias: str(session.alias),
       table_label: str(session.table_label),
+      counter_number: num(session.counter_number),
       waiter: str(session.waiter),
     },
     bill: {
@@ -292,15 +296,11 @@ function parseContext(raw: unknown): InvoiceContext | null {
   }
 }
 
-/** «Mesa 12», el alias, «Para llevar». */
+/** «Mesa 12», «Mostrador 205 · Martín». */
 function placeOf(session: InvoiceContext['session']): string {
-  if (session.table_label) return `Mesa ${session.table_label}`
-  if (session.alias) return session.alias
-  return session.kind === 'delivery'
-    ? 'Delivery'
-    : session.kind === 'quick'
-      ? 'Para llevar'
-      : 'Salón'
+  if (session.table_label) return placeTitle(session)
+  if (session.kind === 'quick') return placeWithName(session)
+  return session.alias ?? (session.kind === 'delivery' ? 'Delivery' : 'Salón')
 }
 
 // ─── Cerrar una factura ──────────────────────────────────────────────────────

@@ -109,6 +109,73 @@ describe('el turno resumido', () => {
     expect(section(report, 'watch').lines.some((each) => each.label.includes('2x1'))).toBe(false)
   })
 
+  it('lo del mostrador va aparte: no es una mesa ni entra en el promedio por persona', () => {
+    const snapshot = sampleNightClosed()
+    const shift = snapshot.shift as Shift
+    const before = shift.summary as ShiftSummary
+    // Las mismas 10 mesas y 41 personas, más 30 ventas de mostrador por $ 300.000 y una sin cobrar.
+    const summary: ShiftSummary = {
+      ...before,
+      consumption_cents: before.consumption_cents + pesos(300_000),
+      counter: { count: 30, consumption_cents: pesos(300_000) },
+      open_counter: { count: 1, pending_cents: pesos(9_800) },
+      discounts: [
+        {
+          promo_id: 'promo-1',
+          session_id: 'venta-a',
+          table_label: null,
+          place: 'Mostrador 205 · Martín',
+          kind: 'amount',
+          value: pesos(9_000),
+          amount_cents: pesos(9_000),
+          reason: '2x1 en papas',
+          by_name: 'Promo',
+          approved_by_name: null,
+          at: '2026-11-14T01:00:00Z',
+        },
+      ],
+      item_voids: [
+        {
+          session_id: 'venta-b',
+          table_label: null,
+          place: 'Mostrador 206',
+          name: 'Fernet',
+          quantity: 1,
+          amount_cents: pesos(10_000),
+          reason: 'Se cayó',
+          started: true,
+          by_name: 'Mili',
+          at: '2026-11-14T01:10:00Z',
+        },
+      ],
+    }
+    const report = reportOf(snapshot, { summary })
+    expect(report.headline).toContain(nb('41 personas · $ 21.712 por persona'))
+    expect(report.hero).toEqual({
+      cents: pesos(1_190_200),
+      sentence: nb(
+        '$ 890.200 los consumieron 41 personas en 10 mesas ($ 21.712 por persona) y $ 300.000 son de 30 ventas de mostrador.',
+      ),
+    })
+    const tables = section(report, 'tables')
+    expect(line(tables, 'Consumo de las mesas cerradas')?.value).toBe(nb('$ 890.200'))
+    expect(line(tables, 'Mostrador, sin mesa')).toEqual({
+      label: 'Mostrador, sin mesa',
+      value: nb('$ 300.000'),
+      detail: '30 ventas',
+    })
+    expect(line(tables, 'Mostrador sin cobrar')).toEqual({
+      label: 'Mostrador sin cobrar',
+      value: '1 venta',
+      detail: nb('$ 9.800 sin cobrar'),
+    })
+    expect(line(tables, 'Promo · 2x1 en papas')?.detail).toBe('en 1 cuenta')
+    // Se nombra por su número, no «sin mesa».
+    const watch = JSON.stringify(section(report, 'watch'))
+    expect(watch).toContain('Mostrador 206')
+    expect(watch).not.toContain('sin mesa')
+  })
+
   it('un turno abierto dice desde cuándo y todavía no tiene arqueo', () => {
     const report = reportOf(sampleLive())
     expect(report.closed).toBe(false)

@@ -48,6 +48,7 @@ export const freshKey = {
   session: (sessionId: string) => `session:${sessionId}`,
   bill: (sessionId: string) => `bill:${sessionId}`,
   floor: (branchId: string) => `floor:${branchId}`,
+  counter: (branchId: string) => `counter:${branchId}`,
 }
 
 /** Solo para las pruebas: arrancar sin nada visto. */

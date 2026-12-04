@@ -1,7 +1,9 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isPayMethod } from '@/lib/pos/cash/types'
+import { neverSent } from '@/lib/pos/counter/board'
 import { stationKind } from '@/lib/pos/kitchen/station-kind'
+import { placeTitle } from '@/lib/pos/place'
 import { promoLostByDiscount } from '@/lib/pos/unsold/report'
 import { createClient } from '@/lib/supabase/server'
 import { serviceDayWindow, shiftDay } from './summary'
@@ -87,10 +89,13 @@ type PaymentRow = {
   edits: Array<{ id: string }> | null
 }
 type TableLabelEmbed = { label: string } | Array<{ label: string }> | null
-type TableEmbed =
-  | { alias?: string | null; physical_tables: TableLabelEmbed }
-  | Array<{ alias?: string | null; physical_tables: TableLabelEmbed }>
-  | null
+type Placed = {
+  alias?: string | null
+  kind?: string | null
+  counter_number?: number | null
+  physical_tables: TableLabelEmbed
+}
+type TableEmbed = Placed | Placed[] | null
 type BillRow = {
   session_id: string
   branch_id: string
@@ -120,17 +125,15 @@ type OpenRow = {
   id: string
   branch_id: string
   alias: string | null
+  kind: string | null
+  counter_number: number | null
   physical_tables: TableLabelEmbed
   party_size: number | null
   total_cents: unknown
   opened_at: string
   bill_requested_at: string | null
 }
-type TicketSession = {
-  branch_id: string
-  alias: string | null
-  physical_tables: TableLabelEmbed
-}
+type TicketSession = Placed & { branch_id: string }
 type TicketRow = {
   id: string
   session_id: string
@@ -177,10 +180,11 @@ const DISCOUNT_LOOKBACK_MS = 36 * 60 * 60 * 1000
 const one = <T>(value: T | T[] | null | undefined): T | null =>
   Array.isArray(value) ? (value[0] ?? null) : (value ?? null)
 
-/** Cómo se nombra la mesa de una cuenta: la etiqueta del plano o, si no tiene mesa, su alias. */
-function tableLabelOf(session: { alias?: string | null; physical_tables: TableLabelEmbed } | null) {
+/** Cómo se nombra la mesa de una cuenta: la etiqueta del plano, «Mostrador 205» o, si no, su alias. */
+function tableLabelOf(session: Placed | null) {
   const label = one(session?.physical_tables)?.label?.trim()
   if (label) return label
+  if (session?.kind === 'quick') return placeTitle(session)
   const alias = session?.alias?.trim()
   return alias ? alias : null
 }
@@ -282,7 +286,7 @@ export async function getToday(
       supabase
         .from('pos_closed_bills')
         .select(
-          'session_id, branch_id, party_size, subtotal_cents, discount_cents, deposit_cents, due_cents, closed_at, customer_id, points_awarded, session:table_sessions(alias, physical_tables(label))',
+          'session_id, branch_id, party_size, subtotal_cents, discount_cents, deposit_cents, due_cents, closed_at, customer_id, points_awarded, session:table_sessions(alias, kind, counter_number, physical_tables(label))',
         )
         .eq('tenant_id', tenantId)
         .gte('closed_at', since)
@@ -316,7 +320,7 @@ export async function getToday(
       supabase
         .from('table_sessions')
         .select(
-          'id, branch_id, alias, party_size, total_cents, opened_at, bill_requested_at, physical_tables(label)',
+          'id, branch_id, alias, kind, counter_number, party_size, total_cents, opened_at, bill_requested_at, physical_tables(label)',
         )
         .eq('tenant_id', tenantId)
         .eq('status', 'open')
@@ -329,7 +333,7 @@ export async function getToday(
       supabase
         .from('tickets')
         .select(
-          'id, session_id, submitted_at, fired_at, created_by_user_id, session:table_sessions!inner(branch_id, alias, physical_tables(label)), items:ticket_items(menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, station_id, ready_at, item:menu_items(name))',
+          'id, session_id, submitted_at, fired_at, created_by_user_id, session:table_sessions!inner(branch_id, alias, kind, counter_number, physical_tables(label)), items:ticket_items(menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, station_id, ready_at, item:menu_items(name))',
         )
         .eq('tenant_id', tenantId)
         .eq('is_practice', false)
@@ -427,6 +431,7 @@ export async function getToday(
     sessionId: row.session_id,
     branchId: row.branch_id,
     partySize: row.party_size,
+    counter: one(row.session)?.kind === 'quick',
     subtotalCents: num(row.subtotal_cents),
     discountCents: num(row.discount_cents),
     depositCents: num(row.deposit_cents),
@@ -458,16 +463,27 @@ export async function getToday(
     )
   }
 
-  const openTables: TodayOpenTable[] = openRows.map((row) => ({
-    sessionId: row.id,
-    branchId: row.branch_id,
-    label: tableLabelOf(row) ?? 'Mesa',
-    partySize: row.party_size,
-    totalCents: num(row.total_cents),
-    paidCents: paidBySession.get(row.id) ?? 0,
-    openedAt: row.opened_at,
-    billRequestedAt: row.bill_requested_at,
-  }))
+  const armed = neverSent(
+    ticketRows.map((ticket) => ({
+      sessionId: ticket.session_id,
+      counter: one(ticket.session)?.kind === 'quick',
+      fired: ticket.fired_at !== null,
+    })),
+    paidBySession,
+  )
+  const openTables: TodayOpenTable[] = openRows
+    .filter((row) => !armed.has(row.id))
+    .map((row) => ({
+      sessionId: row.id,
+      branchId: row.branch_id,
+      label: tableLabelOf(row) ?? 'Mesa',
+      counter: row.kind === 'quick',
+      partySize: row.party_size,
+      totalCents: num(row.total_cents),
+      paidCents: paidBySession.get(row.id) ?? 0,
+      openedAt: row.opened_at,
+      billRequestedAt: row.bill_requested_at,
+    }))
 
   const stations: TodayStation[] = stationRows.map((row) => ({
     id: row.id,
@@ -478,10 +494,11 @@ export async function getToday(
 
   const lines: TodayLine[] = ticketRows.flatMap((ticket) => {
     const branchId = one(ticket.session)?.branch_id
-    if (!branchId) return []
+    if (!branchId || armed.has(ticket.session_id)) return []
     return (ticket.items ?? []).map((item) => ({
       branchId,
       sessionId: ticket.session_id,
+      counter: one(ticket.session)?.kind === 'quick',
       ticketId: ticket.id,
       menuItemId: item.menu_item_id,
       name: one(item.item)?.name ?? 'Producto',
@@ -603,6 +620,8 @@ type SalesDayRow = {
   tables: unknown
   people: unknown
   consumption_cents: unknown
+  counter?: unknown
+  counter_cents?: unknown
   discount_cents: unknown
   deposit_cents: unknown
 }
@@ -638,6 +657,8 @@ export async function getSalesDays(
     tables: num(row.tables),
     people: num(row.people),
     consumptionCents: num(row.consumption_cents),
+    counterSales: num(row.counter ?? 0),
+    counterCents: num(row.counter_cents ?? 0),
     discountCents: num(row.discount_cents),
     depositCents: num(row.deposit_cents),
   }))

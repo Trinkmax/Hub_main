@@ -258,6 +258,7 @@ export function parsePosCloseDay(row: UnknownRecord): PosCloseDay | null {
     depositCents: sales.depositCents,
     tipCents: Math.max(0, cents(row.tip_cents)),
     tables: Math.max(0, int(row.tables)),
+    counterSales: Math.max(0, int(row.counter)),
   }
 }
 

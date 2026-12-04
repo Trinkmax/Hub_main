@@ -168,10 +168,12 @@ export function PourButton({
 export function TableTotal({
   totals,
   pendingCents,
+  label = 'Total de la mesa',
 }: {
   totals: TableTotals
   /** Lo que ya se mandó y el servidor todavía no sumó. */
   pendingCents: number
+  label?: string
 }) {
   const total = totals.cents + pendingCents
   if (total <= 0) return null
@@ -186,7 +188,10 @@ export function TableTotal({
         </p>
       ))}
       <p className="cmd-grand">
-        <span>Total de la mesa{twoPrices ? `, ${methodsWords(totals.methods)}` : ''}</span>
+        <span>
+          {label}
+          {twoPrices ? `, ${methodsWords(totals.methods)}` : ''}
+        </span>
         <i className="cmd-dots" aria-hidden />
         <b>{formatCentsShort(total)}</b>
       </p>

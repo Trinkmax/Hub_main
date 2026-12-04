@@ -11,6 +11,7 @@ import {
   applyItemsMove,
   buildCards,
   buildTableCards,
+  cardName,
   hasExpired,
   itemsToMove,
   kitchenAlerts,
@@ -281,6 +282,44 @@ describe('la comanda', () => {
     expect(delivery).toMatchObject({ title: 'Delivery', spoken: 'el delivery', where: null })
     const loose = one(ticket({ table_label: ' ', kind: 'table', alias: null }))
     expect(loose).toMatchObject({ title: 'Sin mesa', spoken: 'el pedido sin mesa' })
+  })
+
+  it('una venta de mostrador se llama por su número, como una mesa, y dice que es del mostrador', () => {
+    const sale = one(
+      ticket({
+        table_label: null,
+        area: null,
+        kind: 'quick',
+        counter_number: 205,
+        alias: ' Martín ',
+      }),
+    )
+    expect(sale).toMatchObject({
+      title: '205',
+      titleFit: 'big',
+      counter: true,
+      spoken: 'el mostrador 205',
+      where: 'Mostrador',
+      alias: 'Martín',
+    })
+    if (!sale) throw new Error('sin comanda')
+    expect(cardName(sale)).toBe('Mostrador 205')
+    // La base se lo manda nombrado entero a las comanderas: el nombre no se repite.
+    expect(
+      one(
+        ticket({
+          table_label: null,
+          kind: 'quick',
+          counter_number: 205,
+          alias: 'Mostrador 205 · Martín',
+        }),
+      ),
+    ).toMatchObject({ title: '205', alias: 'Martín' })
+    // Una mesa no lleva la marca, aunque tenga el mismo número.
+    const table = one(ticket({ table_label: '205', counter_number: null }))
+    expect(table).toMatchObject({ title: '205', counter: false, spoken: 'la mesa 205' })
+    if (!table) throw new Error('sin comanda')
+    expect(cardName(table)).toBe('Mesa 205')
   })
 
   it('la segunda tanda de una mesa se nombra distinto de la primera', () => {

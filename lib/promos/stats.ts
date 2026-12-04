@@ -3,7 +3,7 @@ import { formatCentsShort } from '@/lib/money/format'
 import type { Promo } from './types'
 
 export type PromoStat = {
-  /** En cuántas mesas. */
+  /** En cuántas cuentas: mesas y ventas de mostrador. */
   tables: number
   /** Cuántas promos con precio propio, y cuántas vueltas sin cargo se sirvieron. */
   units: number
@@ -38,7 +38,7 @@ export function parseStats(raw: unknown): Map<string, PromoStat> {
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
 /**
- * «18 vendidas en 11 mesas · $ 486.000 · 3,4 fernet por promo»: lo que el dueño quiere saber de cada una. `null` = todavía no
+ * «18 vendidas en 11 cuentas · $ 486.000 · 3,4 fernet por promo»: lo que el dueño quiere saber de cada una. `null` = todavía no
  * se usó.
  */
 export function statWords(
@@ -49,9 +49,9 @@ export function statWords(
   const out: string[] = []
   if (promo.kind === 'combo') {
     out.push(
-      `${count(stat.units, 'vendida', 'vendidas')} en ${count(stat.tables, 'mesa', 'mesas')}`,
+      `${count(stat.units, 'vendida', 'vendidas')} en ${count(stat.tables, 'cuenta', 'cuentas')}`,
     )
-  } else out.push(count(stat.tables, 'mesa', 'mesas'))
+  } else out.push(count(stat.tables, 'cuenta', 'cuentas'))
   out.push(`${formatCentsShort(stat.soldCents)} vendidos`)
   const free = promo.parts.find((part) => part.free)
   if (free && stat.units > 0) {

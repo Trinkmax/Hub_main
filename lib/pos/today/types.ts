@@ -39,6 +39,8 @@ export type TodayBill = {
   sessionId: string
   branchId: string
   partySize: number | null
+  /** Es una venta de mostrador: no es una mesa ni tiene personas. */
+  counter?: boolean
   subtotalCents: number
   discountCents: number
   depositCents: number
@@ -65,8 +67,9 @@ export type TodayShift = {
 export type TodayOpenTable = {
   sessionId: string
   branchId: string
-  /** «12», «Barra 3», el alias de un pedido sin mesa. */
+  /** «12», «Barra 3», «Mostrador 205», el alias de un pedido sin mesa. */
   label: string
+  counter?: boolean
   partySize: number | null
   /** Lo comandado y vivo en la mesa (sin descuentos). */
   totalCents: number
@@ -86,6 +89,8 @@ export type LineKind = 'food' | 'drink' | 'other'
 export type TodayLine = {
   branchId: string
   sessionId: string
+  /** Se vendió en el mostrador. */
+  counter?: boolean
   ticketId: string
   menuItemId: string
   name: string
@@ -175,6 +180,9 @@ export type TodaySummary = {
   people: number
   /** Consumo de las mesas cobradas, menos descuentos. */
   consumptionCents: number
+  /** Lo vendido en el mostrador, aparte: cuántas ventas y cuánto. No entra en las mesas ni en el promedio por persona. */
+  counterSales: number
+  counterCents: number
   /** Consumo por persona, redondeado al peso. `null` si no hay personas anotadas. */
   perPersonCents: number | null
   discountCents: number
@@ -186,6 +194,8 @@ export type TodaySummary = {
   memberTables: number
   pointsAwarded: number
   openTables: number
+  /** Del mostrador, las que faltan cobrar. */
+  openSales: number
   openCents: number
   /** De las abiertas, las que ya pidieron la cuenta. */
   waitingBill: number
@@ -215,6 +225,9 @@ export type SalesDay = {
   people: number
   /** Consumo de las mesas cerradas, menos descuentos. */
   consumptionCents: number
+  /** De eso, lo del mostrador: cuántas ventas y cuánto (no entra en el promedio por persona). */
+  counterSales?: number
+  counterCents?: number
   discountCents: number
   depositCents: number
 }
