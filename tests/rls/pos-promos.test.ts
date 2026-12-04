@@ -178,7 +178,7 @@ describeIfRls('Promos del salón', () => {
     const plan = await svc
       .from('physical_tables')
       .insert(
-        ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'].map((label) => ({
+        ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'].map((label) => ({
           tenant_id: tenantId,
           branch_id: branchId,
           label,
@@ -325,55 +325,6 @@ describeIfRls('Promos del salón', () => {
     expect((await charge(session, 'cash', 1_750_000)).error).toBeNull()
   })
 
-  it('un evento por persona: se cobra a su precio por medio, no va a cocina y no sale en la lista de la cocina', async () => {
-    const svc = getServiceClient()
-    const category = await svc
-      .from('menu_categories')
-      .insert({ tenant_id: tenantId, name: 'Eventos', pos_only: true })
-      .select('id')
-      .single()
-    if (category.error) throw new Error(`category failed: ${category.error.message}`)
-    const event = await svc
-      .from('menu_items')
-      .insert({
-        tenant_id: tenantId,
-        category_id: category.data.id,
-        name: 'E-Pizza libre',
-        price_cents: 1_800_000,
-      })
-      .select('id')
-      .single()
-    if (event.error) throw new Error(`item failed: ${event.error.message}`)
-    const saved = await save(owner, {
-      name: 'E-Pizza libre-Efectivo',
-      kind: 'price',
-      price_cents: 1_500_000,
-      scope: scope({ items: [event.data.id] as never }),
-      methods: ['cash'],
-    })
-    expect(saved.error?.message ?? null).toBeNull()
-
-    const session = await open(6)
-    const sent = await send(waiter, session, [
-      { menu_item_id: event.data.id, quantity: 15 },
-      { menu_item_id: items.Mojito, quantity: 1 },
-    ])
-    expect(sent.error?.message ?? null).toBeNull()
-    const now = await bill(session)
-    expect(now.bill).toMatchObject({
-      subtotal_cents: 15 * 1_800_000 + 900_000,
-      due_cents: 15 * 1_500_000 + 900_000,
-    })
-    const board = await owner.client.rpc('pos_kitchen_board', { p_branch_id: branchId })
-    expect(JSON.stringify(board.data)).not.toContain('E-Pizza libre')
-    const { data: lines } = await svc
-      .from('ticket_items')
-      .select('prep_status, station_id, ticket:tickets!inner(session_id)')
-      .eq('menu_item_id', event.data.id)
-    expect(lines).toMatchObject([{ prep_status: 'served', station_id: null }])
-    expect((await charge(session, 'cash', 15 * 1_500_000 + 900_000)).error).toBeNull()
-  })
-
   it('en partes iguales cada una sale lo mismo: la mitad en efectivo, la mitad con débito a precio de carta', async () => {
     const session = await open(5)
     await send(waiter, session, [
@@ -493,5 +444,54 @@ describeIfRls('Promos del salón', () => {
     expect(actions.filter((action) => action === 'promo.created')).toHaveLength(2)
     expect(actions).toContain('promo.updated')
     expect(actions).toContain('promo.off')
+  })
+
+  it('un evento por persona: se cobra a su precio por medio, no va a cocina y no sale en la lista de la cocina', async () => {
+    const svc = getServiceClient()
+    const category = await svc
+      .from('menu_categories')
+      .insert({ tenant_id: tenantId, name: 'Eventos', pos_only: true })
+      .select('id')
+      .single()
+    if (category.error) throw new Error(`category failed: ${category.error.message}`)
+    const event = await svc
+      .from('menu_items')
+      .insert({
+        tenant_id: tenantId,
+        category_id: category.data.id,
+        name: 'E-Pizza libre',
+        price_cents: 1_800_000,
+      })
+      .select('id')
+      .single()
+    if (event.error) throw new Error(`item failed: ${event.error.message}`)
+    const saved = await save(owner, {
+      name: 'E-Pizza libre-Efectivo',
+      kind: 'price',
+      price_cents: 1_500_000,
+      scope: scope({ items: [event.data.id] as never }),
+      methods: ['cash'],
+    })
+    expect(saved.error?.message ?? null).toBeNull()
+
+    const session = await open(8)
+    const sent = await send(waiter, session, [
+      { menu_item_id: event.data.id, quantity: 15 },
+      { menu_item_id: items.Mojito, quantity: 1 },
+    ])
+    expect(sent.error?.message ?? null).toBeNull()
+    const now = await bill(session)
+    expect(now.bill).toMatchObject({
+      subtotal_cents: 15 * 1_800_000 + 900_000,
+      due_cents: 15 * 1_500_000 + 900_000,
+    })
+    const board = await owner.client.rpc('pos_kitchen_board', { p_branch_id: branchId })
+    expect(JSON.stringify(board.data)).not.toContain('E-Pizza libre')
+    const { data: lines } = await svc
+      .from('ticket_items')
+      .select('prep_status, station_id, ticket:tickets!inner(session_id)')
+      .eq('menu_item_id', event.data.id)
+    expect(lines).toMatchObject([{ prep_status: 'served', station_id: null }])
+    expect((await charge(session, 'cash', 15 * 1_500_000 + 900_000)).error).toBeNull()
   })
 })
