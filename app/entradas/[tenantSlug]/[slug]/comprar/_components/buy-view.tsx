@@ -30,7 +30,8 @@ export function BuyView({
   )
   const [onlyBranch] = places
   const address = functionAddress(places.length === 1 ? onlyBranch : null, venue.address)
-  const image = experience.heroUrl ?? experience.cardUrl ?? experience.posterUrl
+  // Sin foto horizontal de portada va el afiche, que es vertical: entero y al lado del título, no un pedazo del medio.
+  const poster = experience.heroUrl ? null : (experience.posterUrl ?? experience.cardUrl)
 
   const facts = (
     <ul className="space-y-3 text-sm text-(--ent-cream-2)">
@@ -94,10 +95,10 @@ export function BuyView({
                   Vista previa: todavía no está a la venta. Solo la ven los dueños del bar.
                 </p>
               ) : null}
-              {image ? (
+              {experience.heroUrl ? (
                 <div className="relative mb-5 aspect-[21/9] overflow-hidden rounded-2xl sm:aspect-[16/9] lg:mb-8">
                   <Image
-                    src={image}
+                    src={experience.heroUrl}
                     alt=""
                     fill
                     priority
@@ -106,15 +107,31 @@ export function BuyView({
                   />
                 </div>
               ) : null}
-              <p className="ent-mono text-[0.7rem] text-(--ent-gold)">Reservá tu lugar</p>
-              <h1 className="ent-display mt-2 text-[clamp(2rem,8vw,3.6rem)] text-balance">
-                {experience.title}
-              </h1>
-              {experience.tagline ? (
-                <p className="mt-3 max-w-xl text-(--ent-cream-2) text-pretty">
-                  {experience.tagline}
-                </p>
-              ) : null}
+              <div className={poster ? 'flex items-center gap-4 sm:gap-6' : undefined}>
+                {poster ? (
+                  <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl shadow-lg sm:w-36 lg:w-48">
+                    <Image
+                      src={poster}
+                      alt=""
+                      fill
+                      priority
+                      sizes="(min-width: 64rem) 12rem, (min-width: 40rem) 9rem, 6rem"
+                      className="object-cover"
+                    />
+                  </div>
+                ) : null}
+                <div className="min-w-0">
+                  <p className="ent-mono text-[0.7rem] text-(--ent-gold)">Reservá tu lugar</p>
+                  <h1 className="ent-display mt-2 text-[clamp(2rem,8vw,3.6rem)] text-balance">
+                    {experience.title}
+                  </h1>
+                  {experience.tagline ? (
+                    <p className="mt-3 max-w-xl text-(--ent-cream-2) text-pretty">
+                      {experience.tagline}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
               <div className="mt-8 hidden lg:block">{facts}</div>
             </header>
 
