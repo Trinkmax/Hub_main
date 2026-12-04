@@ -306,6 +306,7 @@ describe('totales', () => {
     expect(priceDraft(EMPTY_DRAFT, index)).toEqual({
       lines: [],
       units: 0,
+      goes: 'kitchen',
       total_cents: 0,
       blocked: false,
       blocked_by: null,
@@ -323,5 +324,49 @@ describe('totales', () => {
     expect(toOrderLines(draft)).toEqual([
       { menu_item_id: BURGER, quantity: 2, option_ids: [RARE], notes: 'sin sal' },
     ])
+  })
+})
+
+describe('a dónde va el pedido', () => {
+  // Un evento por persona vive en un rubro «solo para cobrar», o en uno que cuelga de él.
+  const withEvents = buildMenuIndex({
+    ...menu,
+    categories: [
+      ...menu.categories,
+      {
+        id: 'c-eventos',
+        name: 'Eventos',
+        parent_id: null,
+        position: 3,
+        station_id: null,
+        pos_only: true,
+      },
+      { id: 'c-libres', name: 'Libres', parent_id: 'c-eventos', position: 1, station_id: null },
+    ],
+    items: [
+      ...menu.items,
+      {
+        id: 'sushi-libre',
+        name: 'E-Sushi libre',
+        category_id: 'c-libres',
+        position: 1,
+        price_cents: 2_900_000,
+        description: null,
+        station_id: 'cocina',
+        sold_out: false,
+      },
+    ],
+  })
+
+  it('un evento por persona va solo a la cuenta, y suma como cualquiera', () => {
+    const totals = priceDraft(run([add('sushi-libre', { quantity: 4 })]), withEvents)
+    expect(totals.goes).toBe('bill')
+    expect(totals.lines[0]?.charge_only).toBe(true)
+    expect(totals.total_cents).toBe(11_600_000)
+  })
+
+  it('con algo de la carta, un poco de cada cosa; sin eventos, a cocina', () => {
+    expect(priceDraft(run([add('sushi-libre'), add(BURGER)]), withEvents).goes).toBe('both')
+    expect(priceDraft(run([add(BURGER)]), withEvents).goes).toBe('kitchen')
   })
 })

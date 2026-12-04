@@ -480,11 +480,14 @@ export function DraftTicket({
                   {line.refill ? (
                     <span className="cmd-line-tag">{line.refill.name} · sin cargo</span>
                   ) : null}
+                  {priced.charge_only ? (
+                    <span className="cmd-line-tag">Solo a la cuenta: no va a cocina</span>
+                  ) : null}
                   {out ? (
                     <span className="cmd-line-out">
                       {missing ? 'Ya no está en la carta' : 'Agotado'}: sacalo para enviar
                     </span>
-                  ) : plain ? (
+                  ) : plain && !priced.charge_only ? (
                     <span className="cmd-dline-hint">
                       <PencilLine aria-hidden />
                       Aclarar

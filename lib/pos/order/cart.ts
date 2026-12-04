@@ -282,12 +282,18 @@ export type PricedLine = {
   /** Ya no está en la carta (lo sacaron mientras se armaba el pedido). */
   missing: boolean
   sold_out: boolean
+  /** Solo se cobra (un evento por persona): no va a cocina. */
+  charge_only?: boolean
 }
+
+/** A dónde va el pedido: a cocina, solo a la cuenta (eventos por persona), o un poco de cada cosa. */
+export type DraftGoes = 'kitchen' | 'bill' | 'both'
 
 export type DraftTotals = {
   lines: PricedLine[]
-  /** Unidades en total: lo que cuenta el botón «Enviar a cocina · N». */
+  /** Unidades en total: lo que cuenta el botón que manda. */
   units: number
+  goes: DraftGoes
   total_cents: number
   /** Hay algo que el servidor va a rebotar: un agotado o un producto que ya no está. */
   blocked: boolean
@@ -374,9 +380,12 @@ export function priceDraft(draft: Draft, index: MenuIndex): DraftTotals {
       modifiers,
       missing,
       sold_out: soldOut,
+      ...(item && index.chargeCategories.has(item.category_id) ? { charge_only: true } : {}),
     }
   })
-  return { lines, units, total_cents: total, blocked, blocked_by: gone ? null : needs }
+  const charges = lines.filter((line) => line.charge_only).length
+  const goes: DraftGoes = charges === 0 ? 'kitchen' : charges === lines.length ? 'bill' : 'both'
+  return { lines, units, goes, total_cents: total, blocked, blocked_by: gone ? null : needs }
 }
 
 /** Lo que viaja al servidor. */

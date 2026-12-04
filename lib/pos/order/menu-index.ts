@@ -6,6 +6,7 @@
  * aclaraciones lleva un producto, qué es de la barra, qué mostrar cuando todavía no se escribió nada.
  */
 import { hiddenCategoryIds } from '@/lib/menu/availability'
+import { chargeCategoryIds } from '@/lib/menu/pos-only'
 import type { MenuCategory, MenuItem, MenuStation, ModifierGroup, PosMenu } from '@/lib/pos/types'
 import { type Promo, parsePromos } from '@/lib/promos/types'
 import { nearPrefix, normalize, wordsOf } from './text'
@@ -40,6 +41,8 @@ export type MenuIndex = {
   groupsByItem: ReadonlyMap<string, readonly ModifierGroup[]>
   /** Estaciones que son la barra (por nombre). Vacío = el bar no separa la barra. */
   barStations: ReadonlySet<string>
+  /** Las categorías que son solo para cobrar (los eventos), con lo que tienen adentro. */
+  chargeCategories: ReadonlySet<string>
   entries: readonly SearchEntry[]
   /** Las promos prendidas de la sucursal, en el orden que les dio el dueño (docs/features/promos.md). */
   promos: ReadonlyMap<string, Promo>
@@ -183,6 +186,7 @@ export function buildMenuIndex(menu: PosMenu): MenuIndex {
     categoryOrder,
     groupsByItem,
     barStations,
+    chargeCategories: chargeCategoryIds(menu.categories),
     entries,
     promos: new Map(parsePromos(menu.promos).map((promo) => [promo.id, promo])),
   }

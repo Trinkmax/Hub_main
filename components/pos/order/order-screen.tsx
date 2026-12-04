@@ -782,6 +782,7 @@ export function OrderScreen({
         ) : (
           <ActionBar
             primary={primary}
+            goes={totals.goes}
             fireNumber={fireNumber}
             readyLabel={summary.readyLabel}
             blocked={totals.blocked}
@@ -844,6 +845,7 @@ export function OrderScreen({
                 {totals.blocked ? <BlockedNote by={totals.blocked_by} /> : null}
                 <SendRow
                   units={totals.units}
+                  goes={totals.goes}
                   blocked={totals.blocked}
                   onSend={() => send(true)}
                   onHold={() => send(false)}

@@ -123,8 +123,36 @@ export function getCounterBoard(branchId: string): Promise<PosRead<CounterBoard>
   return read<CounterBoard>('pos_counter_board', { p_branch_id: branchId })
 }
 
-export function getPosMenu(branchId: string): Promise<PosRead<PosMenu>> {
-  return read<PosMenu>('pos_menu', { p_branch_id: branchId })
+/** Los rubros «solo para cobrar» que puede ver esta persona. Si no se pueden leer, la comanda se arma igual. */
+async function readChargeCategories(): Promise<ReadonlySet<string>> {
+  const supabase = await untyped()
+  const { data, error } = await supabase.from('menu_categories').select('id').eq('pos_only', true)
+  if (error) {
+    console.error('[pos.menu.pos_only]', error.code)
+    return new Set()
+  }
+  return new Set(((data ?? []) as { id: string }[]).map((row) => row.id))
+}
+
+/**
+ * La carta de una sucursal para comandar, con qué rubros son solo para cobrar (los eventos): de eso depende lo que dice
+ * el botón. A cocina no van nunca, lo asegura la base (`private.pos_is_charge`).
+ */
+export async function getPosMenu(branchId: string): Promise<PosRead<PosMenu>> {
+  const [menu, charges] = await Promise.all([
+    read<PosMenu>('pos_menu', { p_branch_id: branchId }),
+    readChargeCategories(),
+  ])
+  if (!menu.ok || charges.size === 0) return menu
+  return {
+    ok: true,
+    data: {
+      ...menu.data,
+      categories: menu.data.categories.map((category) =>
+        charges.has(category.id) ? { ...category, pos_only: true } : category,
+      ),
+    },
+  }
 }
 
 /** La cocina como la muestran las pantallas: cada tanda entera. */

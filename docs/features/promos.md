@@ -59,6 +59,9 @@ los demás medios. Un evento no es un plato: se cobra por persona y lo que comen
   cualquier otro («E-Pizza libre» × 15), **no sale en la carta del QR** y **no va a cocina** ni a las comanderas: se anota ya
   entregado (`private.pos_is_charge`, disparador `ticket_items_charge_served`). Vale para el rubro y lo que tenga adentro
   (`lib/menu/pos-only.ts`). Se prende en Carta › Editar categoría.
+- Al cargarlo, el botón dice **«Cargar a la cuenta»** en lugar de «Enviar a cocina», sin «Después», y el renglón, «Solo a la
+  cuenta: no va a cocina» (`DraftTotals.goes`). Si en la misma tanda hay algo de la carta, dice «Enviar» y a cocina llega solo
+  eso. Antes decía siempre «Enviar a cocina» y parecía que iba (Nacho, 04/12/2026).
 - El producto lleva el precio con cualquier medio y una promo de **precio especial** con su nombre («E-Pizza libre-Efectivo»)
   lo baja si pagan en efectivo. Nadie elige entre dos versiones: la cuenta dice los dos precios y cobra el que corresponde.
 - Sacar uno que se anotó de más no cuenta como comida tirada en «Salió sin venderse».

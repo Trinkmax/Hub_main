@@ -1,25 +1,35 @@
 'use client'
 
 import { BellRing, Check, ChevronUp, Pause, Play, Plus, Receipt, Send } from 'lucide-react'
+import type { DraftGoes } from '@/lib/pos/order/cart'
 import type { BarPrimary } from '@/lib/pos/order/tickets'
 import { cn } from '@/lib/utils'
 
 /**
  * La barra de abajo. Cuenta y Agregar están siempre, en el mismo lugar; lo que cambia es el botón
  * que manda, uno solo por vez:
- *   hay algo sin enviar → «Enviar a cocina» (y «Después» al lado)
+ *   hay algo sin enviar → «Enviar a cocina» (y «Después» al lado). Un evento por persona no va a cocina: «Cargar a la
+ *                         cuenta», y no hay nada que dejar para después.
  *   hay comida lista    → «Servido» (y arriba, qué es lo que hay que llevar)
  *   hay una tanda esperando y cocina libre → «Marchar tanda N»
  *   nada pendiente      → «Agregar» pasa a ser el botón grande
  */
 
+const SEND_WORDS: Record<DraftGoes, string> = {
+  kitchen: 'Enviar a cocina',
+  bill: 'Cargar a la cuenta',
+  both: 'Enviar',
+}
+
 export function SendRow({
   units,
+  goes,
   blocked,
   onSend,
   onHold,
 }: {
   units: number
+  goes: DraftGoes
   /** Hay algo en el borrador que el servidor va a rebotar (un agotado). */
   blocked: boolean
   onSend: () => void
@@ -27,17 +37,19 @@ export function SendRow({
 }) {
   return (
     <div className="cmd-bar-row">
-      <button
-        type="button"
-        className="cmd-go is-quiet"
-        onClick={onHold}
-        disabled={blocked}
-        aria-label="Después: dejar la tanda cargada en espera"
-        data-testid="order-hold"
-      >
-        <Pause aria-hidden strokeWidth={2.6} />
-        Después
-      </button>
+      {goes === 'bill' ? null : (
+        <button
+          type="button"
+          className="cmd-go is-quiet"
+          onClick={onHold}
+          disabled={blocked}
+          aria-label="Después: dejar la tanda cargada en espera"
+          data-testid="order-hold"
+        >
+          <Pause aria-hidden strokeWidth={2.6} />
+          Después
+        </button>
+      )}
       <button
         type="button"
         className="cmd-go"
@@ -45,8 +57,12 @@ export function SendRow({
         disabled={blocked}
         data-testid="order-send"
       >
-        <Send aria-hidden strokeWidth={2.4} />
-        Enviar a cocina · {units}
+        {goes === 'bill' ? (
+          <Receipt aria-hidden strokeWidth={2.4} />
+        ) : (
+          <Send aria-hidden strokeWidth={2.4} />
+        )}
+        {SEND_WORDS[goes]} · {units}
       </button>
     </div>
   )
@@ -70,6 +86,7 @@ export function BlockedNote({ by = null }: { by?: string | null }) {
 
 export function ActionBar({
   primary,
+  goes,
   fireNumber,
   readyLabel,
   blocked,
@@ -87,6 +104,8 @@ export function ActionBar({
   onFire,
 }: {
   primary: BarPrimary
+  /** A dónde va lo que está sin enviar. */
+  goes: DraftGoes
   /** El número de la tanda que se marcharía. */
   fireNumber: number | null
   /** «2 Mojito · 1 Lomo»: lo que está para retirar, listo para que lo lleven a la mesa. */
@@ -176,7 +195,13 @@ export function ActionBar({
       </div>
 
       {primary.kind === 'send' ? (
-        <SendRow units={primary.units} blocked={blocked} onSend={onSend} onHold={onHold} />
+        <SendRow
+          units={primary.units}
+          goes={goes}
+          blocked={blocked}
+          onSend={onSend}
+          onHold={onHold}
+        />
       ) : null}
     </div>
   )

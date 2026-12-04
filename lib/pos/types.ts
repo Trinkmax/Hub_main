@@ -298,6 +298,8 @@ export type MenuCategory = {
   availability?: unknown
   /** Lo de este rubro sale primero en cocina (`menu_categories.kitchen_first`). */
   kitchen_first?: boolean
+  /** Solo para cobrar (los eventos): no va a cocina. Lo agrega `getPosMenu`; vale para lo de adentro. */
+  pos_only?: boolean
 }
 
 export type MenuItem = {
