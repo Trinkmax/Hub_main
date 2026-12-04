@@ -1,9 +1,15 @@
 'use client'
 
 import { AlarmClock, BellRing, Check, Expand, Hourglass, Shrink } from 'lucide-react'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ageLevel, elapsedMinutes, formatElapsed } from '@/lib/pos/kitchen/age'
-import { type BoardPane, packWall } from '@/lib/pos/kitchen/board'
+import {
+  type BoardPane,
+  letterSteps,
+  packWall,
+  pickLetter,
+  SIDE_SCALE,
+} from '@/lib/pos/kitchen/board'
 import {
   type CardCall,
   type CardLine,
@@ -35,6 +41,8 @@ import { DRAG_TYPE, type DragPayload, PassCard } from './pass-card'
  */
 const CARD_MIN = 286
 const CARD_MIN_SIDE = 258
+/** Cuánto más angosta puede ir para que entre una columna más, si con eso entran todas más grandes. */
+const CARD_TIGHT = 232
 const GAP = 12
 /** Hasta cuánto se achica la letra de una comanda larguísima antes de dejar de achicarla. */
 const MIN_FIT = 0.56
@@ -60,14 +68,26 @@ type Shape = {
 type Shapes = { basis: string; byCard: ReadonlyMap<string, Shape> }
 const NO_SHAPES: ReadonlyMap<string, Shape> = new Map()
 
+/** Cuántas columnas de comandas entran. El muro tiene un margen igual a la separación de cada lado. */
+function columnsIn(width: number, px: number, min: number): number {
+  const inner = width - 2 * GAP * px
+  return Math.max(1, Math.floor((inner + GAP * px) / ((min + GAP) * px)))
+}
+function columnWidthIn(width: number, px: number, columns: number): number {
+  return columns > 0 ? (width - (columns + 1) * GAP * px) / columns : 0
+}
+
 type Props = {
   pane: BoardPane
   codes: ReadonlyMap<string, string>
   now: number
   settings: KitchenQueue['settings']
-  /** La unidad en px y la escala de este panel (densidad × tamaño del panel). */
+  /** La unidad en px. */
   unit: number
-  scale: number
+  /** Hasta dónde se pueden achicar las comandas para que entren todas. */
+  floor: number
+  /** Cómo quedó esta estación: el tamaño de sus comandas y cuántas no entraron. */
+  onFit: (stationId: string, letter: number, waiting: number) => void
   /** El teclado está en este panel. */
   focused: boolean
   /** La comanda enmarcada (solo si el teclado está acá). */
@@ -99,7 +119,8 @@ export function PassPane({
   now,
   settings,
   unit,
-  scale,
+  floor,
+  onFit,
   focused,
   selectedId,
   ackId,
@@ -119,7 +140,6 @@ export function PassPane({
   const { station, wall, done, main } = pane
   const stationId = station.id
   const wallRef = useRef<HTMLOListElement>(null)
-  const [cols, setCols] = useState(main ? 4 : 2)
   const [measured, setMeasured] = useState<Shapes>({ basis: '', byCard: NO_SHAPES })
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [dropping, setDropping] = useState(false)
@@ -138,23 +158,94 @@ export function PassPane({
     return () => observer.disconnect()
   }, [])
 
+  // La letra llega después que la pantalla: con la definitiva, todo mide distinto.
+  const [fonts, setFonts] = useState(0)
+  useEffect(() => {
+    let alive = true
+    document.fonts?.ready.then(() => alive && setFonts(1))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // Qué tan grandes van las comandas: lo más que se pueda mientras entren todas (`pickLetter`). Se prueba
+  // cada medida sobre las comandas de verdad, sin que se llegue a ver, y se deja todo como estaba.
+  const wallKey = wall.map((card) => card.signature).join('|')
+  const room = `${size.width}x${size.height}x${unit}x${main}x${floor}x${fonts}`
+  const [chosen, setChosen] = useState({ room: '', step: floor, columns: 1 })
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `wallKey` dice cuándo cambió lo que se dibuja
   useLayoutEffect(() => {
-    if (list || size.width === 0) return
-    const px = unit * scale
-    const min = main ? CARD_MIN : CARD_MIN_SIDE
-    // El muro tiene un margen igual a la separación de cada lado.
-    const inner = size.width - 2 * GAP * px
-    const next = Math.max(1, Math.floor((inner + GAP * px) / ((min + GAP) * px)))
-    setCols((prev) => (prev === next ? prev : next))
-  }, [list, main, size.width, unit, scale])
+    const element = wallRef.current
+    if (!element || list || size.width === 0 || size.height === 0) return
+    const items = Array.from(element.children).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement,
+    )
+    // Sin comandas queda como estaba: la próxima decide.
+    if (items.length === 0) return
+    const before = {
+      letter: element.style.getPropertyValue('--letter'),
+      items: items.map((item) => ({
+        width: item.style.width,
+        fit: item.style.getPropertyValue('--fit'),
+        wide: item.dataset.wide,
+      })),
+    }
+    const steps = letterSteps(floor, main)
+    const next = pickLetter(
+      steps,
+      chosen.room === room ? chosen.step : null,
+      items.length,
+      (step) => {
+        const roomy = columnsIn(size.width, unit * step, main ? CARD_MIN : CARD_MIN_SIDE)
+        const tight = columnsIn(size.width, unit * step, CARD_TIGHT)
+        return tight > roomy ? [roomy, tight] : [roomy]
+      },
+      ({ step, columns }, spare) => {
+        const wallPx = unit * step
+        const width = columnWidthIn(size.width, wallPx, columns)
+        element.style.setProperty('--letter', String(step))
+        for (const item of items) {
+          item.style.width = `${width}px`
+          item.style.removeProperty('--fit')
+          delete item.dataset.wide
+        }
+        const heights = items.map((item) => item.offsetHeight)
+        const one = heights.reduce((sum, height) => sum + height, 0) / heights.length
+        const tall = size.height - 2 * GAP * wallPx
+        // Una que no entra ni sola pide achicarse; en el piso va en dos columnas (más abajo).
+        if (step !== steps[0] && heights.some((height) => height > tall)) return 0
+        const wanted = spare ? [...heights, one] : heights
+        return packWall(
+          wanted.map((height, at) => ({ id: String(at), height, span: 1 })),
+          columns,
+          tall,
+          GAP * wallPx,
+        ).fits
+      },
+    )
+    element.style.setProperty('--letter', before.letter)
+    for (const [at, item] of items.entries()) {
+      const was = before.items[at]
+      if (!was) continue
+      item.style.width = was.width
+      if (was.fit) item.style.setProperty('--fit', was.fit)
+      if (was.wide) item.dataset.wide = was.wide
+    }
+    setChosen((prev) =>
+      prev.room === room && prev.step === next.step && prev.columns === next.columns
+        ? prev
+        : { room, ...next },
+    )
+  }, [wallKey, room, list])
+  const scale = list ? 1 : chosen.step
+  const cols = chosen.columns
 
   // Cuánto mide cada comanda, y las que no entran ni solas en el alto del muro (esas ocupan dos columnas
   // y, si hace falta, achican la letra). Se mide después de dibujar y antes de pintar: nunca se ve una
   // comanda cortada ni fuera de lugar.
   const px = unit * scale
   const gap = GAP * px
-  const wallKey = wall.map((card) => card.signature).join('|')
-  const basis = `${size.width}x${size.height}x${cols}x${px}`
+  const basis = `${size.width}x${size.height}x${cols}x${px}x${fonts}`
   const shapes = measured.basis === basis ? measured.byCard : NO_SHAPES
   // biome-ignore lint/correctness/useExhaustiveDependencies: `wallKey` dice cuándo cambió lo que se dibuja
   useLayoutEffect(() => {
@@ -239,7 +330,7 @@ export function PassPane({
   }, [wallKey, basis, list, shapes, measured.basis, gap])
 
   // Dónde cuelga cada una, y cuántas entran.
-  const columnWidth = cols > 0 ? (size.width - 2 * gap - (cols - 1) * gap) / cols : 0
+  const columnWidth = columnWidthIn(size.width, px, cols)
   const packed = useMemo(() => {
     if (list) return null
     const room = size.height - 2 * gap
@@ -258,6 +349,8 @@ export function PassPane({
 
   const totals = useMemo(() => totalsOf(wall), [wall])
   const waiting = list ? [] : wall.slice(fits)
+  const waitingCount = waiting.length
+  useEffect(() => onFit(stationId, scale, waitingCount), [onFit, stationId, scale, waitingCount])
   const ageOf = useCallback(
     (card: KitchenCard) => {
       const minutes = elapsedMinutes(card.firedMs, now)
@@ -286,14 +379,14 @@ export function PassPane({
 
   return (
     <section
-      className={cn('kds-pane', main && 'is-main')}
+      className={cn('kds-pane', main && 'is-main', canShrink && 'is-shared')}
       data-pane={stationId}
       data-kind={stationKind(station.kind)}
       data-focus={focused ? 'true' : undefined}
       data-drop={dropping ? 'true' : undefined}
       style={{
         ['--st' as string]: station.color,
-        ['--k' as string]: String(scale),
+        ['--k' as string]: String(main || list ? 1 : SIDE_SCALE),
       }}
       aria-label={`${station.name}: ${wall.length} comandas sin terminar`}
       onPointerDownCapture={() => onFocus(stationId)}
@@ -338,7 +431,7 @@ export function PassPane({
             <span className="is-new">
               <BellRing aria-hidden strokeWidth={2.6} />
               <b>{pane.counts.queued}</b>
-              <i>sin empezar</i>
+              <i>{pane.counts.queued === 1 ? 'nueva' : 'nuevas'}</i>
             </span>
           ) : null}
           {late > 0 ? (
@@ -378,7 +471,12 @@ export function PassPane({
         </p>
       ) : null}
 
-      <ol ref={wallRef} className="kds-wall" data-list={list ? 'true' : undefined}>
+      <ol
+        ref={wallRef}
+        className="kds-wall"
+        data-list={list ? 'true' : undefined}
+        style={{ ['--letter' as string]: String(scale) }}
+      >
         {wall.map((card) => {
           const shape = shapes.get(card.id)
           const sized = shape && shape.signature === card.signature ? shape : null

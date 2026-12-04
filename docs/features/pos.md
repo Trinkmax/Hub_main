@@ -1026,8 +1026,7 @@ papel no va el rubro, y en la Plancha conviven «Clasicas» (papas) y «Clasica 
   todas, barra incluida) sigue andando: solo se agranda la primera.
 - **Una pared de comandas, no una fila**: las comandas se acomodan solas en columnas, siempre en la más
   corta, sin cambiar el orden de llegada (`packWall`, con la altura real de cada una). Una comanda
-  gigante toma dos columnas o se achica hasta entrar; nunca se corta. A 1920 × 1080 entran unas 23
-  comandas a la vista con tres estaciones.
+  gigante toma dos columnas o se achica hasta entrar; nunca se corta.
 - **Lo que no entra no se pierde**: queda en «En cola», una ficha por mesa con sus minutos, y sube sola
   cuando se libera lugar. Lo que ya está listo pasa a «Listos» (la ficha se pone roja si nadie lo retira).
 - **Cada comanda**: el número de mesa bien grande, quién la atiende, el estado en la franja (**Nuevo**
@@ -1042,7 +1041,22 @@ papel no va el rubro, y en la Plancha conviven «Clasicas» (papas) y «Clasica 
 - **La alerta de comanda nueva** no cambió: campana, cartel con la mesa, la franja late, y vuelve a sonar
   si nadie la empieza. En el pase, lo que entra a una estación del costado suena más bajo y marca su
   panel. El sonido pasa por Fuerte, Suave y Silencio.
-- **Tamaño de la letra**: tres medidas (Chica, Media, Grande), por equipo. Con la chica entran más.
+- **Qué tan grandes van las comandas** (03/12/2026, Nacho: «se ven muy chiquitas»): cada estación pone las
+  suyas lo más grandes que puede mientras entren todas. En la tele del Cerro lo normal son de una a cinco
+  comandas, no las 23 para las que se había hecho: con una o dos la letra va al doble, con siete queda en 25 px
+  (en 1920 × 1080) y recién ahí, en el piso, lo que no entra espera en «En cola».
+  - `pickLetter` (`lib/pos/kitchen/board.ts`) elige la medida; la pantalla le contesta midiendo las comandas de
+    verdad en cada una, antes de pintar. También prueba una columna más, algo más angosta.
+  - Para achicarse alcanza con que no entren. Para volver a agrandarse tiene que sobrar lugar para una más: si
+    no, la pantalla cambiaría de tamaño con cada pedido que entra y cada uno que sale.
+  - Las **flechas de la A** mueven el piso, por equipo. La de agrandar parte de lo que se está viendo (el primer
+    toque siempre se nota) aunque mande algunas a la cola; la de achicar se prende solo si hay cola.
+  - El encabezado y la franja de abajo de cada estación no cambian de tamaño: si cambiaran, el lugar para las
+    comandas dependería de su propia letra.
+  - En una columna angosta el estado queda en su ícono y en el color de la franja, para que se lea entero quién
+    atiende la mesa.
+  - Lo que había antes: tres medidas fijas, y un equipo nuevo arrancaba en la más chica por error (lo que no
+    está guardado se leía como cero).
 - **En un celular** se ve como lista, una estación por vez.
 - Sin conexión, la franja de arriba es el aviso, con la hora del último dato.
 

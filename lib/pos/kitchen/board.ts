@@ -305,6 +305,90 @@ export function packWall(
   return { placed, fits: placed.length, nextRoom }
 }
 
+// ─── Qué tan grandes van las comandas ───────────────────────────────────────
+
+/** Las medidas de una comanda, de la más chica a la más grande (1 = letra de 25 px en la tele). */
+export const LETTER_STEPS = [0.82, 0.9, 1, 1.12, 1.25, 1.4, 1.6, 1.8, 2] as const
+/** Hasta dónde se achican solas antes de dejar comandas en «En cola». */
+export const LETTER_FLOOR = 1
+/**
+ * Cuánto más chicas pueden ir las estaciones del costado del pase: son para estar enterado, no para cocinar
+ * desde ahí.
+ */
+export const SIDE_SCALE = 0.8
+
+/** Las medidas que puede usar un panel: del piso elegido para arriba. */
+export function letterSteps(floor: number, main: boolean): readonly number[] {
+  const own = main ? floor : floor * SIDE_SCALE
+  return [own, ...LETTER_STEPS.filter((step) => step > own + 0.01)]
+}
+
+/** Cómo se cuelgan las comandas: su medida y en cuántas columnas. */
+export type Letter = { step: number; columns: number }
+
+/**
+ * La medida más grande con la que entran todas las comandas. Con una mesa, la comanda se lee desde la otra
+ * punta de la cocina; cuando entran más se achican solas hasta el piso, y recién ahí lo que no entra espera
+ * en «En cola».
+ *
+ * Para achicarse alcanza con que no entren. Para volver a agrandarse tiene que sobrar lugar para una
+ * comanda más (`spare`): si no, la pantalla cambiaría de tamaño con cada pedido que entra y cada uno que
+ * sale.
+ *
+ * `count` dice cuántas entran a esa medida y en esas columnas (la pantalla lo contesta midiendo las comandas
+ * de verdad) y `columnsAt`, qué columnas vale la pena probar, la preferida primero. En el piso gana la que
+ * deja menos comandas en la cola.
+ */
+export function pickLetter(
+  steps: readonly number[],
+  current: number | null,
+  total: number,
+  columnsAt: (step: number) => readonly number[],
+  count: (letter: Letter, spare: boolean) => number,
+): Letter {
+  for (let at = steps.length - 1; at > 0; at--) {
+    const step = steps[at]
+    if (step === undefined) continue
+    const spare = current !== null && step > current + 0.01
+    for (const columns of columnsAt(step)) {
+      if (count({ step, columns }, spare) >= total + (spare ? 1 : 0)) return { step, columns }
+    }
+  }
+  const step = steps[0] ?? 1
+  let best: Letter = { step, columns: columnsAt(step)[0] ?? 1 }
+  let most = -1
+  for (const columns of columnsAt(step)) {
+    const fits = count({ step, columns }, false)
+    if (fits > most) {
+      most = fits
+      best = { step, columns }
+    }
+  }
+  return best
+}
+
+/**
+ * El piso que sigue. Para arriba se parte de lo más chico que se está viendo (`shown`), así el primer toque
+ * siempre se nota; para abajo, del piso de ahora. `null` = no hay más.
+ */
+export function nextFloor(floor: number, shown: number, direction: 1 | -1): number | null {
+  const next =
+    direction === 1
+      ? LETTER_STEPS.find((step) => step > Math.max(floor, shown) + 0.01)
+      : LETTER_STEPS.filter((step) => step < floor - 0.01).pop()
+  return next ?? null
+}
+
+/**
+ * El piso guardado en el equipo. Uno nuevo no tiene nada guardado y va con el de siempre: hasta el
+ * 03/12/2026 lo vacío se leía como cero y cada pantalla nueva arrancaba en la letra más chica.
+ */
+export function savedFloor(raw: string | null): number {
+  if (raw === null || raw.trim() === '') return LETTER_FLOOR
+  const value = Number(raw)
+  return LETTER_STEPS.find((step) => step === value) ?? LETTER_FLOOR
+}
+
 // ─── Moverse por el muro con las flechas ────────────────────────────────────
 
 export type WallRect = { id: string; left: number; top: number; width: number; height: number }

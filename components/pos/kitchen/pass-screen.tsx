@@ -25,6 +25,9 @@ import {
   buildBoard,
   cardForCode,
   cardKey,
+  LETTER_FLOOR,
+  nextFloor,
+  savedFloor,
   toggleBig,
   type WallRect,
   wallNeighbor,
@@ -165,12 +168,8 @@ const FAILURE_MS = 9000
 const MISS_MS = 1600
 const NONE: ReadonlySet<string> = new Set()
 
-/** Tamaños de letra: «deben entrar muchas comandas», pero cada cocina mira su pantalla desde otro lado. */
-const DENSITIES = [0.82, 1, 1.2] as const
-const DENSITY_WORD = ['Chica', 'Media', 'Grande'] as const
-const DENSITY_KEY = 'hub:pos:kitchen:density'
-/** Cuánto más chicas van las estaciones del costado en el pase. */
-const SIDE_SCALE = 0.8
+/** Hasta dónde se achican las comandas en este equipo («deben entrar muchas»). */
+const FLOOR_KEY = 'hub:pos:kitchen:letter'
 /** Por debajo de esto no hay muro: una lista que se recorre con el dedo. */
 const LIST_BELOW_WIDTH = 720
 const LIST_BELOW_HEIGHT = 440
@@ -272,25 +271,35 @@ export function PassScreen({
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [])
-  const [density, setDensity] = useState(1)
+  // Cada estación pone sus comandas lo más grandes que puede mientras entren todas. Las flechas mueven
+  // hasta dónde se pueden achicar: la de agrandar, cuando se prefiere leer de lejos aunque algunas esperen
+  // en la cola; la de achicar, cuando hay cola y se las quiere ver a todas.
+  const [floor, setFloor] = useState<number>(LETTER_FLOOR)
   useEffect(() => {
     try {
-      const saved = Number(window.localStorage.getItem(DENSITY_KEY))
-      if (saved === 0 || saved === 1 || saved === 2) setDensity(saved)
+      setFloor(savedFloor(window.localStorage.getItem(FLOOR_KEY)))
     } catch {
-      // sin almacenamiento: letra media
+      // sin almacenamiento: el de siempre
     }
   }, [])
-  const changeDensity = (step: 1 | -1) => {
-    setDensity((prev) => {
-      const next = Math.min(DENSITIES.length - 1, Math.max(0, prev + step))
-      try {
-        window.localStorage.setItem(DENSITY_KEY, String(next))
-      } catch {
-        // idem
-      }
-      return next
+  const [fit, setFit] = useState<ReadonlyMap<string, { letter: number; waiting: number }>>(
+    new Map(),
+  )
+  const onFit = useCallback((stationId: string, letter: number, waiting: number) => {
+    setFit((prev) => {
+      const was = prev.get(stationId)
+      if (was && was.letter === letter && was.waiting === waiting) return prev
+      return new Map(prev).set(stationId, { letter, waiting })
     })
+  }, [])
+  const changeFloor = (next: number | null) => {
+    if (next === null) return
+    setFloor(next)
+    try {
+      window.localStorage.setItem(FLOOR_KEY, String(next))
+    } catch {
+      // idem
+    }
   }
 
   // ── De la cola a lo que se dibuja ──────────────────────────────────────────
@@ -752,10 +761,12 @@ export function PassScreen({
     setAnnouncement(`${grew ? 'Se sumó algo a' : 'Entró'} ${names.join(', ')}.`)
     if (loudOnes.length > 0) {
       alarmCount.current += 1
+      // Una mesa que entra en dos estaciones a la vez se anuncia una vez.
+      const titles = [...new Set(loudOnes.map(({ card }) => card.title))]
       setAlarm({
         key: alarmCount.current,
-        titles: loudOnes.slice(0, 3).map(({ card }) => card.title),
-        more: Math.max(0, loudOnes.length - 3),
+        titles: titles.slice(0, 3),
+        more: Math.max(0, titles.length - 3),
         grew,
         station: multi ? (loudOnes[0]?.pane.station.name ?? null) : null,
       })
@@ -956,6 +967,14 @@ export function PassScreen({
     ? panes.map((pane) => `minmax(0, ${pane.main ? bigShare : 1}fr)`).join(' ')
     : undefined
 
+  // Lo más chico que se ve en las estaciones grandes (con una estación vacía no hay nada que agrandar).
+  const shown = panes
+    .filter((pane) => pane.main && pane.wall.length > 0)
+    .map((pane) => fit.get(pane.station.id)?.letter ?? floor)
+  const bigger = nextFloor(floor, shown.length > 0 ? Math.min(...shown) : floor, 1)
+  const queued = panes.some((pane) => (fit.get(pane.station.id)?.waiting ?? 0) > 0)
+  const smaller = queued ? nextFloor(floor, floor, -1) : null
+
   const SoundIcon = soundIcon(sound.state, sound.level)
   const soundNote =
     sound.state === 'locked'
@@ -964,7 +983,6 @@ export function PassScreen({
         ? 'Sonido activado'
         : null
   const loud = sound.state !== 'muted' && sound.level === 'loud'
-  const scale = DENSITIES[density] ?? 1
   const unit = screen.unit ?? 1
 
   return (
@@ -976,7 +994,6 @@ export function PassScreen({
       data-alert={loud ? 'loud' : undefined}
       style={{
         ...(screen.unit === null ? null : { ['--u' as string]: `${screen.unit}px` }),
-        ['--d' as string]: String(scale),
       }}
       onPointerDownCapture={() => {
         sound.unlock()
@@ -1064,24 +1081,26 @@ export function PassScreen({
             </button>
           )}
           <fieldset className="kds-size">
-            <legend className="sr-only">Tamaño de la letra: {DENSITY_WORD[density]}</legend>
+            <legend className="sr-only">Tamaño de las comandas</legend>
             <button
               type="button"
               className="kds-tool"
-              onClick={() => changeDensity(-1)}
-              disabled={density === 0}
-              aria-label="Letra más chica: entran más comandas"
-              title="Letra más chica: entran más comandas"
+              onClick={() => changeFloor(smaller)}
+              disabled={smaller === null}
+              aria-label="Comandas más chicas: entran más"
+              title={queued ? 'Comandas más chicas: entran más' : 'Ya entran todas'}
+              data-testid="cocina-letra-menos"
             >
               <AArrowDown aria-hidden strokeWidth={2.4} />
             </button>
             <button
               type="button"
               className="kds-tool"
-              onClick={() => changeDensity(1)}
-              disabled={density === DENSITIES.length - 1}
-              aria-label="Letra más grande"
-              title="Letra más grande"
+              onClick={() => changeFloor(bigger)}
+              disabled={bigger === null}
+              aria-label="Comandas más grandes"
+              title="Comandas más grandes"
+              data-testid="cocina-letra-mas"
             >
               <AArrowUp aria-hidden strokeWidth={2.4} />
             </button>
@@ -1125,7 +1144,8 @@ export function PassScreen({
               now={now}
               settings={queue.settings}
               unit={unit}
-              scale={scale * (pane.main || screen.list ? 1 : SIDE_SCALE)}
+              floor={floor}
+              onFit={onFit}
               focused={id === focusId}
               selectedId={id === focusId ? selectedId : null}
               ackId={ack?.startsWith(prefix) ? ack.slice(prefix.length) : null}

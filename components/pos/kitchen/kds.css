@@ -7,12 +7,13 @@
    va en el encabezado de su panel. Son dos cosas distintas y no se pisan.
 
    Todo está medido en `--u`, que vale 1 px en la tele de 1920×1080. Las comandas además multiplican por
-   `--k` (el tamaño de letra elegido × si el panel es el grande o uno del costado); la barra de arriba y
-   la del teclado no cambian con la letra. Lo interactivo nunca mide menos de 44 px reales. */
+   `--letter`, que las hace lo más grandes que se pueda mientras entren todas (o lo que se elija a mano).
+   El encabezado y la franja de abajo de cada panel van con `--k` (el grande o uno del costado) y no
+   cambian con la letra: si cambiaran, el lugar para las comandas dependería de su propio tamaño. Lo
+   interactivo nunca mide menos de 44 px reales. */
 
 .kds {
   --u: clamp(0.58px, min(calc(100vw / 1920), calc(100vh / 1080)), 2.4px);
-  --d: 1;
   /* el tablero */
   --kds-board: color-mix(in oklch, var(--pos-board-2) 58%, black);
   --kds-band: color-mix(in oklch, var(--pos-board-2) 92%, black);
@@ -191,7 +192,7 @@ body:has(.kds) {
   padding: 0;
   border: 0;
 }
-.kds-size .kds-tool:first-child {
+.kds-size .kds-tool:first-of-type {
   border-radius: max(calc(var(--u) * 14), 10px) 4px 4px max(calc(var(--u) * 14), 10px);
 }
 .kds-size .kds-tool:last-child {
@@ -394,6 +395,15 @@ body:has(.kds) {
 .kds-pane-counts i {
   font-style: normal;
 }
+/* Con dos estaciones grandes cada encabezado tiene la mitad: el total va con el número solo. */
+.kds-pane.is-shared .kds-pane-counts > span:first-child i {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* En las estaciones del costado no entran las palabras: quedan el número y su dibujo (el lector de
    pantalla las sigue leyendo). */
 .kds[data-mode="pass"] .kds-pane:not(.is-main) .kds-pane-counts i {
@@ -482,6 +492,7 @@ body:has(.kds) {
 
 /* ── El muro ── Cada comanda cuelga donde le dice `packWall` (su lugar va en `transform`). */
 .kds-wall {
+  --ps: calc(var(--u) * var(--letter, 1));
   position: relative;
   flex: 1;
   min-height: 0;
@@ -510,6 +521,7 @@ body:has(.kds) {
 /* ── Una comanda ── */
 .kds-card {
   --band: var(--kds-new);
+  container: kds-card / inline-size;
   position: absolute;
   top: 0;
   left: 0;
@@ -581,11 +593,11 @@ body:has(.kds) {
 .kds-card-state {
   display: inline-flex;
   align-items: center;
-  gap: 0.35em;
-  font-size: 0.58em;
+  gap: 0.3em;
+  font-size: 0.62em;
   font-weight: 800;
-  font-stretch: 88%;
-  letter-spacing: 0.1em;
+  font-stretch: 80%;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 .kds-card-waiter {
@@ -599,8 +611,54 @@ body:has(.kds) {
   font-weight: 600;
   opacity: 0.78;
 }
-.kds-card-waiter + .kds-card-where {
-  display: none;
+/* Quién la atiende y cuántos son, en el mismo renglón: lo que cede es el nombre. */
+.kds-card-who {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+  min-width: 0;
+}
+.kds-card-who > :first-child:not(.kds-people) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kds-people {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.2em;
+  font-size: 0.8em;
+  font-weight: 800;
+  font-stretch: 82%;
+  line-height: 1.05;
+}
+/* En una columna angosta el estado queda en su ícono (y en el color de la franja, y en el lector de
+   pantalla): quién la atiende y cuántos son se leen enteros. */
+@container kds-card (max-width: 12.6em) {
+  .kds-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.06em 0.4em;
+  }
+  .kds-card-state {
+    font-size: 0.8em;
+  }
+  .kds-card-state > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .kds-card-who {
+    display: contents;
+  }
+  .kds-card-who > :not(.kds-people) {
+    order: 1;
+    flex: 0 0 100%;
+  }
 }
 .kds-card-clock {
   display: inline-flex;
@@ -672,12 +730,6 @@ body:has(.kds) {
   font-weight: 700;
   font-stretch: 88%;
   line-height: 1.1;
-}
-.kds-people {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25em;
-  color: var(--pos-carbon);
 }
 /* Los vasos de la mesa: uno por persona, a la vista (una mesa de 6 son 6 vasos). */
 .kds-glasses {
@@ -1577,6 +1629,7 @@ body:has(.kds) {
   overflow: visible;
 }
 .kds[data-mode="list"] .kds-wall {
+  --ps: 0.74px;
   display: grid;
   gap: 10px;
   padding: 10px;

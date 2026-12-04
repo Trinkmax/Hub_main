@@ -4,8 +4,14 @@ import {
   buildBoard,
   cardForCode,
   homeStationId,
+  LETTER_FLOOR,
+  LETTER_STEPS,
+  letterSteps,
+  nextFloor,
   normalizeView,
   packWall,
+  pickLetter,
+  savedFloor,
   toggleBig,
   viewStations,
   type WallRect,
@@ -445,5 +451,71 @@ describe('de qué es una estación', () => {
   it('cómo se nombra lo suyo', () => {
     expect(stationGoods('drink')).toBe('las bebidas')
     expect(stationGoods(null)).toBe('la comida')
+  })
+})
+
+describe('qué tan grandes van las comandas', () => {
+  const one = () => [1] as const
+  /** Entran `room / medida` comandas: la mitad de grande, el doble de comandas. */
+  const wallOf = (room: number, total: number) => (letter: { step: number }, spare: boolean) =>
+    Math.min(total + (spare ? 1 : 0), Math.floor(room / letter.step))
+
+  it('con poco, lo más grande que hay; con más, se achica hasta que entran todas', () => {
+    const steps = letterSteps(LETTER_FLOOR, true)
+    expect(pickLetter(steps, null, 1, one, wallOf(8, 1)).step).toBe(2)
+    expect(pickLetter(steps, null, 4, one, wallOf(8, 4)).step).toBe(2)
+    expect(pickLetter(steps, null, 5, one, wallOf(8, 5)).step).toBe(1.6)
+    expect(pickLetter(steps, null, 8, one, wallOf(8, 8)).step).toBe(1)
+  })
+
+  it('nunca baja del piso: lo que no entra espera en la cola', () => {
+    expect(pickLetter(letterSteps(1, true), null, 20, one, wallOf(8, 20)).step).toBe(1)
+    expect(pickLetter(letterSteps(1.25, true), null, 20, one, wallOf(8, 20)).step).toBe(1.25)
+  })
+
+  it('para volver a agrandarse tiene que sobrar lugar para una comanda más', () => {
+    const steps = letterSteps(LETTER_FLOOR, true)
+    // Cinco entraban a 1,6. Sale una: a 2 entran justo cuatro, y no se mueve.
+    expect(pickLetter(steps, 1.6, 4, one, wallOf(8, 4)).step).toBe(1.6)
+    // Con tres ya sobra una.
+    expect(pickLetter(steps, 1.6, 3, one, wallOf(8, 3)).step).toBe(2)
+    // Para achicarse no espera nada.
+    expect(pickLetter(steps, 2, 5, one, wallOf(8, 5)).step).toBe(1.6)
+  })
+
+  it('prueba una columna más angosta antes de achicar la letra', () => {
+    const columnsAt = () => [2, 3]
+    const count = ({ step, columns }: { step: number; columns: number }) =>
+      step <= 1.25 && columns === 3 ? 6 : 4
+    expect(pickLetter(letterSteps(1, true), null, 6, columnsAt, count)).toEqual({
+      step: 1.25,
+      columns: 3,
+    })
+    // En el piso, si no entran todas, las columnas que dejan menos en la cola (a igual cantidad, las anchas).
+    expect(pickLetter([1], null, 9, columnsAt, count)).toEqual({ step: 1, columns: 3 })
+    expect(pickLetter([1], null, 9, columnsAt, () => 5)).toEqual({ step: 1, columns: 2 })
+  })
+
+  it('las del costado pueden ir más chicas', () => {
+    expect(letterSteps(1, true)[0]).toBe(1)
+    expect(letterSteps(1, false)[0]).toBe(0.8)
+    expect(letterSteps(1, false)).toContain(2)
+  })
+
+  it('agrandar parte de lo que se ve y achicar del piso; en las puntas no hay más', () => {
+    expect(nextFloor(1, 1.25, 1)).toBe(1.4)
+    expect(nextFloor(1, 1, 1)).toBe(1.12)
+    expect(nextFloor(1.25, 1.25, -1)).toBe(1.12)
+    expect(nextFloor(1, 2, 1)).toBeNull()
+    expect(nextFloor(LETTER_STEPS[0], 1, -1)).toBeNull()
+  })
+
+  it('un equipo nuevo no arranca en la letra más chica', () => {
+    expect(savedFloor(null)).toBe(LETTER_FLOOR)
+    expect(savedFloor('')).toBe(LETTER_FLOOR)
+    expect(savedFloor('0')).toBe(LETTER_FLOOR)
+    expect(savedFloor('cualquiera')).toBe(LETTER_FLOOR)
+    expect(savedFloor('1.25')).toBe(1.25)
+    expect(savedFloor('0.82')).toBe(0.82)
   })
 })

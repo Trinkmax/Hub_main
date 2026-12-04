@@ -193,10 +193,21 @@ function PassCardImpl({
         <p className="kds-card-meta">
           <span className="kds-card-state">
             <Icon aria-hidden strokeWidth={2.8} />
-            {card.grew ? GREW_LABEL : CARD_STATUS_LABEL[card.status]}
+            <span>{card.grew ? GREW_LABEL : CARD_STATUS_LABEL[card.status]}</span>
           </span>
-          {card.waiter ? <span className="kds-card-waiter">{card.waiter}</span> : null}
-          {card.where ? <span className="kds-card-where">{card.where}</span> : null}
+          <span className="kds-card-who">
+            {card.waiter ? <span className="kds-card-waiter">{card.waiter}</span> : null}
+            {!card.waiter && card.where ? (
+              <span className="kds-card-where">{card.where}</span>
+            ) : null}
+            {glasses === null && card.partySize ? (
+              <span className="kds-people">
+                <UsersRound aria-hidden strokeWidth={2.8} />
+                {card.partySize}
+                <span className="sr-only"> personas</span>
+              </span>
+            ) : null}
+          </span>
         </p>
         <p className="kds-card-clock" data-level={level}>
           <span className="sr-only">Hace </span>
@@ -224,13 +235,8 @@ function PassCardImpl({
         </p>
       ) : null}
 
-      {/* Lo que no es el pedido pero hay que saber: cuántos son, el nombre, el evento, si es de prueba. */}
-      {glasses !== null ||
-      card.partySize ||
-      card.alias ||
-      card.event ||
-      card.isPractice ||
-      card.course > 1 ? (
+      {/* Lo que no es el pedido pero hay que saber: los vasos, el nombre, el evento, si es de prueba. */}
+      {glasses !== null || card.alias || card.event || card.isPractice || card.course > 1 ? (
         <p className="kds-card-facts">
           {glasses !== null ? (
             <span className="kds-glasses" role="img" aria-label={`${glasses} vasos`}>
@@ -245,12 +251,6 @@ function PassCardImpl({
               <b aria-hidden>
                 {glasses} {glasses === 1 ? 'vaso' : 'vasos'}
               </b>
-            </span>
-          ) : card.partySize ? (
-            <span className="kds-people">
-              <UsersRound aria-hidden strokeWidth={2.6} />
-              {card.partySize}
-              <span className="sr-only"> personas</span>
             </span>
           ) : null}
           {card.alias ? <span className="kds-alias">{card.alias}</span> : null}
