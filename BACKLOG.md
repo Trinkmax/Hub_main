@@ -2089,7 +2089,9 @@ Detalle en `docs/features/roles-y-permisos.md` y `docs/features/compras.md`.
 
 Hecho: el orden de la cartelera, los eventos que se venden con su link, «Vender» en las páginas, el píxel de Meta, la pauta y el
 extra por función, Tutoriales, el perfil de WhatsApp y la receta de cumpleaños (`docs/features/entradas-online.md`,
-`paginas-html.md`, `tutoriales.md`, `whatsapp-perfil-y-cumpleanos.md`). Falta:
+`paginas-html.md`, `tutoriales.md`, `whatsapp-perfil-y-cumpleanos.md`). En producción desde el 04/12. En los datos de HUB se prendieron
+las condiciones del extra desde el 01/12 (pauta y menos del 65 %, queda en `audit_log` como «soporte») y se cambiaron los seis afiches
+que tenían un marco transparente (el de antes está en el historial de cada película). Falta:
 
 - **Que la pauta se marque sola con la API de anuncios de Meta.** Lo hablaron para «a futuro»: con un nombre acordado por anuncio
   («Ratatouille 15/12») se puede traer el gasto por fecha y cargarlo en «Cómo nos fue», que ya marca la pauta. Pide el permiso

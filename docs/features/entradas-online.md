@@ -259,6 +259,7 @@ hay extra ($ 200 por persona gestionada) cuando se gastó en pauta y quien reser
   todas antes de escribir (`private.lock_event_extras`); pagar comisiones también.
 - **El cupo también cuenta:** «llena» es contra el cupo que la función tiene en ese momento, y lo cambia quien lleva Funciones y
   cupos, que puede ser quien cobra. Cada cambio queda en el historial (`scheduled_event.capacity_changed`, `scheduled_event.updated`).
+- **En HUB valen desde las funciones del 01/12/2026:** con pauta y menos del 65 % de compra directa.
 - **Lo ven las dos partes** igual, condición por condición: Mis números y el detalle del gestor
   (`components/commissions/extra-functions.tsx`), y una línea en cada función. La comisión estimada al cargar o editar una
   reserva usa los números de la base con esa reserva adentro (`extraWithReservation`, en paridad con `private.event_extra`).
