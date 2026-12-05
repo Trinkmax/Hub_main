@@ -72,7 +72,7 @@ select pg_temp.sena_patch('public.pos_set_deposit(uuid, bigint, text)'::regproce
 
 -- Las promos atadas a un medio (`private.pos_promo_loss`, espejo de `quoteMethod` en lib/promos/methods.ts). La seña ya no se
 -- reparte entre los productos: todo se mide sin ella, y cada cobro cubre su plata más su seña, con su medio. Quien llama pasa
--- lo que cubre el cobro (la plata más la seña que se eligió).
+-- lo que cubre el cobro (la plata más su seña; en el último, toda la que se lleva).
 select pg_temp.sena_patch('private.pos_promo_loss(uuid, text, bigint, uuid[], boolean)'::regprocedure,
   $a$  if v_base0 <= 0 or v_due0 <= 0 then$a$,
   $b$  -- Sin la seña (05/12/2026): se le descuenta a quien señó, en su cobro.
@@ -119,8 +119,8 @@ declare
   v_extra bigint := coalesce(p_promo_lost_cents, 0);
   v_cover bigint := p_amount_cents - coalesce(p_promo_lost_cents, 0);
   v_loss record;
-  -- La seña que se descuenta en este cobro (05/12/2026), y una que no figuraba y se carga con él (entera, con su medio: se
-  -- suma a la de la mesa; lo que no entra en lo de esta persona queda para los demás).
+  -- La seña que se descuenta en este cobro (05/12/2026), y una que no figuraba y se carga con él (entera, con su medio): queda
+  -- anotada en el cobro y suma a la seña de la mesa mientras el cobro esté vivo.
   v_dep bigint := coalesce(p_deposit_cents, 0);
   v_new bigint := coalesce(p_deposit_new_cents, 0);
   v_dep_method text := nullif(btrim(coalesce(p_deposit_method, '')), '');
