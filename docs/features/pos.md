@@ -402,7 +402,8 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   que paga quien se va y se cobra; la cuenta muestra «2 de 8 ya cobrados» y lo que falta. Con una parte
   cobrada aparece **«La mesa sigue»**: le saca a la mesa el aviso de cuenta (si no, queda como «pidió
   la cuenta» y en rojo toda la noche) y vuelve a la comanda para seguir pidiendo.
-- **«Imprimir la cuenta»** (en la compu que tiene la comandera) saca la cuenta en papel: ver «La comandera».
+- **«Imprimir la cuenta»** la tiene cualquiera que atienda, también en el celular (04/12/2026): viaja por la red a la comandera
+  de las cuentas. Si no se pudo mandar, la compu la imprime en su impresora y el celular lo avisa. Ver «La comandera».
 - **El último cobro cierra la mesa sola:** sello COBRADO, vuelto si hubo, puntos del socio y «Volver al salón».
 - **Un cobro nunca se encola.** Sin señal se dice que no se registró y se reintenta con la misma clave; «No
   cobrar» primero relee la cuenta para saber si había entrado.

@@ -1161,13 +1161,11 @@ button.pay-sum:active {
 .pay-acts :focus-visible {
   outline-color: var(--pos-paper);
 }
-/* Imprimir es de la compu que tiene la comandera: en el celular no se ofrece. */
-.pay-act-print,
+/* El tique de un cobro sale por la impresora de la compu: en el celular no se ofrece. La cuenta sí (va por la red). */
 .pos-btn.pay-sheet-print {
   display: none;
 }
 @media (min-width: 900px) {
-  .pay-act-print,
   .pos-btn.pay-sheet-print {
     display: inline-flex;
   }

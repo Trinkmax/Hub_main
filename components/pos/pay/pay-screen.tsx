@@ -163,6 +163,8 @@ type OpenSheet =
 
 /** Cuánto se queda a la vista un pedido recién contestado dentro de la cuenta. */
 const SETTLED_MS = 6000
+/** Los equipos que pueden tener una impresora propia (la compu de la caja); un celular no. */
+const HAS_PRINTER = '(min-width: 900px)'
 
 export function PayScreen({
   slug,
@@ -194,6 +196,8 @@ export function PayScreen({
   const [reference, setReference] = useState('')
   const [shiftId, setShiftId] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  /** La cuenta viajando a la comandera: dos toques no sacan dos papeles. */
+  const [printing, setPrinting] = useState(false)
   const [unsent, setUnsent] = useState<(Unsent & { input: ChargeInput }) | null>(null)
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const [closedNow, setClosedNow] = useState<{
@@ -931,21 +935,35 @@ export function PayScreen({
 
   /**
    * La cuenta en papel: por la comandera de la red (la de la barra, que maneja el programa «HUB Impresoras»;
-   * Nacho, 27/11). Si no se pudo mandar, por la impresora de esta compu, como antes.
+   * Nacho, 27/11). Viaja por internet, así que la manda cualquiera que atienda y desde cualquier equipo, también el
+   * celular (04/12: «habilitá a todos los perfiles para imprimir las cuentas»). Si no se pudo mandar, la compu la
+   * imprime en su impresora, como antes; un celular no tiene dónde, y lo dice.
    */
   const printBill = async () => {
-    const doc = billDoc(bill, { barName: place, branch: null, timeZone })
-    const sent = await sendBillToComandera(slug, bill.session.id, doc).catch(() => null)
-    if (sent?.ok) {
-      toast.success('Cuenta mandada a la comandera')
-      return
-    }
+    if (printing) return
+    setPrinting(true)
     try {
-      await printJob({ paper: readPrinter(bill.session.branch_id).paper, docs: [doc] })
-    } catch {
-      toast.error('No se pudo imprimir la cuenta', {
-        description: sent?.message ?? 'Fijate que la comandera esté prendida y con papel.',
-      })
+      const doc = billDoc(bill, { barName: place, branch: null, timeZone })
+      const sent = await sendBillToComandera(slug, bill.session.id, doc).catch(() => null)
+      if (sent?.ok) {
+        toast.success('Cuenta mandada a la comandera')
+        return
+      }
+      if (!window.matchMedia(HAS_PRINTER).matches) {
+        toast.error('No se pudo mandar la cuenta', {
+          description: 'Fijate si tenés señal y probá de nuevo.',
+        })
+        return
+      }
+      try {
+        await printJob({ paper: readPrinter(bill.session.branch_id).paper, docs: [doc] })
+      } catch {
+        toast.error('No se pudo imprimir la cuenta', {
+          description: sent?.message ?? 'Fijate que la comandera esté prendida y con papel.',
+        })
+      }
+    } finally {
+      setPrinting(false)
     }
   }
 
@@ -1119,6 +1137,20 @@ export function PayScreen({
         <span className="pos-top-meta">
           Cuenta · <b>{clockAt(new Date(now).toISOString(), timeZone)}</b>
         </span>
+        {/* Arriba también: en una cuenta larga, el botón del final queda a muchos renglones. */}
+        {canPrint ? (
+          <button
+            type="button"
+            className="apv-bell"
+            onClick={() => void printBill()}
+            disabled={printing}
+            aria-label="Imprimir la cuenta"
+            title="Imprimir la cuenta"
+            data-testid="pay-print-top"
+          >
+            <Printer aria-hidden strokeWidth={2.2} />
+          </button>
+        ) : null}
         <ApprovalsBell
           slug={slug}
           branchId={branchId}
@@ -1196,6 +1228,18 @@ export function PayScreen({
 
               {canPrint || (open && (canDiscount || canUnrequest || canKeepGoing)) ? (
                 <div className="pay-acts">
+                  {canPrint ? (
+                    <button
+                      type="button"
+                      className="pay-act"
+                      onClick={() => void printBill()}
+                      disabled={printing}
+                      data-testid="pay-print"
+                    >
+                      <Printer aria-hidden strokeWidth={2.2} />
+                      Imprimir la cuenta
+                    </button>
+                  ) : null}
                   {open && counter?.editable && !hasLivePayment ? (
                     <button
                       type="button"
@@ -1264,17 +1308,6 @@ export function PayScreen({
                     >
                       <Trash2 aria-hidden strokeWidth={2.2} />
                       No la llevan
-                    </button>
-                  ) : null}
-                  {canPrint ? (
-                    <button
-                      type="button"
-                      className="pay-act pay-act-print"
-                      onClick={() => void printBill()}
-                      data-testid="pay-print"
-                    >
-                      <Printer aria-hidden strokeWidth={2.2} />
-                      Imprimir la cuenta
                     </button>
                   ) : null}
                 </div>
