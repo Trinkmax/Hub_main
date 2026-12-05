@@ -616,21 +616,31 @@ export function DiscountSheet({
 
   const chooseTable = () =>
     patch({ scope: 'table', listing: false, mode: draft.mode === '2x1' ? null : draft.mode })
+  const pickItems = (next: ReadonlyArray<string>, listing: boolean): Partial<DiscountDraft> => ({
+    scope: 'items',
+    picked: next,
+    listing,
+    // En pesos es solo para la mesa.
+    mode: draft.mode === 'amount' ? null : draft.mode,
+  })
   const chooseItems = (next: ReadonlyArray<string>, listing: boolean) =>
-    patch({
-      scope: 'items',
-      picked: next,
-      listing,
-      // En pesos es solo para la mesa.
-      mode: draft.mode === 'amount' ? null : draft.mode,
-    })
-  const wholeCategory = (category: LineCategory) => onItems && category.groups.every(isPicked)
+    patch(pickItems(next, listing))
+  // Un grupo de la carta está entero si están todos sus productos, con todas sus unidades.
+  const wholeCategory = (category: LineCategory) =>
+    onItems && category.groups.every((group) => isPicked(group) && unitsOf(group) >= group.quantity)
   const tapCategory = (category: LineCategory) => {
     const keys = category.groups.map((group) => group.key)
+    // Tocar el grupo vuelve a «todas» en cada uno.
+    const units = Object.fromEntries(
+      Object.entries(draft.units).filter(([key]) => !keys.includes(key)),
+    )
     // Desde «Toda la mesa», el grupo arranca la elección de cero.
-    if (!onItems) return chooseItems(keys, false)
+    if (!onItems) return patch({ ...pickItems(keys, false), units })
     const others = draft.picked.filter((key) => !keys.includes(key))
-    chooseItems(wholeCategory(category) ? others : [...others, ...keys], draft.listing)
+    patch({
+      ...pickItems(wholeCategory(category) ? others : [...others, ...keys], draft.listing),
+      units,
+    })
   }
   // El 2x1 es de productos: desde «Toda la mesa» abre la lista para elegir en cuáles.
   const tapTwoForOne = () =>

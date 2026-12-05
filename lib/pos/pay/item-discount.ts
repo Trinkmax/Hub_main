@@ -177,7 +177,8 @@ export function itemDiscountLabel(
   return discount.item_bp ? bpLabel(discount.item_bp) : '2x1'
 }
 
-type NamedLine = Pick<BillLine, 'id' | 'name' | 'category_id' | 'category'>
+type NamedLine = Pick<BillLine, 'id' | 'name' | 'category_id' | 'category'> &
+  Partial<Pick<BillLine, 'quantity'>>
 
 /**
  * A qué productos va, como se lee en la cuenta: «Bacon burger TRIPLE», «Hamburguesas» (si están todas las que se
@@ -198,11 +199,25 @@ export function itemScopeLabel(
     if (!ids.has(line.id)) entry.whole = false
     byCategory.set(key, entry)
   }
+  // De cada producto, cuántas unidades lleva el descuento y cuántas hay: si son algunas, se dice cuántas
+  // («1 Bacon burger TRIPLE», 05/12/2026), para que se sepa cuál de las iguales lo tiene.
+  const covered = new Map<string, number>()
+  const total = new Map<string, number>()
+  for (const line of lines) {
+    const units = line.quantity ?? 1
+    total.set(line.name, (total.get(line.name) ?? 0) + units)
+    if (ids.has(line.id)) covered.set(line.name, (covered.get(line.name) ?? 0) + units)
+  }
   const names = new Set<string>()
   for (const line of lines) {
     if (!ids.has(line.id)) continue
     const entry = byCategory.get(keyOf(line) ?? '')
-    names.add(entry?.whole && entry.names.size > 1 && line.category ? line.category : line.name)
+    if (entry?.whole && entry.names.size > 1 && line.category) {
+      names.add(line.category)
+      continue
+    }
+    const some = covered.get(line.name) ?? 0
+    names.add(some < (total.get(line.name) ?? 0) ? `${some} ${line.name}` : line.name)
   }
   return joinNames([...names], 3)
 }

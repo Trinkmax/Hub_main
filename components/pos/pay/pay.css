@@ -2365,8 +2365,12 @@ button.pay-sum:active {
   margin-top: 0.15rem;
 }
 /* ¿A cuántas? (05/12/2026): de un producto repetido, cuántas llevan el descuento. Debajo del renglón, en carbónico. */
+.pay-picks > li:has(> .pay-units) {
+  flex-wrap: wrap;
+}
 .pay-units {
   display: flex;
+  flex-basis: 100%;
   align-items: center;
   gap: 0.5rem;
   margin: 0.15rem 0 0.4rem 2.6rem;

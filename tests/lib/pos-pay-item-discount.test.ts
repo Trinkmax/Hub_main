@@ -252,8 +252,9 @@ describe('a qué va: productos y grupos de la carta', () => {
 
   it('el grupo entero se lee con su nombre; una parte, con los productos', () => {
     expect(itemScopeLabel([bacon.id, cheese.id, bacon2.id], lines)).toBe('Hamburguesas')
+    // De las dos Bacon, una: se dice cuántas (05/12/2026), para que se sepa cuál de las iguales lo tiene.
     expect(itemScopeLabel([bacon.id, cheese.id], lines)).toBe(
-      'Bacon burger TRIPLE y Chesse burger DOBLE',
+      '1 Bacon burger TRIPLE y Chesse burger DOBLE',
     )
     // Un grupo con un solo producto se lee con el producto.
     expect(itemScopeLabel([gin.id], lines)).toBe('Gin tonic')
