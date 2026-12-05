@@ -416,9 +416,12 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
     ofrece cortar lo de una persona o dos (si la reserva lo deja claro: la seña entre los que venían, de a cien pesos), lo que
     ya se descontó en otros cobros, «Toda» si entra, u «Otro» escrito a mano. «No» es lo de fábrica.
   - **Una seña que no figuraba** («obvio fijándonos la transferencia»): el encargado la carga en el mismo cobro, entera y con
-    el medio con que la dejaron; se suma a la seña de la mesa (`manual_deposit_cents`) y se le descuenta a ese cobro. Un mozo
-    no puede. Si cubre todo lo de esa persona, no se le cobra: se carga en «Seña de la mesa» y se les descuenta a los demás.
-    Si el cobro se anula, esa seña se va con él (volver a cobrarlo no la carga dos veces).
+    el medio con que la dejaron; queda en ese cobro (`pos_payments.deposit_new_cents`), la base la suma a la seña de la mesa
+    y se le descuenta a ese cobro. Un mozo no puede. Si cubre todo lo de esa persona, no se le cobra: se carga en «Seña de la
+    mesa» y se les descuenta a los demás. Si el cobro se anula, esa seña se va con él (volver a cobrarlo no la carga dos
+    veces). Sigue a mano aunque la de la mesa ya se haya usado toda, y dice cuánta se descontó para no cargar dos veces la
+    misma: si cada uno señó por su lado y nadie la cargó, se carga persona por persona (audio del Cerro del 05/12/2026:
+    «cada uno pagó los 5.000 pesos ya»).
   - **Todo junto y partes iguales** no preguntan: toda la seña, o una parte pareja por cobro. **El último cobro se lleva la
     que nadie usó**, así la mesa siempre cierra con toda la seña usada; y con una promo atada a un medio, el último cobro sale
     lo mismo de cualquier forma (todo junto, llevándose todo por producto o escribiendo lo que falta).
