@@ -4,8 +4,9 @@
 -- de descuento, pero cuando le quiero aplicar a ese producto, me lo aplica sobre las cuatro y yo quiero aplicárselo a una».
 --
 -- Las 4 hamburguesas suelen ser un solo renglón (cantidad 4). Para descontar una, esa unidad pasa a su propio renglón, como si
--- se hubiera pedido aparte: el cobro por producto, las bajas, las promos y el papel siguen funcionando igual. Lo que todavía
--- está en una pantalla de cocina o de barra no se parte (la cocina lo vería cambiar): primero se marca servido.
+-- se hubiera pedido aparte: el cobro por producto, las bajas, las promos y el papel siguen funcionando igual. No se parte lo
+-- que se está preparando en una cocina o una barra (la cocina lo vería cambiar), lo que tiene una baja pedida (la baja quedaría
+-- a medias) ni lo que está en una promo del bar (la promo se volvería a calcular sobre menos unidades).
 
 set local lock_timeout = '4s';
 
@@ -67,6 +68,7 @@ as $$
 declare
   v_row record;
   v_item public.ticket_items%rowtype;
+  v_fired boolean;
   v_new uuid;
   v_out uuid[] := '{}';
 begin
@@ -85,6 +87,7 @@ begin
     if not found or v_row.units > v_item.quantity then
       raise exception 'items_invalid' using errcode = '22023';
     end if;
+    select t.fired_at is not null into v_fired from public.tickets t where t.id = v_item.ticket_id;
     if v_row.units = v_item.quantity then
       v_out := v_out || v_item.id;
       continue;
@@ -95,13 +98,32 @@ begin
     if v_row.units > v_item.quantity - private.pos_paid_units(p_session_id, v_item.id) then
       raise exception 'items_already_paid' using errcode = '55000';
     end if;
-    -- Lo que todavía está en una pantalla de cocina o de barra no se parte: la cocina lo vería cambiar.
-    if (v_item.station_id is not null and v_item.prep_status <> 'served')
-       or exists (
-         select 1 from public.ticket_item_companions c
-          where c.ticket_item_id = v_item.id and c.prep_status <> 'served'
-       ) then
+    -- Lo que se está preparando en una cocina o una barra no se parte: la cocina lo vería cambiar. (Lo que todavía no se marchó,
+    -- como una venta de mostrador o un segundo paso, no está en ninguna pantalla.)
+    if v_fired and v_item.station_id is not null and v_item.prep_status in ('queued', 'preparing') then
       raise exception 'item_in_kitchen' using errcode = '55000';
+    end if;
+    if exists (
+      select 1 from public.ticket_item_companions c
+       where c.ticket_item_id = v_item.id and c.prep_status in ('queued', 'preparing')
+    ) then
+      raise exception 'item_in_kitchen' using errcode = '55000';
+    end if;
+    -- Con una baja pedida, la baja quedaría a medias.
+    if exists (
+      select 1 from public.pos_approvals a
+       where a.session_id = p_session_id and a.kind = 'void_item' and a.status = 'pending'
+         and (a.payload ->> 'item_id') = v_item.id::text
+    ) then
+      raise exception 'item_void_pending' using errcode = '55000';
+    end if;
+    -- En una promo del bar (el 2x1 de las hamburguesas), la promo se volvería a calcular sobre menos unidades.
+    if exists (
+      select 1 from public.pos_discounts d
+       where d.session_id = p_session_id and d.status = 'active' and d.promo_rule is not null
+         and v_item.id = any (d.item_ids)
+    ) then
+      raise exception 'item_in_promo' using errcode = '55000';
     end if;
     update public.ticket_items
        set quantity = v_item.quantity - v_row.units,
@@ -168,6 +190,8 @@ declare
   v_approval_id uuid;
   v_bill record;
   v_gone jsonb;
+  -- Por unidades: los renglones que se parten (su descuento, si tenían, cubre una unidad menos).
+  v_split uuid[];
 begin
   select s.tenant_id into v_tenant from public.table_sessions s where s.id = p_session_id;
   if v_tenant is null then
@@ -273,12 +297,24 @@ begin
   if v_role = 'owner' or v_role::text = any (v_settings.approver_roles) or not v_settings.discount_needs_approval then
     -- Por unidades: esas unidades pasan a su propio renglón.
     if v_per_unit then
+      select array_agg(w.id) into v_split
+        from (select u.x as id, count(*) as n from unnest(v_units) as u(x) group by u.x) w
+        join public.ticket_items ti on ti.id = w.id
+       where w.n < ti.quantity;
       v_ids := private.pos_take_units(p_session_id, v_units);
       v_amount := private.pos_item_rule_cents(p_session_id, v_ids, v_bp);
     end if;
     -- Cada producto tiene un solo descuento: el nuevo reemplaza al que tenían estos. Los de otros productos (también
     -- los que compartían descuento con estos) y el de la mesa siguen.
     v_gone := private.pos_trim_item_discounts(p_session_id, v_ids, v_uid, v_name);
+    -- El de un renglón partido ahora cubre una parte: cambió (y «Deshacer» no lo devolvería como estaba).
+    if v_split is not null then
+      v_gone := jsonb_set(v_gone, '{trimmed}', coalesce(v_gone -> 'trimmed', '[]'::jsonb) || coalesce((
+        select jsonb_agg(jsonb_build_object('id', d.id, 'value', d.value, 'item_ids', d.item_ids, 'item_bp', d.item_bp))
+          from public.pos_discounts d
+         where d.session_id = p_session_id and d.status = 'active' and d.promo_rule is null and d.item_ids && v_split
+      ), '[]'::jsonb));
+    end if;
     insert into public.pos_discounts (
       tenant_id, branch_id, session_id, kind, value, reason, created_by, created_by_name, item_ids, item_bp
     ) values (
@@ -300,15 +336,18 @@ begin
                                   'item_ids', to_jsonb(case when v_per_unit then v_units else v_ids end),
                                   'item_bp', v_bp, 'items', v_items)
                || case when v_per_unit then jsonb_build_object('per_unit', true) else '{}'::jsonb end;
-  select a.id into v_approval_id
-    from public.pos_approvals a
-   where a.session_id = p_session_id and a.kind = 'discount' and a.status = 'pending' and a.requested_by = v_uid
-     and a.payload = v_payload
-   limit 1;
-  if v_approval_id is not null then
-    return jsonb_build_object('applied', false, 'discount_id', null, 'approval_id', v_approval_id, 'duplicate', true,
-                              'same', false, 'replaced', '[]'::jsonb, 'trimmed', '[]'::jsonb)
-           || private.pos_session_result(p_session_id);
+  -- Por unidades no: dos que piden lo mismo para una unidad cada uno son dos pedidos.
+  if not v_per_unit then
+    select a.id into v_approval_id
+      from public.pos_approvals a
+     where a.session_id = p_session_id and a.kind = 'discount' and a.status = 'pending' and a.requested_by = v_uid
+       and a.payload = v_payload
+     limit 1;
+    if v_approval_id is not null then
+      return jsonb_build_object('applied', false, 'discount_id', null, 'approval_id', v_approval_id, 'duplicate', true,
+                                'same', false, 'replaced', '[]'::jsonb, 'trimmed', '[]'::jsonb)
+             || private.pos_session_result(p_session_id);
+    end if;
   end if;
 
   insert into public.pos_approvals (tenant_id, branch_id, kind, session_id, payload, summary, requested_by, requested_by_name)

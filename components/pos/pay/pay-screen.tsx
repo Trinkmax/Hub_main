@@ -757,6 +757,15 @@ export function PayScreen({
           : { rule: '2x1' }),
       }),
     )
+    // Por unidades no hay «ya estaba»: sin señal no se sabe si entró, y tocar de nuevo partiría otra unidad. Se cierra la hoja
+    // y se mira la cuenta.
+    if (!result.ok && result.code === 'network' && selection.partial) {
+      void reload()
+      toast.error('No hay señal: no se sabe si el descuento quedó', {
+        description: 'Mirá la cuenta antes de volver a ponerlo.',
+      })
+      return null
+    }
     if (!result.ok) return result.message
     land({ ...billRef.current, bill: result.data.bill })
     await reload()

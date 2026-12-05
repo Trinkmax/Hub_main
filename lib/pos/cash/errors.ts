@@ -24,7 +24,10 @@ const MESSAGES: Record<string, string> = {
   promo_method: 'Con ese medio la promo sale distinto: ya está la cuenta al día, volvé a cobrar.',
   promo_has_price: 'Una promo ya tiene su precio: no lleva otro descuento encima.',
   item_in_kitchen:
-    'Ese producto todavía figura en la cocina o en la barra: marcalo servido y descontá las que quieras, o descontalo entero.',
+    'Ese producto todavía se está preparando: descontalo entero, o esperá a que salga para descontar una parte.',
+  item_void_pending:
+    'Ese producto tiene una baja pedida: esperá el OK antes de descontar una parte.',
+  item_in_promo: 'Ese producto está en una promo del bar: el descuento va a todas las unidades.',
   // Cerrar la mesa
   bill_not_settled: 'Todavía falta cobrar una parte.',
   bill_overpaid: 'Quedó cobrado de más: anulá un cobro y cobralo de nuevo.',

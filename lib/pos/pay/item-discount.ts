@@ -339,3 +339,25 @@ export function selectUnits(
     partial,
   }
 }
+
+/**
+ * Si se le puede descontar a unas unidades y no a todas (revisión del 05/12/2026). No: si está en una promo del bar (la promo se
+ * volvería a calcular sobre menos unidades) o tiene una baja pedida (quedaría a medias). La base hace lo mismo
+ * (`private.pos_take_units`); lo que todavía se está preparando lo dice ella.
+ */
+export function splitBlock(
+  group: Pick<LineGroup, 'lines' | 'promo'>,
+  discounts: ReadonlyArray<Pick<BillDiscount, 'item_ids' | 'promo_rule' | 'reason'>>,
+  pendingVoids: ReadonlySet<string>,
+): string | null {
+  if (group.promo) return 'Es una promo con precio propio.'
+  const ids = new Set(group.lines.map((line) => line.id))
+  const promo = discounts.find(
+    (discount) => discount.promo_rule && (discount.item_ids ?? []).some((id) => ids.has(id)),
+  )
+  if (promo) return `Está en la promo «${promo.reason}»: el descuento va a todas.`
+  if (group.lines.some((line) => pendingVoids.has(line.id))) {
+    return 'Tiene una baja pedida: el descuento va a todas.'
+  }
+  return null
+}

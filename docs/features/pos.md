@@ -415,20 +415,23 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
     4 hamburguesas de $ 17.500 pedían $ 57.701). En el talón, debajo de «Cobrás…», el **vale de la seña** dice cuánta hay y
     ofrece cortar lo de una persona o dos (si la reserva lo deja claro: la seña entre los que venían, de a cien pesos), lo que
     ya se descontó en otros cobros, «Toda» si entra, u «Otro» escrito a mano. «No» es lo de fábrica.
-  - **Una seña que no figuraba** («obvio fijándonos la transferencia»): el encargado la carga en el mismo cobro, con el medio
-    con que la dejaron; se suma a la seña de la mesa (`manual_deposit_cents`) y se le descuenta a ese cobro. Un mozo no puede.
+  - **Una seña que no figuraba** («obvio fijándonos la transferencia»): el encargado la carga en el mismo cobro, entera y con
+    el medio con que la dejaron; se suma a la seña de la mesa (`manual_deposit_cents`) y se le descuenta a ese cobro. Un mozo
+    no puede. Si cubre todo lo de esa persona, no se le cobra: se carga en «Seña de la mesa» y se les descuenta a los demás.
+    Si el cobro se anula, esa seña se va con él (volver a cobrarlo no la carga dos veces).
   - **Todo junto y partes iguales** no preguntan: toda la seña, o una parte pareja por cobro. **El último cobro se lleva la
-    que nadie usó**, así la mesa siempre cierra con toda la seña usada.
+    que nadie usó**, así la mesa siempre cierra con toda la seña usada; y con una promo atada a un medio, el último cobro sale
+    lo mismo de cualquier forma (todo junto, llevándose todo por producto o escribiendo lo que falta).
   - Bajo «Falta», cuando la mesa paga por separado: «Seña: quedan $ X para descontar». En la cuenta, la seña dice cuánto ya
     se descontó y en cuántos cobros; cada cobro dice «seña $ 2.000»; el tique del cobro y la cuenta impresa cierran
     (productos, descuentos, «Seña (ya pagada)», lo pagado).
-  - En la base: `pos_payments.deposit_cents` (la parte de la seña de cada cobro; no es plata de ese cobro), `pos_charge` con
-    `p_deposit_cents` y `p_deposit_method` (una seña nueva), y `pos_set_deposit` no deja bajar la seña por debajo de lo ya
-    descontado (migración `sena_por_cobro`). La caja, En vivo y Administración no cambian: siguen con la seña de la mesa.
+  - En la base: `pos_payments.deposit_cents` (la parte de la seña de cada cobro; no es plata de ese cobro) y
+    `deposit_new_cents` (la seña que se cargó con él), `pos_charge` con `p_deposit_cents`, `p_deposit_new_cents` y
+    `p_deposit_method`, `pos_void_payment` saca la seña que cargó el cobro, y `pos_set_deposit` no deja bajar la seña por debajo
+    de lo ya descontado (migración `sena_por_cobro`). La caja, En vivo y Administración no cambian: siguen con la seña de la mesa.
     Cuentas puras en `lib/pos/pay/deposit.ts` y `portionOf` (`tests/lib/pos-pay-deposit.test.ts`).
-  - Las promos atadas a un medio se miden sin la seña: cada cobro cubre su plata más la seña que eligió, con su medio
-    (`pos_promo_loss` y `quoteMethod`, iguales). La que sobra de otros y se lleva el último cobro no le hace perder promos de
-    productos que no son suyos.
+  - Las promos atadas a un medio se miden sin la seña: cada cobro cubre su plata más su seña, con su medio (`pos_promo_loss` y
+    `quoteMethod`, iguales; el último cobro, con toda la que se lleva).
 - **Descuento a unas unidades de un producto repetido** (HUB, 05/12/2026: «no te permite aplicarle un descuento a solo 1
   producto, sino que se lo aplica a la totalidad»). En la hoja del producto y en «Descuento → Elegir productos», un repetido
   muestra **«¿A cuántas?»** (de fábrica, todas). Si se eligen menos, la base pasa esas unidades a un renglón propio, igual al de

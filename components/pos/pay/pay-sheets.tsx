@@ -38,6 +38,7 @@ import {
   type LineCategory,
   lineCategories,
   selectUnits,
+  splitBlock,
   type UnitSelection,
 } from '@/lib/pos/pay/item-discount'
 import { freeUnits, groupPriceCents, type LineGroup } from '@/lib/pos/pay/lines'
@@ -413,6 +414,15 @@ function parsePercent(text: string): number | null {
   return value > 0 && value <= 100 ? value : null
 }
 
+/** Los renglones con una baja pedida: no se parten (la baja quedaría a medias). */
+function pendingVoidIds(bill: Pick<Bill, 'pending_approvals'>): Set<string> {
+  return new Set(
+    bill.pending_approvals.flatMap(({ payload }) =>
+      isVoidPayload(payload) ? [payload.item_id, ...(payload.item_ids ?? [])] : [],
+    ),
+  )
+}
+
 /**
  * ¿A cuántas? (05/12/2026: «no te permite aplicarle un descuento a solo 1 producto»). De un producto repetido se elige
  * cuántas unidades llevan el descuento; de fábrica, todas, como siempre. En parte, solo de las que no se cobraron.
@@ -600,7 +610,11 @@ export function DiscountSheet({
   const categories = lineCategories(groups)
   const isPicked = (group: LineGroup) => group.freeUnits > 0 && draft.picked.includes(group.key)
   const picked = onItems ? groups.filter(isPicked) : []
-  const unitsOf = (group: LineGroup) => draft.units[group.key] ?? group.quantity
+  // Lo que está en una promo del bar o tiene una baja pedida va entero.
+  const voids = pendingVoidIds(view)
+  const blockOf = (group: LineGroup) => splitBlock(group, view.discounts, voids)
+  const unitsOf = (group: LineGroup) =>
+    blockOf(group) ? group.quantity : (draft.units[group.key] ?? group.quantity)
   // Lo elegido, con las unidades de cada uno: un renglón tomado en parte se parte, como lo hará la base.
   const selection = selectUnits(
     view.lines,
@@ -842,14 +856,18 @@ export function DiscountSheet({
                           </span>
                         </button>
                         {on && group.quantity > 1 && !group.promo ? (
-                          <UnitsStepper
-                            group={group}
-                            units={unitsOf(group)}
-                            onChange={(next) =>
-                              patch({ units: { ...draft.units, [group.key]: next } })
-                            }
-                            testId={`discount-units-${group.lines[0]?.id ?? group.key}`}
-                          />
+                          blockOf(group) ? (
+                            <p className="pay-note pay-units-note">{blockOf(group)}</p>
+                          ) : (
+                            <UnitsStepper
+                              group={group}
+                              units={unitsOf(group)}
+                              onChange={(next) =>
+                                patch({ units: { ...draft.units, [group.key]: next } })
+                              }
+                              testId={`discount-units-${group.lines[0]?.id ?? group.key}`}
+                            />
+                          )
                         ) : null}
                       </li>
                     )
@@ -1249,7 +1267,13 @@ export function BillLineSheet({
         ? { rule: 'percent', percent: dealPercent, reason: dealReason }
         : null
   // ¿A cuántas? De fábrica, todas.
-  const dealUnits = shown ? Math.min(deal.units ?? shown.quantity, shown.quantity) : 0
+  // Lo que está en una promo del bar o tiene una baja pedida va entero.
+  const dealBlock = shown ? splitBlock(shown, dealBill.discounts, pendingVoidIds(dealBill)) : null
+  const dealUnits = shown
+    ? dealBlock
+      ? shown.quantity
+      : Math.min(deal.units ?? shown.quantity, shown.quantity)
+    : 0
   const dealSelection = shown
     ? selectUnits(dealBill.lines, [{ group: shown, units: dealUnits }])
     : null
@@ -1347,7 +1371,9 @@ export function BillLineSheet({
                       : `Ya tiene ${itemDiscountLabel(current)} (${minus(current.amount_cents)}): el que elijas lo reemplaza.`}
                   </p>
                 ) : null}
-                {shown.quantity > 1 ? (
+                {shown.quantity > 1 && dealBlock ? (
+                  <p className="pay-note">{dealBlock}</p>
+                ) : shown.quantity > 1 ? (
                   <UnitsStepper
                     group={shown}
                     units={dealUnits}

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { computeBill } from '@/lib/pos/cash/bill'
-import { discountsWithItems, itemDiscountPreview, selectUnits } from '@/lib/pos/pay/item-discount'
+import {
+  discountsWithItems,
+  itemDiscountPreview,
+  selectUnits,
+  splitBlock,
+} from '@/lib/pos/pay/item-discount'
 import { groupLines } from '@/lib/pos/pay/lines'
 import { discount, line, pesos } from './pos-pay-fixtures'
 
@@ -101,5 +106,21 @@ describe('la cuenta separa lo que tiene descuento', () => {
       promo_rule: { kind: 'nxm', take: 2, bp: 10_000, pays: 'highest' },
     })
     expect(groupLines([a, b], [promo]).map((group) => group.quantity)).toEqual([2])
+  })
+})
+
+describe('cuándo no se parte', () => {
+  it('en una promo del bar o con una baja pedida, el descuento va a todas', () => {
+    const bacon = line('Bacon burger TRIPLE', 4, 17_500)
+    const [group] = groupLines([bacon])
+    if (!group) throw new Error('falta la hamburguesa')
+    expect(splitBlock(group, [], new Set())).toBeNull()
+    const promo = discount('amount', pesos(35_000), {
+      item_ids: [bacon.id],
+      promo_rule: { kind: 'nxm', take: 2, bp: 10_000, pays: 'highest' },
+      reason: '2x1 en hamburguesas',
+    })
+    expect(splitBlock(group, [promo], new Set())).toContain('2x1 en hamburguesas')
+    expect(splitBlock(group, [], new Set([bacon.id]))).toContain('baja pedida')
   })
 })
