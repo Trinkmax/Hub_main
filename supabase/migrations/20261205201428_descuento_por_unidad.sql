@@ -103,9 +103,10 @@ begin
     if v_fired and v_item.station_id is not null and v_item.prep_status in ('queued', 'preparing') then
       raise exception 'item_in_kitchen' using errcode = '55000';
     end if;
+    -- Con su café (combos): solo servido y con el café ya hecho; si no, la barra vería un café de más o de menos.
     if exists (
       select 1 from public.ticket_item_companions c
-       where c.ticket_item_id = v_item.id and c.prep_status in ('queued', 'preparing')
+       where c.ticket_item_id = v_item.id and (c.prep_status in ('queued', 'preparing') or v_item.prep_status <> 'served')
     ) then
       raise exception 'item_in_kitchen' using errcode = '55000';
     end if;

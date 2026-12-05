@@ -91,7 +91,12 @@ export function useApprovalActs(
       setAct(approval, {
         kind: 'done',
         status: status === 'pending' ? 'cancelled' : status,
-        undo: approve && status === 'approved' && approval.kind === 'discount',
+        // Uno por unidades partió un renglón: quitarlo no deja la cuenta como estaba (05/12/2026).
+        undo:
+          approve &&
+          status === 'approved' &&
+          approval.kind === 'discount' &&
+          !(approval.payload && 'per_unit' in approval.payload && approval.payload.per_unit),
       })
       latest.current.onChanged()
     },

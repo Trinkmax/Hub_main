@@ -182,6 +182,8 @@ export type DiscountPayload = {
   item_ids?: string[]
   item_bp?: number | null
   items?: string | null
+  /** A unas unidades (05/12/2026): `item_ids` repite el renglón una vez por unidad, y al aprobarlo se parte. */
+  per_unit?: boolean
 }
 export type VoidItemPayload = {
   item_id: string
