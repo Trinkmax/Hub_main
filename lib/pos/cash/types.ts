@@ -84,6 +84,13 @@ export type Payment = {
   payer_label: string | null
   /** Lo que se perdió de las promos por pagar con un medio que no es el suyo: descuento y centavos. */
   promo_lost?: { d: string; c: number }[]
+  /**
+   * La parte de la seña de la mesa que se descontó en este cobro (05/12/2026). No es plata de este cobro: ya había
+   * entrado. Opcional: la cuenta lo trae recién con la migración `sena_por_cobro`.
+   */
+  deposit_cents?: number
+  /** Una seña que no figuraba y se cargó con este cobro (si el cobro se anula, se va). */
+  deposit_new_cents?: number
   /** División por producto: renglones cubiertos; repetido = varias unidades. */
   item_ids: string[]
   reference: string | null
@@ -175,6 +182,8 @@ export type DiscountPayload = {
   item_ids?: string[]
   item_bp?: number | null
   items?: string | null
+  /** A unas unidades (05/12/2026): `item_ids` repite el renglón una vez por unidad, y al aprobarlo se parte. */
+  per_unit?: boolean
 }
 export type VoidItemPayload = {
   item_id: string

@@ -16,7 +16,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
-import { tenderSuggestions, tipFromPct } from '@/lib/pos/cash/bill'
+import { tableShareBp, tenderSuggestions, tipFromPct } from '@/lib/pos/cash/bill'
 import {
   type Bill,
   METHOD_LABEL,
@@ -26,14 +26,16 @@ import {
 } from '@/lib/pos/cash/types'
 import type { InvoiceReceiver } from '@/lib/pos/invoice/model'
 import { bpLabel, type Charge, chargeReady, type Tender, type Tip } from '@/lib/pos/pay/charge'
+import type { DepositPick, DepositState } from '@/lib/pos/pay/deposit'
 import { freeUnits, type LineGroup } from '@/lib/pos/pay/lines'
 import { defaultParts, equalProgress, MAX_PARTS, minParts, nextPart } from '@/lib/pos/pay/plan'
-import type { Portion, Split } from '@/lib/pos/pay/split'
+import { type Portion, type Split, shareOf } from '@/lib/pos/pay/split'
 import { amountWindow, tenderWindow, tipWindow } from '@/lib/pos/pay/typed'
 import { isCounterSale } from '@/lib/pos/place'
 import { methodPrices, restrictedDiscounts } from '@/lib/promos/methods'
 import { methodsWords } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
+import { DepositCoupon } from './deposit-bar'
 import { InvoiceToggle } from './invoice-bits'
 import { MoneyField, typedSettled } from './money-field'
 import { METHOD_ICON, money } from './pay-types'
@@ -111,6 +113,12 @@ type StubProps = {
   onRetry: () => void
   onGiveUp: () => void
   onReceiptDone: () => void
+  /** La seña de la mesa y cuánto se le descuenta a este cobro (05/12/2026). */
+  deposit: DepositPick
+  depositState: DepositState
+  onDeposit: (pick: DepositPick) => void
+  /** Puede cargar una seña que no figuraba (quien aprueba descuentos, en una mesa). */
+  canAddDeposit: boolean
   /** La sucursal factura sola con ARCA: el talón dice qué factura sale y a nombre de quién. */
   invoicing?: boolean
   receiver?: InvoiceReceiver
@@ -140,10 +148,22 @@ export function PayStub(props: StubProps) {
 
 // ─── ¿Cómo paga? ─────────────────────────────────────────────────────────────
 
-function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInvoice }: StubProps) {
+function MethodStep({
+  bill,
+  split,
+  portion,
+  receipt,
+  onStep,
+  onMethod,
+  renderInvoice,
+  deposit,
+  depositState,
+  onDeposit,
+  canAddDeposit,
+}: StubProps) {
   const surcharge = bill.settings.credit_surcharge_bp
   // Con promos atadas a un medio, cada tecla dice cuánto sale así: el mozo lo lee, no lo calcula.
-  const prices = methodPrices(bill, portion.amountCents, portion)
+  const prices = methodPrices(bill, portion.amountCents, shareOf(portion))
   const varies = prices !== null && new Set(Object.values(prices)).size > 1
   return (
     <div className="pay-step" data-testid="pay-step-method">
@@ -181,6 +201,15 @@ function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInv
         </span>
       </button>
 
+      <DepositCoupon
+        state={depositState}
+        portion={portion}
+        pick={deposit}
+        payments={bill.payments}
+        canAddNew={canAddDeposit}
+        onPick={onDeposit}
+      />
+
       <fieldset className="pay-fieldset">
         <legend className="pay-ask">¿Cómo paga?</legend>
         <div className="pay-keys">
@@ -192,6 +221,7 @@ function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInv
                 type="button"
                 className={cn('pay-key', varies && 'has-price')}
                 onClick={() => onMethod(method)}
+                disabled={portion.blocked !== null || portion.amountCents <= 0}
                 data-testid={`pay-method-${method}`}
               >
                 <Icon aria-hidden strokeWidth={2.1} />
@@ -220,14 +250,26 @@ function MethodStep({ bill, split, portion, receipt, onStep, onMethod, renderInv
 
 // ─── ¿Cómo dividen? ──────────────────────────────────────────────────────────
 
-function SplitStep({ bill, groups, people, split, portion, onSplit, onStep }: StubProps) {
+function SplitStep({
+  bill,
+  groups,
+  people,
+  split,
+  portion,
+  onSplit,
+  onStep,
+  depositState,
+}: StubProps) {
   const remaining = bill.bill.remaining_cents
+  // Un monto suelto vale lo suyo: con la seña que queda puede ser más que la plata que falta.
+  const owed = remaining + depositState.leftCents
+  // Con descuento de la mesa, cada producto lleva su parte.
+  const share = split.kind === 'items' ? tableShareBp(bill.lines, bill.bill, bill.discounts) : 0
   const [kept, setKept] = useState<number | null>(null)
   const nothingToPick = freeUnits(groups) === 0
   const progress = equalProgress(bill.payments)
   const part = split.kind === 'equal' ? nextPart(split.parts, bill.payments, remaining) : null
-  const amountOk =
-    split.kind !== 'amount' || typedSettled(split.cents, amountWindow(remaining), kept)
+  const amountOk = split.kind !== 'amount' || typedSettled(split.cents, amountWindow(owed), kept)
   const ready = portion.amountCents > 0 && amountOk
 
   const goAll = () => {
@@ -345,8 +387,16 @@ function SplitStep({ bill, groups, people, split, portion, onSplit, onStep }: St
         </div>
       ) : null}
 
-      {split.kind === 'items' && bill.bill.due_cents !== bill.bill.subtotal_cents ? (
-        <p className="pay-note">Con seña o descuento, cada producto carga su parte.</p>
+      {share > 0 ? (
+        <p className="pay-note" data-testid="pay-items-share">
+          Cada producto lleva su parte del descuento de la mesa: <b>− {bpLabel(share)}</b>.
+        </p>
+      ) : null}
+      {split.kind === 'items' && depositState.leftCents > 0 ? (
+        <p className="pay-note">
+          La seña se descuenta en el paso siguiente, a quien señó: quedan{' '}
+          <b>{money(depositState.leftCents)}</b>.
+        </p>
       ) : null}
 
       {split.kind === 'amount' ? (
@@ -355,10 +405,10 @@ function SplitStep({ bill, groups, people, split, portion, onSplit, onStep }: St
           label="¿Cuánto paga ahora?"
           value={split.cents}
           onChange={(cents) => onSplit({ kind: 'amount', cents })}
-          range={amountWindow(remaining)}
+          range={amountWindow(owed)}
           kept={kept}
           onKeep={setKept}
-          tooHigh={`Es más de lo que falta: quedan ${money(remaining)}.`}
+          tooHigh={`Es más de lo que falta: quedan ${money(owed)}.`}
           fix={{ label: `Cobrar los ${money(remaining)}`, onClick: goAll }}
           autoFocus
           testId="pay-amount"
@@ -449,8 +499,10 @@ function DetailStep({
   const needsShift = shifts.length > 1 && shiftId === null
   const ready = chargeReady(charge) && tenderOk && !needsShift
   const lost = charge.promoLostCents
-  const showMath = method !== 'cash' || charge.tipCents > 0 || lost > 0
-  const itemized = charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0
+  // La seña de este cobro: lo elegido vale una cosa y se cobra menos.
+  const deposit = portion.depositCents
+  const showMath = method !== 'cash' || charge.tipCents > 0 || lost > 0 || deposit > 0
+  const itemized = charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0 || deposit > 0
   // Con qué vale la promo que se pierde, para explicarlo sin ir a buscarlo.
   const lostPromos = restrictedDiscounts(bill.discounts).filter(
     (discount) => !discount.methods?.includes(method),
@@ -609,7 +661,18 @@ function DetailStep({
             <p>
               <span>{capital(portion.title)}</span>
               <i className="pay-dots" aria-hidden />
-              <b>{money(charge.amountCents - lost)}</b>
+              <b>{money(deposit > 0 ? portion.valueCents : charge.amountCents - lost)}</b>
+            </p>
+          ) : null}
+          {deposit > 0 ? (
+            <p data-testid="pay-math-sena">
+              <span>
+                {portion.depositMethod
+                  ? `Seña · ${METHOD_LABEL[portion.depositMethod].toLowerCase().replace('qr', 'QR')}`
+                  : 'Seña'}
+              </span>
+              <i className="pay-dots" aria-hidden />
+              <b>− {money(deposit)}</b>
             </p>
           ) : null}
           {lost > 0 ? (

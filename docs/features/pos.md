@@ -406,7 +406,40 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   cuenta. No es un descuento, es plata que ya entró: figura como seña en el papel, en el resumen del turno, en En vivo y en
   Administración (`table_sessions.manual_deposit_cents`, `pos_set_deposit`, migración `sena_en_la_cuenta`). Se suma a la de la
   reserva, si la hay; se cambia o se saca con el mismo botón; no puede pasarse de lo que falta, y al juntar dos mesas se juntan.
-  La carga quien puede aprobar un descuento (dueño y encargado). No está en el mostrador.
+  La carga quien puede aprobar un descuento (dueño y encargado). No está en el mostrador. Desde el 05/12 el botón se llama
+  **«Seña de la mesa»** y dice cuánta queda.
+- **La seña se descuenta en cada cobro** (HUB, Cerro, 04–05/12/2026: «que para cobrar se pueda poner Seña y que nosotros
+  escribamos manual cuánto señaron»; «que muestre el monto total de seña y que se vaya descontando a medida que se va
+  aplicando»). Lo que falta ya tiene la seña restada, como siempre; lo nuevo es a quién se le descuenta:
+  - **Por producto y otro monto:** lo elegido vale lo que se ve en la cuenta (antes la seña se repartía entre los productos y
+    4 hamburguesas de $ 17.500 pedían $ 57.701). En el talón, debajo de «Cobrás…», el **vale de la seña** dice cuánta hay y
+    ofrece cortar lo de una persona o dos (si la reserva lo deja claro: la seña entre los que venían, de a cien pesos), lo que
+    ya se descontó en otros cobros, «Toda» si entra, u «Otro» escrito a mano. «No» es lo de fábrica.
+  - **Una seña que no figuraba** («obvio fijándonos la transferencia»): el encargado la carga en el mismo cobro, entera y con
+    el medio con que la dejaron; se suma a la seña de la mesa (`manual_deposit_cents`) y se le descuenta a ese cobro. Un mozo
+    no puede. Si cubre todo lo de esa persona, no se le cobra: se carga en «Seña de la mesa» y se les descuenta a los demás.
+    Si el cobro se anula, esa seña se va con él (volver a cobrarlo no la carga dos veces).
+  - **Todo junto y partes iguales** no preguntan: toda la seña, o una parte pareja por cobro. **El último cobro se lleva la
+    que nadie usó**, así la mesa siempre cierra con toda la seña usada; y con una promo atada a un medio, el último cobro sale
+    lo mismo de cualquier forma (todo junto, llevándose todo por producto o escribiendo lo que falta).
+  - Bajo «Falta», cuando la mesa paga por separado: «Seña: quedan $ X para descontar». En la cuenta, la seña dice cuánto ya
+    se descontó y en cuántos cobros; cada cobro dice «seña $ 2.000»; el tique del cobro y la cuenta impresa cierran
+    (productos, descuentos, «Seña (ya pagada)», lo pagado).
+  - En la base: `pos_payments.deposit_cents` (la parte de la seña de cada cobro; no es plata de ese cobro) y
+    `deposit_new_cents` (la seña que se cargó con él), `pos_charge` con `p_deposit_cents`, `p_deposit_new_cents` y
+    `p_deposit_method`, `pos_void_payment` saca la seña que cargó el cobro, y `pos_set_deposit` no deja bajar la seña por debajo
+    de lo ya descontado (migración `sena_por_cobro`). La caja, En vivo y Administración no cambian: siguen con la seña de la mesa.
+    Cuentas puras en `lib/pos/pay/deposit.ts` y `portionOf` (`tests/lib/pos-pay-deposit.test.ts`).
+  - Las promos atadas a un medio se miden sin la seña: cada cobro cubre su plata más su seña, con su medio (`pos_promo_loss` y
+    `quoteMethod`, iguales; el último cobro, con toda la que se lleva).
+- **Descuento a unas unidades de un producto repetido** (HUB, 05/12/2026: «no te permite aplicarle un descuento a solo 1
+  producto, sino que se lo aplica a la totalidad»). En la hoja del producto y en «Descuento → Elegir productos», un repetido
+  muestra **«¿A cuántas?»** (de fábrica, todas). Si se eligen menos, la base pasa esas unidades a un renglón propio, igual al de
+  origen (misma tanda, mismo estado), y el descuento va ahí (`private.pos_take_units`, `pos_add_item_discount` con `p_units`;
+  migración `descuento_por_unidad`). Así el cobro por producto, las bajas, las promos y el papel siguen igual: la cuenta lee
+  «3 Bacon» y «1 Bacon» (`groupLines` con los descuentos), y al cobrar por producto se elige la que tiene el descuento.
+  Lo que todavía figura en una pantalla de cocina o de barra no se parte (se marca servido primero). Con el OK del encargado,
+  se parte recién al aprobar. Entre los motivos está «Pago en efectivo». Pruebas en `tests/lib/pos-pay-units.test.ts`.
 - **«Imprimir la cuenta»** la tiene cualquiera que atienda, también en el celular (04/12/2026): viaja por la red a la comandera
   de las cuentas. Si no se pudo mandar, la compu la imprime en su impresora y el celular lo avisa. Ver «La comandera».
 - **El último cobro cierra la mesa sola:** sello COBRADO, vuelto si hubo, puntos del socio y «Volver al salón».

@@ -22,7 +22,7 @@ import {
 } from '@/lib/pos/cash/bill'
 import type { BillDiscount, BillLine } from '@/lib/pos/cash/types'
 import { bpLabel } from '@/lib/pos/pay/charge'
-import type { LineGroup } from '@/lib/pos/pay/lines'
+import { groupLines, type LineGroup } from '@/lib/pos/pay/lines'
 import { promoRuleCents, type RuleLine } from '@/lib/promos/rule'
 import type { PromoRule } from '@/lib/promos/types'
 
@@ -177,7 +177,8 @@ export function itemDiscountLabel(
   return discount.item_bp ? bpLabel(discount.item_bp) : '2x1'
 }
 
-type NamedLine = Pick<BillLine, 'id' | 'name' | 'category_id' | 'category'>
+type NamedLine = Pick<BillLine, 'id' | 'name' | 'category_id' | 'category'> &
+  Partial<Pick<BillLine, 'quantity'>>
 
 /**
  * A qué productos va, como se lee en la cuenta: «Bacon burger TRIPLE», «Hamburguesas» (si están todas las que se
@@ -198,11 +199,25 @@ export function itemScopeLabel(
     if (!ids.has(line.id)) entry.whole = false
     byCategory.set(key, entry)
   }
+  // De cada producto, cuántas unidades lleva el descuento y cuántas hay: si son algunas, se dice cuántas
+  // («1 Bacon burger TRIPLE», 05/12/2026), para que se sepa cuál de las iguales lo tiene.
+  const covered = new Map<string, number>()
+  const total = new Map<string, number>()
+  for (const line of lines) {
+    const units = line.quantity ?? 1
+    total.set(line.name, (total.get(line.name) ?? 0) + units)
+    if (ids.has(line.id)) covered.set(line.name, (covered.get(line.name) ?? 0) + units)
+  }
   const names = new Set<string>()
   for (const line of lines) {
     if (!ids.has(line.id)) continue
     const entry = byCategory.get(keyOf(line) ?? '')
-    names.add(entry?.whole && entry.names.size > 1 && line.category ? line.category : line.name)
+    if (entry?.whole && entry.names.size > 1 && line.category) {
+      names.add(line.category)
+      continue
+    }
+    const some = covered.get(line.name) ?? 0
+    names.add(some < (total.get(line.name) ?? 0) ? `${some} ${line.name}` : line.name)
   }
   return joinNames([...names], 3)
 }
@@ -220,4 +235,129 @@ export function discountTitle(
     return `Descuento ${itemDiscountLabel(discount)}${scope ? ` · ${scope}` : ''}`
   }
   return `Descuento${discount.kind === 'percent' ? ` ${bpLabel(discount.value)}` : ''}`
+}
+
+// ─── Unas unidades de un producto repetido (05/12/2026) ────────────────────────
+
+/**
+ * HUB, Cerro: «cuando en una misma mesa tenemos el mismo producto repetido no te permite aplicarle un descuento a solo 1
+ * producto, sino que se lo aplica a la totalidad». Se elige cuántas unidades de cada producto; si un renglón se toma en
+ * parte, la base pasa esas unidades a un renglón propio (`private.pos_take_units`) y el descuento va ahí. Acá se arma lo
+ * mismo, para mostrar antes cómo queda.
+ */
+export type UnitPick = { group: LineGroup; units: number }
+
+export type UnitSelection = {
+  /** Lo elegido como productos de la cuenta, solo con las unidades elegidas: para mostrarlo y para calcular el descuento. */
+  groups: LineGroup[]
+  /** La cuenta como quedaría: un renglón tomado en parte, partido en dos (como lo deja la base). */
+  lines: BillLine[]
+  /** Los renglones elegidos, en esa cuenta. */
+  itemIds: string[]
+  /** Lo que viaja a la base por unidades: el renglón repetido una vez por unidad. */
+  unitIds: string[]
+  /** Algún renglón se toma en parte: viaja por unidades. Si no, como siempre, por renglones enteros. */
+  partial: boolean
+}
+
+/** Cuántas unidades se toman de cada renglón: enteros los que entran sin partir y, del resto, uno que se parte. */
+function unitsByLine(picks: ReadonlyArray<UnitPick>): Map<string, number> {
+  const take = new Map<string, number>()
+  for (const { group, units } of picks) {
+    const want = Math.max(1, Math.min(Math.floor(units), group.quantity))
+    // Todas: los renglones enteros, como siempre (también lo ya cobrado).
+    if (want >= group.quantity) {
+      for (const line of group.lines) take.set(line.id, line.quantity)
+      continue
+    }
+    let left = Math.min(want, group.freeUnits)
+    const open = group.lines.filter((line) => line.quantity - line.paid_units > 0)
+    // Primero los que entran enteros y no tienen nada cobrado (no hace falta partirlos), de los más chicos a los más grandes.
+    for (const line of [...open].sort((a, b) => a.quantity - b.quantity)) {
+      if (left <= 0) break
+      if (line.paid_units === 0 && line.quantity <= left) {
+        take.set(line.id, line.quantity)
+        left -= line.quantity
+      }
+    }
+    // Lo que falta, de los que tienen más sin cobrar.
+    for (const line of [...open].sort(
+      (a, b) => b.quantity - b.paid_units - (a.quantity - a.paid_units),
+    )) {
+      if (left <= 0) break
+      if (take.has(line.id)) continue
+      const units = Math.min(line.quantity - line.paid_units, left)
+      take.set(line.id, units)
+      left -= units
+    }
+  }
+  return take
+}
+
+export function selectUnits(
+  lines: ReadonlyArray<BillLine>,
+  picks: ReadonlyArray<UnitPick>,
+): UnitSelection {
+  const take = unitsByLine(picks)
+  const out: BillLine[] = []
+  const itemIds: string[] = []
+  const unitIds: string[] = []
+  let partial = false
+  for (const line of lines) {
+    const units = take.get(line.id) ?? 0
+    if (units <= 0) {
+      out.push(line)
+      continue
+    }
+    for (let i = 0; i < units; i++) unitIds.push(line.id)
+    if (units >= line.quantity) {
+      out.push(line)
+      itemIds.push(line.id)
+      continue
+    }
+    // Se parte: lo cobrado se queda en el de origen, como en la base.
+    partial = true
+    const unit = line.quantity > 0 ? line.line_total_cents / line.quantity : 0
+    const rest = line.quantity - units
+    out.push({ ...line, quantity: rest, line_total_cents: Math.round(unit * rest) })
+    const id = `${line.id}:${units}`
+    out.push({
+      ...line,
+      id,
+      quantity: units,
+      line_total_cents: Math.round(unit * units),
+      paid_units: 0,
+    })
+    itemIds.push(id)
+  }
+  const chosen = new Set(itemIds)
+  return {
+    groups: groupLines(out.filter((line) => chosen.has(line.id))),
+    lines: out,
+    itemIds,
+    unitIds,
+    partial,
+  }
+}
+
+/**
+ * Si se le puede descontar a unas unidades y no a todas (revisión del 05/12/2026). No: si está en una promo del bar (la promo se
+ * volvería a calcular sobre menos unidades) o tiene una baja pedida (quedaría a medias). La base hace lo mismo
+ * (`private.pos_take_units`); lo que todavía se está preparando lo dice ella.
+ */
+export function splitBlock(
+  group: Pick<LineGroup, 'lines' | 'promo'>,
+  discounts: ReadonlyArray<Pick<BillDiscount, 'item_ids' | 'promo_rule' | 'reason'>>,
+  pendingVoids: ReadonlySet<string>,
+): string | null {
+  if (group.promo) return 'Es una promo con precio propio.'
+  const ids = new Set(group.lines.map((line) => line.id))
+  const promo = discounts.find(
+    (discount) => discount.promo_rule && (discount.item_ids ?? []).some((id) => ids.has(id)),
+  )
+  if (promo) return `Está en la promo «${promo.reason}»: el descuento va a todas.`
+  if (group.lines.some((line) => pendingVoids.has(line.id))) {
+    return 'Tiene una baja pedida: el descuento va a todas.'
+  }
+  return null
 }

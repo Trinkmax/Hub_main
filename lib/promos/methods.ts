@@ -32,8 +32,11 @@ export type MethodQuote = {
 
 export const NO_LOSS: MethodQuote = { extraCents: 0, lost: [] }
 
-/** Qué parte de la cuenta es: unos productos (el renglón repetido una vez por unidad) o una de varias partes iguales. */
-export type Share = { itemIds?: ReadonlyArray<string>; even?: boolean }
+/**
+ * Qué parte de la cuenta es: unos productos (el renglón repetido una vez por unidad) o una de varias partes iguales, y la seña
+ * que se le descuenta (05/12/2026): lo que el cobro cubre de la cuenta es la plata más su seña.
+ */
+export type Share = { itemIds?: ReadonlyArray<string>; even?: boolean; depositCents?: number }
 
 type Row = {
   id: string
@@ -53,7 +56,7 @@ type BillLike = {
   bill: BillNumbers
   lines: ReadonlyArray<Pick<BillLine, 'id' | 'quantity' | 'line_total_cents'>>
   discounts: ReadonlyArray<BillDiscount>
-  payments: ReadonlyArray<Pick<Payment, 'method' | 'amount_cents' | 'status'>>
+  payments: ReadonlyArray<Pick<Payment, 'method' | 'amount_cents' | 'status' | 'deposit_cents'>>
 }
 
 /** `num / den` centavos, al peso, la mitad hacia arriba. Igual que `private.pos_peso`. */
@@ -104,9 +107,14 @@ export function quoteMethod(
   )
   const base = Math.max(subtotal - itemOff, 0)
   if (base <= 0 || due <= 0) return NO_LOSS
+  // La seña (05/12/2026) ya no se reparte entre los productos: se le descuenta a quien señó, en su cobro. Así que todo se mide
+  // sin ella, y cada cobro cubre su plata más su seña, con su medio (la seña de cada uno es suya: no le salva la promo a nadie).
+  const deposit = Math.max(0, bill.bill.deposit_cents ?? 0)
+  const coverage = coverCents + Math.max(0, share.depositCents ?? 0)
   // Lo que falta de cada promo se mide contra la cuenta con todas puestas, sin nada perdido. Con la de ahora, una seña (que es
   // fija) se repartía distinto apenas alguien pagaba con otro medio, y al siguiente se le cobraba de más.
-  const { base: base0, due: due0 } = billWithPromos(bill.bill, itemOff, bill.discounts)
+  const { base: base0, due: dueWithPromos } = billWithPromos(bill.bill, itemOff, bill.discounts)
+  const due0 = dueWithPromos + deposit
   if (base0 <= 0 || due0 <= 0) return NO_LOSS
   const percent = Math.min(
     bill.discounts.reduce(
@@ -120,7 +128,9 @@ export function quoteMethod(
   const paid = PAY_METHODS.map((each) =>
     bill.payments.reduce(
       (sum, payment) =>
-        payment.status === 'ok' && payment.method === each ? sum + payment.amount_cents : sum,
+        payment.status === 'ok' && payment.method === each
+          ? sum + payment.amount_cents + Math.max(0, payment.deposit_cents ?? 0)
+          : sum,
       0,
     ),
   )
@@ -150,7 +160,7 @@ export function quoteMethod(
           const line = inScope.has(id) ? byId.get(id) : undefined
           return line ? sum + Math.round(line.line_total_cents / line.quantity) : sum
         }, 0)
-        give = Math.min(hold, coverCents, toPeso(BigInt(whole) * BigInt(picked), BigInt(gross)))
+        give = Math.min(hold, coverage, toPeso(BigInt(whole) * BigInt(picked), BigInt(gross)))
       }
       return { id: promo.id, mask, now, net, hold, give }
     })
@@ -160,7 +170,7 @@ export function quoteMethod(
   if (share.even && itemIds.length === 0) {
     for (const row of rows) {
       if ((row.mask & bit) !== 0) continue
-      row.give = Math.min(row.hold, toPeso(row.net * BigInt(coverCents), BigInt(base0)))
+      row.give = Math.min(row.hold, toPeso(row.net * BigInt(coverage), BigInt(base0)))
       // El redondeo de cada parte no deja una promo de un peso colgada en la cuenta.
       if (row.hold - row.give < 1_000) row.give = row.hold
     }
@@ -176,7 +186,7 @@ export function quoteMethod(
     let left = 1
     for (let candidate = 1; candidate < 64; candidate++) {
       if ((candidate & bit) === 0) continue
-      let room = due
+      let room = due + deposit
       for (let i = 0; i < paid.length; i++) if (candidate & (1 << i)) room -= paid[i] ?? 0
       let free = 0
       for (const row of rows) {
@@ -184,7 +194,7 @@ export function quoteMethod(
         room -= row.hold - row.give
         if (!fixed.has(row)) free += row.hold - row.give
       }
-      const want = Math.min(coverCents - room, free)
+      const want = Math.min(coverage - room, free)
       if (want <= 0) continue
       const tighter = BigInt(want) * BigInt(left) - BigInt(need) * BigInt(free)
       if (tighter > 0n || (tighter === 0n && free > left)) {

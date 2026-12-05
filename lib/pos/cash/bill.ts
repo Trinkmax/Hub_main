@@ -211,22 +211,26 @@ export function itemDiscountsCents(
 }
 
 /**
- * Cuánto paga quien se hace cargo de esos productos.
+ * Lo que valen esos productos para quien se hace cargo de ellos, ANTES de la seña.
  *
- * Sin descuentos ni seña es la suma de lo elegido. Si los hay, cada producto
- * carga su parte: paga la misma proporción de lo que quedó por cobrar que la que
- * sus productos pesan en el consumo (si no, el descuento de toda la mesa se lo
- * quedaría el último que paga). Quien se lleva todo lo que falta paga
- * exactamente lo que falta, sin restos de redondeo.
+ * Sin descuentos es la suma de lo elegido: lo que el cajero ve en la cuenta. Un producto con su propio
+ * descuento (el 2x1 de las hamburguesas) lo lleva con él, y el descuento de toda la mesa, si lo hay, se
+ * reparte: cada producto carga su parte (si no, se lo quedaría el último que paga).
+ *
+ * La seña NO se reparte (HUB, 05/12/2026: en la mesa 57 del Cerro, 4 hamburguesas de $ 17.500 pedían
+ * $ 57.701 y «está sumando mal»): se descuenta en el cobro de quien señó (`lib/pos/pay/deposit.ts`).
+ *
+ * Quien se lleva todo lo que quedaba sin cobrar se lleva lo que falta exacto, más la seña que queda (que se
+ * le descuenta en ese mismo cobro), sin restos de redondeo.
  */
-export function byProductAmount(
+export function byProductValue(
   lines: ReadonlyArray<SplitLine>,
   picks: ReadonlyArray<ProductPick>,
-  bill: Pick<BillNumbers, 'subtotal_cents' | 'due_cents' | 'remaining_cents'>,
+  bill: Pick<BillNumbers, 'subtotal_cents' | 'due_cents' | 'deposit_cents' | 'remaining_cents'>,
   discounts: ReadonlyArray<BillDiscountLike> = [],
+  /** La seña que todavía no se descontó en ningún cobro (`depositState`). */
+  depositLeftCents = 0,
 ): number {
-  // Un producto con su propio descuento (el 2x1 de las hamburguesas) lo lleva con él: cada renglón vale lo
-  // que queda después de su descuento, y lo demás (el de la mesa, la seña) se reparte como siempre.
   const off = itemDiscountByLine(lines, discounts)
   const net = (line: SplitLine) => Math.max(0, line.line_total_cents - (off.get(line.id) ?? 0))
   const byId = new Map(lines.map((line) => [line.id, line]))
@@ -238,6 +242,8 @@ export function byProductAmount(
     const units = Math.min(Math.max(0, Math.floor(pick.units)), free)
     picked += (net(line) * units) / line.quantity
   }
+  // Lo que todavía se le debe a la cuenta: la plata que falta y la seña que nadie usó.
+  const owed = Math.max(0, bill.remaining_cents) + Math.max(0, depositLeftCents)
   if (picked <= 0 || bill.remaining_cents <= 0) return 0
 
   let unpaid = 0
@@ -245,12 +251,31 @@ export function byProductAmount(
     if (line.quantity < 1) continue
     unpaid += (net(line) * Math.max(0, line.quantity - line.paid_units)) / line.quantity
   }
-  // Se lleva todo lo que quedaba sin cobrar: paga justo lo que falta.
-  if (picked >= unpaid) return bill.remaining_cents
+  // Se lleva todo lo que quedaba sin cobrar: lo que falta, justo.
+  if (picked >= unpaid) return owed
 
+  // La cuenta con todos los descuentos y sin la seña, contra el consumo después de los de producto.
   const { base, due } = billWithPromos(bill, itemDiscountsCents(lines, discounts), discounts)
-  const share = base > 0 && due !== base ? (picked * Math.max(due, 0)) / base : picked
-  return Math.min(roundToPeso(share), bill.remaining_cents)
+  const withoutDeposit = due + Math.max(0, bill.deposit_cents)
+  const share =
+    base > 0 && withoutDeposit !== base ? (picked * Math.max(withoutDeposit, 0)) / base : picked
+  return Math.min(roundToPeso(share), owed)
+}
+
+/**
+ * Cuánto baja el descuento de la mesa lo de cada producto al dividir por producto: «10 %» si es un
+ * porcentaje; con un monto, el porcentaje que representa. `0` si no hay descuento de la mesa.
+ */
+export function tableShareBp(
+  lines: ReadonlyArray<DiscountLine>,
+  bill: Pick<BillNumbers, 'subtotal_cents' | 'due_cents' | 'deposit_cents'>,
+  discounts: ReadonlyArray<BillDiscountLike>,
+): number {
+  if (!discounts.some((discount) => !isItemDiscount(discount))) return 0
+  const { base, due } = billWithPromos(bill, itemDiscountsCents(lines, discounts), discounts)
+  if (base <= 0) return 0
+  const net = due + Math.max(0, bill.deposit_cents)
+  return Math.max(0, Math.round(((base - net) * 10_000) / base))
 }
 
 /**

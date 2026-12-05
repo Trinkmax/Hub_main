@@ -32,6 +32,7 @@ import { printJob } from '@/components/pos/print/print-frame'
 import { readPrinter } from '@/components/pos/print/use-printer'
 import { PosTopbar } from '@/components/pos/ui/pos-topbar'
 import { useHoldReload } from '@/components/shell/hold-reload'
+import { joinNames } from '@/lib/menu/prices/batch'
 import { sendBillToComandera } from '@/lib/pos/actions'
 import {
   type Bill,
@@ -66,10 +67,22 @@ import {
   type Tip,
   toChargeInput,
 } from '@/lib/pos/pay/charge'
-import { groupLineIds, type ItemDiscountChoice, itemScopeLabel } from '@/lib/pos/pay/item-discount'
+import { type DepositPick, depositState, NO_DEPOSIT } from '@/lib/pos/pay/deposit'
+import {
+  type ItemDiscountChoice,
+  itemScopeLabel,
+  type UnitSelection,
+} from '@/lib/pos/pay/item-discount'
 import { groupLines, type LineGroup, setChosen, tapChosen } from '@/lib/pos/pay/lines'
 import { billMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
-import { initialSplit, portionOf, reconcileSplit, type Split } from '@/lib/pos/pay/split'
+import {
+  initialSplit,
+  portionOf,
+  reconcileDeposit,
+  reconcileSplit,
+  type Split,
+  shareOf,
+} from '@/lib/pos/pay/split'
 import { isCounterSale, placeNoun } from '@/lib/pos/place'
 import { billDoc } from '@/lib/pos/print/bill'
 import { paymentDoc } from '@/lib/pos/print/payment'
@@ -191,6 +204,8 @@ export function PayScreen({
   const [start] = useState(() => keepFreshest(freshBill, initial))
   const [bill, setBill] = useState(start)
   const [split, setSplit] = useState<Split>(() => initialSplit(start))
+  // La seña que se le descuenta al cobro que se está armando (05/12/2026). Se vuelve a elegir en cada cobro.
+  const [deposit, setDeposit] = useState<DepositPick>(NO_DEPOSIT)
   const [step, setStep] = useState<StubStep>('method')
   const [method, setMethod] = useState<PayMethod | null>(null)
   const [tender, setTender] = useState<Tender>({ kind: 'exact' })
@@ -264,8 +279,10 @@ export function PayScreen({
       const previous = billRef.current
       billRef.current = next
       setBill(next)
-      const groups = groupLines(next.lines)
+      const groups = groupLines(next.lines, next.discounts)
       setSplit((current) => reconcileSplit(current, next, groups))
+      // Otro cobro usó la seña que quedaba: lo elegido se achica a la que queda.
+      setDeposit((current) => reconcileDeposit(current, next))
       if (next.bill.remaining_cents !== previous.bill.remaining_cents) setTender({ kind: 'exact' })
 
       // Otro celular cobró esta mesa: se dice, con lo que queda. (Con un cobro propio viajando no se
@@ -371,9 +388,13 @@ export function PayScreen({
 
   // ── Lo que se ve ──
   const now = useNow(bill.now)
-  const groups = useMemo(() => groupLines(bill.lines), [bill.lines])
+  const groups = useMemo(() => groupLines(bill.lines, bill.discounts), [bill.lines, bill.discounts])
   const mode = useMemo(() => billMode(bill), [bill])
-  const portion = useMemo(() => portionOf(split, bill, groups), [split, bill, groups])
+  const portion = useMemo(
+    () => portionOf(split, bill, groups, deposit),
+    [split, bill, groups, deposit],
+  )
+  const deposits = useMemo(() => depositState(bill), [bill])
   const people = billPeople(bill)
   const title = billTitle(bill.session)
   const name = billName(bill)
@@ -391,13 +412,14 @@ export function PayScreen({
             invoice,
             settings: bill.settings,
             remainingCents: bill.bill.remaining_cents,
-            quote: quoteMethod(bill, method, portion.amountCents, portion),
+            quote: quoteMethod(bill, method, portion.amountCents, shareOf(portion)),
           }),
     [method, portion, tip, tender, invoice, bill],
   )
   // Sin nada elegido para cobrar (por producto, o un monto en blanco) la única pregunta posible es
   // cómo se divide.
-  const shownStep: StubStep = portion.amountCents <= 0 ? 'split' : step
+  // Una seña nueva que cubre todo lo de esta persona no se cobra, pero el talón se queda donde está para decirlo.
+  const shownStep: StubStep = portion.amountCents <= 0 && !portion.blocked ? 'split' : step
   const picking = charging && split.kind === 'items' && shownStep === 'split' && !unsent
   const orderHref = `/${slug}/salon/mesa/${sessionId}`
   // Con la sucursal de la mesa: un dispositivo que estaba en la otra (o que nunca eligió) vuelve al
@@ -468,7 +490,15 @@ export function PayScreen({
   }
 
   const changeSplit = (next: Split) => {
+    // Cambiar la manera de dividir es otro cobro: la seña se vuelve a elegir.
+    if (next.kind !== split.kind) setDeposit(NO_DEPOSIT)
     setSplit(next)
+    setTender({ kind: 'exact' })
+  }
+
+  const changeDeposit = (next: DepositPick) => {
+    setDeposit(next)
+    // Con otra seña cambia lo que paga: los billetes sugeridos también.
     setTender({ kind: 'exact' })
   }
 
@@ -514,6 +544,7 @@ export function PayScreen({
       setReceipt({ payment: data.payment, duplicate: data.duplicate })
     }
     resetStub()
+    setDeposit(NO_DEPOSIT)
     // Lo que sigue se vuelve a elegir: otros productos, u otro monto.
     setSplit((current) =>
       current.kind === 'items'
@@ -705,20 +736,36 @@ export function PayScreen({
    * los que lo compartían conservan el suyo.
    */
   const submitItemDiscount = async (
-    picked: LineGroup[],
+    selection: UnitSelection,
     choice: ItemDiscountChoice,
   ): Promise<string | null> => {
-    const itemIds = groupLineIds(picked)
-    const scope = itemScopeLabel(itemIds, billRef.current.lines)
+    // Con unidades sueltas (05/12/2026) viaja el renglón repetido una vez por unidad, y la base parte el renglón.
+    const itemIds = selection.partial ? selection.unitIds : selection.itemIds
+    const scope = selection.partial
+      ? joinNames(
+          selection.groups.map((group) => `${group.quantity} ${group.name}`),
+          3,
+        )
+      : itemScopeLabel(itemIds, billRef.current.lines)
     const result = await attempt(() =>
       actions.addItemDiscount({
         sessionId,
         itemIds,
+        ...(selection.partial ? { units: true } : {}),
         ...(choice.rule === 'percent'
           ? { rule: 'percent', percent: choice.percent, reason: choice.reason }
           : { rule: '2x1' }),
       }),
     )
+    // Por unidades no hay «ya estaba»: sin señal no se sabe si entró, y tocar de nuevo partiría otra unidad. Se cierra la hoja
+    // y se mira la cuenta.
+    if (!result.ok && result.code === 'network' && selection.partial) {
+      void reload()
+      toast.error('No hay señal: no se sabe si el descuento quedó', {
+        description: 'Mirá la cuenta antes de volver a ponerlo.',
+      })
+      return null
+    }
     if (!result.ok) return result.message
     land({ ...billRef.current, bill: result.data.bill })
     await reload()
@@ -1308,7 +1355,9 @@ export function PayScreen({
                       data-testid="pay-deposit-open"
                     >
                       <PiggyBank aria-hidden strokeWidth={2.2} />
-                      {manualDeposit > 0 ? `Seña ${money(manualDeposit)}` : 'Descontar seña'}
+                      {deposits.totalCents > 0
+                        ? `Seña de la mesa · quedan ${money(deposits.leftCents)}`
+                        : 'Seña de la mesa'}
                     </button>
                   ) : null}
                   {canUnrequest ? (
@@ -1394,6 +1443,10 @@ export function PayScreen({
               onRetry={() => unsent && void send(unsent.input)}
               onGiveUp={() => void giveUp()}
               onReceiptDone={() => setReceipt(null)}
+              deposit={deposit}
+              depositState={deposits}
+              onDeposit={changeDeposit}
+              canAddDeposit={bill.can.approve && !onCounter}
             />
           ) : mode.kind === 'no_shift' ? (
             <NoShiftState canOpenShift={canOpenShift} cashHref={cashHref} />

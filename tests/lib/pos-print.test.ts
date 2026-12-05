@@ -503,7 +503,7 @@ describe('la cuenta en papel', () => {
     const text = textOf(billDoc(bill, context))
     expect(text).toContain('Consumo | $ 28.000')
     expect(text).toContain('Descuento · Demora | −$ 3.000')
-    expect(text).toContain('Seña | −$ 5.000')
+    expect(text).toContain('Seña (ya pagada) | −$ 5.000')
     expect(text).toContain('TOTAL | $ 20.000')
   })
 

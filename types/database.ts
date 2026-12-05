@@ -8530,6 +8530,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           created_by_name: string
+          deposit_cents: number
           id: string
           idempotency_key: string | null
           invoice: boolean
@@ -8561,6 +8562,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           created_by_name: string
+          deposit_cents?: number
           id?: string
           idempotency_key?: string | null
           invoice: boolean
@@ -8591,6 +8593,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           created_by_name?: string
+          deposit_cents?: number
           id?: string
           idempotency_key?: string | null
           invoice?: boolean
@@ -14693,6 +14696,7 @@ export type Database = {
           p_reason: string
           p_rule: string
           p_session_id: string
+          p_units?: boolean
         }
         Returns: Json
       }
@@ -14737,6 +14741,8 @@ export type Database = {
       pos_charge: {
         Args: {
           p_amount_cents: number
+          p_deposit_cents?: number
+          p_deposit_method?: string
           p_even?: boolean
           p_idempotency_key?: string
           p_invoice?: boolean

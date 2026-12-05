@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byProductAmount, picksToItemIds } from '@/lib/pos/cash/bill'
+import { byProductValue, picksToItemIds } from '@/lib/pos/cash/bill'
 import {
   chosenLabel,
   chosenUnits,
@@ -115,7 +115,7 @@ describe('elegir qué paga cada uno', () => {
     expect(chosenUnits(groups, chosen)).toBe(3)
     expect(picksToItemIds(picks)).toEqual([first.id, second.id, lomo.id])
     const bill = makeBill({ lines: [first, second, lomo] })
-    expect(byProductAmount(bill.lines, picks, bill.bill)).toBe(pesos(43_000))
+    expect(byProductValue(bill.lines, picks, bill.bill)).toBe(pesos(43_000))
   })
 
   it('rotula el cobro con lo que se llevó', () => {

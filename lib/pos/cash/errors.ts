@@ -23,6 +23,11 @@ const MESSAGES: Record<string, string> = {
   items_already_paid: 'Alguno de esos productos ya está cobrado: actualizá la cuenta.',
   promo_method: 'Con ese medio la promo sale distinto: ya está la cuenta al día, volvé a cobrar.',
   promo_has_price: 'Una promo ya tiene su precio: no lleva otro descuento encima.',
+  item_in_kitchen:
+    'Ese producto todavía se está preparando: descontalo entero, o esperá a que salga para descontar una parte.',
+  item_void_pending:
+    'Ese producto tiene una baja pedida: esperá el OK antes de descontar una parte.',
+  item_in_promo: 'Ese producto está en una promo del bar: el descuento va a todas las unidades.',
   // Cerrar la mesa
   bill_not_settled: 'Todavía falta cobrar una parte.',
   bill_overpaid: 'Quedó cobrado de más: anulá un cobro y cobralo de nuevo.',
@@ -41,6 +46,8 @@ const MESSAGES: Record<string, string> = {
   discount_exceeds_remaining: 'Con ese descuento quedaría cobrado de más.',
   deposit_invalid: 'Revisá la seña.',
   deposit_exceeds_remaining: 'La seña es más que lo que falta cobrar.',
+  deposit_exceeds_left: 'Ya no queda tanta seña: otro cobro usó una parte.',
+  deposit_below_used: 'Esa seña ya se descontó en cobros: anulá el cobro antes de bajarla.',
   item_already_paid: 'Ese producto ya está cobrado: no se puede dar de baja.',
   approval_not_found: 'No encontré ese pedido.',
   // El de siempre habla de bajas; acá el motivo también es de un descuento, una anulación o un retiro.
@@ -81,6 +88,11 @@ export function toCashError(error: { message?: string; details?: string | null }
     message = `Es más de lo que falta: quedan ${formatCentsShort(cents)}.`
   } else if (cents !== null && code === 'bill_not_settled') {
     message = `Todavía faltan ${formatCentsShort(cents)}.`
+  } else if (cents !== null && code === 'deposit_exceeds_left') {
+    message =
+      cents > 0
+        ? `De la seña quedan ${formatCentsShort(cents)}: otro cobro usó una parte.`
+        : 'Ya no queda seña: otro cobro la usó.'
   } else if (cents !== null && code === 'bill_overpaid') {
     message = `Quedaron ${formatCentsShort(cents)} cobrados de más: anulá un cobro y cobralo de nuevo.`
   }

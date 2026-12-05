@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/sheet'
 import { type Bill, isPayMethod, METHOD_LABEL, type PayMethod } from '@/lib/pos/cash/types'
 import { posFont } from '@/lib/pos/font'
+import { depositState } from '@/lib/pos/pay/deposit'
 import { judgeTyped, type TypedWindow } from '@/lib/pos/pay/typed'
 import { cn } from '@/lib/utils'
 import { MoneyField } from './money-field'
@@ -69,6 +70,8 @@ export function DepositSheet({
     (verdict.kind === 'ok' ||
       (verdict.kind === 'ask' && verdict.canKeep && draft.kept === draft.cents))
   const reserved = (bill.reservation?.deposit_cents ?? 0) > 0
+  // Lo que ya se le descontó a alguien al cobrar (05/12/2026): la seña no puede quedar por debajo de eso.
+  const deposits = depositState(bill)
 
   const send = async (cents: number) => {
     if (draft.busy) return
@@ -90,12 +93,15 @@ export function DepositSheet({
         <div className="pos-sheet-body pay-sheet-body">
           <div className="pay-sheet-head">
             <SheetTitle className="pos-sheet-title pay-sheet-title">
-              {current > 0 ? 'La seña de esta mesa' : 'Descontar una seña'}
+              {current > 0 ? 'La seña de esta mesa' : 'Cargar una seña'}
             </SheetTitle>
             <SheetDescription className="pay-sheet-sub is-ink">
               {reserved
-                ? `La de la reserva (${money(bill.reservation?.deposit_cents ?? 0)}) ya está descontada. Esta se suma.`
-                : 'Para quien señó y su reserva no quedó anotada. En la caja figura como seña, no como descuento.'}
+                ? `La de la reserva (${money(bill.reservation?.deposit_cents ?? 0)}) ya está en la mesa: esta se suma.`
+                : 'Para los que señaron y no figuran en ninguna reserva. En la caja figura como seña, no como descuento.'}{' '}
+              {deposits.usedCents > 0
+                ? `Ya se descontaron ${money(deposits.usedCents)} al cobrar; quedan ${money(deposits.leftCents)}.`
+                : 'A cada uno se le descuenta lo suyo al cobrarle.'}
             </SheetDescription>
           </div>
 

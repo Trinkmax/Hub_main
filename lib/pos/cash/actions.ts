@@ -254,32 +254,42 @@ export async function refreshApprovals(
 
 // ─── Cobrar ─────────────────────────────────────────────────────────────────
 
-const paySchema = z.object({
-  sessionId: id,
-  method,
-  /** Lo que se cobra. El recargo de crédito lo suma la base. */
-  amountCents: positiveCents,
-  /**
-   * Cuánto de eso es por pagar una promo con un medio que no es el suyo (`lib/promos/methods.ts`). La base hace la misma
-   * cuenta: si no da lo mismo, no cobra.
-   */
-  promoLostCents: cents.default(0),
-  idempotencyKey,
-  /** Efectivo: con cuánto paga. Sin dato = paga justo. */
-  tenderedCents: positiveCents.nullish(),
-  tipCents: cents.default(0),
-  /** Sin dato = lo que el bar tiene puesto para ese medio. */
-  invoice: z.boolean().nullish(),
-  /** «Juan», «Parte 2 de 4». */
-  payerLabel: z.string().trim().max(60).nullish(),
-  /** División por producto: el renglón repetido una vez por unidad (`picksToItemIds`). */
-  itemIds: z.array(id).max(400).optional(),
-  /** Una de varias partes iguales: cada una pierde la misma porción de las promos. */
-  even: z.boolean().default(false),
-  reference: z.string().trim().max(80).nullish(),
-  /** Solo si hay más de una caja abierta en la sucursal. */
-  shiftId: id.nullish(),
-})
+const paySchema = z
+  .object({
+    sessionId: id,
+    method,
+    /** Lo que se cobra. El recargo de crédito lo suma la base. */
+    amountCents: positiveCents,
+    /**
+     * Cuánto de eso es por pagar una promo con un medio que no es el suyo (`lib/promos/methods.ts`). La base hace la misma
+     * cuenta: si no da lo mismo, no cobra.
+     */
+    promoLostCents: cents.default(0),
+    idempotencyKey,
+    /** Efectivo: con cuánto paga. Sin dato = paga justo. */
+    tenderedCents: positiveCents.nullish(),
+    tipCents: cents.default(0),
+    /** Sin dato = lo que el bar tiene puesto para ese medio. */
+    invoice: z.boolean().nullish(),
+    /** «Juan», «Parte 2 de 4». */
+    payerLabel: z.string().trim().max(60).nullish(),
+    /** División por producto: el renglón repetido una vez por unidad (`picksToItemIds`). */
+    itemIds: z.array(id).max(400).optional(),
+    /** Una de varias partes iguales: cada una pierde la misma porción de las promos. */
+    even: z.boolean().default(false),
+    reference: z.string().trim().max(80).nullish(),
+    /** Solo si hay más de una caja abierta en la sucursal. */
+    shiftId: id.nullish(),
+    /** La seña que se le descuenta en este cobro (05/12/2026). */
+    depositCents: cents.default(0),
+    /**
+     * Una seña que no figuraba y se carga con este cobro, con el medio con que la dejaron (la carga quien puede aprobar un
+     * descuento: la base lo vuelve a mirar).
+     */
+    depositNewCents: cents.default(0),
+    depositMethod: method.nullish(),
+  })
+  .refine((data) => data.depositNewCents > 0 === (data.depositMethod != null))
 export type PayInput = z.input<typeof paySchema>
 
 export async function pay(slug: string, input: PayInput): Promise<ActionResult<PayResult>> {
@@ -303,6 +313,14 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
     p_reference: data.reference || null,
     p_shift_id: data.shiftId ?? null,
     p_even: data.even,
+    // Solo cuando hay seña: un cobro sin seña entra igual en una base que todavía no tiene la migración.
+    ...(data.depositCents > 0 || data.depositNewCents > 0
+      ? {
+          p_deposit_cents: data.depositCents,
+          p_deposit_new_cents: data.depositNewCents,
+          p_deposit_method: data.depositMethod ?? null,
+        }
+      : {}),
   })
   if (!result.ok) return result
 
@@ -320,6 +338,9 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
         method: payment.method,
         amount_cents: payment.amount_cents,
         promo_lost_cents: data.promoLostCents,
+        deposit_cents: payment.deposit_cents ?? 0,
+        deposit_new: data.depositNewCents,
+        deposit_method: data.depositMethod ?? null,
         surcharge_cents: payment.surcharge_cents,
         tip_cents: payment.tip_cents,
         invoice: payment.invoice,
@@ -548,6 +569,11 @@ const itemDiscountSchema = z
     sessionId: id,
     /** Los renglones de los productos elegidos: uno, varios o un grupo entero de la carta. */
     itemIds: z.array(id).min(1).max(400),
+    /**
+     * Unas unidades de un producto repetido (05/12/2026): el renglón repetido una vez por unidad, y la base pasa esas
+     * unidades a un renglón propio. Sin esto, renglones enteros.
+     */
+    units: z.boolean().optional(),
     rule: z.enum(['percent', '2x1']),
     /** En por ciento, como se escribe: 10, 12.5. Solo con `percent`. */
     percent: z.number().gt(0).max(100).optional(),
@@ -583,6 +609,8 @@ export async function addItemDiscount(
     p_rule: data.rule,
     p_bp: bp,
     p_reason: data.reason && data.reason.length > 0 ? data.reason : null,
+    // Solo por unidades: un descuento a renglones enteros entra igual en una base sin la migración.
+    ...(data.units ? { p_units: true } : {}),
   })
   if (!result.ok) return result
   if (!result.data.duplicate) {
@@ -595,6 +623,7 @@ export async function addItemDiscount(
       payload: {
         session_id: data.sessionId,
         item_ids: data.itemIds,
+        units: data.units ?? false,
         rule: data.rule,
         bp,
         reason: data.reason ?? null,
