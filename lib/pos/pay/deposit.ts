@@ -20,9 +20,11 @@ export type DepositState = {
   usedCents: number
   /** Lo que todavía no se descontó en ningún cobro. */
   leftCents: number
-  /** La de la reserva, entera, y la que se cargó en la cuenta (la que no figuraba en ninguna reserva). */
+  /** La de la reserva, entera, y la cargada en la cuenta (en «Seña de la mesa» y al cobrar). */
   reservationCents: number
   manualCents: number
+  /** De esa, la que se cargó al cobrar (cada una es de su cobro: si se anula, se va). */
+  loadedCents: number
   /** Cuánto señó cada uno, si la reserva lo deja claro (la seña repartida entre los que venían da pesos enteros). */
   perPersonCents: number | null
   /** En cuántos cobros se usó. */
@@ -36,8 +38,11 @@ export function depositState(bill: DepositBill): DepositState {
   const totalCents = Math.max(0, bill.bill.deposit_cents)
   let usedCents = 0
   let usedIn = 0
+  // Las señas que se cargaron al cobrar (una que no figuraba): son de su cobro, y suman a la de la mesa mientras esté vivo.
+  let loadedCents = 0
   for (const payment of bill.payments) {
     if (payment.status !== 'ok') continue
+    loadedCents += Math.max(0, payment.deposit_new_cents ?? 0)
     const cents = Math.max(0, payment.deposit_cents ?? 0)
     if (cents > 0) {
       usedCents += cents
@@ -50,7 +55,8 @@ export function depositState(bill: DepositBill): DepositState {
     usedCents,
     leftCents: Math.max(0, totalCents - usedCents),
     reservationCents,
-    manualCents: Math.max(0, bill.session?.manual_deposit_cents ?? 0),
+    manualCents: Math.max(0, bill.session?.manual_deposit_cents ?? 0) + loadedCents,
+    loadedCents,
     perPersonCents: perPerson(reservationCents, bill.reservation?.guests ?? null),
     usedIn,
   }

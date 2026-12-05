@@ -8,9 +8,10 @@
 -- no daban (en la mesa 57 del Cerro, 4 hamburguesas de $ 17.500 pedían $ 57.701) y las mesas largas se cerraron con «Otro».
 --
 -- Ahora cada cobro dice cuánto de la seña usa (`pos_payments.deposit_cents`). Lo que falta cobrar no cambia: la seña sigue
--- bajando la cuenta (`private.pos_bill` no se toca, ni la caja, ni En vivo, ni Administración); solo queda anotado a quién se
--- le descontó. El último cobro se lleva la seña que quedaba. Una seña que no estaba cargada se carga en el mismo cobro y se
--- suma a la de la mesa (la carga quien puede aprobar un descuento, igual que «Seña de la mesa»).
+-- bajando la cuenta (la caja, En vivo y Administración no cambian); solo queda anotado a quién se le descontó. El último cobro
+-- se lleva la seña que quedaba. Una seña que no estaba cargada se carga en el mismo cobro y queda anotada en él
+-- (`deposit_new_cents`): suma a la seña de la mesa mientras el cobro esté vivo, y si se anula, se va con él. La carga quien puede
+-- aprobar un descuento, igual que «Seña de la mesa».
 
 set local lock_timeout = '4s';
 
@@ -37,7 +38,17 @@ alter table public.pos_payments
 comment on column public.pos_payments.deposit_cents is
   'La parte de la seña de la mesa que se descontó en este cobro. No es plata de este cobro (amount_cents): ya había entrado.';
 comment on column public.pos_payments.deposit_new_cents is
-  'Una seña que no figuraba y se cargó con este cobro (se sumó a table_sessions.manual_deposit_cents). Si el cobro se anula, se va.';
+  'Una seña que no figuraba y se cargó con este cobro: suma a la seña de la mesa (private.pos_bill) mientras el cobro esté vivo.';
+
+-- La seña de la mesa: la de la reserva, la cargada en la cuenta y las que se cargaron al cobrar (en cobros vivos).
+select pg_temp.sena_patch('private.pos_bill(uuid)'::regprocedure,
+  $a$  deposit_cents := least(coalesce(v_deposit, 0) + v_session.manual_deposit_cents, v_net);$a$,
+  $b$  deposit_cents := least(
+    coalesce(v_deposit, 0) + v_session.manual_deposit_cents
+      + coalesce((select sum(p.deposit_new_cents) from public.pos_payments p
+                   where p.session_id = p_session_id and p.status = 'ok'), 0),
+    v_net
+  );$b$);
 
 -- El cobro, en la cuenta: cuánto de la seña usó.
 select pg_temp.sena_patch('private.pos_payment_json(uuid)'::regprocedure,
@@ -113,7 +124,8 @@ declare
   v_dep bigint := coalesce(p_deposit_cents, 0);
   v_new bigint := coalesce(p_deposit_new_cents, 0);
   v_dep_method text := nullif(btrim(coalesce(p_deposit_method, '')), '');
-  v_dep_before bigint := 0;
+  v_remaining bigint;
+  v_dep_total bigint;
   v_dep_used bigint;
   v_dep_left bigint;
   v_closes boolean;
@@ -160,46 +172,40 @@ begin
     raise exception 'session_not_open' using errcode = '55000';
   end if;
 
-  -- Una seña que no estaba cargada (señó por transferencia y no figura en ninguna reserva): se suma a la de la mesa y se
-  -- descuenta en este cobro. Baja lo que se cobra: la carga quien puede aprobar un descuento, como «Seña de la mesa».
+  select * into v_bill from private.pos_bill(p_session_id);
+  v_remaining := v_bill.remaining_cents;
+  v_dep_total := v_bill.deposit_cents;
+  -- Una seña que no estaba cargada (señó por transferencia y no figura en ninguna reserva): queda anotada en este cobro, suma a
+  -- la de la mesa y se le descuenta. Baja lo que se cobra: la carga quien puede aprobar un descuento, como «Seña de la mesa».
+  -- Entera: si con ella ya no falta nada (o sobra), no va (se carga en «Seña de la mesa»).
   if v_new > 0 then
     if not private.pos_is_approver(v_tenant, v_role) then
       raise exception 'forbidden' using errcode = '42501';
     end if;
-    select b.deposit_cents into v_dep_before from private.pos_bill(p_session_id) b;
-    update public.table_sessions
-       set manual_deposit_cents = manual_deposit_cents + v_new,
-           -- Con dos medios distintos no se nombra ninguno («otro» no se muestra).
-           manual_deposit_method = case
-             when manual_deposit_cents = 0 or manual_deposit_method is null or manual_deposit_method = v_dep_method
-               then v_dep_method
-             else 'other'
-           end
-     where id = p_session_id;
-  end if;
-
-  select * into v_bill from private.pos_bill(p_session_id);
-  if v_new > 0 and v_bill.deposit_cents < v_dep_before + v_new then
-    raise exception 'deposit_exceeds_remaining' using errcode = '22023';
+    if v_new >= v_remaining then
+      raise exception 'deposit_exceeds_remaining' using errcode = '22023';
+    end if;
+    v_remaining := v_remaining - v_new;
+    v_dep_total := v_dep_total + v_new;
   end if;
   -- La seña que queda: la de la mesa menos lo que ya se descontó en otros cobros.
   select coalesce(sum(p.deposit_cents), 0) into v_dep_used
     from public.pos_payments p
    where p.session_id = p_session_id and p.status = 'ok';
-  v_dep_left := greatest(v_bill.deposit_cents - v_dep_used, 0);
+  v_dep_left := greatest(v_dep_total - v_dep_used, 0);
   if v_dep > v_dep_left then
     raise exception 'deposit_exceeds_left' using errcode = '22023', detail = v_dep_left::text;
   end if;
 
-  if v_bill.remaining_cents <= 0 then
+  if v_remaining <= 0 then
     raise exception 'nothing_to_pay' using errcode = '55000';
   end if;
-  if v_cover > v_bill.remaining_cents then
-    raise exception 'amount_exceeds_remaining' using errcode = '22023', detail = v_bill.remaining_cents::text;
+  if v_cover > v_remaining then
+    raise exception 'amount_exceeds_remaining' using errcode = '22023', detail = v_remaining::text;
   end if;
   -- El último cobro se lleva la seña que quedaba: la mesa cierra con toda la seña usada. Para las promos atadas a un medio cuenta
   -- toda (revisión del 05/12/2026): con un monto o llevándose todo por producto, sale lo mismo que «todo junto».
-  v_closes := v_cover = v_bill.remaining_cents;
+  v_closes := v_cover = v_remaining;
   if v_closes then
     v_dep := v_dep_left;
   end if;
@@ -332,18 +338,3 @@ as $$
                               p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, 0, false, 0, 0, null)
 $$;
 
--- Anular un cobro que cargó una seña que no figuraba: la seña se va con él (si se vuelve a cobrar, se vuelve a cargar). Así no
--- queda cargada dos veces.
-select pg_temp.sena_patch('public.pos_void_payment(uuid, text)'::regprocedure,
-  $a$  perform private.pos_poke(v_payment.branch_id, 'cash', v_payment.session_id);$a$,
-  $b$  if v_payment.deposit_new_cents > 0 then
-    update public.table_sessions
-       set manual_deposit_cents = greatest(manual_deposit_cents - v_payment.deposit_new_cents, 0),
-           manual_deposit_method = case
-             when manual_deposit_cents - v_payment.deposit_new_cents > 0 then manual_deposit_method
-           end
-     where id = v_payment.session_id;
-    perform private.pos_poke(v_payment.branch_id, 'floor', v_payment.session_id);
-  end if;
-
-  perform private.pos_poke(v_payment.branch_id, 'cash', v_payment.session_id);$b$);

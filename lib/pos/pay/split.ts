@@ -56,7 +56,7 @@ export type Portion = {
    * No se puede cobrar así: la seña nueva cubre todo lo que paga esta persona (no hay cobros de cero). Se carga en «Seña de la
    * mesa» y se les descuenta a los demás.
    */
-  blocked: 'deposit_covers' | null
+  blocked: 'deposit_covers' | 'deposit_covers_table' | null
   /** La seña de este cobro la pone la cuenta (todo junto, partes iguales, el último cobro): no se elige. */
   depositAuto: boolean
   /** «Parte 2 de 4», «2 Mojito + 1 Lomito»: viaja con el cobro. `null` = sin rótulo. */
@@ -155,7 +155,8 @@ export function portionOf(
   const room = Math.max(0, value - MIN_CHARGE_CENTS)
   // Una seña nueva va entera: si cubre todo lo de esta persona, no hay nada que cobrarle (se carga en «Seña de la mesa»).
   const fresh = pick.kind === 'new' ? Math.max(0, pick.cents) : 0
-  if (pick.kind === 'new' && fresh > room) {
+  // O si con ella ya no falta cobrar nada de la mesa: se carga en «Seña de la mesa» y se cierra.
+  if (pick.kind === 'new' && (fresh > room || fresh >= remaining)) {
     return {
       ...base,
       amountCents: 0,
@@ -163,7 +164,7 @@ export function portionOf(
       depositCents: 0,
       depositNewCents: fresh,
       depositMethod: pick.method,
-      blocked: 'deposit_covers',
+      blocked: fresh > room ? 'deposit_covers' : 'deposit_covers_table',
       label,
       title,
       itemIds,

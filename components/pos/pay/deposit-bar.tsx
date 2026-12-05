@@ -142,6 +142,12 @@ export function DepositCoupon({
             Su seña cubre todo lo suyo ({money(value)}): no paga nada. Cargala en «Seña de la mesa»,
             abajo de la cuenta, y se les descuenta a los demás.
           </p>
+        ) : portion.blocked === 'deposit_covers_table' ? (
+          <p className="pay-sena-says is-stop" role="alert" data-testid="pay-sena-covers">
+            <X aria-hidden strokeWidth={3} />
+            Con esa seña ya no falta cobrar nada de la mesa. Cargala en «Seña de la mesa», abajo de
+            la cuenta, y cerrá la mesa.
+          </p>
         ) : verdict.kind === 'ok' && cents ? (
           <p className="pay-sena-says" aria-live="polite">
             <Check aria-hidden strokeWidth={3} />

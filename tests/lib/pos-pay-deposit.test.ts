@@ -356,3 +356,33 @@ describe('los papeles cierran', () => {
     expect(text).toContain('con $ 2.000 de su seña')
   })
 })
+
+describe('seña nueva que ya cubre lo que falta de la mesa (revisión del 05/12/2026)', () => {
+  it('no se cobra y se dice (antes volvía a «¿Cómo dividen?» sin decir nada)', () => {
+    const lines = [line('Mojito', 1, 9_000), line('Bacon burger TRIPLE', 1, 17_500)]
+    const base = makeBill({
+      lines,
+      overrides: { session: { manual_deposit_cents: pesos(20_000) } },
+    })
+    // Con $ 20.000 de seña de la mesa faltan $ 6.500.
+    const bill = {
+      ...base,
+      bill: {
+        ...base.bill,
+        deposit_cents: pesos(20_000),
+        due_cents: pesos(6_500),
+        remaining_cents: pesos(6_500),
+      },
+    }
+    const groups = groupLines(lines)
+    const bacon = groups[1]
+    if (!bacon) throw new Error('falta la hamburguesa')
+    expect(
+      portionOf({ kind: 'items', chosen: { [bacon.key]: 1 } }, bill, groups, {
+        kind: 'new',
+        cents: pesos(8_000),
+        method: 'transfer',
+      }),
+    ).toMatchObject({ amountCents: 0, blocked: 'deposit_covers_table' })
+  })
+})

@@ -152,11 +152,12 @@ export function BillPaper({
   const voidsTotal = bill.voids.reduce((sum, item) => sum + item.amount_cents, 0)
   // La de la reserva y la que se cargó a mano (quien señó y no quedó anotado).
   const reservedDeposit = bill.reservation?.deposit_cents ?? 0
-  const manualDeposit = session.manual_deposit_cents ?? 0
+  // La cargada a mano: en «Seña de la mesa» y al cobrar (05/12/2026).
+  const manualDeposit = depositState(bill).manualCents
   const wholeDeposit = reservedDeposit + manualDeposit
   // Con qué se cobró la seña, si se sabe («otro» no suma nada: se calla). Con las dos, no se nombra ninguno.
   const depositMethod =
-    reservedDeposit > 0 && manualDeposit > 0
+    (reservedDeposit > 0 && manualDeposit > 0) || depositState(bill).loadedCents > 0
       ? null
       : manualDeposit > 0
         ? session.manual_deposit_method
