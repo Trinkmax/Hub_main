@@ -61,6 +61,20 @@ describe('SeatPicker', () => {
     expect(html).toContain('La 72 tiene la cuenta abierta.')
   })
 
+  it('si ya tiene su cuenta abierta, no promete guardar en una ocupada', () => {
+    const [barra, terraza] = PLAN.sectors
+    const mine = {
+      ...PLAN,
+      sectors: [
+        { ...barra, tables: [table('20', { open: true, openReservationId: 'r' })] },
+        terraza,
+      ],
+    } as SeatingPlan
+    const html = render(mine, { sectorId: 'terraza', label: '72' })
+    expect(html).toContain('Elegí otra, o cobrala o liberala primero.')
+    expect(html).not.toContain('Se guarda igual')
+  })
+
   it('un grupo más grande que la mesa: sugiere tocar las otras', () => {
     expect(render(PLAN, { sectorId: 'terraza', label: '70' }, 6)).toContain('para 2. Si juntan')
   })

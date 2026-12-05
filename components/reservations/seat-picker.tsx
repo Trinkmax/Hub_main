@@ -77,6 +77,10 @@ export function SeatPicker({
   const conflicts = [...boards.values()].flat().filter((o) => o.takenBy && isPicked(o.label))
   const byHand = typing || hasUnknownTable(sectors, value.label)
   const seats = seatsOfLabel(sectors, value.label)
+  // Con su propia cuenta abierta, cambiar de mesa la lleva con ellos: a una ocupada no puede ir.
+  const ownAccount = sectors.some((s) =>
+    s.tables.some((t) => t.openReservationId === reservationId),
+  )
 
   const pickSector = (id: string) => {
     if (id === value.sectorId) return
@@ -227,7 +231,9 @@ export function SeatPicker({
                 : `La ${c.label} la tiene ${c.takenBy}.`,
             )
             .join(' ')}{' '}
-          Se guarda igual.
+          {ownAccount && conflicts.some((c) => c.takenBy === OPEN_TABLE_LABEL)
+            ? 'Elegí otra, o cobrala o liberala primero.'
+            : 'Se guarda igual.'}
         </p>
       ) : seats > 0 && seats < guests ? (
         <p className="text-sm text-muted-foreground" role="status">

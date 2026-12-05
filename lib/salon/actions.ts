@@ -38,6 +38,7 @@ import { isRealIsoDay, todayInCordoba } from './date-presets'
 import { depositMethodForSave } from './deposit-method'
 import { eventDateMismatchCode, humanizeSalonError } from './humanize'
 import { LAST_MANAGER_COOKIE_MAX_AGE, lastManagerCookieName } from './managers'
+import { moveOpenAccount } from './open-account'
 import { listUnpaidCommissionLedgerIds } from './queries'
 import {
   actualGuestsSchema,
@@ -826,6 +827,17 @@ export async function updateSalonReservation(
     if (!owned) return badInput('El cliente no pertenece a este bar.', 'customer_id')
   }
 
+  // Si este cambio le pone otra mesa, la cuenta abierta va con ellos.
+  if (patch.table_label) {
+    const moved = await moveOpenAccount(
+      supabase,
+      { tenantId: access.tenant.id, userId: access.user.id },
+      id,
+      patch.table_label,
+    )
+    if (!moved.ok) return moved
+  }
+
   // Solo las reservas de las sucursales que la persona ve (un dueño, todas).
   const { data: updatedRows, error } = await applyBranchFilter(
     supabase.from('salon_reservations').update({
@@ -1226,7 +1238,15 @@ export async function updateReservationTableLabel(
 
   const label = parsed.data.table_label ?? null
   const supabase = (await createClient()) as SBAny
-  // Primero el sector: si no se puede, se dice antes de tocar la mesa y no queda la mitad guardada.
+  // La cuenta abierta va con ellos. Primero eso: si la mesa nueva está ocupada, no se guarda nada.
+  const moved = await moveOpenAccount(
+    supabase,
+    { tenantId: access.tenant.id, userId: access.user.id },
+    parsed.data.id,
+    label,
+  )
+  if (!moved.ok) return moved
+  // Después el sector: si no se puede, se dice antes de tocar la etiqueta.
   let sectorRow: Record<string, unknown> = {}
   if (parsed.data.area_id) {
     const saved = await saveArrivalSector(

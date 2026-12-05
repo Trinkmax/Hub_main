@@ -11,6 +11,7 @@ import {
   serializeBranchCookie,
 } from '@/lib/branches/cookie'
 import { isFeatureEnabled } from '@/lib/platform/features'
+import { restoreReleasedReservation } from '@/lib/salon/open-account'
 import { createClient } from '@/lib/supabase/server'
 import {
   type AccessNeed,
@@ -490,6 +491,13 @@ export async function releaseTable(
   const access = await authorize(slug, 'floor')
   if (isDenied(access)) return access
   if (!id.safeParse(sessionId).success) return invalid
+  // Con qué reserva se abrió: al liberarla, la reserva vuelve a como estaba.
+  const { data: opened } = await access.supabase
+    .from('table_sessions')
+    .select('reservation_id, opened_at, is_practice')
+    .eq('tenant_id', access.tenantId)
+    .eq('id', sessionId)
+    .maybeSingle()
   const result = await call<{ released: boolean; duplicate: boolean }>(
     access,
     'pos_release_table',
@@ -497,6 +505,12 @@ export async function releaseTable(
   )
   if (!result.ok) return result
   if (!result.data.duplicate) {
+    if (opened?.reservation_id && !opened.is_practice) {
+      await restoreReleasedReservation(access.supabase, access.tenantId, {
+        reservation_id: opened.reservation_id,
+        opened_at: opened.opened_at,
+      })
+    }
     await logAudit({
       tenantId: access.tenantId,
       userId: access.userId,

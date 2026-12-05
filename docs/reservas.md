@@ -455,6 +455,10 @@ se confirma. El mismo elegidor cambia de lugar a quien ya está sentado. Todo es
   es lo que liquida la comisión: si la mesa o el sector fallan, la llegada queda y se avisa. En una sucursal con plantas (Alta
   Córdoba) el sector no se guarda: ahí manda la planta, y la ventana abre en la que reservaron.
 - **No espera:** la lista pide las mesas de antemano y, con la ventana abierta, se ponen al día cada 15 segundos.
+- **La reserva y su cuenta van siempre a la misma mesa** (`lib/salon/open-account.ts`). Cambiar la mesa de una reserva con la
+  cuenta abierta pasa la cuenta; si la mesa nueva tiene otra cuenta, avisa y no guarda nada. Y liberar una mesa abierta por error
+  deja a la reserva como estaba: «por llegar», o «Llegó» con su mesa si ya la habían recibido. La primera noche (04/12) la
+  reserva decía 65 y la cuenta seguía en la 60: en el salón la 65 se veía vacía con ocho personas.
 - **Escribir otra** queda para lo que no está en el plano. Un bar sin plano tiene solo ese campo.
 
 **Smoke (bar de ejemplo, Cerro):** Operativo → Llegó → Reservado → una mesa → Confirmar: la tarjeta muestra la mesa y el
