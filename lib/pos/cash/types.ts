@@ -40,7 +40,7 @@ export type BillNumbers = {
   /** Consumo: renglones vivos de tandas vivas. */
   subtotal_cents: number
   discount_cents: number
-  /** Lo que se usa de la seña de la reserva (nunca más que la cuenta). */
+  /** La seña que se usa: la de la reserva más la cargada a mano (nunca más que la cuenta). */
   deposit_cents: number
   /** Consumo − descuentos − seña. */
   due_cents: number
@@ -224,6 +224,9 @@ export type Bill = {
     opened_at: string
     bill_requested_at: string | null
     paid_at: string | null
+    /** La seña cargada a mano en esta cuenta, aparte de la de la reserva (`pos_set_deposit`). */
+    manual_deposit_cents?: number
+    manual_deposit_method?: string | null
   }
   bill: BillNumbers
   lines: BillLine[]

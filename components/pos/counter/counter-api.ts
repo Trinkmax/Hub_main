@@ -23,6 +23,7 @@ import {
   removeDiscount,
   requestVoid,
   restorePromo,
+  setSessionDeposit,
   voidPayment,
   voidPromo,
 } from '@/lib/pos/cash/actions'
@@ -89,6 +90,7 @@ function payActions(slug: string, sessionId: string): PayActions {
     addDiscount: (input) => addDiscount(slug, input),
     addItemDiscount: (input) => addItemDiscount(slug, input),
     removeDiscount: (discountId) => removeDiscount(slug, discountId),
+    setDeposit: (cents, method) => setSessionDeposit(slug, sessionId, cents, method),
     restorePromo: (discountId) => restorePromo(slug, discountId),
     voidPromo: (input) => voidPromo(slug, input),
     requestVoid: (itemId, why) => requestVoid(slug, itemId, why),

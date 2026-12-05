@@ -629,6 +629,48 @@ export async function removeDiscount(
   return { ok: true, data: result.data }
 }
 
+const depositSchema = z.object({
+  sessionId: id,
+  amountCents: z.number().int().min(0).max(100_000_000_000),
+  method: z.enum(['cash', 'transfer', 'qr', 'debit', 'credit', 'other']).nullable(),
+})
+
+/**
+ * La seña de una cuenta cuya reserva no se anotó (Nacho, 04/12/2026): poner, cambiar o sacar (con 0). No es un descuento: es
+ * plata que ya entró, así que en la caja y en Administración figura como seña.
+ */
+export async function setSessionDeposit(
+  slug: string,
+  session: string,
+  cents: number,
+  payMethod: string | null,
+): Promise<ActionResult<SessionResult>> {
+  const access = await authorize(slug, 'floor')
+  if (isDenied(access)) return access
+  const parsed = depositSchema.safeParse({
+    sessionId: session,
+    amountCents: cents,
+    method: payMethod,
+  })
+  if (!parsed.success) return invalid
+  const { sessionId, amountCents, method } = parsed.data
+  const result = await call<SessionResult & { previous_cents: number }>(access, 'pos_set_deposit', {
+    p_session_id: sessionId,
+    p_cents: amountCents,
+    p_method: method,
+  })
+  if (!result.ok) return result
+  await logAudit({
+    tenantId: access.tenantId,
+    userId: access.userId,
+    action: amountCents > 0 ? 'pos.deposit_set' : 'pos.deposit_removed',
+    entity: 'table_session',
+    entityId: sessionId,
+    payload: { amount_cents: amountCents, method, previous_cents: result.data.previous_cents },
+  })
+  return { ok: true, data: result.data }
+}
+
 /** Deshacer que alguien le haya quitado una promo a la mesa: vuelve a aplicarse. */
 export async function restorePromo(
   slug: string,

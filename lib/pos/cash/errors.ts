@@ -39,6 +39,8 @@ const MESSAGES: Record<string, string> = {
   discount_invalid: 'Revisá el descuento.',
   discount_not_found: 'No encontré ese descuento.',
   discount_exceeds_remaining: 'Con ese descuento quedaría cobrado de más.',
+  deposit_invalid: 'Revisá la seña.',
+  deposit_exceeds_remaining: 'La seña es más que lo que falta cobrar.',
   item_already_paid: 'Ese producto ya está cobrado: no se puede dar de baja.',
   approval_not_found: 'No encontré ese pedido.',
   // El de siempre habla de bajas; acá el motivo también es de un descuento, una anulación o un retiro.

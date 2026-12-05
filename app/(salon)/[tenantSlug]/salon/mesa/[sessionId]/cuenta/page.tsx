@@ -15,6 +15,7 @@ import {
   removeDiscount,
   requestVoid,
   restorePromo,
+  setSessionDeposit,
   voidPayment,
   voidPromo,
 } from '@/lib/pos/cash/actions'
@@ -93,6 +94,7 @@ export default async function PosBillPage({
           addDiscount: addDiscount.bind(null, tenantSlug),
           addItemDiscount: addItemDiscount.bind(null, tenantSlug),
           removeDiscount: removeDiscount.bind(null, tenantSlug),
+          setDeposit: setSessionDeposit.bind(null, tenantSlug, sessionId),
           restorePromo: restorePromo.bind(null, tenantSlug),
           voidPromo: voidPromo.bind(null, tenantSlug),
           requestVoid: requestVoid.bind(null, tenantSlug),

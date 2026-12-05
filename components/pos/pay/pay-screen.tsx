@@ -4,6 +4,7 @@ import {
   BadgePercent,
   ChevronLeft,
   HandHeart,
+  PiggyBank,
   Printer,
   Send,
   Trash2,
@@ -78,6 +79,7 @@ import { quoteMethod } from '@/lib/promos/methods'
 import { useVisibleInterval } from '@/lib/realtime/use-visible-interval'
 import { cn } from '@/lib/utils'
 import { BillPaper } from './bill-paper'
+import { DepositSheet } from './deposit-sheet'
 import { Falta } from './falta'
 import { InvoiceCard, InvoiceChip, ReceiverSheet } from './invoice-bits'
 import {
@@ -156,6 +158,7 @@ type OpenSheet =
   /** `pick`: los productos con los que se abre, cuando se llega desde uno de la cuenta. */
   | { kind: 'discount'; pick?: ReadonlyArray<string> }
   | { kind: 'comp' }
+  | { kind: 'deposit' }
   | { kind: 'discount-info'; discount: BillDiscount }
   | { kind: 'line'; group: LineGroup }
   | { kind: 'payment'; payment: Payment }
@@ -837,6 +840,25 @@ export function PayScreen({
     return null
   }
 
+  /** La seña de una mesa cuya reserva no se anotó. */
+  const saveDeposit = async (cents: number, method: PayMethod | null): Promise<string | null> => {
+    const result = await attempt(() => actions.setDeposit(cents, method))
+    if (!result.ok) return result.message
+    const previous = billRef.current
+    land({
+      ...previous,
+      bill: result.data.bill,
+      session: {
+        ...previous.session,
+        manual_deposit_cents: cents,
+        manual_deposit_method: method,
+      },
+    })
+    void reload()
+    toast.success(cents > 0 ? `Seña de ${money(cents)} descontada` : 'Seña sacada de la cuenta')
+    return null
+  }
+
   const restorePromo = async (discountId: string) => {
     const result = await attempt(() => actions.restorePromo(discountId))
     if (!result.ok) toast.error(result.message)
@@ -918,6 +940,10 @@ export function PayScreen({
     bill.bill.remaining_cents > 0
   const canDiscount = open && bill.bill.remaining_cents > 0
   const canPrint = bill.lines.length > 0
+  // La seña baja lo que se cobra: la carga quien puede aprobar un descuento. Con la mesa cubierta se puede sacar.
+  const manualDeposit = bill.session.manual_deposit_cents ?? 0
+  const canDeposit =
+    open && !onCounter && bill.can.approve && (bill.bill.remaining_cents > 0 || manualDeposit > 0)
 
   /** El tique de un cobro, para el cliente. */
   const printReceipt = async (of: Bill, payment: Payment) => {
@@ -1274,6 +1300,17 @@ export function PayScreen({
                       No se cobra
                     </button>
                   ) : null}
+                  {canDeposit ? (
+                    <button
+                      type="button"
+                      className="pay-act"
+                      onClick={() => setSheet({ kind: 'deposit' })}
+                      data-testid="pay-deposit-open"
+                    >
+                      <PiggyBank aria-hidden strokeWidth={2.2} />
+                      {manualDeposit > 0 ? `Seña ${money(manualDeposit)}` : 'Descontar seña'}
+                    </button>
+                  ) : null}
                   {canUnrequest ? (
                     <button
                       type="button"
@@ -1425,6 +1462,12 @@ export function PayScreen({
         bill={bill}
         onClose={() => setSheet(null)}
         onSubmit={submitComp}
+      />
+      <DepositSheet
+        open={sheet?.kind === 'deposit'}
+        bill={bill}
+        onClose={() => setSheet(null)}
+        onSubmit={saveDeposit}
       />
       <DiscountInfoSheet
         discount={sheet?.kind === 'discount-info' ? sheet.discount : null}

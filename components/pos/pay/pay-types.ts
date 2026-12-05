@@ -39,6 +39,8 @@ export type PayActions = {
   addDiscount: (input: AddDiscountInput) => Promise<ActionResult<DiscountResult>>
   addItemDiscount: (input: AddItemDiscountInput) => Promise<ActionResult<DiscountResult>>
   removeDiscount: (discountId: string) => Promise<ActionResult<RemoveDiscountResult>>
+  /** La seña de una mesa cuya reserva no se anotó. Con 0 se saca. */
+  setDeposit: (cents: number, method: PayMethod | null) => Promise<ActionResult<SessionResult>>
   /** Deshacer que le hayan quitado una promo a la mesa (docs/features/promos.md). */
   restorePromo: (discountId: string) => Promise<ActionResult<SessionResult>>
   /** Dar de baja una promo con precio propio, entera, o pedir la baja. */

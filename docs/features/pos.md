@@ -402,6 +402,11 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   que paga quien se va y se cobra; la cuenta muestra «2 de 8 ya cobrados» y lo que falta. Con una parte
   cobrada aparece **«La mesa sigue»**: le saca a la mesa el aviso de cuenta (si no, queda como «pidió
   la cuenta» y en rojo toda la noche) y vuelve a la comanda para seguir pidiendo.
+- **«Descontar seña»** (04/12/2026) es para quien señó y su reserva no quedó anotada: cuánto dejó y cómo lo pagó, y baja de la
+  cuenta. No es un descuento, es plata que ya entró: figura como seña en el papel, en el resumen del turno, en En vivo y en
+  Administración (`table_sessions.manual_deposit_cents`, `pos_set_deposit`, migración `sena_en_la_cuenta`). Se suma a la de la
+  reserva, si la hay; se cambia o se saca con el mismo botón; no puede pasarse de lo que falta, y al juntar dos mesas se juntan.
+  La carga quien puede aprobar un descuento (dueño y encargado). No está en el mostrador.
 - **«Imprimir la cuenta»** la tiene cualquiera que atienda, también en el celular (04/12/2026): viaja por la red a la comandera
   de las cuentas. Si no se pudo mandar, la compu la imprime en su impresora y el celular lo avisa. Ver «La comandera».
 - **El último cobro cierra la mesa sola:** sello COBRADO, vuelto si hubo, puntos del socio y «Volver al salón».

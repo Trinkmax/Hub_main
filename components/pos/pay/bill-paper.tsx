@@ -147,9 +147,17 @@ export function BillPaper({
       : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   const voidsTotal = bill.voids.reduce((sum, item) => sum + item.amount_cents, 0)
-  const wholeDeposit = bill.reservation?.deposit_cents ?? 0
-  // Con qué se cobró la seña, si la reserva lo dice («otro» no suma nada: se calla).
-  const depositMethod = bill.reservation?.deposit_method
+  // La de la reserva y la que se cargó a mano (quien señó y no quedó anotado).
+  const reservedDeposit = bill.reservation?.deposit_cents ?? 0
+  const manualDeposit = session.manual_deposit_cents ?? 0
+  const wholeDeposit = reservedDeposit + manualDeposit
+  // Con qué se cobró la seña, si se sabe («otro» no suma nada: se calla). Con las dos, no se nombra ninguno.
+  const depositMethod =
+    reservedDeposit > 0 && manualDeposit > 0
+      ? null
+      : manualDeposit > 0
+        ? session.manual_deposit_method
+        : bill.reservation?.deposit_method
   const depositPaidWith =
     isPayMethod(depositMethod) && depositMethod !== 'other'
       ? METHOD_LABEL[depositMethod].toLowerCase().replace('qr', 'QR')
@@ -375,6 +383,11 @@ export function BillPaper({
           <p className="pay-sum" data-testid="pay-deposit">
             <span>
               Seña{bill.reservation ? ` · ${bill.reservation.name}` : ''}
+              {reservedDeposit > 0 && manualDeposit > 0 ? (
+                <small>
+                  {money(reservedDeposit)} de la reserva y {money(manualDeposit)} cargada acá
+                </small>
+              ) : null}
               {depositPaidWith ? <small>pagada con {depositPaidWith}</small> : null}
               {wholeDeposit > numbers.deposit_cents ? (
                 <small>de {money(wholeDeposit)}: se usa lo que alcanza la cuenta</small>

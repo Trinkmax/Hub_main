@@ -11264,6 +11264,8 @@ export type Database = {
           id: string
           is_practice: boolean
           kind: string
+          manual_deposit_cents: number
+          manual_deposit_method: string | null
           merged_into: string | null
           note: string | null
           opened_at: string
@@ -11293,6 +11295,8 @@ export type Database = {
           id?: string
           is_practice?: boolean
           kind?: string
+          manual_deposit_cents?: number
+          manual_deposit_method?: string | null
           merged_into?: string | null
           note?: string | null
           opened_at?: string
@@ -11321,6 +11325,8 @@ export type Database = {
           id?: string
           is_practice?: boolean
           kind?: string
+          manual_deposit_cents?: number
+          manual_deposit_method?: string | null
           merged_into?: string | null
           note?: string | null
           opened_at?: string
@@ -14975,6 +14981,10 @@ export type Database = {
       }
       pos_session_detail: { Args: { p_session_id: string }; Returns: Json }
       pos_session_invoices: { Args: { p_session_id: string }; Returns: Json }
+      pos_set_deposit: {
+        Args: { p_cents: number; p_method?: string; p_session_id: string }
+        Returns: Json
+      }
       pos_set_practice: {
         Args: { p_branch_id: string; p_on: boolean }
         Returns: Json
