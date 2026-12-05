@@ -14696,6 +14696,7 @@ export type Database = {
           p_reason: string
           p_rule: string
           p_session_id: string
+          p_units?: boolean
         }
         Returns: Json
       }

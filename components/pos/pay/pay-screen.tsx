@@ -32,6 +32,7 @@ import { printJob } from '@/components/pos/print/print-frame'
 import { readPrinter } from '@/components/pos/print/use-printer'
 import { PosTopbar } from '@/components/pos/ui/pos-topbar'
 import { useHoldReload } from '@/components/shell/hold-reload'
+import { joinNames } from '@/lib/menu/prices/batch'
 import { sendBillToComandera } from '@/lib/pos/actions'
 import {
   type Bill,
@@ -67,7 +68,11 @@ import {
   toChargeInput,
 } from '@/lib/pos/pay/charge'
 import { type DepositPick, depositState, NO_DEPOSIT } from '@/lib/pos/pay/deposit'
-import { groupLineIds, type ItemDiscountChoice, itemScopeLabel } from '@/lib/pos/pay/item-discount'
+import {
+  type ItemDiscountChoice,
+  itemScopeLabel,
+  type UnitSelection,
+} from '@/lib/pos/pay/item-discount'
 import { groupLines, type LineGroup, setChosen, tapChosen } from '@/lib/pos/pay/lines'
 import { billMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
 import {
@@ -274,7 +279,7 @@ export function PayScreen({
       const previous = billRef.current
       billRef.current = next
       setBill(next)
-      const groups = groupLines(next.lines)
+      const groups = groupLines(next.lines, next.discounts)
       setSplit((current) => reconcileSplit(current, next, groups))
       // Otro cobro usó la seña que quedaba: lo elegido se achica a la que queda.
       setDeposit((current) => reconcileDeposit(current, next))
@@ -383,7 +388,7 @@ export function PayScreen({
 
   // ── Lo que se ve ──
   const now = useNow(bill.now)
-  const groups = useMemo(() => groupLines(bill.lines), [bill.lines])
+  const groups = useMemo(() => groupLines(bill.lines, bill.discounts), [bill.lines, bill.discounts])
   const mode = useMemo(() => billMode(bill), [bill])
   const portion = useMemo(
     () => portionOf(split, bill, groups, deposit),
@@ -730,15 +735,22 @@ export function PayScreen({
    * los que lo compartían conservan el suyo.
    */
   const submitItemDiscount = async (
-    picked: LineGroup[],
+    selection: UnitSelection,
     choice: ItemDiscountChoice,
   ): Promise<string | null> => {
-    const itemIds = groupLineIds(picked)
-    const scope = itemScopeLabel(itemIds, billRef.current.lines)
+    // Con unidades sueltas (05/12/2026) viaja el renglón repetido una vez por unidad, y la base parte el renglón.
+    const itemIds = selection.partial ? selection.unitIds : selection.itemIds
+    const scope = selection.partial
+      ? joinNames(
+          selection.groups.map((group) => `${group.quantity} ${group.name}`),
+          3,
+        )
+      : itemScopeLabel(itemIds, billRef.current.lines)
     const result = await attempt(() =>
       actions.addItemDiscount({
         sessionId,
         itemIds,
+        ...(selection.partial ? { units: true } : {}),
         ...(choice.rule === 'percent'
           ? { rule: 'percent', percent: choice.percent, reason: choice.reason }
           : { rule: '2x1' }),

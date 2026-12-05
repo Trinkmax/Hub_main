@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, LoaderCircle, Printer } from 'lucide-react'
+import { Check, LoaderCircle, Minus, Plus, Printer } from 'lucide-react'
 import { useState } from 'react'
 import { useLast } from '@/components/pos/order/use-last'
 import {
@@ -30,7 +30,6 @@ import {
   discountsWithItems,
   discountTitle,
   groupDiscount,
-  groupLineIds,
   hasItemDiscount,
   type ItemDiscountChoice,
   itemDiscountLabel,
@@ -38,6 +37,8 @@ import {
   itemScopeLabel,
   type LineCategory,
   lineCategories,
+  selectUnits,
+  type UnitSelection,
 } from '@/lib/pos/pay/item-discount'
 import { freeUnits, groupPriceCents, type LineGroup } from '@/lib/pos/pay/lines'
 import { twoForOne } from '@/lib/pos/pay/two-for-one'
@@ -68,7 +69,15 @@ import { minus, money } from './pay-types'
 /** Lo que devuelve una acción lanzada desde una hoja: `null` salió bien; si no, el mensaje. */
 export type SheetResult = Promise<string | null>
 
-const DISCOUNT_REASONS = ['Cortesía de la casa', 'Demora', 'Reclamo', 'Promo', 'Personal del bar']
+// «Pago en efectivo» (05/12/2026): en el Cerro, el que paga lo suyo en efectivo tiene un 10 %.
+const DISCOUNT_REASONS = [
+  'Pago en efectivo',
+  'Cortesía de la casa',
+  'Demora',
+  'Reclamo',
+  'Promo',
+  'Personal del bar',
+]
 /**
  * Los motivos de una baja, en dos grupos (los mismos que en la comanda): lo que no llegó a hacerse no
  * se pierde; lo que ya estaba hecho, sí, y queda anotado así (`lib/pos/unsold/reasons.ts`).
@@ -358,6 +367,8 @@ type DiscountDraft = {
   scope: 'table' | 'items'
   /** Los productos elegidos, por la clave de su renglón en la cuenta (`LineGroup.key`). */
   picked: ReadonlyArray<string>
+  /** De los repetidos, cuántas unidades (sin dato: todas). */
+  units: Readonly<Record<string, number>>
   /** La lista de productos está abierta, para marcarlos de a uno. */
   listing: boolean
   mode: 'percent' | 'other' | 'amount' | '2x1' | null
@@ -376,6 +387,7 @@ type DiscountDraft = {
 const EMPTY_DISCOUNT: DiscountDraft = {
   scope: 'table',
   picked: [],
+  units: {},
   listing: false,
   mode: null,
   percent: null,
@@ -399,6 +411,53 @@ function parsePercent(text: string): number | null {
   if (!/^\d{1,3}(\.\d{1,2})?$/.test(clean)) return null
   const value = Number(clean)
   return value > 0 && value <= 100 ? value : null
+}
+
+/**
+ * ¿A cuántas? (05/12/2026: «no te permite aplicarle un descuento a solo 1 producto»). De un producto repetido se elige
+ * cuántas unidades llevan el descuento; de fábrica, todas, como siempre. En parte, solo de las que no se cobraron.
+ */
+function UnitsStepper({
+  group,
+  units,
+  onChange,
+  testId,
+}: {
+  group: LineGroup
+  units: number
+  onChange: (units: number) => void
+  testId: string
+}) {
+  const all = group.quantity
+  // En parte, de lo que no se cobró; o todas.
+  const up = units + 1 > group.freeUnits && units + 1 < all ? all : Math.min(units + 1, all)
+  const down = units - 1 > group.freeUnits ? group.freeUnits : Math.max(units - 1, 1)
+  return (
+    <div className="pay-units" data-testid={testId}>
+      <span className="pay-units-q">¿A cuántas?</span>
+      <button
+        type="button"
+        className="pay-units-step"
+        onClick={() => onChange(down)}
+        disabled={units <= 1}
+        aria-label="Una menos"
+      >
+        <Minus aria-hidden strokeWidth={2.8} />
+      </button>
+      <output className="pay-units-n" aria-live="polite">
+        {units === all ? `Las ${all}` : `${units} de ${all}`}
+      </output>
+      <button
+        type="button"
+        className="pay-units-step"
+        onClick={() => onChange(up)}
+        disabled={units >= all}
+        aria-label="Una más"
+      >
+        <Plus aria-hidden strokeWidth={2.8} />
+      </button>
+    </div>
+  )
 }
 
 /** «Otro %»: el porcentaje escrito a mano. */
@@ -516,7 +575,7 @@ export function DiscountSheet({
   pick?: ReadonlyArray<string>
   onClose: () => void
   onSubmit: (choice: DiscountChoice) => SheetResult
-  onItemSubmit: (groups: LineGroup[], choice: ItemDiscountChoice) => SheetResult
+  onItemSubmit: (selection: UnitSelection, choice: ItemDiscountChoice) => SheetResult
 }) {
   const [draft, setDraft] = useState({ open: false, ...EMPTY_DISCOUNT })
   if (open && !draft.open) {
@@ -541,8 +600,14 @@ export function DiscountSheet({
   const categories = lineCategories(groups)
   const isPicked = (group: LineGroup) => group.freeUnits > 0 && draft.picked.includes(group.key)
   const picked = onItems ? groups.filter(isPicked) : []
-  const pickedIds = groupLineIds(picked)
-  const units = picked.reduce((sum, group) => sum + group.quantity, 0)
+  const unitsOf = (group: LineGroup) => draft.units[group.key] ?? group.quantity
+  // Lo elegido, con las unidades de cada uno: un renglón tomado en parte se parte, como lo hará la base.
+  const selection = selectUnits(
+    view.lines,
+    picked.map((group) => ({ group, units: unitsOf(group) })),
+  )
+  const pickedIds = selection.itemIds
+  const units = selection.groups.reduce((sum, group) => sum + group.quantity, 0)
   // Los que ya tienen descuento: el nuevo se lo reemplaza.
   const had = picked.flatMap((group) => {
     const discount = groupDiscount(view.discounts, group)
@@ -613,7 +678,7 @@ export function DiscountSheet({
         : percent !== null
           ? { rule: 'percent', percent, reason }
           : null
-  const itemCents = itemChoice ? itemDiscountPreview(picked, itemChoice) : 0
+  const itemCents = itemChoice ? itemDiscountPreview(selection.groups, itemChoice) : 0
 
   // ── Cómo queda ──
   const plan = tableChoice
@@ -622,13 +687,13 @@ export function DiscountSheet({
   const discounts = tableChoice
     ? [...itemDiscounts, ...discountsAfter(tableDiscounts, tableChoice, view.bill.remaining_cents)]
     : itemChoice
-      ? discountsWithItems(view.lines, view.discounts, pickedIds, itemChoice)
+      ? discountsWithItems(selection.lines, view.discounts, pickedIds, itemChoice)
       : null
   const after = discounts
     ? computeBill({
         subtotalCents: view.bill.subtotal_cents,
         discounts,
-        lines: view.lines,
+        lines: selection.lines,
         // La seña que ya se está usando es todo lo que hay disponible para esta mesa: si la cuenta
         // baja, se usa menos; nunca más.
         depositAvailableCents: view.bill.deposit_cents,
@@ -638,7 +703,9 @@ export function DiscountSheet({
   const tooMuch = after !== null && after.overpaid_cents > 0
   const same =
     plan?.kind === 'same' ||
-    (itemChoice !== null && hasItemDiscount(view.discounts, pickedIds, itemChoice))
+    (itemChoice !== null &&
+      !selection.partial &&
+      hasItemDiscount(view.discounts, pickedIds, itemChoice))
   const needsReason = draft.mode !== '2x1' && reason === ''
   const ready =
     (tableChoice !== null || itemCents > 0) && !needsReason && !tooMuch && !same && after !== null
@@ -650,7 +717,7 @@ export function DiscountSheet({
     if (!ready || draft.busy) return
     patch({ busy: true, sent: bill })
     const error = itemChoice
-      ? await onItemSubmit(picked, itemChoice)
+      ? await onItemSubmit(selection, itemChoice)
       : percent !== null
         ? await onSubmit({ kind: 'percent', percent, reason })
         : await onSubmit({ kind: 'amount', amountCents: cents ?? 0, reason })
@@ -658,7 +725,7 @@ export function DiscountSheet({
     else onClose()
   }
 
-  const free = itemChoice?.rule === '2x1' ? twoForOne(picked).free : []
+  const free = itemChoice?.rule === '2x1' ? twoForOne(selection.groups).free : []
 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && !draft.busy && onClose()}>
@@ -764,13 +831,23 @@ export function DiscountSheet({
                             ) : null}
                           </span>
                         </button>
+                        {on && group.quantity > 1 && !group.promo ? (
+                          <UnitsStepper
+                            group={group}
+                            units={unitsOf(group)}
+                            onChange={(next) =>
+                              patch({ units: { ...draft.units, [group.key]: next } })
+                            }
+                            testId={`discount-units-${group.lines[0]?.id ?? group.key}`}
+                          />
+                        ) : null}
                       </li>
                     )
                   })}
                 </ul>
               ) : picked.length > 0 ? (
                 <p className="pay-note" data-testid="discount-picked">
-                  {joinNames(picked.map(countOf), 4)}
+                  {joinNames(selection.groups.map(countOf), 4)}
                 </p>
               ) : null}
 
@@ -1069,6 +1146,8 @@ function lineDetail(line: BillLine): string {
 }
 
 type ItemDraft = {
+  /** ¿A cuántas? Sin dato: todas. */
+  units: number | null
   mode: '2x1' | 'percent' | 'other' | null
   percent: number | null
   otherText: string
@@ -1081,6 +1160,7 @@ type ItemDraft = {
 }
 
 const EMPTY_ITEM_DRAFT: ItemDraft = {
+  units: null,
   mode: null,
   percent: null,
   otherText: '',
@@ -1107,7 +1187,7 @@ export function BillLineSheet({
   /** Dar de baja una promo con precio propio, entera (`use`: cuál de las veces que se cargó). */
   onVoidPromo: (name: string, use: string, reason: string) => SheetResult
   /** Descuento a este producto (01/12/2026). Sin esto (mesa cerrada o sin nada por cobrar), no se ofrece. */
-  onItemDiscount?: (groups: LineGroup[], choice: ItemDiscountChoice) => SheetResult
+  onItemDiscount?: (selection: UnitSelection, choice: ItemDiscountChoice) => SheetResult
   /** Sumarle otros productos: abre «Descuento» con este ya marcado. */
   onWithOthers: (group: LineGroup) => void
 }) {
@@ -1158,13 +1238,23 @@ export function BillLineSheet({
       : dealPercent !== null
         ? { rule: 'percent', percent: dealPercent, reason: dealReason }
         : null
-  const dealCents = shown && dealChoice ? itemDiscountPreview([shown], dealChoice) : 0
+  // ¿A cuántas? De fábrica, todas.
+  const dealUnits = shown ? Math.min(deal.units ?? shown.quantity, shown.quantity) : 0
+  const dealSelection = shown
+    ? selectUnits(dealBill.lines, [{ group: shown, units: dealUnits }])
+    : null
+  const dealGroups = dealSelection?.groups ?? []
+  const dealTotal = dealGroups.reduce((sum, group) => sum + group.totalCents, 0)
+  const dealCents =
+    dealChoice && !(dealChoice.rule === '2x1' && dealUnits < 2)
+      ? itemDiscountPreview(dealGroups, dealChoice)
+      : 0
   const dealReady =
     dealChoice !== null && dealCents > 0 && (dealChoice.rule === '2x1' || dealReason !== '')
   const submitDeal = async () => {
-    if (!shown || !dealChoice || !dealReady || deal.busy || !onItemDiscount) return
+    if (!dealSelection || !dealChoice || !dealReady || deal.busy || !onItemDiscount) return
     patchDeal({ busy: true, sent: bill })
-    const error = await onItemDiscount([shown], dealChoice)
+    const error = await onItemDiscount(dealSelection, dealChoice)
     if (error) patchDeal({ busy: false, error, sent: null })
     else onClose()
   }
@@ -1247,8 +1337,22 @@ export function BillLineSheet({
                       : `Ya tiene ${itemDiscountLabel(current)} (${minus(current.amount_cents)}): el que elijas lo reemplaza.`}
                   </p>
                 ) : null}
+                {shown.quantity > 1 ? (
+                  <UnitsStepper
+                    group={shown}
+                    units={dealUnits}
+                    onChange={(units) =>
+                      patchDeal({
+                        units,
+                        // Un 2x1 necesita dos.
+                        ...(units < 2 && deal.mode === '2x1' ? { mode: null } : {}),
+                      })
+                    }
+                    testId="item-discount-units"
+                  />
+                ) : null}
                 <div className="pay-opts">
-                  {shown.quantity >= 2 ? (
+                  {dealUnits >= 2 ? (
                     <button
                       type="button"
                       className="pay-opt"
@@ -1302,8 +1406,8 @@ export function BillLineSheet({
                 ) : null}
                 {dealChoice !== null && dealCents > 0 ? (
                   <p className="pay-sheet-sub is-ink" data-testid="item-discount-preview">
-                    Baja {money(dealCents)}: {shown.quantity} × {shown.name} queda en{' '}
-                    {money(shown.totalCents - dealCents)}.
+                    Baja {money(dealCents)}: {dealUnits} × {shown.name} queda en{' '}
+                    {money(dealTotal - dealCents)}.
                   </p>
                 ) : null}
                 <SheetError message={deal.error} />

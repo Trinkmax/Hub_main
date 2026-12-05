@@ -119,9 +119,23 @@ function promoGroups(
   return byUse
 }
 
-/** Junta los renglones iguales, en el orden en que aparecieron por primera vez. */
-export function groupLines(lines: ReadonlyArray<BillLine>): LineGroup[] {
+/**
+ * Junta los renglones iguales, en el orden en que aparecieron por primera vez.
+ *
+ * Con `discounts`, lo que tiene un descuento a mano no se junta con lo que no lo tiene (05/12/2026): «4 Bacon» con
+ * una al 10 % se lee «3 Bacon» y «1 Bacon», así al cobrar por producto se elige la que corresponde.
+ */
+export function groupLines(
+  lines: ReadonlyArray<BillLine>,
+  discounts: ReadonlyArray<Pick<BillDiscount, 'id' | 'item_ids' | 'promo_rule'>> = [],
+): LineGroup[] {
   const groups = new Map<string, LineGroup>()
+  // De cada renglón, el descuento a mano que lo cubre (las promos del bar no separan: son de todos los iguales).
+  const discountOf = new Map<string, string>()
+  for (const discount of discounts) {
+    if (discount.promo_rule || !discount.item_ids) continue
+    for (const id of discount.item_ids) discountOf.set(id, discount.id)
+  }
   const broken = new Set(
     lines.flatMap((line) => (line.promo_use && line.promo_broken ? [line.promo_use] : [])),
   )
@@ -136,10 +150,12 @@ export function groupLines(lines: ReadonlyArray<BillLine>): LineGroup[] {
     if (line.quantity < 1) continue
     const extras = pricedExtras(line)
     const unitCents = unitOf(line)
+    const off = discountOf.get(line.id)
     const key = [
       line.menu_item_id,
       unitCents,
       ...extras.map((extra) => `${extra.label}:${extra.delta_cents}`),
+      ...(off ? [`d:${off}`] : []),
     ].join('|')
     const free = Math.max(0, line.quantity - line.paid_units)
     const group = groups.get(key)

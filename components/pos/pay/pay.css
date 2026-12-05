@@ -2364,6 +2364,57 @@ button.pay-sum:active {
   --paper: var(--pos-paper);
   margin-top: 0.15rem;
 }
+/* ¿A cuántas? (05/12/2026): de un producto repetido, cuántas llevan el descuento. Debajo del renglón, en carbónico. */
+.pay-units {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.15rem 0 0.4rem 2.6rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.7rem;
+  border-radius: 0.8rem;
+  background: var(--pay-carbon-wash);
+  box-shadow: inset 0 0 0 1.5px var(--pay-carbon-rule);
+}
+.pay-group > .pay-units {
+  margin-left: 0;
+}
+.pay-units-q {
+  flex: 1;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--pos-carbon);
+}
+.pay-units-step {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  flex: none;
+  border-radius: 999px;
+  background: var(--pos-paper);
+  box-shadow: inset 0 0 0 1.5px var(--pay-carbon-rule);
+  color: var(--pos-carbon);
+  transition: transform 140ms var(--pos-ease);
+}
+.pay-units-step:active {
+  transform: scale(var(--pay-press));
+}
+.pay-units-step:disabled {
+  opacity: 0.4;
+}
+.pay-units-step svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.pay-units-n {
+  min-width: 5.2rem;
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-stretch: 86%;
+  color: var(--pos-carbon);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .pos-link.pay-more {
   justify-self: start;
   padding: 0;

@@ -67,7 +67,7 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
   if (session.is_practice) lines.push(p.banner('Práctica · no es una cuenta de verdad'))
   lines.push(p.rule('double'))
 
-  for (const group of groupLines(bill.lines)) {
+  for (const group of groupLines(bill.lines, bill.discounts)) {
     const cents = groupPriceCents(group, bill.discounts)
     lines.push(p.row(`${group.quantity} ${group.name}`, ticketMoney(cents), { dots: true }))
     for (const extra of group.extras) {

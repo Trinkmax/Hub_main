@@ -23,6 +23,8 @@ const MESSAGES: Record<string, string> = {
   items_already_paid: 'Alguno de esos productos ya está cobrado: actualizá la cuenta.',
   promo_method: 'Con ese medio la promo sale distinto: ya está la cuenta al día, volvé a cobrar.',
   promo_has_price: 'Una promo ya tiene su precio: no lleva otro descuento encima.',
+  item_in_kitchen:
+    'Ese producto todavía figura en la cocina o en la barra: marcalo servido y descontá las que quieras, o descontalo entero.',
   // Cerrar la mesa
   bill_not_settled: 'Todavía falta cobrar una parte.',
   bill_overpaid: 'Quedó cobrado de más: anulá un cobro y cobralo de nuevo.',

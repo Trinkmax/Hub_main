@@ -426,6 +426,17 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
     `p_deposit_cents` y `p_deposit_method` (una seña nueva), y `pos_set_deposit` no deja bajar la seña por debajo de lo ya
     descontado (migración `sena_por_cobro`). La caja, En vivo y Administración no cambian: siguen con la seña de la mesa.
     Cuentas puras en `lib/pos/pay/deposit.ts` y `portionOf` (`tests/lib/pos-pay-deposit.test.ts`).
+  - Las promos atadas a un medio se miden sin la seña: cada cobro cubre su plata más la seña que eligió, con su medio
+    (`pos_promo_loss` y `quoteMethod`, iguales). La que sobra de otros y se lleva el último cobro no le hace perder promos de
+    productos que no son suyos.
+- **Descuento a unas unidades de un producto repetido** (HUB, 05/12/2026: «no te permite aplicarle un descuento a solo 1
+  producto, sino que se lo aplica a la totalidad»). En la hoja del producto y en «Descuento → Elegir productos», un repetido
+  muestra **«¿A cuántas?»** (de fábrica, todas). Si se eligen menos, la base pasa esas unidades a un renglón propio, igual al de
+  origen (misma tanda, mismo estado), y el descuento va ahí (`private.pos_take_units`, `pos_add_item_discount` con `p_units`;
+  migración `descuento_por_unidad`). Así el cobro por producto, las bajas, las promos y el papel siguen igual: la cuenta lee
+  «3 Bacon» y «1 Bacon» (`groupLines` con los descuentos), y al cobrar por producto se elige la que tiene el descuento.
+  Lo que todavía figura en una pantalla de cocina o de barra no se parte (se marca servido primero). Con el OK del encargado,
+  se parte recién al aprobar. Entre los motivos está «Pago en efectivo». Pruebas en `tests/lib/pos-pay-units.test.ts`.
 - **«Imprimir la cuenta»** la tiene cualquiera que atienda, también en el celular (04/12/2026): viaja por la red a la comandera
   de las cuentas. Si no se pudo mandar, la compu la imprime en su impresora y el celular lo avisa. Ver «La comandera».
 - **El último cobro cierra la mesa sola:** sello COBRADO, vuelto si hubo, puntos del socio y «Volver al salón».

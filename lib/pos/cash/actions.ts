@@ -561,6 +561,11 @@ const itemDiscountSchema = z
     sessionId: id,
     /** Los renglones de los productos elegidos: uno, varios o un grupo entero de la carta. */
     itemIds: z.array(id).min(1).max(400),
+    /**
+     * Unas unidades de un producto repetido (05/12/2026): el renglón repetido una vez por unidad, y la base pasa esas
+     * unidades a un renglón propio. Sin esto, renglones enteros.
+     */
+    units: z.boolean().optional(),
     rule: z.enum(['percent', '2x1']),
     /** En por ciento, como se escribe: 10, 12.5. Solo con `percent`. */
     percent: z.number().gt(0).max(100).optional(),
@@ -596,6 +601,8 @@ export async function addItemDiscount(
     p_rule: data.rule,
     p_bp: bp,
     p_reason: data.reason && data.reason.length > 0 ? data.reason : null,
+    // Solo por unidades: un descuento a renglones enteros entra igual en una base sin la migración.
+    ...(data.units ? { p_units: true } : {}),
   })
   if (!result.ok) return result
   if (!result.data.duplicate) {
@@ -608,6 +615,7 @@ export async function addItemDiscount(
       payload: {
         session_id: data.sessionId,
         item_ids: data.itemIds,
+        units: data.units ?? false,
         rule: data.rule,
         bp,
         reason: data.reason ?? null,
