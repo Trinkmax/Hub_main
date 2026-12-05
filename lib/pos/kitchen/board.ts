@@ -317,10 +317,21 @@ export const LETTER_FLOOR = 1
  */
 export const SIDE_SCALE = 0.8
 
-/** Las medidas que puede usar un panel: del piso elegido para arriba. */
-export function letterSteps(floor: number, main: boolean): readonly number[] {
+/**
+ * Hasta dónde se agrandan solas. La tele grande de la cocina se lee desde la otra punta; el monitor de la barra o de la
+ * plancha está a un metro de quien trabaja, y ahí una sola comanda ocupaba media pantalla («en barra se ve gigante», Nacho,
+ * 04/12/2026).
+ */
+export const TOP_FAR: number = LETTER_STEPS[LETTER_STEPS.length - 1] ?? 2
+export const TOP_NEAR = 1.25
+
+/** Entre qué medidas se mueve un equipo: hasta dónde se achican y hasta dónde se agrandan. */
+export type LetterRange = { floor: number; top: number }
+
+/** Las medidas que puede usar un panel: del piso para arriba, hasta el tope. */
+export function letterSteps({ floor, top }: LetterRange, main: boolean): readonly number[] {
   const own = main ? floor : floor * SIDE_SCALE
-  return [own, ...LETTER_STEPS.filter((step) => step > own + 0.01)]
+  return [own, ...LETTER_STEPS.filter((step) => step > own + 0.01 && step <= top + 0.01)]
 }
 
 /** Cómo se cuelgan las comandas: su medida y en cuántas columnas. */
@@ -368,25 +379,42 @@ export function pickLetter(
 }
 
 /**
- * El piso que sigue. Para arriba se parte de lo más chico que se está viendo (`shown`), así el primer toque
- * siempre se nota; para abajo, del piso de ahora. `null` = no hay más.
+ * Un toque en las flechas de la A, partiendo siempre de lo que se está viendo (`shown`): el toque se nota.
+ *
+ * Achicar baja el tope (y el piso, si hace falta para que entren más). Agrandar sube el tope; pero si se habían achicado
+ * solas para entrar todas, sube el piso: se prefiere leer de lejos aunque alguna espere en la cola. `null` = no hay más.
  */
-export function nextFloor(floor: number, shown: number, direction: 1 | -1): number | null {
+export function resizeLetters(
+  range: LetterRange,
+  shown: number,
+  direction: 1 | -1,
+): LetterRange | null {
   const next =
     direction === 1
-      ? LETTER_STEPS.find((step) => step > Math.max(floor, shown) + 0.01)
-      : LETTER_STEPS.filter((step) => step < floor - 0.01).pop()
-  return next ?? null
+      ? LETTER_STEPS.find((step) => step > shown + 0.01)
+      : LETTER_STEPS.filter((step) => step < shown - 0.01).pop()
+  if (next === undefined) return null
+  if (direction === -1) return { floor: Math.min(range.floor, next), top: next }
+  return shown < range.top - 0.01
+    ? { floor: next, top: Math.max(range.top, next) }
+    : { floor: range.floor, top: next }
 }
 
 /**
- * El piso guardado en el equipo. Uno nuevo no tiene nada guardado y va con el de siempre: hasta el
+ * Lo guardado en el equipo. Uno nuevo no tiene nada y va con lo de siempre (`near`: el monitor de una estación): hasta el
  * 03/12/2026 lo vacío se leía como cero y cada pantalla nueva arrancaba en la letra más chica.
  */
-export function savedFloor(raw: string | null): number {
-  if (raw === null || raw.trim() === '') return LETTER_FLOOR
-  const value = Number(raw)
-  return LETTER_STEPS.find((step) => step === value) ?? LETTER_FLOOR
+export function savedRange(
+  raw: { floor: string | null; top: string | null },
+  near: boolean,
+): LetterRange {
+  const read = (value: string | null): number | null => {
+    if (value === null || value.trim() === '') return null
+    const number = Number(value)
+    return LETTER_STEPS.find((step) => step === number) ?? null
+  }
+  const floor = read(raw.floor) ?? LETTER_FLOOR
+  return { floor, top: Math.max(floor, read(raw.top) ?? (near ? TOP_NEAR : TOP_FAR)) }
 }
 
 // ─── Moverse por el muro con las flechas ────────────────────────────────────

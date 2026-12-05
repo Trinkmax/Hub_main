@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ageLevel, elapsedMinutes, formatElapsed } from '@/lib/pos/kitchen/age'
 import {
   type BoardPane,
+  type LetterRange,
   letterSteps,
   packWall,
   pickLetter,
@@ -84,8 +85,8 @@ type Props = {
   settings: KitchenQueue['settings']
   /** La unidad en px. */
   unit: number
-  /** Hasta dónde se pueden achicar las comandas para que entren todas. */
-  floor: number
+  /** Entre qué medidas se mueven las comandas: lo que se achican para que entren todas y lo que se agrandan si sobra lugar. */
+  letters: LetterRange
   /** Cómo quedó esta estación: el tamaño de sus comandas y cuántas no entraron. */
   onFit: (stationId: string, letter: number, waiting: number) => void
   /** El teclado está en este panel. */
@@ -119,7 +120,7 @@ export function PassPane({
   now,
   settings,
   unit,
-  floor,
+  letters,
   onFit,
   focused,
   selectedId,
@@ -171,8 +172,8 @@ export function PassPane({
   // Qué tan grandes van las comandas: lo más que se pueda mientras entren todas (`pickLetter`). Se prueba
   // cada medida sobre las comandas de verdad, sin que se llegue a ver, y se deja todo como estaba.
   const wallKey = wall.map((card) => card.signature).join('|')
-  const room = `${size.width}x${size.height}x${unit}x${main}x${floor}x${fonts}`
-  const [chosen, setChosen] = useState({ room: '', step: floor, columns: 1 })
+  const room = `${size.width}x${size.height}x${unit}x${main}x${letters.floor}-${letters.top}x${fonts}`
+  const [chosen, setChosen] = useState({ room: '', step: letters.floor, columns: 1 })
   // biome-ignore lint/correctness/useExhaustiveDependencies: `wallKey` dice cuándo cambió lo que se dibuja
   useLayoutEffect(() => {
     const element = wallRef.current
@@ -190,7 +191,7 @@ export function PassPane({
         wide: item.dataset.wide,
       })),
     }
-    const steps = letterSteps(floor, main)
+    const steps = letterSteps(letters, main)
     const next = pickLetter(
       steps,
       chosen.room === room ? chosen.step : null,

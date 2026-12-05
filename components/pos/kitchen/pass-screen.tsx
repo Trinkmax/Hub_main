@@ -25,9 +25,9 @@ import {
   buildBoard,
   cardForCode,
   cardKey,
-  LETTER_FLOOR,
-  nextFloor,
-  savedFloor,
+  type LetterRange,
+  resizeLetters,
+  savedRange,
   toggleBig,
   type WallRect,
   wallNeighbor,
@@ -169,8 +169,9 @@ const FAILURE_MS = 9000
 const MISS_MS = 1600
 const NONE: ReadonlySet<string> = new Set()
 
-/** Hasta dónde se achican las comandas en este equipo («deben entrar muchas»). */
+/** Hasta dónde se achican las comandas en este equipo («deben entrar muchas») y hasta dónde se agrandan. */
 const FLOOR_KEY = 'hub:pos:kitchen:letter'
+const TOP_KEY = 'hub:pos:kitchen:letter-top'
 /** Por debajo de esto no hay muro: una lista que se recorre con el dedo. */
 const LIST_BELOW_WIDTH = 720
 const LIST_BELOW_HEIGHT = 440
@@ -272,17 +273,6 @@ export function PassScreen({
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [])
-  // Cada estación pone sus comandas lo más grandes que puede mientras entren todas. Las flechas mueven
-  // hasta dónde se pueden achicar: la de agrandar, cuando se prefiere leer de lejos aunque algunas esperen
-  // en la cola; la de achicar, cuando hay cola y se las quiere ver a todas.
-  const [floor, setFloor] = useState<number>(LETTER_FLOOR)
-  useEffect(() => {
-    try {
-      setFloor(savedFloor(window.localStorage.getItem(FLOOR_KEY)))
-    } catch {
-      // sin almacenamiento: el de siempre
-    }
-  }, [])
   const [fit, setFit] = useState<ReadonlyMap<string, { letter: number; waiting: number }>>(
     new Map(),
   )
@@ -293,21 +283,42 @@ export function PassScreen({
       return new Map(prev).set(stationId, { letter, waiting })
     })
   }, [])
-  const changeFloor = (next: number | null) => {
-    if (next === null) return
-    setFloor(next)
-    try {
-      window.localStorage.setItem(FLOOR_KEY, String(next))
-    } catch {
-      // idem
-    }
-  }
-
   // ── De la cola a lo que se dibuja ──────────────────────────────────────────
   const panes = useMemo(() => buildBoard(queue, view, now), [queue, view, now])
   const paneById = useMemo(() => new Map(panes.map((pane) => [pane.station.id, pane])), [panes])
   const multi = panes.length > 1
   const mainId = panes[0]?.station.id ?? ''
+
+  // Cada estación pone sus comandas lo más grandes que puede mientras entren todas. Hasta dónde, depende de la pantalla: la
+  // primera estación es la de la tele grande, que se mira de lejos; las demás tienen un monitor al lado. Las flechas de la A
+  // lo cambian en este equipo.
+  const near = mainId !== queue.stations[0]?.id
+  const [saved, setSaved] = useState<{ floor: string | null; top: string | null }>({
+    floor: null,
+    top: null,
+  })
+  useEffect(() => {
+    try {
+      setSaved({
+        floor: window.localStorage.getItem(FLOOR_KEY),
+        top: window.localStorage.getItem(TOP_KEY),
+      })
+    } catch {
+      // sin almacenamiento: lo de siempre
+    }
+  }, [])
+  const letters = useMemo(() => savedRange(saved, near), [saved, near])
+  const resize = (next: LetterRange | null) => {
+    if (next === null) return
+    const raw = { floor: String(next.floor), top: String(next.top) }
+    setSaved(raw)
+    try {
+      window.localStorage.setItem(FLOOR_KEY, raw.floor)
+      window.localStorage.setItem(TOP_KEY, raw.top)
+    } catch {
+      // idem
+    }
+  }
 
   // El número de cada comanda (su mesa, o uno propio si no tiene): se conserva mientras siga en pantalla.
   const codeMemory = useRef(new Map<string, Map<string, string>>())
@@ -968,13 +979,12 @@ export function PassScreen({
     ? panes.map((pane) => `minmax(0, ${pane.main ? bigShare : 1}fr)`).join(' ')
     : undefined
 
-  // Lo más chico que se ve en las estaciones grandes (con una estación vacía no hay nada que agrandar).
+  // Lo que se ve en las estaciones grandes (con todo vacío, lo más grande que irían).
   const shown = panes
     .filter((pane) => pane.main && pane.wall.length > 0)
-    .map((pane) => fit.get(pane.station.id)?.letter ?? floor)
-  const bigger = nextFloor(floor, shown.length > 0 ? Math.min(...shown) : floor, 1)
-  const queued = panes.some((pane) => (fit.get(pane.station.id)?.waiting ?? 0) > 0)
-  const smaller = queued ? nextFloor(floor, floor, -1) : null
+    .map((pane) => fit.get(pane.station.id)?.letter ?? letters.top)
+  const bigger = resizeLetters(letters, shown.length > 0 ? Math.min(...shown) : letters.top, 1)
+  const smaller = resizeLetters(letters, shown.length > 0 ? Math.max(...shown) : letters.top, -1)
 
   const SoundIcon = soundIcon(sound.state, sound.level)
   const soundNote =
@@ -1086,10 +1096,10 @@ export function PassScreen({
             <button
               type="button"
               className="kds-tool"
-              onClick={() => changeFloor(smaller)}
+              onClick={() => resize(smaller)}
               disabled={smaller === null}
-              aria-label="Comandas más chicas: entran más"
-              title={queued ? 'Comandas más chicas: entran más' : 'Ya entran todas'}
+              aria-label="Comandas más chicas"
+              title="Comandas más chicas"
               data-testid="cocina-letra-menos"
             >
               <AArrowDown aria-hidden strokeWidth={2.4} />
@@ -1097,7 +1107,7 @@ export function PassScreen({
             <button
               type="button"
               className="kds-tool"
-              onClick={() => changeFloor(bigger)}
+              onClick={() => resize(bigger)}
               disabled={bigger === null}
               aria-label="Comandas más grandes"
               title="Comandas más grandes"
@@ -1145,7 +1155,7 @@ export function PassScreen({
               now={now}
               settings={queue.settings}
               unit={unit}
-              floor={floor}
+              letters={letters}
               onFit={onFit}
               focused={id === focusId}
               selectedId={id === focusId ? selectedId : null}

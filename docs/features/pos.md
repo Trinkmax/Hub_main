@@ -1116,8 +1116,10 @@ papel no va el rubro, y en la Plancha conviven «Clasicas» (papas) y «Clasica 
     verdad en cada una, antes de pintar. También prueba una columna más, algo más angosta.
   - Para achicarse alcanza con que no entren. Para volver a agrandarse tiene que sobrar lugar para una más: si
     no, la pantalla cambiaría de tamaño con cada pedido que entra y cada uno que sale.
-  - Las **flechas de la A** mueven el piso, por equipo. La de agrandar parte de lo que se está viendo (el primer
-    toque siempre se nota) aunque mande algunas a la cola; la de achicar se prende solo si hay cola.
+  - **Hasta dónde se agrandan depende de la pantalla** (04/12/2026, «en barra se ve gigante»): la primera estación es la de la
+    tele grande y llega al doble; las demás (barra, pizza, plancha) tienen un monitor al lado y llegan a 1,25.
+  - Las **flechas de la A** lo cambian en ese equipo y parten de lo que se está viendo, así cada toque se nota. Achicar baja el
+    tope (y el piso, si hay cola, para que entren más). Agrandar sube el tope, o el piso si se habían achicado para entrar todas.
   - El encabezado y la franja de abajo de cada estación no cambian de tamaño: si cambiaran, el lugar para las
     comandas dependería de su propia letra.
   - En una columna angosta el estado queda en su ícono y en el color de la franja, para que se lea entero quién

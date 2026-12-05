@@ -7,11 +7,13 @@ import {
   LETTER_FLOOR,
   LETTER_STEPS,
   letterSteps,
-  nextFloor,
   normalizeView,
   packWall,
   pickLetter,
-  savedFloor,
+  resizeLetters,
+  savedRange,
+  TOP_FAR,
+  TOP_NEAR,
   toggleBig,
   viewStations,
   type WallRect,
@@ -460,8 +462,17 @@ describe('qué tan grandes van las comandas', () => {
   const wallOf = (room: number, total: number) => (letter: { step: number }, spare: boolean) =>
     Math.min(total + (spare ? 1 : 0), Math.floor(room / letter.step))
 
+  const FAR = { floor: LETTER_FLOOR, top: TOP_FAR }
+  const NEAR = { floor: LETTER_FLOOR, top: TOP_NEAR }
+
+  it('en el monitor de una estación no se agranda como en la tele, pero se achica igual', () => {
+    const steps = letterSteps(NEAR, true)
+    expect(pickLetter(steps, null, 1, one, wallOf(8, 1)).step).toBe(1.25)
+    expect(pickLetter(steps, null, 8, one, wallOf(8, 8)).step).toBe(1)
+  })
+
   it('con poco, lo más grande que hay; con más, se achica hasta que entran todas', () => {
-    const steps = letterSteps(LETTER_FLOOR, true)
+    const steps = letterSteps(FAR, true)
     expect(pickLetter(steps, null, 1, one, wallOf(8, 1)).step).toBe(2)
     expect(pickLetter(steps, null, 4, one, wallOf(8, 4)).step).toBe(2)
     expect(pickLetter(steps, null, 5, one, wallOf(8, 5)).step).toBe(1.6)
@@ -469,12 +480,14 @@ describe('qué tan grandes van las comandas', () => {
   })
 
   it('nunca baja del piso: lo que no entra espera en la cola', () => {
-    expect(pickLetter(letterSteps(1, true), null, 20, one, wallOf(8, 20)).step).toBe(1)
-    expect(pickLetter(letterSteps(1.25, true), null, 20, one, wallOf(8, 20)).step).toBe(1.25)
+    expect(pickLetter(letterSteps(FAR, true), null, 20, one, wallOf(8, 20)).step).toBe(1)
+    expect(
+      pickLetter(letterSteps({ floor: 1.25, top: 2 }, true), null, 20, one, wallOf(8, 20)).step,
+    ).toBe(1.25)
   })
 
   it('para volver a agrandarse tiene que sobrar lugar para una comanda más', () => {
-    const steps = letterSteps(LETTER_FLOOR, true)
+    const steps = letterSteps(FAR, true)
     // Cinco entraban a 1,6. Sale una: a 2 entran justo cuatro, y no se mueve.
     expect(pickLetter(steps, 1.6, 4, one, wallOf(8, 4)).step).toBe(1.6)
     // Con tres ya sobra una.
@@ -487,7 +500,7 @@ describe('qué tan grandes van las comandas', () => {
     const columnsAt = () => [2, 3]
     const count = ({ step, columns }: { step: number; columns: number }) =>
       step <= 1.25 && columns === 3 ? 6 : 4
-    expect(pickLetter(letterSteps(1, true), null, 6, columnsAt, count)).toEqual({
+    expect(pickLetter(letterSteps(FAR, true), null, 6, columnsAt, count)).toEqual({
       step: 1.25,
       columns: 3,
     })
@@ -497,25 +510,31 @@ describe('qué tan grandes van las comandas', () => {
   })
 
   it('las del costado pueden ir más chicas', () => {
-    expect(letterSteps(1, true)[0]).toBe(1)
-    expect(letterSteps(1, false)[0]).toBe(0.8)
-    expect(letterSteps(1, false)).toContain(2)
+    expect(letterSteps(FAR, true)[0]).toBe(1)
+    expect(letterSteps(FAR, false)[0]).toBe(0.8)
+    expect(letterSteps(FAR, false)).toContain(2)
   })
 
-  it('agrandar parte de lo que se ve y achicar del piso; en las puntas no hay más', () => {
-    expect(nextFloor(1, 1.25, 1)).toBe(1.4)
-    expect(nextFloor(1, 1, 1)).toBe(1.12)
-    expect(nextFloor(1.25, 1.25, -1)).toBe(1.12)
-    expect(nextFloor(1, 2, 1)).toBeNull()
-    expect(nextFloor(LETTER_STEPS[0], 1, -1)).toBeNull()
+  it('achicar siempre se nota: parte de lo que se está viendo, haya cola o no', () => {
+    expect(resizeLetters(FAR, 2, -1)).toEqual({ floor: 1, top: 1.8 })
+    expect(resizeLetters(NEAR, 1.25, -1)).toEqual({ floor: 1, top: 1.12 })
+    // Con cola ya van en el piso: se achica el piso para que entren más.
+    expect(resizeLetters(NEAR, 1, -1)).toEqual({ floor: 0.9, top: 0.9 })
+    expect(resizeLetters(NEAR, LETTER_STEPS[0], -1)).toBeNull()
   })
 
-  it('un equipo nuevo no arranca en la letra más chica', () => {
-    expect(savedFloor(null)).toBe(LETTER_FLOOR)
-    expect(savedFloor('')).toBe(LETTER_FLOOR)
-    expect(savedFloor('0')).toBe(LETTER_FLOOR)
-    expect(savedFloor('cualquiera')).toBe(LETTER_FLOOR)
-    expect(savedFloor('1.25')).toBe(1.25)
-    expect(savedFloor('0.82')).toBe(0.82)
+  it('agrandar sube el tope; si se habían achicado para entrar todas, sube el piso', () => {
+    expect(resizeLetters(NEAR, 1.25, 1)).toEqual({ floor: 1, top: 1.4 })
+    expect(resizeLetters(NEAR, 1, 1)).toEqual({ floor: 1.12, top: 1.25 })
+    expect(resizeLetters(FAR, 2, 1)).toBeNull()
+  })
+
+  it('un equipo nuevo no arranca en la letra más chica, y el monitor de una estación, tampoco gigante', () => {
+    expect(savedRange({ floor: null, top: null }, false)).toEqual(FAR)
+    expect(savedRange({ floor: '', top: '' }, true)).toEqual(NEAR)
+    expect(savedRange({ floor: '0', top: 'cualquiera' }, true)).toEqual(NEAR)
+    expect(savedRange({ floor: '0.82', top: '1.12' }, true)).toEqual({ floor: 0.82, top: 1.12 })
+    // Quien ya había agrandado el piso no queda por debajo de lo que eligió.
+    expect(savedRange({ floor: '1.6', top: null }, true)).toEqual({ floor: 1.6, top: 1.6 })
   })
 })
