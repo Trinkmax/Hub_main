@@ -250,6 +250,33 @@
 .pay-stubs-word {
   margin-left: 0.3rem;
 }
+/* La seña que todavía no se le descontó a nadie, bajo «Falta»: el vale que queda en la mesa. */
+.pay-falta-sena {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  justify-self: start;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.65rem 0.15rem 0.5rem;
+  border-radius: 0.45rem;
+  background: var(--falta-stub);
+  box-shadow: inset 0 0 0 1.5px var(--falta-stub-rule);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--falta-soft);
+  font-variant-numeric: tabular-nums;
+}
+.pay-falta-sena svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.pay-falta-sena b {
+  font-weight: 800;
+  color: var(--falta-ink);
+}
 
 /* ── La cuenta: lo que se pidió, sobre el paño ── */
 .pay-main {
@@ -1311,6 +1338,7 @@ button.pay-sum:active {
   width: 1.15rem;
   height: 1.15rem;
 }
+
 /* Los medios: seis teclas, ícono arriba y palabra abajo. Siempre en el mismo lugar. */
 .pay-keys {
   display: grid;
@@ -1433,6 +1461,188 @@ button.pay-sum:active {
   flex: 1 1 auto;
   padding: 0 0.7rem;
   white-space: nowrap;
+}
+/*
+ * El vale de la seña (05/12/2026): papel kraft con el borde troquelado, como un cupón del talonario. La seña es plata que
+ * ya entró; a cada uno se le corta lo suyo y el vale dice cuánto queda. Puesto, queda en carbónico, como lo contestado.
+ */
+.pay-sena {
+  --sena-paper: color-mix(in oklch, var(--pos-paper) 82%, var(--pos-kraft));
+  --sena-rule: color-mix(in oklch, var(--pos-kraft) 70%, var(--pos-ink));
+  display: grid;
+  min-width: 0;
+  gap: 0.55rem;
+  padding: 0.6rem 0.7rem 0.7rem;
+  border-radius: 0.9rem;
+  background:
+    radial-gradient(circle at 0 50%, var(--pos-paper) 0.45rem, transparent 0.5rem) left / 0.9rem
+    100% no-repeat,
+    var(--sena-paper);
+  box-shadow: inset 0 0 0 1.5px var(--sena-rule);
+}
+.pay-sena.is-on {
+  background:
+    radial-gradient(circle at 0 50%, var(--pos-paper) 0.45rem, transparent 0.5rem) left / 0.9rem
+    100% no-repeat,
+    var(--pay-carbon-wash);
+  box-shadow: inset 0 0 0 1.5px var(--pay-carbon-rule);
+}
+.pay-sena-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.6rem;
+}
+.pay-sena-head > p {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 0.1rem;
+}
+.pay-sena-head b {
+  font-size: 1.08rem;
+  font-weight: 800;
+  font-stretch: 86%;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.pay-sena.is-on .pay-sena-head b {
+  color: var(--pos-carbon);
+}
+.pay-sena-head span {
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--pos-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+/* El troquel: el ícono va del lado del corte, separado por la línea punteada. */
+.pay-sena-stub {
+  display: inline-grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  flex: none;
+  margin-left: 0.15rem;
+  border-right: 2px dashed var(--sena-rule);
+  padding-right: 0.45rem;
+  color: var(--sena-rule);
+}
+.pay-sena.is-on .pay-sena-stub {
+  border-right-color: var(--pay-carbon-rule);
+  color: var(--pos-carbon);
+}
+.pay-sena-stub svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+.pay-sena-chips,
+.pay-sena-set {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pay-sena-chips .pay-opt {
+  flex: 1 1 auto;
+  min-height: 2.9rem;
+  padding: 0 0.8rem;
+  white-space: nowrap;
+}
+.pay-sena-chips .pay-opt small {
+  margin-left: 0.1rem;
+}
+.pay-sena-x {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  border-radius: 0.7rem;
+  color: var(--pos-ink-soft);
+}
+.pay-sena-x svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.pay-sena-says {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--pay-stamp);
+}
+.pay-sena-says svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+/* Otra seña, la que no figuraba: la carga el encargado. Un enlace, para no robarle lugar a lo de siempre. */
+.pay-sena-link {
+  justify-self: start;
+  min-height: 2.25rem;
+  padding: 0 0.2rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--pos-carbon);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1.5px;
+}
+/* Sin seña en la mesa: una línea para quien la puede cargar. */
+.pay-sena-open {
+  display: flex;
+  width: 100%;
+  min-height: 2.9rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.8rem;
+  border-radius: 0.9rem;
+  border: 2px dashed var(--pos-rule);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--pos-ink-soft);
+  text-align: left;
+}
+.pay-sena-open b {
+  margin-left: auto;
+  font-weight: 800;
+  color: var(--pos-carbon);
+}
+.pay-sena-open svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+}
+/* Todo junto o partes iguales: la cuenta la descuenta sola. Se dice, en una línea. */
+.pay-sena.is-auto {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.7rem;
+}
+.pay-sena-auto {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+}
+.pay-sena-auto b {
+  font-size: 1rem;
+  font-weight: 800;
+  font-stretch: 88%;
+  font-variant-numeric: tabular-nums;
+}
+.pay-sena-auto span {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--pos-ink-soft);
 }
 /* Cuántos dividen: − 4 + */
 .pay-parts {

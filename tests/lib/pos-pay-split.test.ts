@@ -12,6 +12,12 @@ describe('cuánto es este cobro', () => {
     const portion = portionOf({ kind: 'all' }, bill, groupLines(bill.lines))
     expect(portion).toEqual({
       amountCents: pesos(85_000),
+      valueCents: pesos(85_000),
+      depositCents: 0,
+      depositAskCents: 0,
+      depositNewCents: 0,
+      depositMethod: null,
+      depositAuto: true,
       label: null,
       title: 'toda la cuenta',
       itemIds: [],
@@ -76,16 +82,28 @@ describe('cuánto es este cobro', () => {
     expect(portion.itemIds).toEqual([lines[1]?.id, lines[1]?.id, lines[2]?.id])
   })
 
-  it('por producto con seña: cada producto carga su parte', () => {
+  it('por producto con seña: lo elegido vale lo que vale y la seña se descuenta a quien señó', () => {
     const lines = table()
-    // Consumo 85.000 y seña 17.000: se cobra el 80 % de cada cosa.
+    // Consumo 85.000 y seña 17.000 (la de la reserva). El lomo es 26.000, como en la cuenta (antes daba 20.800).
     const bill = makeBill({ lines, depositPesos: 17_000 })
     const groups = groupLines(lines)
     const lomo = groups[2]
     if (!lomo) throw new Error('falta el lomo')
-    expect(portionOf({ kind: 'items', chosen: { [lomo.key]: 1 } }, bill, groups).amountCents).toBe(
-      pesos(20_800),
-    )
+    const chosen = { [lomo.key]: 1 }
+    expect(portionOf({ kind: 'items', chosen }, bill, groups)).toMatchObject({
+      amountCents: pesos(26_000),
+      valueCents: pesos(26_000),
+      depositCents: 0,
+      closes: false,
+    })
+    // Señó 2.000: paga 24.000.
+    expect(
+      portionOf({ kind: 'items', chosen }, bill, groups, { kind: 'pool', cents: pesos(2_000) }),
+    ).toMatchObject({
+      amountCents: pesos(24_000),
+      valueCents: pesos(26_000),
+      depositCents: pesos(2_000),
+    })
   })
 
   it('un monto suelto nunca pasa lo que falta', () => {

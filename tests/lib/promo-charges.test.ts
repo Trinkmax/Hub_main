@@ -3,7 +3,7 @@ import { computeBill } from '@/lib/pos/cash/bill'
 import type { Bill, BillDiscount, BillLine, PayMethod, Payment } from '@/lib/pos/cash/types'
 import { composeCharge } from '@/lib/pos/pay/charge'
 import { groupLines } from '@/lib/pos/pay/lines'
-import { portionOf, type Split } from '@/lib/pos/pay/split'
+import { portionOf, type Split, shareOf } from '@/lib/pos/pay/split'
 import { quoteMethod } from '@/lib/promos/methods'
 import { promoRuleCents } from '@/lib/promos/rule'
 import type { PromoRule } from '@/lib/promos/types'
@@ -135,7 +135,7 @@ function billOf(table: Table, payments: Payment[]): Bill {
 function quote(table: Table, payments: Payment[], split: (bill: Bill) => Split, method: PayMethod) {
   const bill = billOf(table, payments)
   const portion = portionOf(split(bill), bill, groupLines(bill.lines))
-  const loss = quoteMethod(bill, method, portion.amountCents, portion)
+  const loss = quoteMethod(bill, method, portion.amountCents, shareOf(portion))
   const charge = composeCharge({
     method,
     portion,
@@ -158,6 +158,8 @@ function pay(table: Table, payments: Payment[], split: (bill: Bill) => Split, me
     amount_cents: charge.amountCents,
     payer_label: portion.label,
     item_ids: portion.itemIds,
+    // La seña que se le descontó (05/12/2026): la base la anota igual.
+    deposit_cents: portion.depositCents,
     created_at: `2026-12-03T23:${String(10 + payments.length)}:00Z`,
     promo_lost: loss.lost,
   } as unknown as Payment)
@@ -299,7 +301,8 @@ describe('mesas al azar', () => {
       }
       expect(billOf(table, payments).bill.remaining_cents).toBe(0)
 
-      // Por producto: cada unidad sale lo que salía antes de que pagara nadie.
+      // Por producto: cada unidad sale lo que salía antes de que pagara nadie. Con seña, desde el 05/12/2026 la seña no se
+      // reparte entre los productos: el último cobro se lleva la que nadie usó, y por eso paga menos (nunca más).
       const byUnit: Payment[] = []
       for (let i = 0; i < 60 && billOf(table, byUnit).bill.remaining_cents > 0; i++) {
         const bill = billOf(table, byUnit)
@@ -312,8 +315,17 @@ describe('mesas al azar', () => {
           () => ({ kind: 'items', chosen: { [group.key]: 1 } }),
           method,
         ).charge.amountCents
+        const closing = quote(table, byUnit, oneUnit, method).portion.closes
         const paid = pay(table, byUnit, oneUnit, method)
-        expect(Math.abs(paid - fresh / 100), `${group.name} con ${method}`).toBeLessThan(units * 3)
+        if (closing && table.deposit > 0) {
+          expect(paid, `${group.name} con ${method}, el último`).toBeLessThan(
+            fresh / 100 + units * 3,
+          )
+        } else {
+          expect(Math.abs(paid - fresh / 100), `${group.name} con ${method}`).toBeLessThan(
+            units * 3,
+          )
+        }
       }
       expect(billOf(table, byUnit).bill.remaining_cents).toBe(0)
     }

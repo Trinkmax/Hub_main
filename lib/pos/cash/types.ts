@@ -84,6 +84,11 @@ export type Payment = {
   payer_label: string | null
   /** Lo que se perdió de las promos por pagar con un medio que no es el suyo: descuento y centavos. */
   promo_lost?: { d: string; c: number }[]
+  /**
+   * La parte de la seña de la mesa que se descontó en este cobro (05/12/2026). No es plata de este cobro: ya había
+   * entrado. Opcional: la cuenta lo trae recién con la migración `sena_por_cobro`.
+   */
+  deposit_cents?: number
   /** División por producto: renglones cubiertos; repetido = varias unidades. */
   item_ids: string[]
   reference: string | null

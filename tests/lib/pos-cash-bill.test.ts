@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  byProductAmount,
+  byProductValue,
   cashChange,
   chargePreview,
   computeBill,
@@ -98,14 +98,15 @@ describe('por producto', () => {
   const plain = {
     subtotal_cents: pesos(45_000),
     due_cents: pesos(45_000),
+    deposit_cents: 0,
     remaining_cents: pesos(45_000),
   }
 
   it('sin descuentos es la suma de lo elegido', () => {
-    expect(byProductAmount(lines, [{ lineId: 'lomo', units: 1 }], plain)).toBe(pesos(30_000))
-    expect(byProductAmount(lines, [{ lineId: 'birra', units: 2 }], plain)).toBe(pesos(10_000))
+    expect(byProductValue(lines, [{ lineId: 'lomo', units: 1 }], plain)).toBe(pesos(30_000))
+    expect(byProductValue(lines, [{ lineId: 'birra', units: 2 }], plain)).toBe(pesos(10_000))
     expect(
-      byProductAmount(
+      byProductValue(
         lines,
         [
           { lineId: 'lomo', units: 1 },
@@ -119,13 +120,56 @@ describe('por producto', () => {
   it('con descuento cada producto carga su parte', () => {
     // 10 % a toda la mesa: el lomo de 30.000 paga 27.000, no 30.000.
     const discounted = { ...plain, due_cents: pesos(40_500), remaining_cents: pesos(40_500) }
-    expect(byProductAmount(lines, [{ lineId: 'lomo', units: 1 }], discounted)).toBe(pesos(27_000))
+    expect(byProductValue(lines, [{ lineId: 'lomo', units: 1 }], discounted)).toBe(pesos(27_000))
   })
 
-  it('con seña también se reparte', () => {
-    // Seña de 15.000 sobre 45.000: queda un tercio menos para cada producto.
-    const withDeposit = { ...plain, due_cents: pesos(30_000), remaining_cents: pesos(30_000) }
-    expect(byProductAmount(lines, [{ lineId: 'lomo', units: 1 }], withDeposit)).toBe(pesos(20_000))
+  it('la seña no se reparte: lo elegido vale lo que vale (la mesa 57 del Cerro, 05/12/2026)', () => {
+    // Seña de 15.000 sobre 45.000: el lomo sigue valiendo 30.000. La seña se le descuenta a quien señó, en su cobro.
+    const withDeposit = {
+      ...plain,
+      due_cents: pesos(30_000),
+      deposit_cents: pesos(15_000),
+      remaining_cents: pesos(30_000),
+    }
+    expect(
+      byProductValue(lines, [{ lineId: 'lomo', units: 1 }], withDeposit, [], pesos(15_000)),
+    ).toBe(pesos(30_000))
+    // 4 hamburguesas de 17.500 son 70.000, aunque la mesa tenga un descuento en pesos que en realidad era la seña.
+    const burgers: SplitLine[] = [
+      { id: 'bacon', quantity: 4, line_total_cents: pesos(70_000), paid_units: 0 },
+      { id: 'resto', quantity: 1, line_total_cents: pesos(476_400), paid_units: 0 },
+    ]
+    expect(
+      byProductValue(
+        burgers,
+        [{ lineId: 'bacon', units: 4 }],
+        {
+          subtotal_cents: pesos(546_400),
+          due_cents: pesos(450_400),
+          deposit_cents: pesos(96_000),
+          remaining_cents: pesos(450_400),
+        },
+        [],
+        pesos(96_000),
+      ),
+    ).toBe(pesos(70_000))
+  })
+
+  it('quien se lleva todo lo que queda se lleva también la seña que nadie usó', () => {
+    const lines2: SplitLine[] = [
+      { id: 'lomo', quantity: 1, line_total_cents: pesos(30_000), paid_units: 1 },
+      { id: 'birra', quantity: 3, line_total_cents: pesos(15_000), paid_units: 0 },
+    ]
+    // Quedan 3 birras (15.000) y 5.000 de seña sin usar: en plata faltan 10.000.
+    const bill = {
+      subtotal_cents: pesos(45_000),
+      due_cents: pesos(40_000),
+      deposit_cents: pesos(5_000),
+      remaining_cents: pesos(10_000),
+    }
+    expect(byProductValue(lines2, [{ lineId: 'birra', units: 3 }], bill, [], pesos(5_000))).toBe(
+      pesos(15_000),
+    )
   })
 
   it('quien se lleva todo lo que queda paga justo lo que falta', () => {
@@ -136,9 +180,10 @@ describe('por producto', () => {
     const bill = {
       subtotal_cents: pesos(45_000),
       due_cents: pesos(40_333),
+      deposit_cents: 0,
       remaining_cents: pesos(8_963),
     }
-    expect(byProductAmount(paidLines, [{ lineId: 'birra', units: 2 }], bill)).toBe(pesos(8_963))
+    expect(byProductValue(paidLines, [{ lineId: 'birra', units: 2 }], bill)).toBe(pesos(8_963))
   })
 
   it('no cobra unidades que ya están cubiertas ni pasa lo que falta', () => {
@@ -148,9 +193,9 @@ describe('por producto', () => {
     ]
     const bill = { ...plain, remaining_cents: pesos(35_000) }
     // Pide 3 cervezas pero solo queda 1 sin cobrar.
-    expect(byProductAmount(paidLines, [{ lineId: 'birra', units: 3 }], bill)).toBe(pesos(5_000))
+    expect(byProductValue(paidLines, [{ lineId: 'birra', units: 3 }], bill)).toBe(pesos(5_000))
     expect(
-      byProductAmount(lines, [{ lineId: 'lomo', units: 1 }], {
+      byProductValue(lines, [{ lineId: 'lomo', units: 1 }], {
         ...plain,
         remaining_cents: pesos(12_000),
       }),
@@ -158,10 +203,10 @@ describe('por producto', () => {
   })
 
   it('sin elegir nada, o con la mesa saldada, no hay monto', () => {
-    expect(byProductAmount(lines, [], plain)).toBe(0)
-    expect(byProductAmount(lines, [{ lineId: 'no-existe', units: 1 }], plain)).toBe(0)
+    expect(byProductValue(lines, [], plain)).toBe(0)
+    expect(byProductValue(lines, [{ lineId: 'no-existe', units: 1 }], plain)).toBe(0)
     expect(
-      byProductAmount(lines, [{ lineId: 'lomo', units: 1 }], { ...plain, remaining_cents: 0 }),
+      byProductValue(lines, [{ lineId: 'lomo', units: 1 }], { ...plain, remaining_cents: 0 }),
     ).toBe(0)
   })
 

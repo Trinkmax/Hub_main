@@ -5,11 +5,16 @@
  * suyo (por producto) o un monto suelto. De la manera elegida y de la cuenta que manda la base sale
  * cuánto es este cobro, con qué rótulo queda anotado y si con él la mesa se cierra.
  *
+ * La seña (05/12/2026, `lib/pos/pay/deposit.ts`): lo elegido vale lo que vale, y la seña se le descuenta a quien
+ * señó. Todo junto y partes iguales la llevan solos (toda, o una parte pareja por cobro); por producto y otro
+ * monto, la que se elija. El último cobro se lleva la que nadie usó.
+ *
  * Lo elegido vive en el celular; la cuenta, en la base. Cuando llega una cuenta nueva (otro celular
  * cobró, se aprobó un descuento) lo elegido se pone al día acá, sin inventar plata.
  */
-import { byProductAmount, picksToItemIds } from '@/lib/pos/cash/bill'
-import type { Bill } from '@/lib/pos/cash/types'
+import { byProductValue, picksToItemIds, splitEqual } from '@/lib/pos/cash/bill'
+import type { Bill, PayMethod } from '@/lib/pos/cash/types'
+import { type DepositPick, depositState, NO_DEPOSIT } from './deposit'
 import {
   type Chosen,
   chosenLabel,
@@ -30,11 +35,28 @@ export type Split =
 export type SplitKind = Split['kind']
 
 /** Con los descuentos de producto, cada producto lleva el suyo al dividir (01/12/2026). */
-type BillLike = Pick<Bill, 'bill' | 'payments' | 'lines'> & { discounts?: Bill['discounts'] }
+type BillLike = Pick<Bill, 'bill' | 'payments' | 'lines'> & {
+  discounts?: Bill['discounts']
+} & Partial<Pick<Bill, 'reservation' | 'session'>>
 
 export type Portion = {
-  /** Lo que este cobro baja de la cuenta. 0 = todavía no hay nada elegido. */
+  /** Lo que este cobro baja de la cuenta en plata: lo que se cobra. 0 = todavía no hay nada para cobrar. */
   amountCents: number
+  /** Lo que vale lo elegido, antes de la seña: los productos, la parte, el monto. */
+  valueCents: number
+  /** La seña que se le descuenta en este cobro (en el último, también la que nadie usó). */
+  depositCents: number
+  /**
+   * La seña que se eligió para este cobro: la que viaja (`p_deposit_cents`) y la que cuenta con su medio para las promos. En el
+   * último cobro puede ser menos que `depositCents`: la que sobró de otros queda anotada a este cobro, pero no le hace perder
+   * promos de productos que no son suyos (la base la pone sola).
+   */
+  depositAskCents: number
+  /** Una seña nueva (no estaba cargada): cuánto y con qué se señó. Se suma a la de la mesa en el mismo cobro. */
+  depositNewCents: number
+  depositMethod: PayMethod | null
+  /** La seña de este cobro la pone la cuenta (todo junto, partes iguales, el último cobro): no se elige. */
+  depositAuto: boolean
   /** «Parte 2 de 4», «2 Mojito + 1 Lomito»: viaja con el cobro. `null` = sin rótulo. */
   label: string | null
   /** Cómo se nombra en pantalla: «toda la cuenta», «Parte 2 de 4», «3 productos». */
@@ -47,54 +69,126 @@ export type Portion = {
   closes: boolean
 }
 
-/** Cuánto es este cobro, según cómo se divide. */
-export function portionOf(split: Split, bill: BillLike, groups: ReadonlyArray<LineGroup>): Portion {
+/** Lo mínimo que se puede cobrar: un peso. */
+export const MIN_CHARGE_CENTS = 100
+
+/** Cuánto es este cobro, según cómo se divide y cuánta seña se le descuenta. */
+export function portionOf(
+  split: Split,
+  bill: BillLike,
+  groups: ReadonlyArray<LineGroup>,
+  pick: DepositPick = NO_DEPOSIT,
+): Portion {
   const remaining = Math.max(0, bill.bill.remaining_cents)
-  const done = (
-    amountCents: number,
-    label: string | null,
-    title: string,
-    itemIds: string[],
-    even = false,
-  ) => ({
-    amountCents,
-    label,
+  const left = depositState(bill).leftCents
+  const base = {
+    depositAskCents: 0,
+    depositNewCents: 0,
+    depositMethod: null,
+    depositAuto: false,
+    label: null as string | null,
+    itemIds: [] as string[],
+    even: false,
+  }
+  const nothing = (title: string): Portion => ({
+    ...base,
+    amountCents: 0,
+    valueCents: 0,
+    depositCents: 0,
     title,
-    itemIds,
-    even,
-    closes: amountCents > 0 && amountCents === remaining,
+    closes: false,
   })
 
+  // Todo junto: lo que falta, con toda la seña que queda.
+  if (split.kind === 'all') {
+    return {
+      ...base,
+      amountCents: remaining,
+      valueCents: remaining + left,
+      depositCents: left,
+      depositAskCents: left,
+      depositAuto: true,
+      title: bill.bill.paid_cents > 0 ? 'todo lo que falta' : 'toda la cuenta',
+      closes: remaining > 0,
+    }
+  }
+
+  // Partes iguales: cada parte, lo que falta entre los que no pagaron, y su parte pareja de la seña.
   if (split.kind === 'equal') {
     const part = nextPart(split.parts, bill.payments, remaining)
-    return done(part.amountCents, part.label, part.label, [], true)
+    const closes = part.amountCents > 0 && part.amountCents === remaining
+    const deposit = closes ? left : (splitEqual(left, part.left)[0] ?? 0)
+    return {
+      ...base,
+      amountCents: part.amountCents,
+      valueCents: part.amountCents + deposit,
+      depositCents: deposit,
+      depositAskCents: deposit,
+      depositAuto: true,
+      label: part.label,
+      title: part.label,
+      even: true,
+      closes,
+    }
   }
+
+  let value = 0
+  let title = 'una parte'
+  let label: string | null = null
+  let itemIds: string[] = []
   if (split.kind === 'items') {
     const picks = expandChosen(groups, split.chosen)
     const units = chosenUnits(groups, split.chosen)
-    const title = units === 0 ? 'por producto' : units === 1 ? '1 producto' : `${units} productos`
-    if (units === 0) return done(0, null, title, [])
-    return done(
-      byProductAmount(bill.lines, picks, bill.bill, bill.discounts ?? []),
-      chosenLabel(groups, split.chosen),
-      title,
-      picksToItemIds(picks),
-    )
+    title = units === 0 ? 'por producto' : units === 1 ? '1 producto' : `${units} productos`
+    if (units === 0) return nothing(title)
+    value = byProductValue(bill.lines, picks, bill.bill, bill.discounts ?? [], left)
+    label = chosenLabel(groups, split.chosen)
+    itemIds = picksToItemIds(picks)
+  } else {
+    // Un monto suelto: lo que vale lo suyo (con la seña que queda, puede ser más que la plata que falta).
+    value = split.cents !== null && split.cents > 0 ? Math.min(split.cents, remaining + left) : 0
   }
-  if (split.kind === 'amount') {
-    const cents = split.cents !== null && split.cents > 0 ? Math.min(split.cents, remaining) : 0
-    return done(cents, null, 'una parte', [])
+  if (value <= 0) return { ...nothing(title), label, itemIds }
+
+  // La seña de este cobro: de la de la mesa (nunca más de la que queda) o una nueva, que se suma en el mismo cobro.
+  // Siempre queda algo para cobrar (un peso): un cobro de cero no existe, y la seña que sobre se la lleva el último.
+  const room = Math.max(0, value - MIN_CHARGE_CENTS)
+  const fresh = pick.kind === 'new' ? Math.min(Math.max(0, pick.cents), room) : 0
+  const wanted = pick.kind === 'pool' ? Math.min(Math.max(0, pick.cents), left) : fresh
+  // La seña nueva baja lo que falta en plata.
+  const owed = Math.max(0, remaining - fresh)
+  const ask = Math.min(wanted, room)
+  const amount = Math.min(value - ask, owed)
+  const closes = amount > 0 && amount === owed
+  // El último cobro se lleva la seña que queda (la base hace lo mismo).
+  const deposit = closes ? left + fresh : ask
+  return {
+    ...base,
+    amountCents: amount,
+    valueCents: closes ? amount + deposit : value,
+    depositCents: deposit,
+    depositAskCents: ask,
+    depositNewCents: fresh,
+    depositMethod: pick.kind === 'new' && fresh > 0 ? pick.method : null,
+    depositAuto: closes && deposit !== ask,
+    label,
+    title,
+    itemIds,
+    closes,
   }
-  return done(
-    remaining,
-    null,
-    bill.bill.paid_cents > 0 ? 'todo lo que falta' : 'toda la cuenta',
-    [],
-  )
+}
+
+/** Qué parte de la cuenta es este cobro, para las promos atadas a un medio (`quoteMethod`, `methodPrices`). */
+export function shareOf(portion: Pick<Portion, 'itemIds' | 'even' | 'depositAskCents'>): {
+  itemIds: string[]
+  even: boolean
+  depositCents: number
+} {
+  return { itemIds: portion.itemIds, even: portion.even, depositCents: portion.depositAskCents }
 }
 
 /** Con qué división arranca la pantalla: si la mesa ya venía en partes iguales, sigue así. */
-export function initialSplit(bill: BillLike): Split {
+export function initialSplit(bill: Pick<BillLike, 'bill' | 'payments'>): Split {
   const parts = resumeParts(bill.payments, bill.bill.remaining_cents)
   return parts === null ? { kind: 'all' } : { kind: 'equal', parts }
 }
@@ -125,6 +219,18 @@ export function reconcileSplit(
     return chosen === split.chosen ? split : { kind: 'items', chosen }
   }
   // Lo que se había escrito ya no entra en lo que falta: se vuelve a preguntar.
-  if (split.cents !== null && split.cents > remaining) return { kind: 'amount', cents: null }
+  const owed = remaining + depositState(bill).leftCents
+  if (split.cents !== null && split.cents > owed) return { kind: 'amount', cents: null }
   return split
+}
+
+/**
+ * La seña elegida, puesta al día con una cuenta nueva: si ya no queda la que se eligió (otro cobro la usó), se
+ * achica a la que queda. Devuelve el mismo objeto si no cambia.
+ */
+export function reconcileDeposit(pick: DepositPick, bill: BillLike): DepositPick {
+  if (pick.kind !== 'pool') return pick
+  const left = depositState(bill).leftCents
+  if (left <= 0) return NO_DEPOSIT
+  return pick.cents > left ? { kind: 'pool', cents: left } : pick
 }

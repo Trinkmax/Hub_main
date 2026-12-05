@@ -66,10 +66,18 @@ import {
   type Tip,
   toChargeInput,
 } from '@/lib/pos/pay/charge'
+import { type DepositPick, depositState, NO_DEPOSIT } from '@/lib/pos/pay/deposit'
 import { groupLineIds, type ItemDiscountChoice, itemScopeLabel } from '@/lib/pos/pay/item-discount'
 import { groupLines, type LineGroup, setChosen, tapChosen } from '@/lib/pos/pay/lines'
 import { billMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
-import { initialSplit, portionOf, reconcileSplit, type Split } from '@/lib/pos/pay/split'
+import {
+  initialSplit,
+  portionOf,
+  reconcileDeposit,
+  reconcileSplit,
+  type Split,
+  shareOf,
+} from '@/lib/pos/pay/split'
 import { isCounterSale, placeNoun } from '@/lib/pos/place'
 import { billDoc } from '@/lib/pos/print/bill'
 import { paymentDoc } from '@/lib/pos/print/payment'
@@ -191,6 +199,8 @@ export function PayScreen({
   const [start] = useState(() => keepFreshest(freshBill, initial))
   const [bill, setBill] = useState(start)
   const [split, setSplit] = useState<Split>(() => initialSplit(start))
+  // La seña que se le descuenta al cobro que se está armando (05/12/2026). Se vuelve a elegir en cada cobro.
+  const [deposit, setDeposit] = useState<DepositPick>(NO_DEPOSIT)
   const [step, setStep] = useState<StubStep>('method')
   const [method, setMethod] = useState<PayMethod | null>(null)
   const [tender, setTender] = useState<Tender>({ kind: 'exact' })
@@ -266,6 +276,8 @@ export function PayScreen({
       setBill(next)
       const groups = groupLines(next.lines)
       setSplit((current) => reconcileSplit(current, next, groups))
+      // Otro cobro usó la seña que quedaba: lo elegido se achica a la que queda.
+      setDeposit((current) => reconcileDeposit(current, next))
       if (next.bill.remaining_cents !== previous.bill.remaining_cents) setTender({ kind: 'exact' })
 
       // Otro celular cobró esta mesa: se dice, con lo que queda. (Con un cobro propio viajando no se
@@ -373,7 +385,11 @@ export function PayScreen({
   const now = useNow(bill.now)
   const groups = useMemo(() => groupLines(bill.lines), [bill.lines])
   const mode = useMemo(() => billMode(bill), [bill])
-  const portion = useMemo(() => portionOf(split, bill, groups), [split, bill, groups])
+  const portion = useMemo(
+    () => portionOf(split, bill, groups, deposit),
+    [split, bill, groups, deposit],
+  )
+  const deposits = useMemo(() => depositState(bill), [bill])
   const people = billPeople(bill)
   const title = billTitle(bill.session)
   const name = billName(bill)
@@ -391,7 +407,7 @@ export function PayScreen({
             invoice,
             settings: bill.settings,
             remainingCents: bill.bill.remaining_cents,
-            quote: quoteMethod(bill, method, portion.amountCents, portion),
+            quote: quoteMethod(bill, method, portion.amountCents, shareOf(portion)),
           }),
     [method, portion, tip, tender, invoice, bill],
   )
@@ -468,7 +484,15 @@ export function PayScreen({
   }
 
   const changeSplit = (next: Split) => {
+    // Cambiar la manera de dividir es otro cobro: la seña se vuelve a elegir.
+    if (next.kind !== split.kind) setDeposit(NO_DEPOSIT)
     setSplit(next)
+    setTender({ kind: 'exact' })
+  }
+
+  const changeDeposit = (next: DepositPick) => {
+    setDeposit(next)
+    // Con otra seña cambia lo que paga: los billetes sugeridos también.
     setTender({ kind: 'exact' })
   }
 
@@ -514,6 +538,7 @@ export function PayScreen({
       setReceipt({ payment: data.payment, duplicate: data.duplicate })
     }
     resetStub()
+    setDeposit(NO_DEPOSIT)
     // Lo que sigue se vuelve a elegir: otros productos, u otro monto.
     setSplit((current) =>
       current.kind === 'items'
@@ -1308,7 +1333,9 @@ export function PayScreen({
                       data-testid="pay-deposit-open"
                     >
                       <PiggyBank aria-hidden strokeWidth={2.2} />
-                      {manualDeposit > 0 ? `Seña ${money(manualDeposit)}` : 'Descontar seña'}
+                      {deposits.totalCents > 0
+                        ? `Seña de la mesa · quedan ${money(deposits.leftCents)}`
+                        : 'Seña de la mesa'}
                     </button>
                   ) : null}
                   {canUnrequest ? (
@@ -1394,6 +1421,10 @@ export function PayScreen({
               onRetry={() => unsent && void send(unsent.input)}
               onGiveUp={() => void giveUp()}
               onReceiptDone={() => setReceipt(null)}
+              deposit={deposit}
+              depositState={deposits}
+              onDeposit={changeDeposit}
+              canAddDeposit={bill.can.approve && !onCounter}
             />
           ) : mode.kind === 'no_shift' ? (
             <NoShiftState canOpenShift={canOpenShift} cashHref={cashHref} />

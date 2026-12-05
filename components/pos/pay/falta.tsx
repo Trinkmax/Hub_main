@@ -1,6 +1,7 @@
-import { Check } from 'lucide-react'
+import { Check, Ticket } from 'lucide-react'
 import { perPerson } from '@/lib/pos/cash/bill'
 import type { Bill } from '@/lib/pos/cash/types'
+import { depositState } from '@/lib/pos/pay/deposit'
 import type { BillMode } from '@/lib/pos/pay/mode'
 import { nextPart, partStubs } from '@/lib/pos/pay/plan'
 import type { Split } from '@/lib/pos/pay/split'
@@ -42,7 +43,10 @@ export function Falta({
   // Con una promo atada a un medio hay más de un precio: el grande es el de la promo, y al lado el de siempre.
   const prices =
     mode.kind === 'charging'
-      ? methodPrices(bill, numbers.remaining_cents, { even: split.kind === 'equal' })
+      ? methodPrices(bill, numbers.remaining_cents, {
+          even: split.kind === 'equal',
+          depositCents: depositState(bill).leftCents,
+        })
       : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   const last = tiers.length > 1 ? tiers[tiers.length - 1] : undefined
@@ -60,6 +64,13 @@ export function Falta({
           : people && each !== null && people > 1
             ? [`${people} personas`, `${money(each)} c/u`]
             : null
+
+  // La seña que todavía no se le descontó a nadie (05/12/2026): ya está restada de lo que falta, y se
+  // dice cuando la mesa paga por separado, que es cuando hay que acordarse de descontársela a quien señó.
+  const deposits = depositState(bill)
+  const separate = numbers.paid_cents > 0 || split.kind === 'items' || split.kind === 'amount'
+  const senaLeft =
+    mode.kind === 'charging' && separate && deposits.leftCents > 0 ? deposits.leftCents : 0
 
   const dividing = mode.kind === 'charging' && split.kind === 'equal'
   const stubs = dividing ? partStubs(split.parts, bill.payments) : []
@@ -94,6 +105,19 @@ export function Falta({
         <p className="pay-falta-meta">
           <b>{meta[0]}</b>
           {meta[1] ? <span>{meta[1]}</span> : null}
+        </p>
+      ) : null}
+
+      {senaLeft > 0 ? (
+        <p
+          className="pay-falta-sena"
+          data-testid="pay-falta-sena"
+          title="Ya está restada de lo que falta: descontásela a quien señó cuando pague."
+        >
+          <Ticket aria-hidden strokeWidth={2.4} />
+          <span>
+            Seña: quedan <b>{money(senaLeft)}</b> para descontar
+          </span>
         </p>
       ) : null}
 

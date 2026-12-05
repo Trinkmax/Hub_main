@@ -49,7 +49,7 @@ export type Charge = {
 
 export function composeCharge(input: {
   method: PayMethod
-  portion: Pick<Portion, 'amountCents' | 'closes'>
+  portion: Pick<Portion, 'amountCents' | 'closes'> & Partial<Pick<Portion, 'depositNewCents'>>
   tip: Tip
   tender: Tender
   /** `null` = lo que el bar tiene puesto para ese medio. */
@@ -91,7 +91,11 @@ export function composeCharge(input: {
     invoice: input.invoice ?? defaultInvoice(method, settings.invoice_by_method),
     tenderedCents,
     changeCents,
-    afterCents: Math.max(0, input.remainingCents - portion.amountCents),
+    // Una seña nueva también baja lo que falta (se suma a la de la mesa en el mismo cobro).
+    afterCents: Math.max(
+      0,
+      input.remainingCents - portion.amountCents - (portion.depositNewCents ?? 0),
+    ),
     closes: portion.closes,
   }
 }
@@ -117,6 +121,12 @@ export type ChargeInput = {
   even: boolean
   reference: string | null
   shiftId: string | null
+  /**
+   * La seña de este cobro (05/12/2026): la que se usa de la de la mesa o, con `depositMethod`, la nueva que se carga en
+   * el mismo cobro. El último cobro se lleva la que queda aunque diga menos (lo hace la base).
+   */
+  depositCents: number
+  depositMethod: PayMethod | null
 }
 
 export function toChargeInput(
@@ -124,7 +134,8 @@ export function toChargeInput(
   charge: Charge,
   extra: {
     key: string
-    portion: Pick<Portion, 'label' | 'itemIds' | 'even'>
+    portion: Pick<Portion, 'label' | 'itemIds' | 'even'> &
+      Partial<Pick<Portion, 'depositAskCents' | 'depositNewCents' | 'depositMethod'>>
     reference?: string | null
     shiftId?: string | null
   },
@@ -144,6 +155,13 @@ export function toChargeInput(
     ...(extra.portion.itemIds.length > 0 ? { itemIds: extra.portion.itemIds } : {}),
     reference,
     shiftId: extra.shiftId ?? null,
+    // Una seña nueva viaja con lo que se señó (la base la suma a la de la mesa); si no, la que se usa de la mesa.
+    ...(extra.portion.depositMethod && (extra.portion.depositNewCents ?? 0) > 0
+      ? {
+          depositCents: extra.portion.depositNewCents ?? 0,
+          depositMethod: extra.portion.depositMethod,
+        }
+      : { depositCents: Math.max(0, extra.portion.depositAskCents ?? 0), depositMethod: null }),
   }
 }
 
@@ -174,12 +192,16 @@ const REFRESH_CODES = new Set([
   'nothing_to_charge',
   'close_needs_approver',
   'promo_method',
+  // La seña cambió por debajo: otro cobro usó la que quedaba, o alguien la cambió.
+  'deposit_exceeds_left',
+  'deposit_exceeds_remaining',
 ])
 const FIX_CODES = new Set([
   'tendered_too_low',
   'amount_invalid',
   'tip_invalid',
   'method_invalid',
+  'deposit_invalid',
   'invalid',
 ])
 const STOP_CODES = new Set(['unauthenticated', 'forbidden', 'disabled'])

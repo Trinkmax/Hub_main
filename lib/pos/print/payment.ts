@@ -62,6 +62,7 @@ export function paymentDoc(
   lines.push(p.rule('double'))
 
   const items = paidItems(payment, bill.lines)
+  const deposit = Math.max(0, payment.deposit_cents ?? 0)
   if (items.length > 0) {
     for (const item of items) {
       lines.push(p.row(`${item.quantity} ${item.name}`, ticketMoney(item.cents), { dots: true }))
@@ -71,6 +72,15 @@ export function paymentDoc(
     lines.push(p.center(payment.payer_label, { bold: true }))
     lines.push(p.rule('solid'))
   }
+
+  // Que el papel cierre (HUB, 05/12/2026: «el ticket lo muestra de una forma que confunde»): los productos a su
+  // precio, lo que se les descontó, la seña de quien señó y lo pagado. Sumando de arriba para abajo da lo pagado.
+  const listed = items.reduce((sum, item) => sum + item.cents, 0)
+  const covered = payment.amount_cents + deposit
+  const off = items.length > 0 ? listed - covered : 0
+  if (off > 0) lines.push(p.row('Descuentos', ticketMoney(-off)))
+  if (items.length === 0 && deposit > 0) lines.push(p.row('Su parte', ticketMoney(covered)))
+  if (deposit > 0) lines.push(p.row('Seña (ya pagada)', ticketMoney(-deposit)))
 
   const extras = payment.surcharge_cents > 0 || payment.tip_cents > 0
   if (extras) lines.push(p.row('Consumo', ticketMoney(payment.amount_cents)))

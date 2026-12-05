@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  byProductAmount,
+  byProductValue,
   computeBill,
   itemDiscountCents,
   itemDiscountsCents,
@@ -134,7 +134,7 @@ describe('lo que baja un descuento, por su regla', () => {
   })
 })
 
-describe('byProductAmount: cada producto lleva su descuento', () => {
+describe('byProductValue: cada producto lleva su descuento', () => {
   const lines = [
     { id: 'bacon', quantity: 2, line_total_cents: 3_300_000, paid_units: 0 },
     { id: 'coca', quantity: 1, line_total_cents: 390_000, paid_units: 0 },
@@ -142,21 +142,27 @@ describe('byProductAmount: cada producto lleva su descuento', () => {
   const discounts = [
     { kind: 'amount' as const, value: 1_650_000, item_ids: ['bacon'], item_bp: null },
   ]
-  const bill = { subtotal_cents: 3_690_000, due_cents: 2_040_000, remaining_cents: 2_040_000 }
+  const bill = {
+    subtotal_cents: 3_690_000,
+    due_cents: 2_040_000,
+    deposit_cents: 0,
+    remaining_cents: 2_040_000,
+  }
 
   it('la gaseosa paga la gaseosa, sin llevarse parte del 2x1', () => {
-    expect(byProductAmount(lines, [{ lineId: 'coca', units: 1 }], bill, discounts)).toBe(390_000)
+    expect(byProductValue(lines, [{ lineId: 'coca', units: 1 }], bill, discounts)).toBe(390_000)
   })
 
   it('una de las dos hamburguesas paga la mitad de lo que quedó de las dos', () => {
-    expect(byProductAmount(lines, [{ lineId: 'bacon', units: 1 }], bill, discounts)).toBe(825_000)
+    expect(byProductValue(lines, [{ lineId: 'bacon', units: 1 }], bill, discounts)).toBe(825_000)
   })
 
   it('sin descuentos de producto, como siempre', () => {
     expect(
-      byProductAmount(lines, [{ lineId: 'coca', units: 1 }], {
+      byProductValue(lines, [{ lineId: 'coca', units: 1 }], {
         subtotal_cents: 3_690_000,
         due_cents: 3_690_000,
+        deposit_cents: 0,
         remaining_cents: 3_690_000,
       }),
     ).toBe(390_000)

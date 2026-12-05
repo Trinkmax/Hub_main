@@ -11,6 +11,7 @@
 import { isItemDiscount } from '@/lib/pos/cash/bill'
 import type { Bill } from '@/lib/pos/cash/types'
 import { METHOD_LABEL } from '@/lib/pos/cash/types'
+import { depositState } from '@/lib/pos/pay/deposit'
 import { discountTitle } from '@/lib/pos/pay/item-discount'
 import {
   groupLines,
@@ -100,22 +101,30 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
   const itemized = applied.reduce((sum, discount) => sum + discount.amount_cents, 0)
   if (off > 0 && itemized === off) {
     for (const discount of applied) {
-      // El de un producto dice a cuál va: «Descuento 2x1 · Bacon burger TRIPLE».
-      const title = isItemDiscount(discount)
-        ? discountTitle(discount, bill.lines)
-        : `Descuento · ${discount.reason}`
+      // El de un producto dice a cuál va: «Descuento 2x1 · Bacon burger TRIPLE», y abajo por qué, si no lo dice ya.
+      const onItems = isItemDiscount(discount)
+      const title = onItems ? discountTitle(discount, bill.lines) : `Descuento · ${discount.reason}`
       lines.push(p.row(title, ticketMoney(-discount.amount_cents)))
+      const why = discount.reason?.trim()
+      if (onItems && !discount.promo_rule && why && why !== 'Promo 2x1') {
+        lines.push(p.text(why, { size: 'sm', indent: true }))
+      }
     }
   } else if (off > 0) {
     lines.push(p.row('Descuentos', ticketMoney(-off)))
   }
-  if (numbers.deposit_cents > 0) lines.push(p.row('Seña', ticketMoney(-numbers.deposit_cents)))
+  if (numbers.deposit_cents > 0) {
+    lines.push(p.row('Seña (ya pagada)', ticketMoney(-numbers.deposit_cents)))
+  }
   const paid = bill.payments.filter((payment) => payment.status === 'ok')
   // Si ya venían pagando en partes iguales, lo que falta sigue ese plan (igual que en la pantalla).
   const even = resumeParts(bill.payments, numbers.remaining_cents) !== null
   const prices =
     numbers.remaining_cents > 0
-      ? methodPrices({ ...bill }, numbers.remaining_cents, { even })
+      ? methodPrices({ ...bill }, numbers.remaining_cents, {
+          even,
+          depositCents: depositState(bill).leftCents,
+        })
       : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   if (tiers.length > 1 && paid.length === 0) {
@@ -142,6 +151,15 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
         ? `${METHOD_LABEL[payment.method]} · ${payment.payer_label}`
         : METHOD_LABEL[payment.method]
       lines.push(p.row(`Pagado · ${label}`, ticketMoney(payment.amount_cents), { size: 'sm' }))
+      // La seña que se le descontó a ese cobro ya está en «Seña», arriba: acá se dice a quién.
+      if ((payment.deposit_cents ?? 0) > 0) {
+        lines.push(
+          p.text(`con ${ticketMoney(payment.deposit_cents ?? 0)} de su seña`, {
+            size: 'sm',
+            indent: true,
+          }),
+        )
+      }
     }
     if (numbers.remaining_cents > 0) {
       lines.push(

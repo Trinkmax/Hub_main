@@ -279,6 +279,12 @@ const paySchema = z.object({
   reference: z.string().trim().max(80).nullish(),
   /** Solo si hay más de una caja abierta en la sucursal. */
   shiftId: id.nullish(),
+  /**
+   * La seña que se le descuenta en este cobro (05/12/2026): la que se usa de la de la mesa o, con `depositMethod`, una nueva
+   * que se carga en el mismo cobro (la carga quien puede aprobar un descuento: la base lo vuelve a mirar).
+   */
+  depositCents: cents.default(0),
+  depositMethod: method.nullish(),
 })
 export type PayInput = z.input<typeof paySchema>
 
@@ -303,6 +309,10 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
     p_reference: data.reference || null,
     p_shift_id: data.shiftId ?? null,
     p_even: data.even,
+    // Solo cuando hay seña: un cobro sin seña entra igual en una base que todavía no tiene la migración.
+    ...(data.depositCents > 0
+      ? { p_deposit_cents: data.depositCents, p_deposit_method: data.depositMethod ?? null }
+      : {}),
   })
   if (!result.ok) return result
 
@@ -320,6 +330,9 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
         method: payment.method,
         amount_cents: payment.amount_cents,
         promo_lost_cents: data.promoLostCents,
+        deposit_cents: payment.deposit_cents ?? 0,
+        deposit_new: data.depositMethod ? data.depositCents : 0,
+        deposit_method: data.depositMethod ?? null,
         surcharge_cents: payment.surcharge_cents,
         tip_cents: payment.tip_cents,
         invoice: payment.invoice,

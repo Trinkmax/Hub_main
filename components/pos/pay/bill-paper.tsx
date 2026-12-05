@@ -23,6 +23,7 @@ import {
 } from '@/lib/pos/cash/types'
 import { clockAt, minutesSince } from '@/lib/pos/order/clock'
 import { isVoidPayload } from '@/lib/pos/pay/approvals'
+import { depositState } from '@/lib/pos/pay/deposit'
 import { discountTitle, itemScopeLabel } from '@/lib/pos/pay/item-discount'
 import {
   type Chosen,
@@ -65,6 +66,8 @@ export function extrasText(extras: LineGroup['extras']): string {
 function paymentFacts(payment: Payment, timeZone: string): string {
   return [
     payment.payer_label ? METHOD_LABEL[payment.method] : null,
+    // La seña que se le descontó a este cobro (05/12/2026): no es plata de este cobro, ya había entrado.
+    (payment.deposit_cents ?? 0) > 0 ? `seña ${money(payment.deposit_cents ?? 0)}` : null,
     (payment.promo_lost ?? []).length > 0 ? 'sin la promo' : null,
     clockAt(payment.created_at, timeZone),
     payment.created_by_name,
@@ -143,7 +146,7 @@ export function BillPaper({
   // (Con una parte ya cobrada, los precios de lo que falta van arriba, en «Falta».)
   const prices =
     open && numbers.remaining_cents > 0 && numbers.paid_cents === 0
-      ? methodPrices(bill, numbers.remaining_cents)
+      ? methodPrices(bill, numbers.remaining_cents, { depositCents: depositState(bill).leftCents })
       : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   const voidsTotal = bill.voids.reduce((sum, item) => sum + item.amount_cents, 0)
@@ -162,6 +165,8 @@ export function BillPaper({
     isPayMethod(depositMethod) && depositMethod !== 'other'
       ? METHOD_LABEL[depositMethod].toLowerCase().replace('qr', 'QR')
       : null
+  // Cuánto de la seña ya se le descontó a alguien y cuánto queda (05/12/2026).
+  const deposits = depositState(bill)
 
   return (
     <article className="pay-paper" aria-label={`Cuenta de ${title}`} data-testid="pay-paper">
@@ -391,6 +396,13 @@ export function BillPaper({
               {depositPaidWith ? <small>pagada con {depositPaidWith}</small> : null}
               {wholeDeposit > numbers.deposit_cents ? (
                 <small>de {money(wholeDeposit)}: se usa lo que alcanza la cuenta</small>
+              ) : null}
+              {open && deposits.usedCents > 0 ? (
+                <small data-testid="pay-deposit-left">
+                  {deposits.leftCents > 0
+                    ? `${money(deposits.usedCents)} ya descontados en ${deposits.usedIn === 1 ? '1 cobro' : `${deposits.usedIn} cobros`} · quedan ${money(deposits.leftCents)}`
+                    : `Toda descontada en ${deposits.usedIn === 1 ? '1 cobro' : `${deposits.usedIn} cobros`}`}
+                </small>
               ) : null}
             </span>
             <i className="pay-dots" aria-hidden />

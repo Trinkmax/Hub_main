@@ -41,6 +41,8 @@ const MESSAGES: Record<string, string> = {
   discount_exceeds_remaining: 'Con ese descuento quedaría cobrado de más.',
   deposit_invalid: 'Revisá la seña.',
   deposit_exceeds_remaining: 'La seña es más que lo que falta cobrar.',
+  deposit_exceeds_left: 'Ya no queda tanta seña: otro cobro usó una parte.',
+  deposit_below_used: 'Esa seña ya se descontó en cobros: anulá el cobro antes de bajarla.',
   item_already_paid: 'Ese producto ya está cobrado: no se puede dar de baja.',
   approval_not_found: 'No encontré ese pedido.',
   // El de siempre habla de bajas; acá el motivo también es de un descuento, una anulación o un retiro.
@@ -81,6 +83,11 @@ export function toCashError(error: { message?: string; details?: string | null }
     message = `Es más de lo que falta: quedan ${formatCentsShort(cents)}.`
   } else if (cents !== null && code === 'bill_not_settled') {
     message = `Todavía faltan ${formatCentsShort(cents)}.`
+  } else if (cents !== null && code === 'deposit_exceeds_left') {
+    message =
+      cents > 0
+        ? `De la seña quedan ${formatCentsShort(cents)}: otro cobro usó una parte.`
+        : 'Ya no queda seña: otro cobro la usó.'
   } else if (cents !== null && code === 'bill_overpaid') {
     message = `Quedaron ${formatCentsShort(cents)} cobrados de más: anulá un cobro y cobralo de nuevo.`
   }
