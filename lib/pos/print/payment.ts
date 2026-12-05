@@ -79,6 +79,8 @@ export function paymentDoc(
   const covered = payment.amount_cents + deposit
   const off = items.length > 0 ? listed - covered : 0
   if (off > 0) lines.push(p.row('Descuentos', ticketMoney(-off)))
+  // El último cobro cubre también lo que quedaba de la mesa (lo que nadie eligió, o lo perdido de una promo).
+  if (off < 0) lines.push(p.row('Lo que quedaba de la cuenta', ticketMoney(-off)))
   if (items.length === 0 && deposit > 0) lines.push(p.row('Su parte', ticketMoney(covered)))
   if (deposit > 0) lines.push(p.row('Seña (ya pagada)', ticketMoney(-deposit)))
 

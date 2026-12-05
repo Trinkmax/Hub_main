@@ -121,11 +121,10 @@ export type ChargeInput = {
   even: boolean
   reference: string | null
   shiftId: string | null
-  /**
-   * La seña de este cobro (05/12/2026): la que se usa de la de la mesa o, con `depositMethod`, la nueva que se carga en
-   * el mismo cobro. El último cobro se lleva la que queda aunque diga menos (lo hace la base).
-   */
+  /** La seña que se le descuenta a este cobro (05/12/2026). El último se lleva la que queda aunque diga menos (la base). */
   depositCents: number
+  /** Una seña que no figuraba y se carga con este cobro, entera, con el medio con que la dejaron. */
+  depositNewCents: number
   depositMethod: PayMethod | null
 }
 
@@ -135,7 +134,7 @@ export function toChargeInput(
   extra: {
     key: string
     portion: Pick<Portion, 'label' | 'itemIds' | 'even'> &
-      Partial<Pick<Portion, 'depositAskCents' | 'depositNewCents' | 'depositMethod'>>
+      Partial<Pick<Portion, 'depositCents' | 'depositNewCents' | 'depositMethod'>>
     reference?: string | null
     shiftId?: string | null
   },
@@ -155,13 +154,14 @@ export function toChargeInput(
     ...(extra.portion.itemIds.length > 0 ? { itemIds: extra.portion.itemIds } : {}),
     reference,
     shiftId: extra.shiftId ?? null,
-    // Una seña nueva viaja con lo que se señó (la base la suma a la de la mesa); si no, la que se usa de la mesa.
+    depositCents: Math.max(0, extra.portion.depositCents ?? 0),
+    // Una seña nueva viaja entera, con su medio: la base la suma a la de la mesa.
     ...(extra.portion.depositMethod && (extra.portion.depositNewCents ?? 0) > 0
       ? {
-          depositCents: extra.portion.depositNewCents ?? 0,
+          depositNewCents: extra.portion.depositNewCents ?? 0,
           depositMethod: extra.portion.depositMethod,
         }
-      : { depositCents: Math.max(0, extra.portion.depositAskCents ?? 0), depositMethod: null }),
+      : { depositNewCents: 0, depositMethod: null }),
   }
 }
 

@@ -221,6 +221,7 @@ function MethodStep({
                 type="button"
                 className={cn('pay-key', varies && 'has-price')}
                 onClick={() => onMethod(method)}
+                disabled={portion.blocked !== null || portion.amountCents <= 0}
                 data-testid={`pay-method-${method}`}
               >
                 <Icon aria-hidden strokeWidth={2.1} />

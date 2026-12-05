@@ -77,7 +77,8 @@ export function DepositCoupon({
   if (adding || pick.kind === 'new') {
     const cents = pick.kind === 'new' ? pick.cents : null
     const method = pick.kind === 'new' ? pick.method : 'transfer'
-    const range = amountWindow(room)
+    // Sin techo: lo que señó, señó. Si cubre todo lo de esta persona, no se le cobra (se avisa abajo).
+    const range = { lo: Math.min(100_000, Math.max(room, 100)), hi: null, min: 100, max: null }
     const verdict = judgeTyped(cents, range)
     const close = () => {
       setAdding(false)
@@ -115,7 +116,6 @@ export function DepositCoupon({
             setKept(next)
             onPick({ kind: 'new', cents: next, method })
           }}
-          tooHigh={`Es más que lo que paga: ${money(value)}.`}
           autoFocus
           testId="pay-sena-new"
         />
@@ -136,7 +136,13 @@ export function DepositCoupon({
             </button>
           ))}
         </fieldset>
-        {verdict.kind === 'ok' && cents ? (
+        {portion.blocked === 'deposit_covers' ? (
+          <p className="pay-sena-says is-stop" role="alert" data-testid="pay-sena-covers">
+            <X aria-hidden strokeWidth={3} />
+            Su seña cubre todo lo suyo ({money(value)}): no paga nada. Cargala en «Seña de la mesa»,
+            abajo de la cuenta, y se les descuenta a los demás.
+          </p>
+        ) : verdict.kind === 'ok' && cents ? (
           <p className="pay-sena-says" aria-live="polite">
             <Check aria-hidden strokeWidth={3} />
             Se suma a la seña de la mesa y se le descuenta a este cobro.
@@ -168,12 +174,14 @@ export function DepositCoupon({
   const all = left <= room ? left : null
   const chips = depositSuggestions(state, payments, max).filter((cents) => cents !== all)
   const chosen = pick.kind === 'pool' ? Math.min(pick.cents, left) : 0
+  // Lo que de verdad se descuenta (nunca todo lo que paga: algo se cobra).
+  const applied = pick.kind === 'pool' ? portion.depositCents : 0
   const preset = chosen > 0 && (chips.includes(chosen) || chosen === all)
   const showCustom = custom || (chosen > 0 && !preset)
   const range = amountWindow(max)
   return (
     <section
-      className={cn('pay-sena', chosen > 0 && 'is-on')}
+      className={cn('pay-sena', applied > 0 && 'is-on')}
       aria-label="Seña"
       data-testid="pay-sena"
     >
@@ -182,10 +190,10 @@ export function DepositCoupon({
           <Ticket strokeWidth={2.2} />
         </span>
         <p>
-          <b>{chosen > 0 ? `Seña − ${money(chosen)}` : '¿Descuenta seña?'}</b>
+          <b>{applied > 0 ? `Seña − ${money(applied)}` : '¿Descuenta seña?'}</b>
           <span>
-            {state.usedCents > 0 || chosen > 0
-              ? `Quedan ${money(Math.max(0, left - chosen))} de ${money(state.totalCents)}`
+            {state.usedCents > 0 || applied > 0
+              ? `Quedan ${money(Math.max(0, left - applied))} de ${money(state.totalCents)}`
               : `Hay ${money(left)} de seña en la mesa`}
           </span>
         </p>

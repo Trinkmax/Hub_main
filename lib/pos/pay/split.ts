@@ -44,17 +44,19 @@ export type Portion = {
   amountCents: number
   /** Lo que vale lo elegido, antes de la seña: los productos, la parte, el monto. */
   valueCents: number
-  /** La seña que se le descuenta en este cobro (en el último, también la que nadie usó). */
-  depositCents: number
   /**
-   * La seña que se eligió para este cobro: la que viaja (`p_deposit_cents`) y la que cuenta con su medio para las promos. En el
-   * último cobro puede ser menos que `depositCents`: la que sobró de otros queda anotada a este cobro, pero no le hace perder
-   * promos de productos que no son suyos (la base la pone sola).
+   * La seña que se le descuenta en este cobro (en el último, también la que nadie usó). Viaja (`p_deposit_cents`) y cuenta con
+   * el medio de este cobro para las promos atadas a un medio.
    */
-  depositAskCents: number
-  /** Una seña nueva (no estaba cargada): cuánto y con qué se señó. Se suma a la de la mesa en el mismo cobro. */
+  depositCents: number
+  /** Una seña nueva (no estaba cargada): cuánto y con qué se señó. Se suma entera a la de la mesa en el mismo cobro. */
   depositNewCents: number
   depositMethod: PayMethod | null
+  /**
+   * No se puede cobrar así: la seña nueva cubre todo lo que paga esta persona (no hay cobros de cero). Se carga en «Seña de la
+   * mesa» y se les descuenta a los demás.
+   */
+  blocked: 'deposit_covers' | null
   /** La seña de este cobro la pone la cuenta (todo junto, partes iguales, el último cobro): no se elige. */
   depositAuto: boolean
   /** «Parte 2 de 4», «2 Mojito + 1 Lomito»: viaja con el cobro. `null` = sin rótulo. */
@@ -82,9 +84,9 @@ export function portionOf(
   const remaining = Math.max(0, bill.bill.remaining_cents)
   const left = depositState(bill).leftCents
   const base = {
-    depositAskCents: 0,
     depositNewCents: 0,
     depositMethod: null,
+    blocked: null,
     depositAuto: false,
     label: null as string | null,
     itemIds: [] as string[],
@@ -106,7 +108,6 @@ export function portionOf(
       amountCents: remaining,
       valueCents: remaining + left,
       depositCents: left,
-      depositAskCents: left,
       depositAuto: true,
       title: bill.bill.paid_cents > 0 ? 'todo lo que falta' : 'toda la cuenta',
       closes: remaining > 0,
@@ -123,7 +124,6 @@ export function portionOf(
       amountCents: part.amountCents,
       valueCents: part.amountCents + deposit,
       depositCents: deposit,
-      depositAskCents: deposit,
       depositAuto: true,
       label: part.label,
       title: part.label,
@@ -153,7 +153,23 @@ export function portionOf(
   // La seña de este cobro: de la de la mesa (nunca más de la que queda) o una nueva, que se suma en el mismo cobro.
   // Siempre queda algo para cobrar (un peso): un cobro de cero no existe, y la seña que sobre se la lleva el último.
   const room = Math.max(0, value - MIN_CHARGE_CENTS)
-  const fresh = pick.kind === 'new' ? Math.min(Math.max(0, pick.cents), room) : 0
+  // Una seña nueva va entera: si cubre todo lo de esta persona, no hay nada que cobrarle (se carga en «Seña de la mesa»).
+  const fresh = pick.kind === 'new' ? Math.max(0, pick.cents) : 0
+  if (pick.kind === 'new' && fresh > room) {
+    return {
+      ...base,
+      amountCents: 0,
+      valueCents: value,
+      depositCents: 0,
+      depositNewCents: fresh,
+      depositMethod: pick.method,
+      blocked: 'deposit_covers',
+      label,
+      title,
+      itemIds,
+      closes: false,
+    }
+  }
   const wanted = pick.kind === 'pool' ? Math.min(Math.max(0, pick.cents), left) : fresh
   // La seña nueva baja lo que falta en plata.
   const owed = Math.max(0, remaining - fresh)
@@ -167,7 +183,6 @@ export function portionOf(
     amountCents: amount,
     valueCents: closes ? amount + deposit : value,
     depositCents: deposit,
-    depositAskCents: ask,
     depositNewCents: fresh,
     depositMethod: pick.kind === 'new' && fresh > 0 ? pick.method : null,
     depositAuto: closes && deposit !== ask,
@@ -178,13 +193,17 @@ export function portionOf(
   }
 }
 
-/** Qué parte de la cuenta es este cobro, para las promos atadas a un medio (`quoteMethod`, `methodPrices`). */
-export function shareOf(portion: Pick<Portion, 'itemIds' | 'even' | 'depositAskCents'>): {
+/**
+ * Qué parte de la cuenta es este cobro, para las promos atadas a un medio (`quoteMethod`, `methodPrices`): sus productos, si es
+ * una de varias partes iguales y la seña que se le descuenta. En el último cobro, toda la que quedaba: con un monto o
+ * llevándose todo por producto sale lo mismo que «todo junto» (revisión del 05/12/2026). Igual que `private.pos_pay_core`.
+ */
+export function shareOf(portion: Pick<Portion, 'itemIds' | 'even' | 'depositCents'>): {
   itemIds: string[]
   even: boolean
   depositCents: number
 } {
-  return { itemIds: portion.itemIds, even: portion.even, depositCents: portion.depositAskCents }
+  return { itemIds: portion.itemIds, even: portion.even, depositCents: portion.depositCents }
 }
 
 /** Con qué división arranca la pantalla: si la mesa ya venía en partes iguales, sigue así. */

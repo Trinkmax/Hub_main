@@ -1582,6 +1582,10 @@ button.pay-sum:active {
   height: 1rem;
   flex: none;
 }
+.pay-sena-says.is-stop {
+  align-items: flex-start;
+  color: var(--pay-late-ink);
+}
 /* Otra seña, la que no figuraba: la carga el encargado. Un enlace, para no robarle lugar a lo de siempre. */
 .pay-sena-link {
   justify-self: start;

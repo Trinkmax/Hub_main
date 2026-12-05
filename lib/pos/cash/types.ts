@@ -89,6 +89,8 @@ export type Payment = {
    * entrado. Opcional: la cuenta lo trae recién con la migración `sena_por_cobro`.
    */
   deposit_cents?: number
+  /** Una seña que no figuraba y se cargó con este cobro (si el cobro se anula, se va). */
+  deposit_new_cents?: number
   /** División por producto: renglones cubiertos; repetido = varias unidades. */
   item_ids: string[]
   reference: string | null

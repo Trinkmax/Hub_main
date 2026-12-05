@@ -197,8 +197,24 @@ describe('el cobro con seña', () => {
     expect(charge.afterCents).toBe(pesos(17_500))
     expect(toChargeInput('session-1', charge, { key: 'clave-12345', portion })).toMatchObject({
       depositCents: pesos(4_000),
+      depositNewCents: pesos(4_000),
       depositMethod: 'transfer',
     })
+  })
+
+  it('una seña nueva que cubre todo lo de esa persona no se cobra (y no se recorta)', () => {
+    const lines = [line('Mojito', 1, 9_000), line('Bacon burger TRIPLE', 1, 17_500)]
+    const bill = makeBill({ lines })
+    const groups = groupLines(lines)
+    const mojito = groups[0]
+    if (!mojito) throw new Error('falta el mojito')
+    expect(
+      portionOf({ kind: 'items', chosen: { [mojito.key]: 1 } }, bill, groups, {
+        kind: 'new',
+        cents: pesos(10_000),
+        method: 'transfer',
+      }),
+    ).toMatchObject({ amountCents: 0, blocked: 'deposit_covers', depositNewCents: pesos(10_000) })
   })
 
   it('una seña nueva en el último cobro viaja con lo que se señó, no con toda la seña', () => {
@@ -229,6 +245,7 @@ describe('el cobro con seña', () => {
     expect(toChargeInput('session-1', charge, { key: 'clave-12345', portion })).toMatchObject({
       amountCents: pesos(7_000),
       depositCents: pesos(2_000),
+      depositNewCents: pesos(2_000),
       depositMethod: 'transfer',
     })
   })

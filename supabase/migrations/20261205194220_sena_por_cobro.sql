@@ -30,25 +30,30 @@ $$;
 
 alter table public.pos_payments
   add column deposit_cents bigint not null default 0,
-  add constraint pos_payments_deposit_cents_check check (deposit_cents between 0 and 100000000000);
+  add column deposit_new_cents bigint not null default 0,
+  add constraint pos_payments_deposit_cents_check check (deposit_cents between 0 and 100000000000),
+  add constraint pos_payments_deposit_new_cents_check check (deposit_new_cents between 0 and 100000000000);
 
 comment on column public.pos_payments.deposit_cents is
   'La parte de la seña de la mesa que se descontó en este cobro. No es plata de este cobro (amount_cents): ya había entrado.';
+comment on column public.pos_payments.deposit_new_cents is
+  'Una seña que no figuraba y se cargó con este cobro (se sumó a table_sessions.manual_deposit_cents). Si el cobro se anula, se va.';
 
 -- El cobro, en la cuenta: cuánto de la seña usó.
 select pg_temp.sena_patch('private.pos_payment_json(uuid)'::regprocedure,
   $a$    'promo_lost', p.promo_lost,$a$,
   $b$    'promo_lost', p.promo_lost,
-    -- Lo que la seña cubrió de este cobro (05/12/2026).
-    'deposit_cents', p.deposit_cents,$b$);
+    -- Lo que la seña cubrió de este cobro y la seña que se cargó con él (05/12/2026).
+    'deposit_cents', p.deposit_cents, 'deposit_new_cents', p.deposit_new_cents,$b$);
 
 -- La seña de la mesa no puede quedar por debajo de lo que ya se descontó en cobros.
 select pg_temp.sena_patch('public.pos_set_deposit(uuid, bigint, text)'::regprocedure,
   $a$  perform private.pos_poke(v_session.branch_id, 'floor', p_session_id);$a$,
-  $b$  -- No puede quedar menos seña que la que ya se descontó en cobros (05/12/2026).
-  if (select b.deposit_cents from private.pos_bill(p_session_id) b)
-     < (select coalesce(sum(p.deposit_cents), 0) from public.pos_payments p
-         where p.session_id = p_session_id and p.status = 'ok') then
+  $b$  -- Al bajarla, no puede quedar menos seña que la que ya se descontó en cobros (05/12/2026).
+  if p_cents < v_session.manual_deposit_cents
+     and (select b.deposit_cents from private.pos_bill(p_session_id) b)
+         < (select coalesce(sum(p.deposit_cents), 0) from public.pos_payments p
+             where p.session_id = p_session_id and p.status = 'ok') then
     raise exception 'deposit_below_used' using errcode = '22023';
   end if;
 
@@ -75,7 +80,7 @@ drop function public.pos_charge(uuid, text, bigint, bigint, text, bigint, bigint
 create function private.pos_pay_core(
   p_session_id uuid, p_method text, p_amount_cents bigint, p_idempotency_key text, p_tendered_cents bigint,
   p_tip_cents bigint, p_invoice boolean, p_payer_label text, p_item_ids uuid[], p_reference text, p_shift_id uuid,
-  p_promo_lost_cents bigint, p_even boolean, p_deposit_cents bigint, p_deposit_method text
+  p_promo_lost_cents bigint, p_even boolean, p_deposit_cents bigint, p_deposit_new_cents bigint, p_deposit_method text
 )
 returns jsonb
 language plpgsql
@@ -103,14 +108,14 @@ declare
   v_extra bigint := coalesce(p_promo_lost_cents, 0);
   v_cover bigint := p_amount_cents - coalesce(p_promo_lost_cents, 0);
   v_loss record;
-  -- La seña que se descuenta en este cobro (05/12/2026). Con medio, es una seña nueva: se suma a la de la mesa.
+  -- La seña que se descuenta en este cobro (05/12/2026), y una que no figuraba y se carga con él (entera, con su medio: se
+  -- suma a la de la mesa; lo que no entra en lo de esta persona queda para los demás).
   v_dep bigint := coalesce(p_deposit_cents, 0);
+  v_new bigint := coalesce(p_deposit_new_cents, 0);
   v_dep_method text := nullif(btrim(coalesce(p_deposit_method, '')), '');
   v_dep_before bigint := 0;
   v_dep_used bigint;
   v_dep_left bigint;
-  -- La que se eligió: cuenta con el medio de este cobro para las promos. La que sobró de otros y se lleva el último cobro, no.
-  v_dep_ask bigint;
   v_closes boolean;
 begin
   if p_method is null or p_method not in ('cash', 'transfer', 'qr', 'debit', 'credit', 'other') then
@@ -128,9 +133,9 @@ begin
   if v_key is not null and char_length(v_key) not between 8 and 80 then
     raise exception 'idempotency_key_invalid' using errcode = '22023';
   end if;
-  if v_dep < 0 or v_dep > 100000000000
-     or (v_dep_method is not null
-         and (v_dep < 1 or v_dep_method not in ('cash', 'transfer', 'qr', 'debit', 'credit', 'other'))) then
+  if v_dep < 0 or v_dep > 100000000000 or v_new < 0 or v_new > 100000000000
+     or (v_new > 0) <> (v_dep_method is not null)
+     or (v_dep_method is not null and v_dep_method not in ('cash', 'transfer', 'qr', 'debit', 'credit', 'other')) then
     raise exception 'deposit_invalid' using errcode = '22023';
   end if;
 
@@ -157,13 +162,13 @@ begin
 
   -- Una seña que no estaba cargada (señó por transferencia y no figura en ninguna reserva): se suma a la de la mesa y se
   -- descuenta en este cobro. Baja lo que se cobra: la carga quien puede aprobar un descuento, como «Seña de la mesa».
-  if v_dep_method is not null then
+  if v_new > 0 then
     if not private.pos_is_approver(v_tenant, v_role) then
       raise exception 'forbidden' using errcode = '42501';
     end if;
     select b.deposit_cents into v_dep_before from private.pos_bill(p_session_id) b;
     update public.table_sessions
-       set manual_deposit_cents = manual_deposit_cents + v_dep,
+       set manual_deposit_cents = manual_deposit_cents + v_new,
            -- Con dos medios distintos no se nombra ninguno («otro» no se muestra).
            manual_deposit_method = case
              when manual_deposit_cents = 0 or manual_deposit_method is null or manual_deposit_method = v_dep_method
@@ -174,7 +179,7 @@ begin
   end if;
 
   select * into v_bill from private.pos_bill(p_session_id);
-  if v_dep_method is not null and v_bill.deposit_cents < v_dep_before + v_dep then
+  if v_new > 0 and v_bill.deposit_cents < v_dep_before + v_new then
     raise exception 'deposit_exceeds_remaining' using errcode = '22023';
   end if;
   -- La seña que queda: la de la mesa menos lo que ya se descontó en otros cobros.
@@ -192,8 +197,8 @@ begin
   if v_cover > v_bill.remaining_cents then
     raise exception 'amount_exceeds_remaining' using errcode = '22023', detail = v_bill.remaining_cents::text;
   end if;
-  -- El último cobro se lleva la seña que quedaba: la mesa cierra con toda la seña usada.
-  v_dep_ask := v_dep;
+  -- El último cobro se lleva la seña que quedaba: la mesa cierra con toda la seña usada. Para las promos atadas a un medio cuenta
+  -- toda (revisión del 05/12/2026): con un monto o llevándose todo por producto, sale lo mismo que «todo junto».
   v_closes := v_cover = v_bill.remaining_cents;
   if v_closes then
     v_dep := v_dep_left;
@@ -248,7 +253,7 @@ begin
   end if;
 
   select * into v_loss
-    from private.pos_promo_loss(p_session_id, p_method, v_cover + v_dep_ask, v_items, coalesce(p_even, false));
+    from private.pos_promo_loss(p_session_id, p_method, v_cover + v_dep, v_items, coalesce(p_even, false));
   if v_loss.extra_cents <> v_extra then
     raise exception 'promo_method' using errcode = '22023', detail = v_loss.extra_cents::text;
   end if;
@@ -256,7 +261,7 @@ begin
   insert into public.pos_payments (
     tenant_id, branch_id, session_id, shift_id, service_day, method, amount_cents, surcharge_cents,
     tip_cents, tendered_cents, change_cents, invoice, payer_label, item_ids, reference, is_practice,
-    idempotency_key, created_by, created_by_name, promo_lost, deposit_cents
+    idempotency_key, created_by, created_by_name, promo_lost, deposit_cents, deposit_new_cents
   ) values (
     v_tenant, v_session.branch_id, p_session_id, v_shift_id, v_day, p_method, p_amount_cents, v_surcharge,
     v_tip, v_tendered, v_change,
@@ -269,7 +274,7 @@ begin
     ),
     nullif(left(btrim(coalesce(p_payer_label, '')), 60), ''), v_items,
     nullif(left(btrim(coalesce(p_reference, '')), 80), ''), v_session.is_practice,
-    v_key, v_uid, private.pos_actor_name(v_tenant, v_uid), v_loss.lost, v_dep
+    v_key, v_uid, private.pos_actor_name(v_tenant, v_uid), v_loss.lost, v_dep, v_new
   ) returning * into v_payment;
 
   if v_closes then
@@ -286,7 +291,7 @@ begin
 end;
 $$;
 revoke all on function private.pos_pay_core(uuid, text, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid,
-                                            bigint, boolean, bigint, text) from public, anon, authenticated;
+                                            bigint, boolean, bigint, bigint, text) from public, anon, authenticated;
 
 drop function private.pos_pay_core(uuid, text, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid, bigint, boolean);
 
@@ -295,7 +300,7 @@ create function public.pos_charge(
   p_idempotency_key text default null, p_tendered_cents bigint default null, p_tip_cents bigint default 0,
   p_invoice boolean default null, p_payer_label text default null, p_item_ids uuid[] default null,
   p_reference text default null, p_shift_id uuid default null, p_even boolean default false,
-  p_deposit_cents bigint default 0, p_deposit_method text default null
+  p_deposit_cents bigint default 0, p_deposit_new_cents bigint default 0, p_deposit_method text default null
 )
 returns jsonb
 language sql
@@ -304,12 +309,12 @@ set search_path = ''
 as $$
   select private.pos_pay_core(p_session_id, p_method, p_amount_cents, p_idempotency_key, p_tendered_cents, p_tip_cents,
                               p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, p_promo_lost_cents, p_even,
-                              p_deposit_cents, p_deposit_method)
+                              p_deposit_cents, p_deposit_new_cents, p_deposit_method)
 $$;
 revoke all on function public.pos_charge(uuid, text, bigint, bigint, text, bigint, bigint, boolean, text, uuid[], text, uuid,
-                                         boolean, bigint, text) from public, anon;
+                                         boolean, bigint, bigint, text) from public, anon;
 grant execute on function public.pos_charge(uuid, text, bigint, bigint, text, bigint, bigint, boolean, text, uuid[], text,
-                                            uuid, boolean, bigint, text) to authenticated, service_role;
+                                            uuid, boolean, bigint, bigint, text) to authenticated, service_role;
 
 -- La de antes de las promos: sin seña por cobro (la de la mesa la sigue bajando, como siempre).
 create or replace function public.pos_pay(
@@ -324,5 +329,21 @@ security definer
 set search_path = ''
 as $$
   select private.pos_pay_core(p_session_id, p_method, p_amount_cents, p_idempotency_key, p_tendered_cents, p_tip_cents,
-                              p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, 0, false, 0, null)
+                              p_invoice, p_payer_label, p_item_ids, p_reference, p_shift_id, 0, false, 0, 0, null)
 $$;
+
+-- Anular un cobro que cargó una seña que no figuraba: la seña se va con él (si se vuelve a cobrar, se vuelve a cargar). Así no
+-- queda cargada dos veces.
+select pg_temp.sena_patch('public.pos_void_payment(uuid, text)'::regprocedure,
+  $a$  perform private.pos_poke(v_payment.branch_id, 'cash', v_payment.session_id);$a$,
+  $b$  if v_payment.deposit_new_cents > 0 then
+    update public.table_sessions
+       set manual_deposit_cents = greatest(manual_deposit_cents - v_payment.deposit_new_cents, 0),
+           manual_deposit_method = case
+             when manual_deposit_cents - v_payment.deposit_new_cents > 0 then manual_deposit_method
+           end
+     where id = v_payment.session_id;
+    perform private.pos_poke(v_payment.branch_id, 'floor', v_payment.session_id);
+  end if;
+
+  perform private.pos_poke(v_payment.branch_id, 'cash', v_payment.session_id);$b$);

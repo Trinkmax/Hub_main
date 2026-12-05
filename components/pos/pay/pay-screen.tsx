@@ -418,7 +418,8 @@ export function PayScreen({
   )
   // Sin nada elegido para cobrar (por producto, o un monto en blanco) la única pregunta posible es
   // cómo se divide.
-  const shownStep: StubStep = portion.amountCents <= 0 ? 'split' : step
+  // Una seña nueva que cubre todo lo de esta persona no se cobra, pero el talón se queda donde está para decirlo.
+  const shownStep: StubStep = portion.amountCents <= 0 && !portion.blocked ? 'split' : step
   const picking = charging && split.kind === 'items' && shownStep === 'split' && !unsent
   const orderHref = `/${slug}/salon/mesa/${sessionId}`
   // Con la sucursal de la mesa: un dispositivo que estaba en la otra (o que nunca eligió) vuelve al

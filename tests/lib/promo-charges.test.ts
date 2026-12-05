@@ -315,11 +315,13 @@ describe('mesas al azar', () => {
           () => ({ kind: 'items', chosen: { [group.key]: 1 } }),
           method,
         ).charge.amountCents
+        const before = billOf(table, byUnit).bill.remaining_cents
         const closing = quote(table, byUnit, oneUnit, method).portion.closes
         const paid = pay(table, byUnit, oneUnit, method)
         if (closing && table.deposit > 0) {
-          expect(paid, `${group.name} con ${method}, el último`).toBeLessThan(
-            fresh / 100 + units * 3,
+          // Con seña, el último cobro se lleva la que nadie usó (y lo que ella cubría): paga lo que falta, nunca menos.
+          expect(paid * 100, `${group.name} con ${method}, el último`).toBeGreaterThanOrEqual(
+            before,
           )
         } else {
           expect(Math.abs(paid - fresh / 100), `${group.name} con ${method}`).toBeLessThan(
@@ -329,5 +331,38 @@ describe('mesas al azar', () => {
       }
       expect(billOf(table, byUnit).bill.remaining_cents).toBe(0)
     }
+  })
+})
+
+describe('el último cobro con seña sale lo mismo de cualquier forma (revisión del 05/12/2026)', () => {
+  // 2 hamburguesas en 2x1 (solo efectivo) y un mojito, con $ 20.000 de seña. Todo lo que falta se paga con débito: se pierde la
+  // promo entera, se cobre todo junto, llevándose todo por producto o escribiendo lo que falta.
+  const table = () => {
+    const each = empty(20_000)
+    burgers(each, [17_500, 17_500])
+    each.lines.push(line('Mojito', 9_000))
+    return each
+  }
+  it.each([
+    ['todo junto', () => (): Split => ({ kind: 'all' })],
+    [
+      'por producto, todo',
+      () =>
+        (bill: Bill): Split => ({
+          kind: 'items',
+          chosen: Object.fromEntries(
+            groupLines(bill.lines).map((group) => [group.key, group.quantity]),
+          ),
+        }),
+    ],
+    [
+      'otro monto, lo que falta',
+      () =>
+        (bill: Bill): Split => ({ kind: 'amount', cents: bill.bill.remaining_cents }),
+    ],
+  ] as [string, () => (bill: Bill) => Split][])('%s con débito: $ 24.000', (_name, split) => {
+    const each = table()
+    expect(run(each, split(), ['debit'])).toEqual([24_000])
+    expect(billOf(each, []).bill.remaining_cents).toBe(6_500 * 100)
   })
 })

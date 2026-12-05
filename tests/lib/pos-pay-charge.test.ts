@@ -215,6 +215,7 @@ describe('lo que viaja a la base', () => {
       promoLostCents: 0,
       even: true,
       depositCents: 0,
+      depositNewCents: 0,
       depositMethod: null,
     })
   })
