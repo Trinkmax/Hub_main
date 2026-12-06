@@ -1614,6 +1614,7 @@ button.pay-sum:active {
   text-align: left;
 }
 .pay-sena-open b {
+  flex: none;
   margin-left: auto;
   font-weight: 800;
   color: var(--pos-carbon);
@@ -1622,6 +1623,20 @@ button.pay-sum:active {
   width: 1.15rem;
   height: 1.15rem;
   flex: none;
+}
+/* La de la mesa ya se usó toda: se dice cuánta, arriba de la pregunta. */
+.pay-sena-open-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.45rem 0;
+}
+.pay-sena-open-text small {
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pos-ink-soft);
 }
 /* Todo junto o partes iguales: la cuenta la descuenta sola. Se dice, en una línea. */
 .pay-sena.is-auto {

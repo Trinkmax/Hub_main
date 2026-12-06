@@ -158,9 +158,11 @@ export function DepositCoupon({
     )
   }
 
-  // No hay seña para descontar: solo quien puede cargar una la ve.
+  // No hay seña para descontar: solo quien puede cargar una la ve. También si la de la mesa ya se usó toda: cuando cada uno
+  // señó por su lado y nadie la cargó, el segundo que paga también tiene que poder (HUB, 05/12/2026: «cada uno pagó los
+  // 5.000 pesos ya»). Se dice cuánta se descontó, para no cargar dos veces la misma.
   if (left <= 0) {
-    if (!canAddNew || state.totalCents > 0) return null
+    if (!canAddNew) return null
     return (
       <button
         type="button"
@@ -169,7 +171,17 @@ export function DepositCoupon({
         data-testid="pay-sena-add"
       >
         <Ticket aria-hidden strokeWidth={2.2} />
-        ¿Señó y no figura? <b>Descontar seña</b>
+        {state.totalCents > 0 ? (
+          <span className="pay-sena-open-text">
+            <small data-testid="pay-sena-used">
+              Ya se descontaron los {money(state.totalCents)} de seña de la mesa.
+            </small>
+            ¿Señó y no figura?
+          </span>
+        ) : (
+          '¿Señó y no figura? '
+        )}
+        <b>Descontar seña</b>
       </button>
     )
   }
