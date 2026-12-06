@@ -632,6 +632,47 @@ describe('las acciones', () => {
     expect(db.runPostDocument).toHaveBeenCalledWith(SLUG, 'cash_movement', movement)
   })
 
+  it('horas extra con las horas (06/12/2026): van a la base y al motor no le llegan', async () => {
+    await postPayrollMovement(SLUG, { ...movement, ...target, kind: 'overtime', hours: 4.5 })
+    expect(db.rpc).toHaveBeenCalledWith('acc_payroll_prepare', {
+      p_tenant_id: 'tenant-1',
+      p_client_ref: CLIENT_REF,
+      p_employee_id: uuid(1),
+      p_month: '2026-11-01',
+      p_kind: 'overtime',
+      p_off_books: false,
+      p_period_from: null,
+      p_period_to: null,
+      p_hours: 4.5,
+    })
+    expect(db.runPostDocument).toHaveBeenCalledWith(SLUG, 'cash_movement', movement)
+  })
+
+  it('con la base de antes de las horas: las horas extra se anotan igual, sin decir cuántas', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    db.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'acc_payroll_prepare') calls.push(args)
+      return fn === 'acc_payroll_prepare' && 'p_hours' in args
+        ? { data: null, error: { code: 'PGRST202', message: 'no existe' } }
+        : { data: null, error: null }
+    })
+    db.runPostDocument.mockResolvedValue({ ok: true, result: {}, message: 'Listo.' })
+    const result = await postPayrollMovement(SLUG, {
+      ...movement,
+      ...target,
+      kind: 'overtime',
+      hours: 3,
+    })
+    expect(result.ok).toBe(true)
+    expect(calls.map((c) => 'p_hours' in c)).toEqual([true, false])
+  })
+
+  it('las horas, solo en las horas extra', async () => {
+    const result = await postPayrollMovement(SLUG, { ...movement, ...target, hours: 3 })
+    expect(result.ok).toBe(false)
+    expect(db.rpc).not.toHaveBeenCalled()
+  })
+
   it('la sucursal del comprobante sí viaja con el movimiento (es parte de lo que se guarda)', async () => {
     await postPayrollMovement(SLUG, { ...movement, branchId: uuid(40), ...target })
     expect(db.runPostDocument).toHaveBeenCalledWith(SLUG, 'cash_movement', {
@@ -1220,6 +1261,7 @@ describe('en blanco y en negro', () => {
   it('lo que se suma además de las cuatro columnas', () => {
     expect(payrollExtras(REPORT.employees)).toEqual({
       overtimeCents: 0,
+      overtimeHours: 0,
       salaryOffBooksCents: 0,
       pendingCashCents: 0,
       pendingCashCount: 0,
@@ -1232,6 +1274,7 @@ describe('en blanco y en negro', () => {
         employee({
           id: uuid(2),
           overtimeCents: 4_000_000,
+          overtimeHours: 6.5,
           pendingCash: [
             {
               id: uuid(501),
@@ -1248,6 +1291,7 @@ describe('en blanco y en negro', () => {
       ]),
     ).toEqual({
       overtimeCents: 4_000_000,
+      overtimeHours: 6.5,
       salaryOffBooksCents: 30_000_000,
       pendingCashCents: 2_000_000,
       pendingCashCount: 1,

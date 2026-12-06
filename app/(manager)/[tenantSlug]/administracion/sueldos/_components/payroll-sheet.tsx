@@ -1,6 +1,6 @@
 'use client'
 
-import { SplitSquareHorizontal } from 'lucide-react'
+import { Clock, SplitSquareHorizontal } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -109,7 +109,8 @@ function Money({ cents }: { cents: number }) {
   return cents === 0 ? dash : formatCentsShort(cents)
 }
 
-type MovementTarget = { kind: PayrollKind; employee: PayrollEmployee }
+/** `employee: null` = se elige en el diálogo (el botón «Horas extra» de arriba). */
+type MovementTarget = { kind: PayrollKind; employee: PayrollEmployee | null }
 
 /** Los retiros de la caja que se están pasando a los libros, uno atrás del otro. */
 type Passing = { ids: string[]; position: number }
@@ -275,6 +276,22 @@ export function PayrollSheet({
           </>
         )}
       />
+      {writable && report.employees.some((e) => e.active) ? (
+        // Horas extra de cualquiera, sin buscar su fila (lista de los socios, 06/12/2026: «desplegable con nombre de
+        // empleado, cantidad de horas, monto abonado»).
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="bg-card pointer-coarse:h-11"
+            onClick={() => setMovement({ kind: 'overtime', employee: null })}
+          >
+            <Clock className="size-4" aria-hidden />
+            Cargar horas extra
+          </Button>
+        </div>
+      ) : null}
       <Planilla>
         <PTable minWidth={writable ? 880 : 640} className={PHONE_FIT} label={`Sueldos de ${mes}`}>
           <thead>
@@ -446,9 +463,10 @@ export function PayrollSheet({
 
       {movement ? (
         <MovementDialog
-          key={`${movement.employee.id}-${movement.kind}`}
+          key={`${movement.employee?.id ?? 'elegir'}-${movement.kind}`}
           kind={movement.kind}
           employee={movement.employee}
+          employees={movement.employee ? undefined : report.employees}
           month={month}
           onClose={() => setMovement(null)}
         />

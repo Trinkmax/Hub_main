@@ -71,6 +71,8 @@ export type PayrollMovement = {
   /** Las fechas que cubre (la quincena, la semana). Vacío = no se dijo. */
   periodFrom?: string | null
   periodTo?: string | null
+  /** Horas extra: cuántas horas fueron (desde el 06/12/2026). Falta = no se dijo. */
+  hours?: number
 }
 
 /** Un retiro de la caja del salón para esta persona que todavía no tiene comprobante. */
@@ -111,6 +113,8 @@ export type PayrollEmployee = {
   salaryOffBooksCents?: number
   /** Horas extra pagadas en el mes (con comprobante o recién salidas de la caja). No bajan el saldo. */
   overtimeCents?: number
+  /** Cuántas horas extra se pagaron en el mes (las que dijeron cuántas fueron). Falta = ninguna dicha. */
+  overtimeHours?: number
   /** Adelantos y pagos en negro, con comprobante. */
   settledOffBooksCents?: number
   /** Lo que salió de la caja del salón para esta persona en el mes y falta pasar a los libros. */
@@ -178,6 +182,7 @@ const rawMovementSchema = z.object({
   off_books: z.boolean().nullish(),
   period_from: dayOrNull,
   period_to: dayOrNull,
+  hours: z.coerce.number().positive().finite().nullish(),
 })
 
 const rawPendingCashSchema = z.object({
@@ -204,6 +209,7 @@ const rawEmployeeSchema = z.object({
   movements: z.array(rawMovementSchema),
   salary_off_books_cents: centsField.nullish(),
   overtime_cents: centsField.nullish(),
+  overtime_hours: z.coerce.number().nonnegative().finite().nullish(),
   settled_off_books_cents: centsField.nullish(),
   pending_cash: z.array(rawPendingCashSchema).nullish(),
   pay_day: z.unknown().optional(),
@@ -286,6 +292,7 @@ export function parsePayrollReport(raw: unknown, month: string): PayrollReport |
           ...(m.period_from || m.period_to
             ? { periodFrom: m.period_from, periodTo: m.period_to }
             : {}),
+          ...(m.hours ? { hours: m.hours } : {}),
         })),
       }
       // Solo cuando hay algo que decir: una planilla sin partes ni horas extra queda como siempre.
@@ -293,6 +300,7 @@ export function parsePayrollReport(raw: unknown, month: string): PayrollReport |
       if (offBooks > 0) employee.salaryOffBooksCents = offBooks
       const overtime = (e.overtime_cents ?? 0) + pending.overtime
       if (overtime > 0) employee.overtimeCents = overtime
+      if ((e.overtime_hours ?? 0) > 0) employee.overtimeHours = e.overtime_hours ?? 0
       if ((e.settled_off_books_cents ?? 0) > 0) {
         employee.settledOffBooksCents = e.settled_off_books_cents ?? 0
       }
@@ -557,6 +565,8 @@ export function suggestOffBooks(
 export type PayrollExtras = {
   /** Horas extra del mes (con comprobante o recién salidas de la caja). */
   overtimeCents: number
+  /** Cuántas horas extra (las que dijeron cuántas fueron). */
+  overtimeHours: number
   /** La parte en negro de los sueldos del mes. */
   salaryOffBooksCents: number
   /** Lo que salió de la caja del salón y falta pasar a los libros: todo, y cuánto de cada cosa. */
@@ -569,6 +579,7 @@ export type PayrollExtras = {
 export function payrollExtras(employees: readonly PayrollEmployee[]): PayrollExtras {
   const extras: PayrollExtras = {
     overtimeCents: 0,
+    overtimeHours: 0,
     salaryOffBooksCents: 0,
     pendingCashCents: 0,
     pendingCashCount: 0,
@@ -578,6 +589,7 @@ export function payrollExtras(employees: readonly PayrollEmployee[]): PayrollExt
   for (const employee of employees) {
     const pending = pendingCashSums(employee.pendingCash)
     extras.overtimeCents += employee.overtimeCents ?? 0
+    extras.overtimeHours += employee.overtimeHours ?? 0
     extras.salaryOffBooksCents += Math.min(employee.salaryOffBooksCents ?? 0, employee.salaryCents)
     extras.pendingCashCents += pending.total
     extras.pendingCashCount += pending.count
@@ -646,12 +658,33 @@ export function periodWords(from: string | null | undefined, to: string | null |
   return start ? `desde el ${shortDay(start)}` : `hasta el ${shortDay(end ?? '')}`
 }
 
-/** «Pago · 1 al 15 nov · en negro»: un movimiento como se lee en el detalle de una persona. */
+/**
+ * Lo que se escribe en «Horas» → horas: «4», «2,5», «2.5», «4 h», «4hs». `null` si no es un número razonable
+ * (más de cero y hasta 300, con dos decimales como mucho).
+ */
+export function parseHours(text: string): number | null {
+  const clean = text
+    .trim()
+    .toLowerCase()
+    .replace(/\s*(h|hs|hrs|horas?)\.?$/, '')
+    .replace(',', '.')
+  if (!/^\d+(\.\d+)?$/.test(clean)) return null
+  const value = Math.round(Number(clean) * 100) / 100
+  return Number.isFinite(value) && value > 0 && value <= 300 ? value : null
+}
+
+/** «4 h», «1,5 h»: las horas extra como se leen. */
+export function hoursWords(hours: number): string {
+  return `${hours.toLocaleString('es-AR', { maximumFractionDigits: 2 })} h`
+}
+
+/** «Pago · 1 al 15 nov · en negro», «Horas extra · 4 h»: un movimiento como se lee en el detalle de una persona. */
 export function movementWords(
-  movement: Pick<PayrollMovement, 'kind' | 'offBooks' | 'periodFrom' | 'periodTo'>,
+  movement: Pick<PayrollMovement, 'kind' | 'offBooks' | 'periodFrom' | 'periodTo' | 'hours'>,
 ): string {
   return [
     PAYROLL_KIND_LABELS[movement.kind],
+    movement.hours ? hoursWords(movement.hours) : null,
     periodWords(movement.periodFrom, movement.periodTo),
     movement.offBooks ? 'en negro' : null,
   ]
@@ -880,6 +913,8 @@ export type PayrollMovementTarget = {
   periodTo?: string | null
   /** El retiro de la caja del salón que este comprobante registra (queda atado antes de guardar). */
   posCashId?: string | null
+  /** Horas extra: cuántas horas fueron (06/12/2026). */
+  hours?: number | null
 }
 /** Lo que recibe `postPayrollMovement`: el movimiento de caja y a quién corresponde. */
 export type PayrollMovementInput = CashMovementValues & PayrollMovementTarget
@@ -1133,10 +1168,21 @@ export const payrollMovementTargetSchema = z
     posCashId: z.uuid({ message: 'Ese retiro no existe.' }).nullable().default(null),
     clientRef: z.uuid({ message: 'Falta la referencia del formulario. Recargá la página.' }),
     direction: z.literal('out', { message: BAD_DATA }),
+    /** Horas extra: cuántas horas fueron (06/12/2026). Solo en las horas extra. */
+    hours: z
+      .number({ message: 'Escribí cuántas horas, por ejemplo 4 o 2,5.' })
+      .positive({ message: 'Escribí cuántas horas, por ejemplo 4 o 2,5.' })
+      .max(300, { message: 'Son demasiadas horas para un pago: revisá el número.' })
+      .nullable()
+      .default(null),
   })
   .refine((v) => !v.periodFrom || !v.periodTo || v.periodTo >= v.periodFrom, {
     path: ['periodTo'],
     message: 'El «hasta» va después del «desde».',
+  })
+  .refine((v) => v.hours === null || v.kind === 'overtime', {
+    path: ['hours'],
+    message: 'Las horas van solo en las horas extra.',
   })
 
 /** De qué mes es el asiento. El resto lo valida `manualEntrySchema`, en el camino de siempre. */

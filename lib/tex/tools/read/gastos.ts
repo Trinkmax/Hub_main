@@ -23,6 +23,7 @@ import {
   branchAccruals,
   END_OF_MONTH_SCHEDULE,
   employeeBalanceCents,
+  hoursWords,
   monthWord,
   PAY_FREQUENCY_LABELS,
   type PayrollEmployee,
@@ -221,6 +222,8 @@ export function employeeRow(
     saldo: balance < 0 ? `le pagaste ${money(-balance)} de más` : money(balance),
     // Aparte del saldo: lo que se le pagó de horas extra en el mes.
     horas_extra: moneyIf(employee.overtimeCents ?? 0),
+    // Cuántas horas fueron, de las que lo dijeron (06/12/2026).
+    horas_extra_horas: employee.overtimeHours ? hoursWords(employee.overtimeHours) : undefined,
     // Ya está contado en adelantos, pagado y saldo, pero todavía no tiene comprobante.
     de_la_caja_sin_pasar: moneyIf(pendingCashSums(employee.pendingCash).total),
     inactivo: employee.active ? null : true,

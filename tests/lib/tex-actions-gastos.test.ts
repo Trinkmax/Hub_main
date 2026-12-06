@@ -1005,12 +1005,13 @@ describe('preparar_movimiento_sueldo', () => {
         empleado: 'Ana',
         tipo: 'horas_extra',
         monto: 45_000,
+        horas: 4.5,
         caja: 'Caja',
         en_negro: true,
       }),
     )
     const payload = prepared.payload as ReturnType<typeof documentPayload> & Record<string, unknown>
-    expect(payload).toMatchObject({ employeeId: ANA, kind: 'overtime', offBooks: true })
+    expect(payload).toMatchObject({ employeeId: ANA, kind: 'overtime', offBooks: true, hours: 4.5 })
     expect(payload.values).toMatchObject({
       treasuryAccountId: r.treasury('caja'),
       direction: 'out',
@@ -1028,6 +1029,7 @@ describe('preparar_movimiento_sueldo', () => {
     expect(prepared.ticket.confirmLabel).toBe('Registrar las horas extra')
     expect(rowValue(prepared.ticket, 'Saldo')).toBeUndefined()
     expect(rowValue(prepared.ticket, 'Aparte del sueldo')).toBe('No cambia lo que se le debe.')
+    expect(rowValue(prepared.ticket, 'Horas')).toBe('4,5 h')
     expect(rowValue(prepared.ticket, 'Va')).toBe('En negro')
 
     vi.mocked(postPayrollMovement).mockResolvedValue({
@@ -1038,7 +1040,7 @@ describe('preparar_movimiento_sueldo', () => {
     await executor('gastos.movimiento_sueldo').run(payload, TEX_CTX)
     expect(postPayrollMovement).toHaveBeenLastCalledWith(
       'hub',
-      expect.objectContaining({ kind: 'overtime', offBooks: true, employeeId: ANA }),
+      expect.objectContaining({ kind: 'overtime', offBooks: true, employeeId: ANA, hours: 4.5 }),
     )
     // Sin monto, pregunta.
     expect(
@@ -1050,6 +1052,17 @@ describe('preparar_movimiento_sueldo', () => {
         }),
       ),
     ).toContain('horas extra')
+    // Sin las horas, también (lista de los socios, 06/12/2026: «cantidad de horas»).
+    expect(
+      asError(
+        await runTool(gastosActionTools, 'preparar_movimiento_sueldo', {
+          empleado: 'Ana',
+          tipo: 'horas_extra',
+          monto: 45_000,
+          caja: 'Caja',
+        }),
+      ),
+    ).toBe('Preguntale cuántas horas fueron.')
   })
 
   it('un sueldo no sale de la tarjeta de la empresa', async () => {

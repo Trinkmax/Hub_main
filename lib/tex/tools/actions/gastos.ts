@@ -35,6 +35,7 @@ import {
   employeeBalanceCents,
   employeeSalarySchema,
   employeeSchema,
+  hoursWords,
   monthWord,
   owedSentence,
   type PayrollAccrualInput,
@@ -274,6 +275,8 @@ const movementPayload = z.object({
   kind: z.enum(['advance', 'payment', 'overtime']),
   // Un tique armado antes de este cambio no lo trae: en blanco, como siempre.
   offBooks: z.boolean().optional(),
+  // Horas extra: cuántas horas fueron (06/12/2026). Un tique de antes no las trae.
+  hours: z.number().positive().max(300).optional(),
 })
 
 const accrualPayload = z.object(payrollDocumentPayload)
@@ -997,6 +1000,12 @@ export const gastosActionTools = [
         .optional()
         .describe('true si dijo que fue en negro. Si no lo dijo, no lo mandes: va en blanco.'),
       monto: pesosField('En pesos. En un pago, si no lo dijo, lo que se le debe.').optional(),
+      horas: z
+        .number()
+        .positive()
+        .max(300)
+        .optional()
+        .describe('Solo en horas extra: cuántas horas fueron (4, 2.5). Si no lo dijo, preguntale.'),
       caja: z.string().min(1).optional().describe('De qué caja salió: nombre o id.'),
       fecha: dayField('Fecha yyyy-MM-dd. Si no la dijo, hoy.').optional(),
       mes: monthField('De qué mes es el sueldo, yyyy-MM. Si no lo dijo, el actual.').optional(),
@@ -1034,6 +1043,14 @@ export const gastosActionTools = [
               : 'Preguntale de cuánto fue el adelanto.',
         )
       }
+      // Las horas extra dicen cuántas horas fueron (lista de los socios, 06/12/2026).
+      const hours =
+        kind === 'overtime' && input.horas !== undefined
+          ? Math.round(input.horas * 100) / 100
+          : null
+      if (kind === 'overtime' && hours === null) {
+        return fail('Preguntale cuántas horas fueron.')
+      }
 
       // Una tarjeta de la empresa no es una caja con plata: un sueldo no sale de ahí.
       const chosen = await treasuryFor(
@@ -1070,6 +1087,7 @@ export const gastosActionTools = [
           kind === 'overtime'
             ? { label: 'Aparte del sueldo', value: 'No cambia lo que se le debe.' }
             : { label: 'Saldo', value: owedSentence(balance, month) },
+          ...(hours !== null ? [{ label: 'Horas', value: hoursWords(hours) }] : []),
           ...(offBooks ? [{ label: 'Va', value: 'En negro' }] : []),
           { label: 'Sale de', value: treasury.name },
           { label: 'Fecha', value: dayText(date) ?? date },
@@ -1084,6 +1102,7 @@ export const gastosActionTools = [
         month,
         kind,
         offBooks,
+        ...(hours !== null ? { hours } : {}),
       })
     },
   }),
@@ -1222,8 +1241,17 @@ export const gastosExecutors: Readonly<Record<string, TexExecutor>> = {
     run: async (raw, ctx) => {
       const parsed = movementPayload.safeParse(raw)
       if (!parsed.success) return { ok: false, kind: 'failed', message: TICKET_BROKEN }
-      const { values, previewHash, warningsAck, employeeId, employeeName, month, kind, offBooks } =
-        parsed.data
+      const {
+        values,
+        previewHash,
+        warningsAck,
+        employeeId,
+        employeeName,
+        month,
+        kind,
+        offBooks,
+        hours,
+      } = parsed.data
       // `postPayrollMovement` lo vuelve a validar con zod: acá solo se devuelve lo que armó el tique.
       const state = await postPayrollMovement(ctx.slug, {
         ...values,
@@ -1233,6 +1261,7 @@ export const gastosExecutors: Readonly<Record<string, TexExecutor>> = {
         month,
         kind,
         offBooks: offBooks ?? false,
+        hours: hours ?? null,
       } as unknown as PayrollMovementInput)
       return documentOutcome(state, parsed.data, {
         href: sueldosHref(ctx, month),

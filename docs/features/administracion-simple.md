@@ -446,6 +446,24 @@ blanco o negro (se dice al pasarlo a los libros).
 6. Entrar con `…/administracion/compras?caja=<id del retiro>`: ese renglón queda marcado.
 7. Con la contadora: Sueldos sin bandeja, sin «en negro» en ningún lado, sin botones.
 
+### Horas extra con la cantidad de horas (06/12/2026)
+
+Lista de los socios: «Agregar la posibilidad de cargar pago de "Horas extra". Desplegable con nombre de empleado, cantidad
+de horas, monto abonado». Migración `sueldos_horas_extra`:
+
+- **«Cargar horas extra»**, arriba de la planilla: el empleado se elige en un desplegable con buscador (los activos de la
+  sucursal que se mira), después **Horas** y **Monto pagado**, la caja y la fecha. Desde la fila de cada persona sigue
+  igual, ahora con el campo de las horas.
+- Las horas son obligatorias en una carga nueva; al pasar un retiro de la caja del salón son opcionales (quien lo pasa
+  puede no saberlas). Se escriben como la gente: «4», «2,5», «4 h» (`parseHours`); hasta 300.
+- Se guardan en `acc_payroll_movements.hours` (`acc_payroll_prepare(…, p_hours)`; la base rechaza horas en algo que no
+  es horas extra). `acc_report_payroll` devuelve las horas de cada pago y `overtime_hours` por persona: el detalle dice
+  «Horas extra · 4 h» y el resumen de arriba, el total de horas del mes.
+- La plata no cambia: se paga aparte del sueldo y no baja lo que se le debe.
+- Tex: `preparar_movimiento_sueldo` pide `horas` en las horas extra («Preguntale cuántas horas fueron») y `ver_sueldos`
+  dice `horas_extra_horas`.
+- Con la base de antes (sin la migración), las horas extra se guardan igual, sin las horas.
+
 ## Smoke manual
 
 **Un pago a un proveedor siempre se imputa a la deuda (02/12/2026, `demo-administracion`, con clics por CDP y mirando

@@ -186,7 +186,7 @@ async function prepareFailure(
 /**
  * Un adelanto, un pago de sueldo u horas extra: un `cash_movement` que sale de la caja. El adelanto y
  * el pago, contra Sueldos a pagar [Personal]; las horas extra, contra Sueldos y jornales. Con su marca
- * (en blanco o en negro) y, si se dijeron, las fechas que cubre.
+ * (en blanco o en negro) y, si se dijeron, las fechas que cubre y (las horas extra) cuántas horas fueron.
  */
 export async function postPayrollMovement(
   slug: string,
@@ -197,8 +197,17 @@ export async function postPayrollMovement(
     if (!auth.ok) return auth.state
     const parsed = payrollMovementTargetSchema.safeParse(input)
     if (!parsed.success) return invalidState(parsed.error)
-    const { employeeId, month, kind, offBooks, periodFrom, periodTo, posCashId, ...movement } =
-      parsed.data
+    const {
+      employeeId,
+      month,
+      kind,
+      offBooks,
+      periodFrom,
+      periodTo,
+      posCashId,
+      hours,
+      ...movement
+    } = parsed.data
 
     const target = {
       p_tenant_id: auth.tenantId,
@@ -207,12 +216,22 @@ export async function postPayrollMovement(
       p_month: `${month}-01`,
       p_kind: kind,
     }
-    let failure = await prepareFailure('payroll.movement', 'acc_payroll_prepare', {
+    const marked = {
       ...target,
       p_off_books: offBooks,
       p_period_from: periodFrom,
       p_period_to: periodTo,
-    })
+    }
+    // Las horas, solo si vinieron (06/12/2026): la base de antes no conoce el parámetro.
+    let failure = await prepareFailure(
+      'payroll.movement',
+      'acc_payroll_prepare',
+      hours !== null ? { ...marked, p_hours: hours } : marked,
+    )
+    // La base de antes de las horas: las horas extra se anotan igual, sin decir cuántas fueron.
+    if (failure && notDeployed(failure) && hours !== null) {
+      failure = await prepareFailure('payroll.movement', 'acc_payroll_prepare', marked)
+    }
     // La base de antes: un adelanto o un pago sin marca ni fechas se anota como siempre.
     const plain = kind !== 'overtime' && !offBooks && periodFrom === null && periodTo === null
     if (failure && notDeployed(failure) && plain) {

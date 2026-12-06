@@ -20,6 +20,7 @@ import type { CajasVentasCatalog } from '@/components/administracion/cajas-venta
 import { usePosting, useUndoToast } from '@/components/administracion/cajas-ventas/use-posting'
 import { useSheetLoad } from '@/components/administracion/cajas-ventas/use-sheet-load'
 import { DateField } from '@/components/administracion/date-input'
+import { EntityCombobox } from '@/components/administracion/entity-combobox'
 import { MoneyField } from '@/components/administracion/money-input'
 import { TreasurySelect } from '@/components/administracion/treasury-select'
 import {
@@ -40,6 +41,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { postPayrollAccrual, postPayrollMovement } from '@/lib/accounting/actions/payroll'
 import { pickTreasury } from '@/lib/accounting/defaults'
@@ -60,6 +62,7 @@ import {
   PERIOD_SHORTCUT_LABELS,
   PERIOD_SHORTCUTS,
   type PeriodShortcut,
+  parseHours,
   payrollAccrualValues,
   payrollBranchId,
   payrollMovementValues,
@@ -85,7 +88,22 @@ import { cn } from '@/lib/utils'
 const LAST_TREASURY_KEY = 'hub_acc_sueldo_caja:'
 
 /** Los campos que el diálogo dibuja: el resto del error va arriba de los botones. */
-const KNOWN_FIELDS = new Set(['treasuryAccountId', 'amountCents', 'date', 'periodFrom', 'periodTo'])
+const KNOWN_FIELDS = new Set([
+  'treasuryAccountId',
+  'amountCents',
+  'date',
+  'periodFrom',
+  'periodTo',
+  'hours',
+])
+
+/** Sin tildes ni mayúsculas, para buscar a alguien por su nombre. */
+function searchKey(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+}
 
 function rememberedTreasury(slug: string): string | null {
   try {
@@ -147,14 +165,21 @@ function sourceSentence(posCash: PosCashPending): string {
  */
 export function MovementDialog({
   kind: initialKind,
-  employee,
+  employee: fixedEmployee,
+  employees,
   month,
   onClose,
   source = null,
   onSaved,
 }: {
   kind: PayrollKind
-  employee: PayrollEmployee
+  /** La persona (la fila de la planilla). `null` = se elige en el diálogo, de `employees`. */
+  employee: PayrollEmployee | null
+  /**
+   * Para elegir a quién (el botón «Horas extra» de arriba, 06/12/2026: «desplegable con nombre de empleado, cantidad de
+   * horas, monto abonado»).
+   */
+  employees?: readonly PayrollEmployee[]
   month: string
   onClose: () => void
   source?: MovementSource | null
@@ -162,9 +187,22 @@ export function MovementDialog({
   onSaved?: () => void
 }) {
   const { tenantSlug } = useAccounting()
+  const uid = useId()
   const load = useSheetLoad(() => loadCajasVentasCatalog(tenantSlug), tenantSlug)
   const [kind, setKind] = useState<PayrollKind>(initialKind)
-  const balance = balanceBefore(employee, source)
+  const [pickedId, setPickedId] = useState<string | null>(null)
+  const choosing = !fixedEmployee && Boolean(employees)
+  const employee =
+    fixedEmployee ?? (pickedId ? (employees?.find((e) => e.id === pickedId) ?? null) : null)
+  const options = useMemo(
+    () =>
+      (employees ?? [])
+        .filter((e) => e.active)
+        .map((e) => ({ value: e.id, label: e.name, key: searchKey(e.name) })),
+    [employees],
+  )
+  if (!employee && !choosing) return null
+  const balance = employee ? balanceBefore(employee, source) : 0
   return (
     <Dialog
       open
@@ -175,12 +213,16 @@ export function MovementDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {PAYROLL_KIND_TITLES[kind]} · {employee.name}
+            {employee && !choosing
+              ? `${PAYROLL_KIND_TITLES[kind]} · ${employee.name}`
+              : PAYROLL_KIND_TITLES[kind]}
           </DialogTitle>
           <DialogDescription>
             {kind === 'overtime'
               ? `Se paga aparte del sueldo: no cambia lo que le debés de ${monthWord(month)}.`
-              : owedSentence(balance, month)}
+              : employee
+                ? owedSentence(balance, month)
+                : 'Elegí a quién.'}
             {source ? (
               <span className="mt-1 block">
                 {source.step && source.step.total > 1 ? (
@@ -193,8 +235,34 @@ export function MovementDialog({
             ) : null}
           </DialogDescription>
         </DialogHeader>
-        {load.data ? (
+        {choosing ? (
+          <div className="grid gap-1.5">
+            <Label id={`${uid}-who`}>
+              Empleado
+              <span aria-hidden="true" className="ml-0.5 text-destructive">
+                *
+              </span>
+            </Label>
+            <EntityCombobox
+              aria-labelledby={`${uid}-who`}
+              value={pickedId}
+              selectedLabel={employee?.name}
+              filter={(query) => {
+                const key = searchKey(query)
+                return options.filter((option) => !key || option.key.includes(key))
+              }}
+              onSelect={setPickedId}
+              placeholder="Elegí a quién"
+              searchPlaceholder="Buscar por nombre"
+              emptyText={(query) =>
+                query ? `No hay nadie con «${query}» en la planilla.` : 'No hay empleados activos.'
+              }
+            />
+          </div>
+        ) : null}
+        {!employee ? null : load.data ? (
           <MovementForm
+            key={employee.id}
             kind={kind}
             onKindChange={setKind}
             employee={employee}
@@ -308,6 +376,11 @@ function MovementForm({
     () => (period.from !== null || period.to !== null) && shortcut === null,
   )
   const [attempted, setAttempted] = useState(false)
+  // Horas extra: cuántas horas fueron (06/12/2026). Un retiro de la caja del salón puede no saberlo.
+  const [hoursText, setHoursText] = useState('')
+  const hours = kind === 'overtime' ? parseHours(hoursText) : null
+  const hoursMissing =
+    kind === 'overtime' && hours === null && (hoursText.trim() !== '' || !posCash)
 
   const treasury = treasuryId ? treasuries.find((t) => t.id === treasuryId) : undefined
   const branchId = payrollBranchId(treasury, employee)
@@ -372,6 +445,15 @@ function MovementForm({
   const localErrors = attempted && !preview.state.ok ? (preview.state.fieldErrors ?? {}) : {}
   const errorOf = (key: string): string | null =>
     posting.fieldErrors[key] ?? localErrors[key] ?? null
+  const hoursError =
+    kind !== 'overtime'
+      ? null
+      : (posting.fieldErrors.hours ??
+        (hoursText.trim() && hours === null
+          ? 'Escribí cuántas horas, por ejemplo 4 o 2,5.'
+          : attempted && hoursMissing
+            ? '¿Cuántas horas fueron?'
+            : null))
   // Lo que falla y no tiene un campo a la vista (el partícipe del sistema, un mes cerrado).
   const otherError =
     attempted && !preview.state.ok && Object.keys(localErrors).every((k) => !KNOWN_FIELDS.has(k))
@@ -393,7 +475,7 @@ function MovementForm({
     event.preventDefault()
     setAttempted(true)
     if (posting.pending) return
-    if (!preview.state.ok || periodError) {
+    if (!preview.state.ok || periodError || hoursMissing) {
       requestAnimationFrame(() => {
         formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
       })
@@ -409,6 +491,7 @@ function MovementForm({
         periodFrom: period.from,
         periodTo: period.to,
         posCashId: posCash?.id ?? null,
+        hours: kind === 'overtime' ? hours : null,
       },
       preview.state,
       preview.key,
@@ -431,11 +514,51 @@ function MovementForm({
           planilla) para no cargarlo dos veces.
         </p>
       ) : null}
+      {kind === 'overtime' ? (
+        <div className="grid max-w-48 gap-1.5">
+          <Label htmlFor={`${uid}-horas`}>
+            Horas
+            {posCash ? null : (
+              <span aria-hidden="true" className="ml-0.5 text-destructive">
+                *
+              </span>
+            )}
+          </Label>
+          <div className="relative">
+            <Input
+              id={`${uid}-horas`}
+              value={hoursText}
+              onChange={(event) => {
+                setHoursText(event.target.value)
+                posting.clearFieldError('hours')
+              }}
+              autoFocus={posCash === null}
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="Ej.: 4"
+              aria-invalid={Boolean(hoursError)}
+              aria-describedby={hoursError ? `${uid}-horas-error` : undefined}
+              className="pr-8 tabular-nums"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground"
+            >
+              h
+            </span>
+          </div>
+          {hoursError ? (
+            <p id={`${uid}-horas-error`} role="alert" className="text-xs text-destructive">
+              {hoursError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <MoneyField
-          label="Importe"
+          label={kind === 'overtime' ? 'Monto pagado' : 'Importe'}
           required
-          autoFocus={posCash === null}
+          autoFocus={posCash === null && kind !== 'overtime'}
           align="end"
           decimals="auto"
           value={amount}

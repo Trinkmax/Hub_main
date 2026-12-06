@@ -5,6 +5,7 @@ import { Totalizer, type TotalizerItem } from '@/components/administracion/plani
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
 import {
   END_OF_MONTH_SCHEDULE,
+  hoursWords,
   parsePayrollMonth,
   payrollDueDate,
   payrollExtras,
@@ -167,7 +168,12 @@ export default async function SueldosPage({
   ]
   // Las horas extra van aparte: no son parte de lo que se le debe.
   if (extras.overtimeCents > 0) {
-    items.push({ label: 'Horas extra', cents: extras.overtimeCents })
+    items.push({
+      label: 'Horas extra',
+      cents: extras.overtimeCents,
+      // Cuántas horas fueron, de las que lo dijeron (06/12/2026).
+      hint: extras.overtimeHours > 0 ? hoursWords(extras.overtimeHours) : undefined,
+    })
   }
 
   return (

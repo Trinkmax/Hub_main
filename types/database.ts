@@ -2456,6 +2456,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           employee_id: string
+          hours: number | null
           id: string
           kind: string
           month: string
@@ -2471,6 +2472,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           employee_id: string
+          hours?: number | null
           id?: string
           kind: string
           month: string
@@ -2485,6 +2487,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           employee_id?: string
+          hours?: number | null
           id?: string
           kind?: string
           month?: string
@@ -13431,6 +13434,7 @@ export type Database = {
         Args: {
           p_client_ref: string
           p_employee_id: string
+          p_hours?: number
           p_kind: string
           p_month: string
           p_off_books?: boolean
