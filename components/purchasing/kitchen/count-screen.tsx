@@ -106,6 +106,7 @@ export function CountScreen(props: CountScreenProps) {
         area: null,
         sortOrder: 1e9,
         active: true,
+        branchId: null,
       },
     ]
   }, [props.zones, items, needs])

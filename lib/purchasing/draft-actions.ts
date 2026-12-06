@@ -12,6 +12,7 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import { itemsAt, supplierAtBranch } from './branch-reads'
 import { nextDeliveryDate } from './dates'
 import type { OrderResult } from './order-actions'
 import { toItem, toSupplier } from './rows'
@@ -97,15 +98,43 @@ export async function moveDraftLine(
 
   let expected: string | null = null
   if (supplierId) {
-    const { data, error } = await db
-      .from('pur_suppliers')
-      .select('*')
-      .eq('tenant_id', auth.tenantId)
-      .eq('id', supplierId)
-      .maybeSingle()
+    // El renglón sigue en su sucursal: la fecha sale de los días en que el proveedor nuevo le entrega a ella.
+    const [supplierRes, lineRes] = await Promise.all([
+      db
+        .from('pur_suppliers')
+        .select('*')
+        .eq('tenant_id', auth.tenantId)
+        .eq('id', supplierId)
+        .maybeSingle(),
+      db
+        .from('pur_order_lines')
+        .select('order_id')
+        .eq('tenant_id', auth.tenantId)
+        .eq('id', lineId)
+        .maybeSingle(),
+    ])
+    const error = supplierRes.error ?? lineRes.error
     if (error) return { ok: false, message: draftErrorMessage(error, 'moveDraftLine') }
-    if (data) {
-      const supplier = toSupplier(data)
+    if (supplierRes.data) {
+      let branchId: string | null = null
+      if (lineRes.data) {
+        const orderRes = await db
+          .from('pur_orders')
+          .select('branch_id')
+          .eq('tenant_id', auth.tenantId)
+          .eq('id', lineRes.data.order_id)
+          .maybeSingle()
+        if (orderRes.error) {
+          return { ok: false, message: draftErrorMessage(orderRes.error, 'moveDraftLine') }
+        }
+        branchId = orderRes.data?.branch_id ?? null
+      }
+      const supplier = await supplierAtBranch(
+        db,
+        auth.tenantId,
+        toSupplier(supplierRes.data),
+        branchId,
+      )
       expected = nextDeliveryDate(todayInCordoba(), supplier.deliveryWeekdays, supplier.leadDays)
     }
   }
@@ -197,7 +226,9 @@ export async function addDraftLine(
     return { ok: false, message: draftErrorMessage(error ?? {}, 'addDraftLine') }
   }
   if (!itemRes.data) return { ok: false, message: 'Ese producto ya no está en la lista.' }
-  const item = toItem(itemRes.data)
+  // El objetivo que se guarda en el renglón es el de esta sucursal.
+  const [item] = await itemsAt(db, auth.tenantId, [toItem(itemRes.data)], branchId)
+  if (!item) return { ok: false, message: 'Ese producto ya no está en la lista.' }
   if (!item.active) return { ok: false, message: `${item.name} está apagado en Insumos.` }
   if (draftsRes.data.some((o) => o.pur_order_lines.some((l) => l.item_id === item.id))) {
     return { ok: false, message: `${item.name} ya está en la planilla.` }
@@ -212,7 +243,10 @@ export async function addDraftLine(
       .eq('id', item.supplierId)
       .maybeSingle()
     if (error) return { ok: false, message: draftErrorMessage(error, 'addDraftLine') }
-    supplier = data?.active ? toSupplier(data) : null
+    // Con los días en que le entrega a esta sucursal.
+    supplier = data?.active
+      ? await supplierAtBranch(db, auth.tenantId, toSupplier(data), branchId)
+      : null
   }
 
   const draft = draftsRes.data.find((o) => o.supplier_id === (supplier?.id ?? null))

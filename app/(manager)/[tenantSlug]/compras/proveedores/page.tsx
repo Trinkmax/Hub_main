@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import type { SupplierView } from '@/components/purchasing/catalog/supplier-editor'
 import { SuppliersManager } from '@/components/purchasing/catalog/suppliers-manager'
 import { PageShell } from '@/components/ui/page-shell'
+import { getBranchScope } from '@/lib/branches/scope'
 import { todayInCordoba } from '@/lib/dates'
 import { formatPhoneForDisplay } from '@/lib/phone'
 import { isFeatureEnabled } from '@/lib/platform/features'
@@ -50,7 +51,11 @@ export default async function ProveedoresPage({
   if (!access.isPlatformAdmin && !isFeatureEnabled(access.tenant, 'purchasing')) notFound()
 
   const tenantId = access.tenant.id
-  const [catalog, links] = await Promise.all([getCatalog(tenantId), getSupplierParties(tenantId)])
+  const [catalog, links, scope] = await Promise.all([
+    getCatalog(tenantId),
+    getSupplierParties(tenantId),
+    getBranchScope(tenantSlug),
+  ])
   // Los proveedores de Administración solo los ve (y los une) quien tiene acceso allá.
   const acc = access.accounting
   const canReadAcc = acc.enabled && acc.read
@@ -69,6 +74,12 @@ export default async function ProveedoresPage({
           canLink: canReadAcc && acc.write,
           enabled: acc.enabled,
         }}
+        // Con varias sucursales, cada una puede recibir otros días (06/12/2026).
+        branches={
+          scope.branches.length > 1
+            ? scope.branches.map((branch) => ({ id: branch.id, name: branch.name }))
+            : []
+        }
       />
     </PageShell>
   )

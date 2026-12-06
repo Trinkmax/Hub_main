@@ -23,6 +23,7 @@ const cebolla = (over: Partial<PurItem> = {}): PurItem => ({
   unit: 'kg',
   frequency: 'frequent',
   targetQty: 15,
+  places: {},
   packLabel: 'Por kg',
   packSize: 1,
   supplierId: 's-mondino',

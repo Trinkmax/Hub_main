@@ -13,6 +13,8 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import { catalogAt } from './branch-catalog'
+import { itemsAt, supplierAtBranch } from './branch-reads'
 import { effectiveDeliveryDate, nextDeliveryDate } from './dates'
 import { computeEventNeeds } from './events'
 import { getCatalog, getDeliveryPlaces, getEventsBetween } from './queries'
@@ -124,7 +126,9 @@ async function applyDraft(
         input.added.map((a) => a.itemId),
       )
     if (error) return GENERIC
-    const byId = new Map(items.map((i) => [i.id, toItem(i)]))
+    // El objetivo que se guarda en el renglón es el de la sucursal del pedido.
+    const here = await itemsAt(db, auth.tenantId, items.map(toItem), order.branchId)
+    const byId = new Map(here.map((i) => [i.id, i]))
     const already = new Set(order.lines.map((l) => l.itemId).filter(Boolean))
     let sort = Math.max(0, ...order.lines.map((l) => l.sortOrder))
     const rows = []
@@ -254,7 +258,8 @@ export async function createDraft(input: unknown): Promise<OrderResult<{ orderId
     return { ok: false, message: GENERIC }
   }
   if (!supplierRes.data) return { ok: false, message: 'Ese proveedor ya no está en la lista.' }
-  const supplier = toSupplier(supplierRes.data)
+  // Los días en que le entrega a la sucursal del pedido.
+  const supplier = await supplierAtBranch(db, auth.tenantId, toSupplier(supplierRes.data), branchId)
   if (!supplier.active) {
     return { ok: false, message: `${supplier.name} está desactivado en Compras.` }
   }
@@ -265,7 +270,9 @@ export async function createDraft(input: unknown): Promise<OrderResult<{ orderId
     }
   }
 
-  const items = new Map(itemsRes.data.map((i) => [i.id, toItem(i)]))
+  const items = new Map(
+    (await itemsAt(db, auth.tenantId, itemsRes.data.map(toItem), branchId)).map((i) => [i.id, i]),
+  )
   const seen = new Set<string>()
   const rows = []
   for (const [index, line] of lines.entries()) {
@@ -345,14 +352,16 @@ export async function addEventToOrder(
   if (!auth) return { ok: false, message: NO_ACCESS }
   const today = todayInCordoba()
 
-  const [catalog, calendar] = await Promise.all([
+  const [stored, calendar] = await Promise.all([
     getCatalog(auth.tenantId),
     getEventsBetween(auth.tenantId, today, addDays(today, 30)),
   ])
-  const supplier = catalog.suppliers.find((s) => s.id === supplierId)
-  if (!supplier?.active) return { ok: false, message: 'Ese proveedor no está activo en Compras.' }
   const event = calendar.events.find((e) => e.id === scheduledEventId)
   if (!event) return { ok: false, message: 'Esa fecha ya no está en el calendario.' }
+  // Lo de la sucursal de la fecha: sus objetivos y los días en que el proveedor le entrega.
+  const catalog = catalogAt(stored, event.branchId ?? null)
+  const supplier = catalog.suppliers.find((s) => s.id === supplierId)
+  if (!supplier?.active) return { ok: false, message: 'Ese proveedor no está activo en Compras.' }
   const items = new Map(catalog.items.map((i) => [i.id, i]))
   const needs = computeEventNeeds({
     events: [event],
@@ -527,7 +536,13 @@ export async function approveOrder(input: unknown): Promise<OrderResult<{ messag
     getDeliveryPlaces(auth.tenantId),
   ])
   if (supplierRes.error) return { ok: false, message: GENERIC }
-  const supplier = toSupplier(supplierRes.data)
+  // La fecha sale de los días en que le entrega a la sucursal del pedido (la misma cuenta que la planilla y Tex).
+  const supplier = await supplierAtBranch(
+    db,
+    auth.tenantId,
+    toSupplier(supplierRes.data),
+    order.branchId,
+  )
   const settings = toSettings(settingsRes.data)
   const expected = effectiveDeliveryDate(order.expectedDate, supplier, todayInCordoba())
 

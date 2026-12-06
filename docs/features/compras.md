@@ -41,7 +41,7 @@ pruebas en `tests/lib/purchasing.test.ts`.
 - **Frecuente**: en todos los conteos. **Secundario**: una vez por mes. **Eventual**: solo si un evento lo pide.
 - Lo que pide un evento se cuenta con el **número exacto** (no hay «Alcanza» ni «Poco»). Cada etiqueta dice cuánto
   lleva ese evento y arriba a la derecha está lo que tiene que haber (ver «Cuánto lleva cada evento»).
-- Hay un solo conteo abierto por bar: si se corta, se sigue el mismo, también entre dos personas. Se guarda solo.
+- Hay un solo conteo abierto por sucursal: si se corta, se sigue el mismo, también entre dos personas. Se guarda solo.
 - **Pedido** es el conteo de siempre. **Refuerzo**, uno extra: lo que cuenta reemplaza, producto por producto, lo que
   había en los borradores; lo demás queda (`pur_submit_count`).
 
@@ -190,8 +190,44 @@ Pedido de Nacho («hazlo en compras también», después de la Carta y Ventas po
 Lo viejo sigue andando mientras sube la app: lo que llega sin sucursal toma la de su conteo o la principal, y
 `pur_events_between` acepta los mismos tres parámetros de antes (el cuarto, `p_branch_id`, es opcional).
 
-**Entrega 2 (pendiente):** las zonas y el stock deseado de cada sucursal. Hoy el recorrido del conteo y el objetivo
-de cada insumo son los mismos en todas: en el Cerro, Tomás corrige las cantidades del borrador antes de mandarlo.
+### Entrega 2 (06/12/2026): zonas, objetivos y días de entrega de cada sucursal
+
+Pedido de Tomás, con la captura de su planilla «Insumos HUB CERRO LUGAR DE GUARDADO»: «necesito separar el panel de
+compras en sucursales. Tengo distintos espacios de guardado y distinta gente que hace el stock». Y en la lista de los
+socios: «posibilidad de modificar los días de entrega de PROVEEDORES, según la sucursal». Migración
+`compras_zonas_por_sucursal`:
+
+- **Las zonas del recorrido son de una sucursal** (`pur_zones.branch_id`; el nombre es único en cada una). Las que
+  había quedaron en la principal (son los lugares de Alta Córdoba); las otras sucursales arrancan sin zonas y las arman
+  a mano (Zonas del recorrido) o con su planilla.
+- **Dónde se guarda cada insumo y cuánto tiene que haber, en cada sucursal** (`pur_item_branches`: una fila por insumo
+  y sucursal, siempre; la crean los disparadores con el insumo nuevo y con la sucursal nueva). El objetivo de antes se
+  copió a todas: nada cambió hasta que alguien lo cambie en una. La fila de la principal se copia en
+  `pur_items.zone_id` / `target_qty` y al revés (`pur_tg_item_branch_mirror`, `pur_tg_item_legacy_place`), así una
+  pantalla abierta con la versión anterior sigue viendo y cambiando lo de la principal.
+- **Los días de entrega de un proveedor en una sucursal** (`pur_supplier_branches`): sin fila, los del proveedor, que
+  siguen siendo los mismos que en Administración. Se cambian en la ficha del proveedor («Cerro recibe otros días»); la
+  lista dice «En Cerro: martes y viernes».
+- **En la app**, `getCatalog` trae todo y `catalogAt(catalog, sucursal)` (`lib/purchasing/branch-catalog.ts`) arma lo
+  de una: el conteo usa el de su sucursal (su recorrido y sus objetivos); el panel, el de cada bloque (plazos, fechas
+  de entrega, objetivos de la planilla de pedidos); lo que se lee de a poco (un pedido, un renglón) usa
+  `lib/purchasing/branch-reads.ts`. El objetivo que se copia en cada renglón y la fecha de cada pedido salen de la
+  sucursal del pedido, también en Tex (la misma cuenta que `approveOrder`).
+- **Compras › Insumos sigue al selector de arriba**: la lista es de todo el bar, y el recorrido, las zonas y los
+  objetivos son de la sucursal elegida; en «Todas», los de la principal con el link a las otras. La ficha dice «Zona
+  en Cerro» / «Stock objetivo en Cerro» y muestra dónde está en las otras («En Alta Córdoba: Cámara de frío · 15 kg»).
+- **La planilla de insumos es de una sucursal**: se baja con «Zona en Cerro» y «Objetivo en Cerro», y subida arma las
+  zonas nuevas en esa sucursal y guarda la zona y el objetivo ahí; nombre, unidad, presentación y proveedor siguen
+  siendo de todo el bar. Una planilla de otra sucursal no se sube («Esta planilla es de Cerro… elegí Cerro arriba»).
+  La de siempre (títulos sin sucursal) se sube en la que se mira.
+- **Datos para corregir**, con varias sucursales, dicen dónde falta («no tiene zona en Cerro») y llevan a esa
+  sucursal; una sucursal sin zonas da un solo aviso («Cerro todavía no tiene zonas…») en vez de uno por insumo.
+
+Quién cuenta: la cocina de cada sucursal (la del equipo, como desde la entrega 1). Los ajustes de los conteos (días,
+ventanas, «llegar antes») siguen siendo del bar.
+
+Pruebas: `tests/lib/purchasing-branch-catalog.test.ts` (catálogo por sucursal y avisos), `tests/lib/purchasing-sheet.test.ts`
+› la planilla de una sucursal; la migración se ensayó en el clon local (`private.pur_tg_*`, permisos de cocina y de otro bar).
 
 Pruebas: `tests/lib/purchasing-branches.test.ts` (secciones y mensajes), `tests/lib/tex-pedidos.test.ts` › con dos
 sucursales, `tests/rls/purchasing-branches.test.ts` (la base, en CI).

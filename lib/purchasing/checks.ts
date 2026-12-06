@@ -16,10 +16,25 @@ export const ISSUE_GROUP_LABELS: Record<IssueGroup, string> = {
 }
 
 export type IssueTarget =
-  | { kind: 'item'; id: string }
+  /** `branch`: el slug de la sucursal donde falta (la zona o el objetivo de esa sucursal). */
+  | { kind: 'item'; id: string; branch?: string }
   | { kind: 'supplier'; id: string }
   | { kind: 'recipe'; id: string }
   | { kind: 'event'; id: string }
+  /** Las zonas del recorrido de una sucursal (su slug). */
+  | { kind: 'zones'; branch: string }
+
+/**
+ * La sucursal que se revisa, en un bar con varias (docs/features/compras.md › Por sucursal): la zona y el objetivo de cada
+ * insumo y los días de entrega de cada proveedor son de ella, y el aviso dice dónde falta.
+ */
+export type IssueBranch = {
+  id: string
+  name: string
+  slug: string
+  /** Cuántas zonas tiene su recorrido: sin ninguna, se avisa una vez y no insumo por insumo. */
+  zoneCount: number
+}
 
 export type DataIssue = {
   group: IssueGroup
@@ -39,10 +54,21 @@ export function dataIssues(input: {
   recipes: readonly PurRecipe[]
   /** Los eventos de los próximos días, ya planificados. */
   upcoming: readonly PlannedEvent[]
+  /**
+   * En un bar con varias sucursales, la que se revisa (con `items` y `suppliers` vistos desde ella: `catalogAt`). Sin
+   * ella, como en un bar de una sola: los avisos no nombran sucursal.
+   */
+  branch?: IssueBranch | null
 }): DataIssue[] {
   const issues: DataIssue[] = []
   const items = new Map(input.items.map((i) => [i.id, i]))
   const activeItems = input.items.filter((i) => i.active)
+  const branch = input.branch ?? null
+  const where = branch ? ` en ${branch.name}` : ''
+  const itemTarget = (id: string): IssueTarget =>
+    branch ? { kind: 'item', id, branch: branch.slug } : { kind: 'item', id }
+  // Una sucursal sin zonas todavía no armó su recorrido: un aviso, no uno por insumo.
+  const noRoute = branch !== null && branch.zoneCount === 0
 
   // Proveedores con algo para pedir: sin WhatsApp no se abre el chat; sin días no hay fecha de entrega.
   const used = new Set(activeItems.map((i) => i.supplierId).filter(Boolean))
@@ -51,6 +77,26 @@ export function dataIssues(input: {
     const noWa = !s.whatsapp
     const noDays = !s.deliveryWeekdays.length
     if (!noWa && !noDays) continue
+    if (branch) {
+      // El WhatsApp es del proveedor (un aviso para todo el bar); los días, de cada sucursal.
+      if (noWa) {
+        issues.push({
+          group: 'proveedores',
+          key: `s-${s.id}`,
+          text: `${s.name}: falta el WhatsApp (sin él no se abre el chat con el pedido).`,
+          target: { kind: 'supplier', id: s.id },
+        })
+      }
+      if (noDays) {
+        issues.push({
+          group: 'proveedores',
+          key: `s-days-${branch.id}-${s.id}`,
+          text: `${s.name}: faltan los días de entrega${where} (sin ellos no se calcula cuándo llega).`,
+          target: { kind: 'supplier', id: s.id },
+        })
+      }
+      continue
+    }
     issues.push({
       group: 'proveedores',
       key: `s-${s.id}`,
@@ -76,17 +122,17 @@ export function dataIssues(input: {
     if (i.frequency !== 'occasional' && i.targetQty == null) {
       issues.push({
         group: 'insumos',
-        key: `i-target-${i.id}`,
-        text: `${i.name}: es ${i.frequency === 'frequent' ? 'frecuente' : 'secundario'} y no tiene stock objetivo.`,
-        target: { kind: 'item', id: i.id },
+        key: branch ? `i-target-${branch.id}-${i.id}` : `i-target-${i.id}`,
+        text: `${i.name}: es ${i.frequency === 'frequent' ? 'frecuente' : 'secundario'} y no tiene stock objetivo${where}.`,
+        target: itemTarget(i.id),
       })
     }
-    if (i.frequency !== 'occasional' && !i.zoneId) {
+    if (i.frequency !== 'occasional' && !i.zoneId && !noRoute) {
       issues.push({
         group: 'insumos',
-        key: `i-zone-${i.id}`,
-        text: `${i.name}: no tiene zona (la cocina lo cuenta al final, en «Sin zona»).`,
-        target: { kind: 'item', id: i.id },
+        key: branch ? `i-zone-${branch.id}-${i.id}` : `i-zone-${i.id}`,
+        text: `${i.name}: no tiene zona${where} (la cocina lo cuenta al final, en «Sin zona»).`,
+        target: itemTarget(i.id),
       })
     }
     // Los eventuales se piden en su unidad (3 kg de batata): solo se avisa en los de todos los días.
@@ -98,6 +144,15 @@ export function dataIssues(input: {
         target: { kind: 'item', id: i.id },
       })
     }
+  }
+
+  if (noRoute && activeItems.some((i) => i.frequency !== 'occasional')) {
+    issues.push({
+      group: 'insumos',
+      key: `z-none-${branch.id}`,
+      text: `${branch.name} todavía no tiene zonas: la cocina cuenta todo junto, sin el orden del recorrido. Armalas en Zonas del recorrido o con la planilla.`,
+      target: { kind: 'zones', branch: branch.slug },
+    })
   }
 
   for (const r of input.recipes) {

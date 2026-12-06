@@ -24,6 +24,14 @@ vi.mock('@/lib/supabase/service', () => ({
   }),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/branches/scope', () => ({
+  getBranchScope: vi.fn(async () => ({
+    branches: [
+      { id: '22222222-2222-4222-8222-000000000001', name: 'Alta Córdoba', isDefault: true },
+      { id: '22222222-2222-4222-8222-000000000002', name: 'Cerro', isDefault: false },
+    ],
+  })),
+}))
 vi.mock('@/lib/audit', () => ({ logAudit: vi.fn(async () => undefined) }))
 
 const access = vi.hoisted(() => ({ role: 'owner' as string, purchasing: true }))
@@ -47,6 +55,7 @@ vi.mock('@/lib/tenant', async (actual) => ({
 import { logAudit } from '@/lib/audit'
 import type { Cell } from '@/lib/imports/types'
 import { readWorkbookSheet } from '@/lib/imports/xlsx'
+import { catalogAt } from '@/lib/purchasing/branch-catalog'
 import { toItem, toSupplier, toZone } from '@/lib/purchasing/rows'
 import {
   canonicalUnit,
@@ -1091,5 +1100,150 @@ describe('subir y guardar con zonas nuevas', () => {
       'create',
       'create',
     ])
+  })
+})
+
+// ─── Por sucursal (06/12/2026) ───────────────────────────────────────────────
+// Tomás: «necesito separar el panel de compras en sucursales. Tengo distintos espacios de guardado y distinta gente
+// que hace el stock», con su planilla «Insumos HUB CERRO LUGAR DE GUARDADO».
+
+const ALTA = '22222222-2222-4222-8222-000000000001'
+const CERRO = '22222222-2222-4222-8222-000000000002'
+
+/** Como quedó HUB después de la migración: las zonas de antes, en Alta Córdoba; el Cerro sin zonas, con los mismos objetivos. */
+function seedBranches(): Record<string, FakeRow[]> {
+  const base = seed()
+  const zones = base.pur_zones ?? []
+  const items = base.pur_items ?? []
+  return {
+    ...base,
+    pur_zones: zones.map((z) => ({ ...z, branch_id: ALTA })),
+    pur_item_branches: items.flatMap((i) => [
+      {
+        item_id: i.id,
+        branch_id: ALTA,
+        tenant_id: TENANT,
+        zone_id: i.zone_id,
+        target_qty: i.target_qty,
+      },
+      {
+        item_id: i.id,
+        branch_id: CERRO,
+        tenant_id: TENANT,
+        zone_id: null,
+        target_qty: i.target_qty,
+      },
+    ]),
+  }
+}
+
+function branchForm(file: File, branch: string, fingerprint?: string): FormData {
+  const data = form(file, fingerprint)
+  data.set('branch', branch)
+  return data
+}
+
+describe('la planilla de una sucursal', () => {
+  beforeEach(() => {
+    fake.db = new FakeDb(seedBranches())
+    access.role = 'owner'
+    access.purchasing = true
+  })
+
+  it('la del Cerro dice de quién es la zona y el objetivo, y al leerla se sabe', async () => {
+    const cerro = catalogAt(catalogOf(fake.db.tables), CERRO)
+    const [sheet] = itemsWorkbook({
+      ...cerro,
+      barName: 'HUB',
+      downloadedAt: 'x',
+      branchName: 'Cerro',
+    })
+    expect(sheet?.rows[0]).toContain('Zona en Cerro')
+    expect(sheet?.rows[0]).toContain('Objetivo en Cerro')
+    // El Cerro todavía no tiene zonas: nadie tiene zona en su planilla.
+    const zoneCol = sheet?.rows[0]?.indexOf('Zona en Cerro') ?? -1
+    expect(sheet?.rows.slice(1).every((row) => row[zoneCol] === null)).toBe(true)
+    const plan = readItemsSheet(sheet?.rows as Cell[][], cerro)
+    expect(plan.fileBranch).toBe('Cerro')
+    expect(plan.updates).toEqual([])
+    expect(plan.missing).toEqual([])
+  })
+
+  it('la planilla de siempre (sin sucursal en los títulos) no nombra ninguna', async () => {
+    const rows = await downloadedRows(catalogOf(fake.db.tables))
+    expect(readItemsSheet(rows, catalogOf(fake.db.tables)).fileBranch).toBeNull()
+  })
+
+  it('subida en el Cerro: arma sus zonas ahí y no toca las de Alta Córdoba', async () => {
+    // Bajó la de siempre y escribió los lugares del Cerro (como la de Tomás).
+    const rows = await downloadedRows(catalogOf(fake.db.tables))
+    edit(rows, 'Bondiola de cerdo', 'Zona', 'Freezer del patio')
+    edit(rows, 'Carne Molida Burger', 'Zona', 'Freezer del patio')
+    edit(rows, 'Tomate perita', 'Zona', 'Heladera del patio')
+    edit(rows, 'Tomate perita', 'Objetivo', 4)
+    const file = await xlsxFile(rows)
+
+    const preview = await previewItemsSheet('hub', branchForm(file, CERRO))
+    if (!preview.ok) throw new Error(preview.message)
+    // Comparado con el Cerro (sin zonas): las dos son nuevas y no se confunden con las de Alta Córdoba.
+    expect(preview.preview.newZones.map((z) => [z.name, z.choice.kind])).toEqual([
+      ['Freezer del patio', 'create'],
+      ['Heladera del patio', 'create'],
+    ])
+    expect(preview.preview.zoneOptions).toEqual([])
+
+    const result = await applyItemsSheet(
+      'hub',
+      branchForm(file, CERRO, preview.preview.fingerprint),
+    )
+    expect(result).toMatchObject({
+      ok: true,
+      updated: 3,
+      zonesCreated: ['Freezer del patio', 'Heladera del patio'],
+    })
+
+    const zones = fake.db.rows('pur_zones')
+    const patio = zones.find((z) => z.name === 'Freezer del patio')
+    const heladera = zones.find((z) => z.name === 'Heladera del patio')
+    expect(patio?.branch_id).toBe(CERRO)
+    expect(heladera?.branch_id).toBe(CERRO)
+    const place = (item: string, branch: string) =>
+      fake.db.rows('pur_item_branches').find((p) => p.item_id === item && p.branch_id === branch)
+    expect(place(I.bondiola, CERRO)?.zone_id).toBe(patio?.id)
+    expect(place(I.tomate, CERRO)).toMatchObject({ zone_id: heladera?.id, target_qty: 4 })
+    // Alta Córdoba, igual que antes.
+    expect(place(I.bondiola, ALTA)?.zone_id).toBe(Z.freezer)
+    expect(place(I.tomate, ALTA)).toMatchObject({ zone_id: Z.camara, target_qty: '7.000' })
+    // El insumo (lo de todo el bar) no recibe la zona ni el objetivo del Cerro.
+    const upsert = fake.db.writes.find((w) => w.table === 'pur_items' && w.kind === 'upsert')
+    for (const row of upsert?.payload as FakeRow[]) {
+      expect(row).not.toHaveProperty('zone_id')
+      expect(row).not.toHaveProperty('target_qty')
+    }
+    expect(fake.db.rows('pur_items').find((r) => r.id === I.tomate)).toMatchObject({
+      zone_id: Z.camara,
+      target_qty: '7.000',
+    })
+  })
+
+  it('la del Cerro no se sube en Alta Córdoba: pondría sus zonas acá', async () => {
+    const cerro = catalogAt(catalogOf(fake.db.tables), CERRO)
+    const bytes = buildXlsx(
+      itemsWorkbook({ ...cerro, barName: 'HUB', downloadedAt: 'x', branchName: 'Cerro' }),
+    )
+    const file = new File([bytes as Uint8Array<ArrayBuffer>], 'insumos-hub-cerro.xlsx')
+    const result = await previewItemsSheet('hub', branchForm(file, ALTA))
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'Esta planilla es de Cerro (lo dicen los títulos «Zona» y «Objetivo»). Elegí Cerro arriba y subila de nuevo.',
+    })
+    expect(fake.db.writes).toEqual([])
+  })
+
+  it('una sucursal que no es de esta persona no se usa', async () => {
+    const file = await xlsxFile(await downloadedRows(catalogOf(fake.db.tables)))
+    const result = await previewItemsSheet('hub', branchForm(file, id(999)))
+    expect(result).toEqual({ ok: false, message: 'Esa sucursal no es tuya.' })
   })
 })

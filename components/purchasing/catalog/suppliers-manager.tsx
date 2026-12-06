@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
+import { weekdaysText } from '@/lib/purchasing/dates'
 import { cn } from '@/lib/utils'
 import { FIELD_INPUT, matchesSearch } from './form-bits'
 import { type SupplierAccounting, SupplierEditorSheet, type SupplierView } from './supplier-editor'
@@ -44,13 +45,17 @@ export function SuppliersManager({
   today,
   suppliers,
   accounting,
+  branches = [],
 }: {
   tenantSlug: string
   today: string
   suppliers: readonly SupplierView[]
   /** Los proveedores de Administración para unir (vacío sin acceso allá) y si se puede unir. */
   accounting: SupplierAccounting
+  /** Con varias sucursales: cada una puede recibir otros días (`pur_supplier_branches`). */
+  branches?: ReadonlyArray<{ id: string; name: string }>
 }) {
+  const branchNames = new Map(branches.map((branch) => [branch.id, branch.name]))
   const router = useRouter()
   const { params, open: openSheet, close: closeSheet } = useSheetUrl(SHEET_KEYS)
   const [query, setQuery] = useState('')
@@ -198,6 +203,7 @@ export function SuppliersManager({
                     <SupplierCard
                       key={supplier.id}
                       supplier={supplier}
+                      branchNames={branchNames}
                       onOpen={() => open(supplier)}
                     />
                   ))}
@@ -213,6 +219,7 @@ export function SuppliersManager({
                     <SupplierCard
                       key={supplier.id}
                       supplier={supplier}
+                      branchNames={branchNames}
                       onOpen={() => open(supplier)}
                     />
                   ))}
@@ -229,6 +236,7 @@ export function SuppliersManager({
                     <SupplierCard
                       key={supplier.id}
                       supplier={supplier}
+                      branchNames={branchNames}
                       onOpen={() => open(supplier)}
                     />
                   ))}
@@ -245,6 +253,7 @@ export function SuppliersManager({
         open={sheetOpen}
         supplier={mode === 'edit' ? shown : null}
         accounting={accounting}
+        branches={branches}
         onClose={closeSheet}
         onSaved={() => {
           closeSheet()
@@ -346,7 +355,23 @@ function MissingLine({ children }: { children: ReactNode }) {
   )
 }
 
-function SupplierCard({ supplier, onOpen }: { supplier: SupplierView; onOpen: () => void }) {
+function SupplierCard({
+  supplier,
+  branchNames,
+  onOpen,
+}: {
+  supplier: SupplierView
+  /** Para nombrar las sucursales que reciben otros días. */
+  branchNames: ReadonlyMap<string, string>
+  onOpen: () => void
+}) {
+  // Las sucursales que reciben otros días: «En Cerro: martes y viernes».
+  const elsewhere = Object.entries(supplier.branchWeekdays)
+    .filter(([branchId]) => branchNames.has(branchId))
+    .map(([branchId, days]) => ({
+      branchId,
+      text: `En ${branchNames.get(branchId)}: ${weekdaysText(days) || 'sin días fijos'}`,
+    }))
   // A un desactivado no se le mandan pedidos: lo que le falta no es urgente y no se marca.
   const noWhatsapp = !supplier.whatsapp && supplier.active
   const noDays = supplier.deliveryWeekdays.length === 0 && supplier.active
@@ -398,6 +423,11 @@ function SupplierCard({ supplier, onOpen }: { supplier: SupplierView; onOpen: ()
           <WeekdayDots days={supplier.deliveryWeekdays} />
           <span className="text-xs text-muted-foreground">{leadText(supplier.leadDays)}</span>
         </span>
+        {elsewhere.map((line) => (
+          <span key={line.branchId} className="text-xs text-muted-foreground">
+            {line.text}
+          </span>
+        ))}
         {supplier.parties.length > 1 ? (
           <span className="text-xs text-muted-foreground">
             Factura como {supplier.parties.map((p) => p.name).join(' y ')}

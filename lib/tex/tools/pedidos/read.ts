@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { catalogAt, supplierAt } from '@/lib/purchasing/branch-catalog'
 import { getCatalog, getOrder, getOrders, getPanelData } from '@/lib/purchasing/queries'
 import { isAllBranches, rowBranchTag, withViewedBranch } from '../../branch'
 import { defineTool, type TexToolNeed, type TexToolResult } from '../types'
@@ -55,18 +56,16 @@ export const pedidosReadTools = [
           getCatalog(ctx.tenantId),
         ])
         if (!order) return fail('No encontré ese pedido: mirá los que hay con ver_pedidos.')
-        const supplier = catalog.suppliers.find((s) => s.id === order.supplierId) ?? null
+        const found = catalog.suppliers.find((s) => s.id === order.supplierId)
+        // Con los días en que le entrega a la sucursal del pedido.
+        const supplier = found ? supplierAt(found, order.branchId) : null
         return {
           kind: 'data',
           data: orderData({ order, supplier, today: ctx.today, detail: true }),
         }
       }
 
-      const panel = await getPanelData(
-        ctx.tenantId,
-        ctx.branch.filter,
-        ctx.branch.branches.map((branch) => branch.id),
-      )
+      const panel = await getPanelData(ctx.tenantId, ctx.branch.filter, ctx.branch.branches)
       const { suppliers } = panel.catalog
       const tag = rowBranchTag(ctx.branch, isAllBranches(ctx.branch))
       let supplierId: string | null = null
@@ -130,11 +129,13 @@ export const pedidosReadTools = [
     doing: () => 'Buscando en los insumos',
     done: () => 'Busqué en los insumos',
     run: async (input, ctx) => {
-      const [catalog, drafts] = await Promise.all([
+      const [stored, drafts] = await Promise.all([
         getCatalog(ctx.tenantId),
         // Lo que ya está en un pedido para revisar, en la sucursal que se mira.
         getOrders(ctx.tenantId, ['draft'], ctx.branch.filter),
       ])
+      // El objetivo de cada insumo es el de la sucursal que se mira (en «Todas», el de la principal).
+      const catalog = catalogAt(stored, ctx.branch.currentId)
       let supplierId: string | null = null
       if (input.proveedor) {
         const picked = pickSupplier(catalog.suppliers, input.proveedor)
@@ -172,7 +173,8 @@ export const pedidosReadTools = [
     doing: () => 'Mirando los proveedores',
     done: () => 'Miré los proveedores',
     run: async (input, ctx) => {
-      const catalog = await getCatalog(ctx.tenantId)
+      // Los días de entrega son los de la sucursal que se mira (en «Todas», los de cada proveedor).
+      const catalog = catalogAt(await getCatalog(ctx.tenantId), ctx.branch.currentId)
       return {
         kind: 'data',
         data: suppliersData({

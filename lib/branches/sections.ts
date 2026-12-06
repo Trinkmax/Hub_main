@@ -17,8 +17,9 @@ const PER_BRANCH: ReadonlyArray<string> = [
   'entradas',
   // La carta: qué se vende en cada sucursal (y su precio propio, en Precios). Nombre, foto y orden son del bar.
   'menu',
-  // Compras › Pedidos: los conteos, los pedidos y lo que llega son de cada sucursal (insumos, recetas y
-  // proveedores, del bar: BAR_INSIDE).
+  // Compras: los conteos, los pedidos y lo que llega son de cada sucursal; en Insumos, las zonas del recorrido y el
+  // objetivo de cada insumo (entrega 2, 06/12/2026). Recetas y proveedores, del bar (BAR_INSIDE): los días de entrega
+  // de cada sucursal se cambian en la ficha del proveedor.
   'compras',
   'mis-numeros',
   'estadisticas/comisiones',
@@ -51,7 +52,6 @@ export type BranchSectionScope = 'branch' | 'bar'
 const BAR_INSIDE: ReadonlyArray<string> = [
   'eventos/templates',
   'menu/cocina',
-  'compras/insumos',
   'compras/recetas',
   'compras/proveedores',
 ]
@@ -92,7 +92,6 @@ const BAR_SECTION_NAMES: ReadonlyArray<[string, string]> = [
   ['administracion/ajustes', 'Los ajustes de Administración'],
   ['administracion', 'Administración'],
   // «… es de todo el bar»: en singular, para que la frase del selector cierre.
-  ['compras/insumos', 'La lista de insumos'],
   ['compras/recetas', 'El recetario'],
   ['compras/proveedores', 'La lista de proveedores'],
   ['estadisticas', 'Estadísticas'],

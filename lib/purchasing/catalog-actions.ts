@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { logAudit } from '@/lib/audit'
+import { getBranchScope } from '@/lib/branches/scope'
 import { canonicalPhone, formatPhoneForDisplay } from '@/lib/phone'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -59,6 +60,26 @@ function revalidateAll(slug: string) {
   revalidatePath(`/${slug}/salon/stock`, 'layout')
 }
 
+/** La tabla todavía no existe (la migración `compras_zonas_por_sucursal` no se aplicó). */
+function missingTable(error: { code?: string } | null): boolean {
+  return error?.code === '42P01' || error?.code === 'PGRST205'
+}
+
+/**
+ * La sucursal que se pidió, si es una que esta persona ve (docs/features/compras.md › Por sucursal). `null` = no vino:
+ * como antes de las sucursales, lo de la principal.
+ */
+async function visibleBranch(
+  slug: string,
+  branchId: string | null | undefined,
+): Promise<{ ok: true; id: string | null } | { ok: false; message: string }> {
+  if (!branchId) return { ok: true, id: null }
+  const scope = await getBranchScope(slug)
+  return scope.branches.some((branch) => branch.id === branchId)
+    ? { ok: true, id: branchId }
+    : { ok: false, message: 'Esa sucursal no es tuya.' }
+}
+
 function firstIssue(error: { issues: Array<{ message: string }> }): string {
   return error.issues[0]?.message ?? 'Revisá los datos.'
 }
@@ -81,15 +102,16 @@ export async function saveItem(input: unknown): Promise<CatalogResult<{ id: stri
   const v = parsed.data
   const auth = await authorize(v.slug)
   if (!auth) return { ok: false, message: NO_ACCESS }
+  const branch = await visibleBranch(v.slug, v.branchId)
+  if (!branch.ok) return branch
   const db = await createClient()
-  const row = {
+  // Lo del insumo, que es de todo el bar.
+  const shared = {
     code: v.code,
     name: v.name,
     brand: v.brand,
-    zone_id: v.zoneId,
     unit: v.unit,
     frequency: v.frequency,
-    target_qty: v.targetQty,
     pack_label: v.packLabel,
     pack_size: v.packSize,
     supplier_id: v.supplierId,
@@ -97,20 +119,55 @@ export async function saveItem(input: unknown): Promise<CatalogResult<{ id: stri
     active: v.active,
     updated_by: auth.userId,
   }
+  // La zona y el objetivo en el insumo: los de la principal (sin sucursal, como antes).
+  const legacy = { zone_id: v.zoneId, target_qty: v.targetQty }
   const res = v.id
     ? await db
         .from('pur_items')
-        .update(row)
+        .update(branch.id ? shared : { ...shared, ...legacy })
         .eq('tenant_id', auth.tenantId)
         .eq('id', v.id)
         .select('id')
         .single()
     : await db
         .from('pur_items')
-        .insert({ ...row, tenant_id: auth.tenantId, created_by: auth.userId })
+        .insert({
+          ...shared,
+          // Uno nuevo arranca con este objetivo en todas las sucursales; la zona, solo en la suya (abajo).
+          ...(branch.id ? { target_qty: v.targetQty } : legacy),
+          tenant_id: auth.tenantId,
+          created_by: auth.userId,
+        })
         .select('id')
         .single()
   if (res.error) return dbError('saveItem', res.error, 'Ya hay un insumo con ese código.')
+  if (branch.id) {
+    // Dónde se guarda y cuánto tiene que haber en la sucursal que se mira.
+    const place = await db.from('pur_item_branches').upsert(
+      {
+        item_id: res.data.id,
+        branch_id: branch.id,
+        tenant_id: auth.tenantId,
+        zone_id: v.zoneId,
+        target_qty: v.targetQty,
+        updated_by: auth.userId,
+      },
+      { onConflict: 'item_id,branch_id' },
+    )
+    if (place.error) {
+      if (place.error.code === '23503') {
+        return { ok: false, message: 'Esa zona no es de esta sucursal: elegí una de su recorrido.' }
+      }
+      if (!missingTable(place.error)) return dbError('saveItem', place.error)
+      // Sin la migración, la zona y el objetivo van en el insumo, como antes.
+      const fallback = await db
+        .from('pur_items')
+        .update(legacy)
+        .eq('tenant_id', auth.tenantId)
+        .eq('id', res.data.id)
+      if (fallback.error) return dbError('saveItem', fallback.error)
+    }
+  }
   revalidateAll(v.slug)
   return { ok: true, id: res.data.id }
 }
@@ -123,17 +180,19 @@ export async function saveZone(input: unknown): Promise<CatalogResult<{ id: stri
   const v = parsed.data
   const auth = await authorize(v.slug)
   if (!auth) return { ok: false, message: NO_ACCESS }
+  const branch = await visibleBranch(v.slug, v.branchId)
+  if (!branch.ok) return branch
   const db = await createClient()
-  // Una zona nueva va al final del recorrido.
+  // Una zona nueva va al final del recorrido de su sucursal.
+  const lastQuery = db
+    .from('pur_zones')
+    .select('sort_order')
+    .eq('tenant_id', auth.tenantId)
+    .order('sort_order', { ascending: false })
+    .limit(1)
   const last = v.id
     ? null
-    : await db
-        .from('pur_zones')
-        .select('sort_order')
-        .eq('tenant_id', auth.tenantId)
-        .order('sort_order', { ascending: false })
-        .limit(1)
-        .maybeSingle()
+    : await (branch.id ? lastQuery.eq('branch_id', branch.id) : lastQuery).maybeSingle()
   const res = v.id
     ? await db
         .from('pur_zones')
@@ -146,13 +205,23 @@ export async function saveZone(input: unknown): Promise<CatalogResult<{ id: stri
         .from('pur_zones')
         .insert({
           tenant_id: auth.tenantId,
+          // Sin sucursal, la base pone la principal.
+          ...(branch.id ? { branch_id: branch.id } : {}),
           name: v.name,
           area: v.area,
           sort_order: (last?.data?.sort_order ?? 0) + 10,
         })
         .select('id')
         .single()
-  if (res.error) return dbError('saveZone', res.error, 'Ya hay una zona con ese nombre.')
+  if (res.error) {
+    return dbError(
+      'saveZone',
+      res.error,
+      branch.id
+        ? 'Esta sucursal ya tiene una zona con ese nombre.'
+        : 'Ya hay una zona con ese nombre.',
+    )
+  }
   revalidateAll(v.slug)
   return { ok: true, id: res.data.id }
 }
@@ -239,6 +308,33 @@ export async function saveSupplier(input: unknown): Promise<CatalogResult<{ id: 
         .select('id')
         .single()
   if (res.error) return dbError('saveSupplier', res.error, 'Ya hay un proveedor con ese nombre.')
+  // Los días en que le entrega a cada sucursal, si no son los suyos (`null` = los del proveedor).
+  for (const entry of v.branchWeekdays ?? []) {
+    const branch = await visibleBranch(v.slug, entry.branchId)
+    if (!branch.ok || !branch.id) return { ok: false, message: 'Esa sucursal no es tuya.' }
+    const own =
+      entry.weekdays === null
+        ? await db
+            .from('pur_supplier_branches')
+            .delete()
+            .eq('tenant_id', auth.tenantId)
+            .eq('supplier_id', res.data.id)
+            .eq('branch_id', branch.id)
+        : await db.from('pur_supplier_branches').upsert(
+            {
+              supplier_id: res.data.id,
+              branch_id: branch.id,
+              tenant_id: auth.tenantId,
+              delivery_weekdays: [...new Set(entry.weekdays)].sort(),
+              updated_by: auth.userId,
+            },
+            { onConflict: 'supplier_id,branch_id' },
+          )
+    if (own.error) {
+      if (missingTable(own.error) && entry.weekdays === null) continue
+      return dbError('saveSupplier', own.error)
+    }
+  }
   revalidateAll(v.slug)
   return { ok: true, id: res.data.id }
 }

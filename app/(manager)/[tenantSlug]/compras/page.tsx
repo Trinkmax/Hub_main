@@ -13,11 +13,7 @@ export default async function ComprasPage({ params }: { params: Promise<{ tenant
   const { tenant } = await requirePurchasingPage(tenantSlug, 'purchasing')
   // Los pedidos de la sucursal que se mira arriba (en «Todas», todos, cada uno con su sucursal).
   const scope = await getBranchScope(tenantSlug)
-  const data = await getPanelData(
-    tenant.id,
-    branchFilterOf(scope),
-    scope.branches.map((branch) => branch.id),
-  )
+  const data = await getPanelData(tenant.id, branchFilterOf(scope), scope.branches)
   return (
     <OrdersPanel
       slug={tenantSlug}

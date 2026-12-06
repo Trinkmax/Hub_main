@@ -60,6 +60,8 @@ type SupplierDraft = {
   contact: string
   whatsapp: string
   days: number[]
+  /** Por sucursal, los días si recibe otros (`null` = los del proveedor). */
+  branchDays: Record<string, number[] | null>
   leadDays: number
   notes: string
   active: boolean
@@ -71,6 +73,9 @@ function toDraft(supplier: SupplierView | null): SupplierDraft {
     contact: supplier?.contactName ?? '',
     whatsapp: supplier?.whatsappDisplay ?? '',
     days: [...(supplier?.deliveryWeekdays ?? [])].sort(),
+    branchDays: Object.fromEntries(
+      Object.entries(supplier?.branchWeekdays ?? {}).map(([id, days]) => [id, [...days].sort()]),
+    ),
     leadDays: supplier?.leadDays ?? 1,
     notes: supplier?.notes ?? '',
     active: supplier?.active ?? true,
@@ -78,7 +83,13 @@ function toDraft(supplier: SupplierView | null): SupplierDraft {
 }
 
 function signature(draft: SupplierDraft): string {
-  return JSON.stringify({ ...draft, days: [...draft.days].sort() })
+  const branchDays = Object.fromEntries(
+    Object.entries(draft.branchDays)
+      .filter(([, days]) => days !== null)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([id, days]) => [id, [...(days ?? [])].sort()]),
+  )
+  return JSON.stringify({ ...draft, days: [...draft.days].sort(), branchDays })
 }
 
 function daysLabel(n: number): string {
@@ -130,6 +141,7 @@ export function SupplierEditorSheet({
   open,
   supplier,
   accounting,
+  branches = [],
   onClose,
   onSaved,
   onLinked,
@@ -140,6 +152,8 @@ export function SupplierEditorSheet({
   open: boolean
   supplier: SupplierView | null
   accounting: SupplierAccounting
+  /** Con varias sucursales: cada una puede recibir otros días (HUB, 06/12/2026). */
+  branches?: ReadonlyArray<{ id: string; name: string }>
   onClose: () => void
   onSaved: () => void
   /** Se unió o se soltó una razón social: la ficha sigue abierta y la lista se actualiza. */
@@ -253,6 +267,17 @@ export function SupplierEditorSheet({
       contactName: draft.contact.trim() || null,
       whatsapp: draft.whatsapp.trim() || null,
       deliveryWeekdays: [...draft.days].sort(),
+      // Cada sucursal: sus días, o `null` = los del proveedor.
+      ...(branches.length > 1
+        ? {
+            branchWeekdays: branches.map((branch) => ({
+              branchId: branch.id,
+              weekdays: draft.branchDays[branch.id]
+                ? [...(draft.branchDays[branch.id] ?? [])].sort()
+                : null,
+            })),
+          }
+        : {}),
       leadDays: draft.leadDays,
       notes: draft.notes.trim() || null,
       active: draft.active,
@@ -353,6 +378,49 @@ export function SupplierEditorSheet({
               <WarningNote>Sin días de entrega no se calcula cuándo llega.</WarningNote>
             )}
           </div>
+
+          {branches.length > 1 ? (
+            <div className="space-y-3">
+              {branches.map((branch) => {
+                const own = draft.branchDays[branch.id] ?? null
+                const switchId = id(`branch-${branch.id}`)
+                return (
+                  <div key={branch.id} className="space-y-3 rounded-xl border border-border/70 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor={switchId} className="min-w-0 leading-snug text-pretty">
+                        {branch.name} recibe otros días
+                      </Label>
+                      <Switch
+                        id={switchId}
+                        checked={own !== null}
+                        onCheckedChange={(on) =>
+                          set('branchDays', {
+                            ...draft.branchDays,
+                            [branch.id]: on ? [...draft.days] : null,
+                          })
+                        }
+                      />
+                    </div>
+                    {own !== null ? (
+                      <WeekdayToggles
+                        legend={`Días de entrega en ${branch.name}`}
+                        value={own}
+                        onChange={(days) =>
+                          set('branchDays', { ...draft.branchDays, [branch.id]: days })
+                        }
+                      />
+                    ) : (
+                      <p className="text-xs text-muted-foreground text-pretty">
+                        {daysText
+                          ? `Le trae ${daysText}, como a todas.`
+                          : 'Los mismos días que arriba.'}
+                      </p>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             <Label htmlFor={id('lead')}>Hay que pedirle con</Label>

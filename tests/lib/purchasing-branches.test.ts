@@ -17,12 +17,14 @@ describe('qué de Compras se mira por sucursal', () => {
     expect(branchScopeForPath('/hub/compras?tab=x', 'hub')).toBe('branch')
   })
 
-  it('insumos, recetas y proveedores son del bar, y el selector lo dice en una frase que cierra', () => {
-    expect(branchScopeForPath('/hub/compras/insumos', 'hub')).toBe('bar')
-    expect(branchScopeForPath('/hub/compras/insumos/planilla', 'hub')).toBe('bar')
+  it('insumos y su planilla siguen al selector: las zonas y los objetivos son de cada sucursal (06/12/2026)', () => {
+    expect(branchScopeForPath('/hub/compras/insumos', 'hub')).toBe('branch')
+    expect(branchScopeForPath('/hub/compras/insumos/planilla', 'hub')).toBe('branch')
+  })
+
+  it('recetas y proveedores son del bar, y el selector lo dice en una frase que cierra', () => {
     expect(branchScopeForPath('/hub/compras/recetas/abc', 'hub')).toBe('bar')
     expect(branchScopeForPath('/hub/compras/proveedores', 'hub')).toBe('bar')
-    expect(barSectionName('/hub/compras/insumos', 'hub')).toBe('La lista de insumos')
     expect(barSectionName('/hub/compras/recetas', 'hub')).toBe('El recetario')
     expect(barSectionName('/hub/compras/proveedores', 'hub')).toBe('La lista de proveedores')
   })

@@ -2073,8 +2073,6 @@ Detalle en `docs/features/roles-y-permisos.md` y `docs/features/compras.md`.
   miran al dueño.
 - **Prender y apagar productos desde Tex** («se terminó el pastrami»): hoy el Encargado lo hace en la Carta. Tex lee la carta
   del bar, no la de cada sucursal: primero tiene que saber qué se vende en cada una.
-- **Zonas y stock deseado por sucursal** (entrega 2 de Compras por sucursal): el objetivo de la planilla es el mismo en las
-  dos.
 - **En el celular, la etiqueta de la sucursal tapa un título largo** en la barra de arriba («Miércoles 02…» en Compras).
 - **[MEDIA] La lectura de clientes, reservas, charlas y Estadísticas no mira permisos en la base** (viene de antes): la RLS
   deja leer a cualquiera del equipo (`customers`, `salon_reservations`, `conversations`, `messages`, las vistas `v_*`) y

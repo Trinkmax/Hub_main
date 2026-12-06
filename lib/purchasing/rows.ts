@@ -96,6 +96,8 @@ export function toZone(row: Row<'pur_zones'>): PurZone {
     area: row.area,
     sortOrder: row.sort_order,
     active: row.active,
+    // Antes de la migración `compras_zonas_por_sucursal` la columna no está: la zona era del bar.
+    branchId: (row as { branch_id?: string | null }).branch_id ?? null,
   }
 }
 
@@ -106,6 +108,7 @@ export function toSupplier(row: Row<'pur_suppliers'>): PurSupplier {
     contactName: row.contact_name,
     whatsapp: row.whatsapp,
     deliveryWeekdays: (row.delivery_weekdays ?? []).map(Number),
+    branchWeekdays: {},
     leadDays: row.lead_days,
     notes: row.notes,
     active: row.active,
@@ -122,6 +125,7 @@ export function toItem(row: Row<'pur_items'>): PurItem {
     unit: row.unit,
     frequency: oneOf<Frequency>(row.frequency, FREQUENCIES, 'frequent'),
     targetQty: num(row.target_qty),
+    places: {},
     packLabel: row.pack_label,
     packSize: num(row.pack_size),
     supplierId: row.supplier_id,

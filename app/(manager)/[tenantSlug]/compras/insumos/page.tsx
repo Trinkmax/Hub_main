@@ -1,7 +1,9 @@
 import { notFound } from 'next/navigation'
 import { ItemsManager } from '@/components/purchasing/catalog/items-manager'
 import { PageShell } from '@/components/ui/page-shell'
+import { getBranchScope } from '@/lib/branches/scope'
 import { isFeatureEnabled } from '@/lib/platform/features'
+import { catalogAt, placeText } from '@/lib/purchasing/branch-catalog'
 import { getCatalog } from '@/lib/purchasing/queries'
 import type { PurRecipe } from '@/lib/purchasing/types'
 import {
@@ -19,7 +21,10 @@ export const dynamic = 'force-dynamic'
 /**
  * Compras › Insumos (docs/features/compras.md): la lista maestra que antes vivía en la planilla.
  * Contrato de URL (otras pantallas linkean acá): `?editar=<id>` abre la ficha de ese insumo,
- * `?nuevo=1` una vacía y `?zonas=1` las zonas del recorrido.
+ * `?nuevo=1` una vacía y `?zonas=1` las zonas del recorrido; `?sucursal=<slug>`, la sucursal que se mira.
+ *
+ * La lista es de todo el bar; las zonas, dónde se guarda cada insumo y su objetivo son de cada sucursal (entrega 2,
+ * 06/12/2026): se ve el recorrido de la sucursal elegida arriba. En «Todas», el de la principal, con el link a las otras.
  */
 export default async function InsumosPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params
@@ -35,7 +40,20 @@ export default async function InsumosPage({ params }: { params: Promise<{ tenant
   }
   if (!access.isPlatformAdmin && !isFeatureEnabled(access.tenant, 'purchasing')) notFound()
 
-  const catalog = await getCatalog(access.tenant.id)
+  const [stored, scope] = await Promise.all([
+    getCatalog(access.tenant.id),
+    getBranchScope(tenantSlug),
+  ])
+  const several = scope.branches.length > 1
+  const principal = scope.branches.find((b) => b.isDefault) ?? scope.branches[0] ?? null
+  const branch = scope.current ?? principal
+  const catalog = catalogAt(stored, branch?.id ?? null)
+  // Con varias sucursales, al lado de la ficha se ve dónde está en las otras.
+  const others = several && branch ? scope.branches.filter((b) => b.id !== branch.id) : []
+  const elsewhere: Record<string, string[]> = {}
+  for (const item of stored.items) {
+    elsewhere[item.id] = others.map((other) => placeText(item, other, stored.zones))
+  }
 
   return (
     <PageShell>
@@ -45,6 +63,17 @@ export default async function InsumosPage({ params }: { params: Promise<{ tenant
         zones={catalog.zones}
         suppliers={catalog.suppliers}
         usedIn={recipesByItem(catalog.recipes)}
+        branch={several && branch ? { id: branch.id, name: branch.name } : null}
+        elsewhere={elsewhere}
+        otherRoutes={
+          // En «Todas» se ve el de la principal: el link lleva al de cada una de las otras.
+          scope.isAll && several
+            ? others.map((other) => ({
+                name: other.name,
+                href: `/${tenantSlug}/compras/insumos?sucursal=${other.slug}`,
+              }))
+            : []
+        }
       />
     </PageShell>
   )

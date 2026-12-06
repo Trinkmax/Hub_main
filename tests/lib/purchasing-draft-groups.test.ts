@@ -14,6 +14,7 @@ const supplier = (id: string, name: string): PurSupplier => ({
   contactName: null,
   whatsapp: null,
   deliveryWeekdays: [],
+  branchWeekdays: {},
   leadDays: 1,
   notes: null,
   active: true,
@@ -33,6 +34,7 @@ const item = (id: string, name: string, supplierId: string | null): PurItem => (
   unit: 'kg',
   frequency: 'frequent',
   targetQty: 10,
+  places: {},
   packLabel: null,
   packSize: 1,
   supplierId,
@@ -46,7 +48,7 @@ const ITEMS = [
   item('i-azucar', 'Azúcar', null),
 ]
 const ZONES: PurZone[] = [
-  { id: 'z-freezer', name: 'Freezer', area: null, sortOrder: 1, active: true },
+  { id: 'z-freezer', name: 'Freezer', area: null, sortOrder: 1, active: true, branchId: null },
 ]
 
 const line = (id: string, itemId: string, extra: Partial<PurOrderLine> = {}): PurOrderLine => ({

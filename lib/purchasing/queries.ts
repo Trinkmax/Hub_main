@@ -5,9 +5,11 @@ import {
   inBranchFilter,
   WHOLE_BAR,
 } from '@/lib/branches/filter'
+import type { BranchRef } from '@/lib/branches/types'
 import { addDays, todayInCordoba } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
-import { dataIssues } from './checks'
+import { catalogAt } from './branch-catalog'
+import { type DataIssue, dataIssues } from './checks'
 import {
   type EventDeadline,
   eventDeadlines,
@@ -31,6 +33,7 @@ import {
 import { itemsForCount } from './suggest'
 import {
   type CalendarEvent,
+  type Catalog,
   expectedPacks,
   type OrderStatus,
   type PurCount,
@@ -38,10 +41,8 @@ import {
   type PurEventPlan,
   type PurItem,
   type PurOrder,
-  type PurRecipe,
   type PurSettings,
   type PurSupplier,
-  type PurZone,
 } from './types'
 import { packsToUnits, roundQty } from './units'
 import { deliveryPlaces } from './whatsapp'
@@ -51,8 +52,10 @@ import { deliveryPlaces } from './whatsapp'
  * rol con `requireRole`; la base lo vuelve a decidir.
  *
  * Por sucursal (docs/features/compras.md › Por sucursal): los conteos, los pedidos y las fechas del calendario
- * son de cada sucursal; el catálogo (insumos, proveedores, recetas, zonas y ajustes) es del bar. Las lecturas
- * de lo que es por sucursal reciben el `BranchFilter` de la pantalla (`WHOLE_BAR` = todo el bar).
+ * son de cada sucursal; la lista de insumos, los proveedores, las recetas y los ajustes son del bar. Las zonas,
+ * dónde se guarda cada insumo, su objetivo y los días de entrega de un proveedor pueden ser de cada sucursal
+ * (entrega 2, 06/12/2026): `getCatalog` los trae todos y `catalogAt` arma lo de una. Las lecturas de lo que es
+ * por sucursal reciben el `BranchFilter` de la pantalla (`WHOLE_BAR` = todo el bar).
  */
 
 /** La sucursal única que pide un filtro, o `null` si son varias o todo el bar. */
@@ -60,38 +63,95 @@ function singleBranch(filter: BranchFilter): string | null {
   return filter.ids !== null && filter.ids.length === 1 ? (filter.ids[0] ?? null) : null
 }
 
-export type Catalog = {
-  settings: PurSettings
-  zones: PurZone[]
-  suppliers: PurSupplier[]
-  items: PurItem[]
-  recipes: PurRecipe[]
-}
+export type { Catalog } from './types'
 
 function fail(what: string, error: { code?: string; message?: string } | null): never {
   console.error(`[purchasing.${what}]`, { code: error?.code })
   throw new Error(`No se pudo leer ${what}.`)
 }
 
+/** La tabla todavía no existe (la migración `compras_zonas_por_sucursal` no se aplicó): se lee como vacía. */
+function missingTable(error: { code?: string } | null): boolean {
+  return error?.code === '42P01' || error?.code === 'PGRST205'
+}
+
+type ReadError = { code?: string; message?: string }
+
+/** PostgREST corta en 1.000 filas por pedido; zona y objetivo por sucursal las pasan rápido (400 insumos × 3 sucursales). */
+const PAGE_ROWS = 1_000
+
+async function allRows<Row>(
+  page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: ReadError | null }>,
+): Promise<{ rows: Row[]; error: ReadError | null }> {
+  const rows: Row[] = []
+  for (let from = 0; from < 50 * PAGE_ROWS; from += PAGE_ROWS) {
+    const { data, error } = await page(from, from + PAGE_ROWS - 1)
+    if (error) return { rows, error }
+    rows.push(...(data ?? []))
+    if (!data || data.length < PAGE_ROWS) break
+  }
+  return { rows, error: null }
+}
+
 export async function getCatalog(tenantId: string): Promise<Catalog> {
   const db = await createClient()
-  const [settings, zones, suppliers, items, recipes] = await Promise.all([
+  const [settings, zones, suppliers, items, recipes, places, supplierDays] = await Promise.all([
     db.from('pur_settings').select('*').eq('tenant_id', tenantId).maybeSingle(),
     db.from('pur_zones').select('*').eq('tenant_id', tenantId).order('sort_order').order('name'),
     db.from('pur_suppliers').select('*').eq('tenant_id', tenantId).order('name'),
     db.from('pur_items').select('*').eq('tenant_id', tenantId).order('name'),
     db.from('pur_recipes').select('*, pur_recipe_lines(*)').eq('tenant_id', tenantId).order('name'),
+    // Dónde se guarda cada insumo y cuánto tiene que haber, en cada sucursal.
+    allRows<{
+      item_id: string
+      branch_id: string
+      zone_id: string | null
+      target_qty: number | null
+    }>((from, to) =>
+      db
+        .from('pur_item_branches')
+        .select('item_id, branch_id, zone_id, target_qty')
+        .eq('tenant_id', tenantId)
+        .order('item_id')
+        .order('branch_id')
+        .range(from, to),
+    ),
+    // Los días de entrega de cada proveedor en una sucursal, si no son los suyos.
+    db
+      .from('pur_supplier_branches')
+      .select('supplier_id, branch_id, delivery_weekdays')
+      .eq('tenant_id', tenantId),
   ])
   if (settings.error) fail('los ajustes', settings.error)
   if (zones.error) fail('las zonas', zones.error)
   if (suppliers.error) fail('los proveedores', suppliers.error)
   if (items.error) fail('los insumos', items.error)
   if (recipes.error) fail('las recetas', recipes.error)
+  if (places.error && !missingTable(places.error)) fail('dónde se guarda cada insumo', places.error)
+  if (supplierDays.error && !missingTable(supplierDays.error)) {
+    fail('los días de entrega de cada sucursal', supplierDays.error)
+  }
+  const itemList = items.data.map(toItem)
+  const byItem = new Map(itemList.map((item) => [item.id, item]))
+  for (const row of places.rows) {
+    const item = byItem.get(row.item_id)
+    if (!item) continue
+    item.places[row.branch_id] = {
+      zoneId: row.zone_id,
+      targetQty: row.target_qty == null ? null : Number(row.target_qty),
+    }
+  }
+  const supplierList = suppliers.data.map(toSupplier)
+  const bySupplier = new Map(supplierList.map((supplier) => [supplier.id, supplier]))
+  for (const row of supplierDays.data ?? []) {
+    const supplier = bySupplier.get(row.supplier_id)
+    if (supplier) supplier.branchWeekdays[row.branch_id] = (row.delivery_weekdays ?? []).map(Number)
+  }
   return {
     settings: toSettings(settings.data),
     zones: zones.data.map(toZone),
-    suppliers: suppliers.data.map(toSupplier),
-    items: items.data.map(toItem),
+    suppliers: supplierList,
+    items: itemList,
     recipes: recipes.data.map(toRecipe),
   }
 }
@@ -350,12 +410,14 @@ export async function getCountContext(
   const { count, lines } = found
   // Todo lo de un conteo es de su sucursal: sus fechas, lo que viene en camino y cuándo se contó cada cosa.
   const here: BranchFilter = { ids: [count.branchId] }
-  const [catalog, calendar, inTransit, lastCounted] = await Promise.all([
+  const [stored, calendar, inTransit, lastCounted] = await Promise.all([
     getCatalog(tenantId),
     getEventsBetween(tenantId, count.countDate, count.eventsUntil, here),
     getInTransit(tenantId, here),
     getLastCounted(tenantId, count.countDate, here),
   ])
+  // El recorrido, los objetivos y los días de entrega son los de la sucursal del conteo.
+  const catalog = catalogAt(stored, count.branchId)
   const itemsById = new Map(catalog.items.map((i) => [i.id, i]))
   const eventNeeds = computeEventNeeds({
     events: calendar.events,
@@ -379,6 +441,9 @@ export async function getCountContext(
   }
   return { catalog, count, lines, items, eventNeeds, inTransit }
 }
+
+/** Una sucursal del panel: el nombre para los avisos y el slug para sus links (Tex no los usa). */
+type PanelBranch = Pick<BranchRef, 'id' | 'name'> & { slug?: string }
 
 export type PanelData = {
   catalog: Catalog
@@ -406,7 +471,7 @@ export type PanelData = {
 export async function getPanelData(
   tenantId: string,
   branch: BranchFilter = WHOLE_BAR,
-  branchIds: readonly string[] = [],
+  branches: ReadonlyArray<PanelBranch> = [],
 ): Promise<PanelData> {
   const today = todayInCordoba()
   const [catalog, orders, closed, calendar, openCounts, sentCounts, places] = await Promise.all([
@@ -427,25 +492,43 @@ export async function getPanelData(
       baseGuests: catalog.settings.recipeBaseGuests,
     }),
   )
-  const issues = dataIssues({
-    items: catalog.items,
-    suppliers: catalog.suppliers,
-    recipes: catalog.recipes,
-    upcoming,
-  })
-  const itemsById = new Map(catalog.items.map((i) => [i.id, i]))
-  const suppliersById = new Map(catalog.suppliers.map((s) => [s.id, s]))
-  const groups: Array<string | null> = branchIds.length
-    ? branchIds.filter((id) => inBranchFilter(id, branch))
+  const groups: Array<PanelBranch | null> = branches.length
+    ? branches.filter((b) => inBranchFilter(b.id, branch))
     : [null]
+  const several = branches.length > 1
   const all: EventDeadline[] = []
-  for (const id of groups) {
+  const issues: DataIssue[] = []
+  const seenIssues = new Set<string>()
+  for (const group of groups) {
+    const id = group?.id ?? null
+    // Cada sucursal con lo suyo: sus objetivos y los días en que le entrega cada proveedor (entrega 2, 06/12/2026).
+    const here = catalogAt(catalog, id)
+    const ownEvents = upcoming.filter((p) => id === null || p.event.branchId === id)
+    for (const issue of dataIssues({
+      items: here.items,
+      suppliers: here.suppliers,
+      recipes: catalog.recipes,
+      upcoming: ownEvents,
+      branch:
+        several && group
+          ? {
+              id: group.id,
+              name: group.name,
+              slug: group.slug ?? group.id,
+              zoneCount: here.zones.length,
+            }
+          : null,
+    })) {
+      if (seenIssues.has(issue.key)) continue
+      seenIssues.add(issue.key)
+      issues.push(issue)
+    }
     const ownSent = sentCounts.filter((c) => id === null || c.branchId === id)
     all.push(
       ...eventDeadlines({
-        events: upcoming.filter((p) => id === null || p.event.branchId === id),
-        items: itemsById,
-        suppliers: suppliersById,
+        events: ownEvents,
+        items: new Map(here.items.map((i) => [i.id, i])),
+        suppliers: new Map(here.suppliers.map((s) => [s.id, s])),
         orders: [...orders, ...closed].filter((o) => id === null || o.branchId === id),
         sentCounts: ownSent,
         counts: upcomingCounts({
@@ -496,12 +579,13 @@ export async function getKitchenHome(tenantId: string, branchId: string): Promis
   const today = todayInCordoba()
   const db = await createClient()
   const here: BranchFilter = { ids: [branchId] }
-  const [catalog, receivable, calendar, openCount] = await Promise.all([
+  const [stored, receivable, calendar, openCount] = await Promise.all([
     getCatalog(tenantId),
     getOrders(tenantId, ['sent', 'confirmed'], here),
     getEventsBetween(tenantId, today, addDays(today, 6), here),
     getOpenCount(tenantId, branchId),
   ])
+  const catalog = catalogAt(stored, branchId)
   let counted = 0
   if (openCount) {
     const { count, error } = await db

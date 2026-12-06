@@ -9467,6 +9467,69 @@ export type Database = {
           },
         ]
       }
+      pur_item_branches: {
+        Row: {
+          branch_id: string
+          created_at: string
+          item_id: string
+          target_qty: number | null
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+          zone_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          created_at?: string
+          item_id: string
+          target_qty?: number | null
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+          zone_id?: string | null
+        }
+        Update: {
+          branch_id?: string
+          created_at?: string
+          item_id?: string
+          target_qty?: number | null
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          zone_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pur_item_branches_branch_fk"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "pur_item_branches_item_fk"
+            columns: ["item_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "pur_items"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "pur_item_branches_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pur_item_branches_zone_fk"
+            columns: ["zone_id", "branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "pur_zones"
+            referencedColumns: ["id", "branch_id", "tenant_id"]
+          },
+        ]
+      }
       pur_items: {
         Row: {
           active: boolean
@@ -9951,6 +10014,59 @@ export type Database = {
           },
         ]
       }
+      pur_supplier_branches: {
+        Row: {
+          branch_id: string
+          created_at: string
+          delivery_weekdays: number[]
+          supplier_id: string
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          created_at?: string
+          delivery_weekdays?: number[]
+          supplier_id: string
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          branch_id?: string
+          created_at?: string
+          delivery_weekdays?: number[]
+          supplier_id?: string
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pur_supplier_branches_branch_fk"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "pur_supplier_branches_supplier_fk"
+            columns: ["supplier_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "pur_suppliers"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "pur_supplier_branches_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pur_supplier_parties: {
         Row: {
           acc_party_id: string
@@ -10072,6 +10188,7 @@ export type Database = {
         Row: {
           active: boolean
           area: string | null
+          branch_id: string
           created_at: string
           id: string
           name: string
@@ -10083,6 +10200,7 @@ export type Database = {
         Insert: {
           active?: boolean
           area?: string | null
+          branch_id?: string
           created_at?: string
           id?: string
           name: string
@@ -10093,6 +10211,7 @@ export type Database = {
         Update: {
           active?: boolean
           area?: string | null
+          branch_id?: string
           created_at?: string
           id?: string
           name?: string
@@ -10101,6 +10220,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "pur_zones_branch_fk"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
           {
             foreignKeyName: "pur_zones_tenant_id_fkey"
             columns: ["tenant_id"]

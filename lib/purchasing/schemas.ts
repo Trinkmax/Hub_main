@@ -159,6 +159,11 @@ export const itemSchema = z.object({
   supplierId: id.nullable(),
   notes: optionalText(500),
   active: z.boolean(),
+  /**
+   * La sucursal de la zona y el objetivo (docs/features/compras.md › Por sucursal): lo demás es de todo el bar. Sin ella,
+   * como antes de las sucursales: la zona y el objetivo de la principal.
+   */
+  branchId: id.nullish(),
 })
 
 export const zoneSchema = z.object({
@@ -166,6 +171,8 @@ export const zoneSchema = z.object({
   id: id.nullable(),
   name: text(60),
   area: optionalText(40),
+  /** La sucursal de una zona nueva (cada una tiene su recorrido). Sin ella, la principal. */
+  branchId: id.nullish(),
 })
 
 export const zoneOrderSchema = z.object({ slug, ids: z.array(id).min(1).max(100) })
@@ -180,6 +187,14 @@ export const supplierSchema = z.object({
   /** Como lo escriben: «351 555-1234», «+54 9 351…». Se normaliza en la action. */
   whatsapp: optionalText(30),
   deliveryWeekdays: weekdays,
+  /**
+   * Por sucursal, los días en que le entrega si no son los suyos (`null` = los del proveedor). Las sucursales que no
+   * vienen no se tocan.
+   */
+  branchWeekdays: z
+    .array(z.object({ branchId: id, weekdays: weekdays.nullable() }))
+    .max(20)
+    .optional(),
   leadDays: z.number().int().min(0).max(14),
   notes: optionalText(500),
   active: z.boolean(),

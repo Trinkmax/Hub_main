@@ -41,12 +41,16 @@ export function ZonesSheet({
   open,
   zones,
   counts,
+  branch = null,
   onClose,
 }: {
   tenantSlug: string
   open: boolean
+  /** Las zonas de la sucursal que se mira: cada una tiene su recorrido. */
   zones: readonly PurZone[]
   counts: ZoneItemCounts
+  /** En un bar con varias sucursales, la del recorrido: una zona nueva es de ella. */
+  branch?: { id: string; name: string } | null
   onClose: () => void
 }) {
   const router = useRouter()
@@ -146,6 +150,7 @@ export function ZonesSheet({
       id: editing.id,
       name,
       area: editing.area.trim() || null,
+      branchId: branch?.id ?? null,
     }
     startTransition(async () => {
       const result = await saveZone(payload)
@@ -251,8 +256,12 @@ export function ZonesSheet({
         onClose={onClose}
         busy={pending}
         dirty={dirty}
-        title="Zonas del recorrido"
-        description="El orden en que la cocina camina el local para contar. Así aparecen los insumos en el conteo."
+        title={branch ? `Zonas del recorrido de ${branch.name}` : 'Zonas del recorrido'}
+        description={
+          branch
+            ? `El orden en que la cocina de ${branch.name} camina el local para contar. Cada sucursal tiene las suyas.`
+            : 'El orden en que la cocina camina el local para contar. Así aparecen los insumos en el conteo.'
+        }
       >
         <CatalogSheetBody className="space-y-4">
           {ordered.length ? (

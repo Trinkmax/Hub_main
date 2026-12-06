@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { logAudit } from '@/lib/audit'
+import { getBranchScope } from '@/lib/branches/scope'
 import { openTable } from '@/lib/imports/detect'
 import type { Cell } from '@/lib/imports/types'
 import { isFeatureEnabled } from '@/lib/platform/features'
@@ -14,6 +15,8 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import { catalogAt } from './branch-catalog'
+import { itemsAt } from './branch-reads'
 import { toItem, toSupplier, toZone } from './rows'
 import {
   type ItemValues,
@@ -34,6 +37,10 @@ import {
  * Las zonas que la planilla trae y HUB no tiene viajan con lo que eligió quien sube (`zones`, JSON): la vista
  * previa se vuelve a pedir con cada elección y el guardado arma las nuevas y renombra las elegidas antes de
  * guardar los insumos.
+ *
+ * Por sucursal (06/12/2026): con `branch` (la que se mira arriba), la zona y el objetivo son los de ella; las zonas
+ * nuevas se arman en ella y lo demás (nombre, unidad, proveedor…) es de todo el bar. Una planilla bajada de otra
+ * sucursal («Zona en Cerro») no se sube en esta.
  */
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -182,11 +189,46 @@ type Loaded = {
   createdBy: Map<string, string | null>
 }
 
+/** La sucursal de la planilla: la que se mira arriba (`branch` del formulario), si es una de las de esta persona. */
+type SheetBranch = { id: string; name: string }
+
+async function branchOf(
+  slug: string,
+  formData: FormData,
+): Promise<{ ok: true; branch: SheetBranch | null } | { ok: false; message: string }> {
+  const raw = formData.get('branch')
+  if (typeof raw !== 'string' || !raw) return { ok: true, branch: null }
+  const scope = await getBranchScope(slug)
+  const found = scope.branches.find((b) => b.id === raw)
+  return found
+    ? { ok: true, branch: { id: found.id, name: found.name } }
+    : { ok: false, message: 'Esa sucursal no es tuya.' }
+}
+
+/** «Cerro» y «cerro» son la misma; «Alta Córdoba» y «Alta Cordoba», también. */
+function sameName(a: string, b: string): boolean {
+  const key = (v: string) =>
+    v
+      .normalize('NFD')
+      .replace(/\p{Diacritic}/gu, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim()
+  return key(a) === key(b)
+}
+
+/** La planilla bajada de otra sucursal: no se sube en esta (pondría sus zonas acá). */
+function wrongBranch(plan: SheetPlan, branch: SheetBranch | null): string | null {
+  if (!branch || !plan.fileBranch || sameName(plan.fileBranch, branch.name)) return null
+  return `Esta planilla es de ${plan.fileBranch} (lo dicen los títulos «Zona» y «Objetivo»). Elegí ${plan.fileBranch} arriba y subila de nuevo.`
+}
+
 async function load(
   db: Awaited<ReturnType<typeof createClient>>,
   tenantId: string,
   rows: Cell[][],
   zoneChoices: ZoneChoices,
+  branch: SheetBranch | null,
 ): Promise<Loaded> {
   const [items, zones, suppliers] = await Promise.all([
     db.from('pur_items').select('*').eq('tenant_id', tenantId),
@@ -198,15 +240,17 @@ async function load(
     console.error('[purchasing.sheet.load]', { code: failed?.code })
     throw new Error('No pudimos leer los insumos de HUB. Probá de nuevo en un momento.')
   }
-  const plan = readItemsSheet(
-    rows,
+  // Vista desde la sucursal: sus zonas y, de cada insumo, su zona y su objetivo ahí.
+  const branchId = branch?.id ?? null
+  const here = catalogAt(
     {
-      items: items.data.map(toItem),
+      items: await itemsAt(db, tenantId, items.data.map(toItem), branchId),
       zones: zones.data.map(toZone),
       suppliers: suppliers.data.map(toSupplier),
     },
-    { zoneChoices },
+    branchId,
   )
+  const plan = readItemsSheet(rows, here, { zoneChoices })
   return { plan, createdBy: new Map(items.data.map((row) => [row.id, row.created_by])) }
 }
 
@@ -276,31 +320,44 @@ export async function previewItemsSheet(
   if (!auth) return { ok: false, message: NO_ACCESS }
   const file = await readFile(formData)
   if (!file.ok) return file
+  const picked = await branchOf(parsedSlug.data, formData)
+  if (!picked.ok) return picked
   try {
     const db = await createClient()
-    const { plan } = await load(db, auth.tenantId, file.rows, zoneChoicesOf(formData))
+    const { plan } = await load(
+      db,
+      auth.tenantId,
+      file.rows,
+      zoneChoicesOf(formData),
+      picked.branch,
+    )
+    const wrong = wrongBranch(plan, picked.branch)
+    if (wrong) return { ok: false, message: wrong }
     return { ok: true, preview: toPreview(plan, file.fileName) }
   } catch (error) {
     return { ok: false, message: errorMessage(error) }
   }
 }
 
-/** `ItemValues` → columnas de `pur_items`. */
-function toRow(v: ItemValues) {
+/** `ItemValues` → columnas de `pur_items`: lo de todo el bar. */
+function sharedRow(v: ItemValues) {
   return {
     code: v.code,
     name: v.name,
     brand: v.brand,
-    zone_id: v.zoneId,
     unit: v.unit,
     frequency: v.frequency,
-    target_qty: v.targetQty,
     pack_label: v.packLabel,
     pack_size: v.packSize,
     supplier_id: v.supplierId,
     notes: v.notes,
     active: v.active,
   }
+}
+
+/** `ItemValues` → columnas de `pur_items`, con la zona y el objetivo (sin sucursal: los de la principal). */
+function toRow(v: ItemValues) {
+  return { ...sharedRow(v), zone_id: v.zoneId, target_qty: v.targetQty }
 }
 
 export async function applyItemsSheet(
@@ -315,14 +372,19 @@ export async function applyItemsSheet(
   const file = await readFile(formData)
   if (!file.ok) return file
 
+  const picked = await branchOf(parsedSlug.data, formData)
+  if (!picked.ok) return picked
+  const branch = picked.branch
   const db = await createClient()
   let loaded: Loaded
   try {
-    loaded = await load(db, auth.tenantId, file.rows, zoneChoicesOf(formData))
+    loaded = await load(db, auth.tenantId, file.rows, zoneChoicesOf(formData), branch)
   } catch (error) {
     return { ok: false, message: errorMessage(error) }
   }
   const { plan, createdBy } = loaded
+  const wrong = wrongBranch(plan, branch)
+  if (wrong) return { ok: false, message: wrong }
   if (sheetFingerprint(plan) !== fingerprint.data) {
     return {
       ok: false,
@@ -347,13 +409,14 @@ export async function applyItemsSheet(
     }
   }
   if (zones.creates.length > 0) {
-    const last = await db
+    // Al final del recorrido de la sucursal.
+    const lastQuery = db
       .from('pur_zones')
       .select('sort_order')
       .eq('tenant_id', auth.tenantId)
       .order('sort_order', { ascending: false })
       .limit(1)
-      .maybeSingle()
+    const last = await (branch ? lastQuery.eq('branch_id', branch.id) : lastQuery).maybeSingle()
     if (last.error) {
       console.error('[purchasing.sheet.zones]', { code: last.error.code })
       return {
@@ -366,7 +429,15 @@ export async function applyItemsSheet(
       sort += 10
       const zoneId = crypto.randomUUID()
       zoneIds.set(z.key, zoneId)
-      return { id: zoneId, tenant_id: auth.tenantId, name: z.name, area: null, sort_order: sort }
+      return {
+        id: zoneId,
+        tenant_id: auth.tenantId,
+        // Sin sucursal, la base pone la principal.
+        ...(branch ? { branch_id: branch.id } : {}),
+        name: z.name,
+        area: null,
+        sort_order: sort,
+      }
     })
     const { error } = await db.from('pur_zones').insert(zoneRows)
     if (error) {
@@ -405,19 +476,22 @@ export async function applyItemsSheet(
     return key ? { ...v, zoneId: zoneIds.get(key) ?? null } : v
   }
 
-  // Los insumos, todos en una sola escritura: o entran todos los cambios o ninguno.
+  // Los insumos, todos en una sola escritura: o entran todos los cambios o ninguno. Con sucursal, la zona y el
+  // objetivo no van acá (son de ella: abajo); en el insumo quedan los de la principal.
+  const toItemRow = (v: ItemValues) => (branch ? sharedRow(v) : toRow(v))
+  const created = plan.creates.map((c) => ({ id: crypto.randomUUID(), next: withZone(c.next) }))
   const rows = [
     ...plan.updates.map((u) => ({
       id: u.itemId,
       tenant_id: auth.tenantId,
-      ...toRow(withZone(u.next)),
+      ...toItemRow(withZone(u.next)),
       created_by: createdBy.get(u.itemId) ?? null,
       updated_by: auth.userId,
     })),
-    ...plan.creates.map((c) => ({
-      id: crypto.randomUUID(),
+    ...created.map((c) => ({
+      id: c.id,
       tenant_id: auth.tenantId,
-      ...toRow(withZone(c.next)),
+      ...toItemRow(c.next),
       created_by: auth.userId,
       updated_by: auth.userId,
     })),
@@ -436,6 +510,33 @@ export async function applyItemsSheet(
       }
     }
   }
+  if (branch) {
+    // Dónde se guarda cada uno y cuánto tiene que haber, en esta sucursal (también los nuevos: la base ya les
+    // armó su fila en cada sucursal).
+    const places = [
+      ...plan.updates.map((u) => ({ itemId: u.itemId, next: withZone(u.next) })),
+      ...created.map((c) => ({ itemId: c.id, next: c.next })),
+    ].map(({ itemId, next }) => ({
+      item_id: itemId,
+      branch_id: branch.id,
+      tenant_id: auth.tenantId,
+      zone_id: next.zoneId,
+      target_qty: next.targetQty,
+      updated_by: auth.userId,
+    }))
+    if (places.length > 0) {
+      const { error } = await db
+        .from('pur_item_branches')
+        .upsert(places, { onConflict: 'item_id,branch_id' })
+      if (error) {
+        console.error('[purchasing.sheet.places]', { code: error.code })
+        return {
+          ok: false,
+          message: `Los insumos quedaron, pero no las zonas y los objetivos de ${branch.name}. Subí la planilla de nuevo para terminar.`,
+        }
+      }
+    }
+  }
 
   await logAudit({
     tenantId: auth.tenantId,
@@ -445,6 +546,7 @@ export async function applyItemsSheet(
     payload: {
       source: 'planilla',
       file: file.fileName,
+      ...(branch ? { branch_id: branch.id } : {}),
       updated: plan.updates.length,
       created: plan.creates.length,
       skipped: plan.problems.length,

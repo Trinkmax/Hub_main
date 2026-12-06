@@ -135,18 +135,26 @@ export function ItemEditorSheet({
   suppliers,
   hadIssues,
   usedIn,
+  branch = null,
+  elsewhere = [],
   onClose,
   onSaved,
 }: {
   tenantSlug: string
   open: boolean
+  /** Visto desde la sucursal que se mira: la zona y el objetivo son los de ella. */
   item: PurItem | null
+  /** Las zonas del recorrido de esa sucursal. */
   zones: readonly PurZone[]
   suppliers: readonly PurSupplier[]
   /** Si al abrir tenía datos para corregir (se muestran arriba y se van tachando en vivo). */
   hadIssues: boolean
   /** Las recetas que lo usan: «Noche de Ramen · Cerdo». */
   usedIn: readonly string[]
+  /** En un bar con varias sucursales, la de la zona y el objetivo que se editan (lo demás es de todo el bar). */
+  branch?: { id: string; name: string } | null
+  /** Dónde está en las otras sucursales: «En Cerro: Heladera del patio · 5 kg». */
+  elsewhere?: readonly string[]
   onClose: () => void
   onSaved: () => void
 }) {
@@ -194,6 +202,7 @@ export function ItemEditorSheet({
             unit,
             frequency: draft.frequency,
             targetQty,
+            places: {},
             packLabel,
             packSize,
             supplierId: draft.supplierId,
@@ -204,6 +213,9 @@ export function ItemEditorSheet({
         suppliers: [],
         recipes: [],
         upcoming: [],
+        branch: branch
+          ? { id: branch.id, name: branch.name, slug: '', zoneCount: zones.length }
+          : null,
       }).map((issue) => issueText(issue.text, draft.name.trim()))
     : []
 
@@ -245,6 +257,8 @@ export function ItemEditorSheet({
       supplierId: draft.supplierId,
       notes: draft.notes.trim() || null,
       active: draft.active,
+      // La zona y el objetivo son de esta sucursal; lo demás, de todo el bar.
+      branchId: branch?.id ?? null,
     }
     startTransition(async () => {
       const result = await saveItem(payload)
@@ -316,11 +330,13 @@ export function ItemEditorSheet({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               id={id('zone')}
-              label="Zona del recorrido"
+              label={branch ? `Zona en ${branch.name}` : 'Zona del recorrido'}
               hint={
                 zones.length
                   ? 'Dónde lo encuentra la cocina cuando cuenta.'
-                  : 'Todavía no hay zonas: armalas desde «Zonas del recorrido».'
+                  : branch
+                    ? `${branch.name} todavía no tiene zonas: armalas desde «Zonas del recorrido».`
+                    : 'Todavía no hay zonas: armalas desde «Zonas del recorrido».'
               }
             >
               <Select
@@ -393,7 +409,7 @@ export function ItemEditorSheet({
 
           <Field
             id={id('target')}
-            label="Stock objetivo"
+            label={branch ? `Stock objetivo en ${branch.name}` : 'Stock objetivo'}
             error={errors.target}
             hint={
               draft.frequency === 'occasional'
@@ -418,6 +434,16 @@ export function ItemEditorSheet({
               </span>
             </div>
           </Field>
+          {elsewhere.length ? (
+            <ul
+              className="-mt-2 space-y-0.5 text-xs text-muted-foreground"
+              aria-label="En las otras sucursales"
+            >
+              {elsewhere.map((text) => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+          ) : null}
 
           <section
             aria-labelledby={id('buy')}

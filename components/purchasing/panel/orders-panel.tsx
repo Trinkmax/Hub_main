@@ -12,6 +12,7 @@ import {
   WEEKDAY_NAMES,
   weekdayOf,
 } from '@/lib/dates'
+import { catalogAt, supplierAt } from '@/lib/purchasing/branch-catalog'
 import { relativeDayLabel } from '@/lib/purchasing/dates'
 import type { PanelData } from '@/lib/purchasing/queries'
 import { COUNT_KIND_LABELS, expectedPacks, type PurOrder } from '@/lib/purchasing/types'
@@ -127,10 +128,12 @@ export function OrdersPanel({
 }) {
   const { catalog, today } = data
   const suppliers = new Map(catalog.suppliers.map((s) => [s.id, s]))
-  const activeSuppliers = catalog.suppliers.filter((s) => s.active)
-  const activeItems = catalog.items.filter((i) => i.active)
   const senderName = catalog.settings.senderName ?? tenantName
-  const supplierOf = (o: PurOrder) => (o.supplierId ? (suppliers.get(o.supplierId) ?? null) : null)
+  // El proveedor de un pedido, con los días en que le entrega a la sucursal del pedido.
+  const supplierOf = (o: PurOrder) => {
+    const supplier = o.supplierId ? suppliers.get(o.supplierId) : undefined
+    return supplier ? supplierAt(supplier, o.branchId) : null
+  }
   const byName = (a: PurOrder, b: PurOrder) => {
     const an = supplierOf(a)?.name
     const bn = supplierOf(b)?.name
@@ -196,18 +199,21 @@ export function OrdersPanel({
       />
     </div>
   )
-  const sheetOf = (block: (typeof blocks)[number]) =>
-    block.orders.length ? (
+  const sheetOf = (block: (typeof blocks)[number]) => {
+    const branchId = block.branch?.id ?? block.orders[0]?.branchId ?? null
+    // La planilla de una sucursal, con lo de ella: sus zonas, sus objetivos y los días en que le entregan.
+    const here = catalogAt(catalog, branchId)
+    return block.orders.length ? (
       <DraftsSheet
         key={block.branch?.id ?? 'bar'}
         slug={slug}
         today={today}
-        branchId={block.branch?.id ?? block.orders[0]?.branchId ?? null}
+        branchId={branchId}
         label={`Pedidos para revisar${block.branch ? ` de ${block.branch.name}` : ''}`}
         orders={block.orders}
-        suppliers={activeSuppliers}
-        items={activeItems}
-        zones={catalog.zones}
+        suppliers={here.suppliers.filter((s) => s.active)}
+        items={here.items.filter((i) => i.active)}
+        zones={here.zones}
         senderName={senderName}
         deliverTo={data.places[block.orders[0]?.branchId ?? ''] ?? null}
         eventRows={eventRows}
@@ -218,6 +224,7 @@ export function OrdersPanel({
         cocina mande un conteo, acá aparece cada producto con su proveedor.
       </Empty>
     )
+  }
 
   return (
     <PageShell className="space-y-7">

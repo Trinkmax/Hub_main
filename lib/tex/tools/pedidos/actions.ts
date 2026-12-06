@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AccSimpleState } from '@/lib/accounting/action-state'
 import { addDays, formatDayMonth, isoDayInCordoba, todayInCordoba } from '@/lib/dates'
 import { canonicalPhone, formatPhoneForDisplay } from '@/lib/phone'
+import { supplierAt, weekdaysAt } from '@/lib/purchasing/branch-catalog'
 import { saveSupplier } from '@/lib/purchasing/catalog-actions'
 import {
   longDayLabel,
@@ -406,7 +407,12 @@ export const pedidosActionTools = [
         if (!said.ok) return fail(said.message)
         const pick = branchToWrite(ctx.branch, { said: said.id })
         if (!pick.ok) return fail(pick.message)
-        const expected = nextDeliveryDate(ctx.today, supplier.deliveryWeekdays, supplier.leadDays)
+        // Los días en que le entrega a esa sucursal (pueden no ser los suyos de siempre).
+        const expected = nextDeliveryDate(
+          ctx.today,
+          weekdaysAt(supplier, pick.branchId),
+          supplier.leadDays,
+        )
         const payload = newDraftPayload.parse({
           branchId: pick.branchId,
           supplierId: supplier.id,
@@ -455,7 +461,7 @@ export const pedidosActionTools = [
       const target = supplier ?? chosen
       const outcome = draftOutcome({
         order,
-        supplier: target,
+        supplier: target ? supplierAt(target, order.branchId) : target,
         edit: { packs, added, note },
         senderName: senderOf(catalog, ctx),
         deliverTo: places[order.branchId] ?? null,
@@ -544,7 +550,7 @@ export const pedidosActionTools = [
       const note = noteOf(input.nota, order.supplierNote)
       const outcome = draftOutcome({
         order,
-        supplier: to,
+        supplier: to ? supplierAt(to, order.branchId) : to,
         edit: { packs, added, note },
         senderName: senderOf(catalog, ctx),
         deliverTo: places[order.branchId] ?? null,
@@ -1193,7 +1199,8 @@ async function sameMessage(
   }
   const outcome = draftOutcome({
     order,
-    supplier,
+    // Con los días en que le entrega a la sucursal del pedido, como `approveOrder`.
+    supplier: supplier ? supplierAt(supplier, order.branchId) : null,
     edit: {
       packs: new Map(payload.lines.map((l) => [l.id, l.orderedPacks])),
       added,

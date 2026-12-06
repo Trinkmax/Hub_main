@@ -56,9 +56,15 @@ function zoneWritesOf(preview: ItemsSheetPreview): number {
 export function ItemsSheetImport({
   tenantSlug,
   itemCount,
+  branch = null,
 }: {
   tenantSlug: string
   itemCount: number
+  /**
+   * En un bar con varias sucursales, la de la planilla (la que se mira arriba): sus zonas y sus objetivos. Lo demás es
+   * de todo el bar.
+   */
+  branch?: { id: string; name: string } | null
 }) {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ItemsSheetPreview | null>(null)
@@ -70,7 +76,9 @@ export function ItemsSheetImport({
   const [applying, startApplying] = useTransition()
   // La última vista previa pedida: si se eligen dos zonas seguido, la respuesta vieja no pisa la nueva.
   const asked = useRef(0)
-  const downloadHref = `/api/compras/insumos/planilla?slug=${encodeURIComponent(tenantSlug)}`
+  const downloadHref = `/api/compras/insumos/planilla?slug=${encodeURIComponent(tenantSlug)}${
+    branch ? `&branch=${encodeURIComponent(branch.id)}` : ''
+  }`
 
   function pick(next: File) {
     setFile(next)
@@ -82,6 +90,7 @@ export function ItemsSheetImport({
     startReading(async () => {
       const form = new FormData()
       form.set('file', next)
+      if (branch) form.set('branch', branch.id)
       try {
         const result = await previewItemsSheet(tenantSlug, form)
         if (ticket !== asked.current) return
@@ -104,6 +113,7 @@ export function ItemsSheetImport({
     startRefreshing(async () => {
       const form = new FormData()
       form.set('file', file)
+      if (branch) form.set('branch', branch.id)
       form.set('zones', JSON.stringify(choices))
       try {
         const result = await previewItemsSheet(tenantSlug, form)
@@ -131,6 +141,7 @@ export function ItemsSheetImport({
     startApplying(async () => {
       const form = new FormData()
       form.set('file', file)
+      if (branch) form.set('branch', branch.id)
       form.set('fingerprint', preview.fingerprint)
       form.set('zones', JSON.stringify(choicesOf(preview)))
       let result: ItemsSheetApplyState
@@ -169,18 +180,27 @@ export function ItemsSheetImport({
           <Step n={1} title="Bajá la planilla">
             <p className="text-sm text-muted-foreground text-pretty">
               {itemCount > 0
-                ? `Trae los ${plural(itemCount, 'insumo', 'insumos')} con su código, zona, unidad, objetivo, presentación y proveedor.`
+                ? branch
+                  ? `Trae los ${plural(itemCount, 'insumo', 'insumos')} con su código, unidad, presentación y proveedor, y la zona y el objetivo de ${branch.name}.`
+                  : `Trae los ${plural(itemCount, 'insumo', 'insumos')} con su código, zona, unidad, objetivo, presentación y proveedor.`
                 : 'Todavía no hay insumos: baja vacía, con los títulos y las listas para elegir.'}
             </p>
             <Button asChild variant="outline" className="h-11 gap-2 self-start md:h-10">
               <a href={downloadHref} download>
                 <Download className="size-4" aria-hidden />
-                Bajar la planilla
+                {branch ? `Bajar la planilla de ${branch.name}` : 'Bajar la planilla'}
               </a>
             </Button>
           </Step>
           <Step n={2} title="Cambiala en Excel o en Google Sheets">
             <ul className="list-disc space-y-1.5 pl-5 text-sm text-pretty">
+              {branch ? (
+                <li>
+                  La <strong>zona</strong> y el <strong>objetivo</strong> son de {branch.name}: cada
+                  sucursal tiene los suyos. Lo demás (nombre, unidad, presentación, proveedor) vale
+                  para todas.
+                </li>
+              ) : null}
               <li>
                 Cambiá lo que necesites: <strong>objetivo</strong>, <strong>presentación</strong>,
                 cuánto trae cada una, <strong>proveedor</strong>, zona, unidad o frecuencia.

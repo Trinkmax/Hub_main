@@ -1,4 +1,5 @@
 import { formatDayMonth, isoDayInCordoba } from '@/lib/dates'
+import { supplierAt } from '@/lib/purchasing/branch-catalog'
 import type { DataIssue, IssueGroup } from '@/lib/purchasing/checks'
 import {
   effectiveDeliveryDate,
@@ -251,9 +252,11 @@ export function ordersData(input: {
 }) {
   const byId = new Map(input.suppliers.map((s) => [s.id, s]))
   const rows = input.orders.map((order) => {
+    const supplier = order.supplierId ? byId.get(order.supplierId) : undefined
     const row = orderData({
       order,
-      supplier: order.supplierId ? (byId.get(order.supplierId) ?? null) : null,
+      // Con los días en que le entrega a la sucursal del pedido.
+      supplier: supplier ? supplierAt(supplier, order.branchId) : null,
       today: input.today,
       detail: false,
     })

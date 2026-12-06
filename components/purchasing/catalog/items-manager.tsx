@@ -83,13 +83,24 @@ export function ItemsManager({
   zones,
   suppliers,
   usedIn,
+  branch = null,
+  elsewhere = {},
+  otherRoutes = [],
 }: {
   tenantSlug: string
+  /** Vistos desde la sucursal que se mira: la zona y el objetivo son los de ella (`catalogAt`). */
   items: readonly PurItem[]
+  /** Las zonas del recorrido de esa sucursal. */
   zones: readonly PurZone[]
   suppliers: readonly PurSupplier[]
   /** Por insumo, las recetas que lo usan («Noche de Ramen · Cerdo»). */
   usedIn: Readonly<Record<string, string[]>>
+  /** En un bar con varias sucursales, la que se mira: el recorrido y los objetivos son de ella. */
+  branch?: { id: string; name: string } | null
+  /** Por insumo, dónde está en las otras sucursales («En Cerro: Heladera del patio · 5 kg»). */
+  elsewhere?: Readonly<Record<string, readonly string[]>>
+  /** Mirando «Todas» se ve el recorrido de la principal: los links a los de las otras. */
+  otherRoutes?: ReadonlyArray<{ name: string; href: string }>
 }) {
   const router = useRouter()
   const { params, open: openSheet, close: closeSheet } = useSheetUrl(SHEET_KEYS)
@@ -98,7 +109,16 @@ export function ItemsManager({
 
   const { itemsById, supplierNames, issues, zoneCounts } = useMemo(() => {
     const issueCount = new Map<string, number>()
-    for (const issue of dataIssues({ items, suppliers: [], recipes: [], upcoming: [] })) {
+    const issueBranch = branch
+      ? { id: branch.id, name: branch.name, slug: '', zoneCount: zones.length }
+      : null
+    for (const issue of dataIssues({
+      items,
+      suppliers: [],
+      recipes: [],
+      upcoming: [],
+      branch: issueBranch,
+    })) {
       if (issue.target.kind !== 'item') continue
       issueCount.set(issue.target.id, (issueCount.get(issue.target.id) ?? 0) + 1)
     }
@@ -116,7 +136,7 @@ export function ItemsManager({
       issues: issueCount as ReadonlyMap<string, number>,
       zoneCounts: counts as ZoneItemCounts,
     }
-  }, [items, suppliers])
+  }, [items, suppliers, branch, zones.length])
 
   // ── Las hojas (salen de la URL) ──────────────────────────────────────────────
   const editId = params.get('editar')
@@ -182,8 +202,17 @@ export function ItemsManager({
         description={
           items.length ? (
             <>
-              La lista que antes vivía en la planilla: qué se cuenta, cuánto tiene que haber y a
-              quién se le pide.{' '}
+              {branch ? (
+                <>
+                  La lista es de todo el bar; las zonas y cuánto tiene que haber son de{' '}
+                  <span className="font-medium text-foreground">{branch.name}</span>.{' '}
+                </>
+              ) : (
+                <>
+                  La lista que antes vivía en la planilla: qué se cuenta, cuánto tiene que haber y a
+                  quién se le pide.{' '}
+                </>
+              )}
               <span className="text-foreground">
                 {plural(activeCount, 'insumo activo', 'insumos activos')}
                 {fixCount
@@ -227,6 +256,26 @@ export function ItemsManager({
           </div>
         }
       />
+
+      {otherRoutes.length && branch ? (
+        <p className="rounded-xl border border-border/70 bg-card px-4 py-3 text-sm text-muted-foreground text-pretty">
+          Estás viendo el recorrido de{' '}
+          <span className="font-medium text-foreground">{branch.name}</span>. Cada sucursal tiene
+          sus zonas y sus objetivos: ver{' '}
+          {otherRoutes.map((route, index) => (
+            <span key={route.href}>
+              {index > 0 ? (index === otherRoutes.length - 1 ? ' o ' : ', ') : null}
+              <Link
+                href={route.href}
+                className="font-medium text-foreground underline underline-offset-4 pointer-coarse:inline-block pointer-coarse:py-2"
+              >
+                el de {route.name}
+              </Link>
+            </span>
+          ))}
+          .
+        </p>
+      ) : null}
 
       {items.length === 0 ? (
         <EmptyState
@@ -413,6 +462,8 @@ export function ItemsManager({
         suppliers={suppliers}
         hadIssues={sheetItem ? (issues.get(sheetItem.id) ?? 0) > 0 : false}
         usedIn={sheetItem ? (usedIn[sheetItem.id] ?? []) : []}
+        branch={branch}
+        elsewhere={sheetItem ? (elsewhere[sheetItem.id] ?? []) : []}
         onClose={closeSheet}
         onSaved={() => {
           closeSheet()
@@ -424,6 +475,7 @@ export function ItemsManager({
         open={zonesOpen}
         zones={zones}
         counts={zoneCounts}
+        branch={branch}
         onClose={closeSheet}
       />
     </>

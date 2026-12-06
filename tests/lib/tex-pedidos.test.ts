@@ -1137,6 +1137,7 @@ describe('lo que se calcula sin base', () => {
         unit: String(row.unit),
         frequency: 'frequent' as const,
         targetQty: null,
+        places: {},
         packLabel: (row.pack_label as string | null) ?? null,
         packSize: (row.pack_size as number | null) ?? null,
         supplierId: (row.supplier_id as string | null) ?? null,

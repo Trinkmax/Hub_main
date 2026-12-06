@@ -16,7 +16,12 @@ const ORDER: IssueGroup[] = ['proveedores', 'eventos', 'insumos', 'recetas']
 function hrefFor(slug: string, issue: DataIssue): string {
   switch (issue.target.kind) {
     case 'item':
-      return `/${slug}/compras/insumos?editar=${issue.target.id}`
+      // La zona o el objetivo que falta en una sucursal se corrigen viendo esa sucursal.
+      return issue.target.branch
+        ? `/${slug}/compras/insumos?editar=${issue.target.id}&sucursal=${issue.target.branch}`
+        : `/${slug}/compras/insumos?editar=${issue.target.id}`
+    case 'zones':
+      return `/${slug}/compras/insumos?zonas=1&sucursal=${issue.target.branch}`
     case 'supplier':
       return `/${slug}/compras/proveedores?editar=${issue.target.id}`
     case 'recipe':

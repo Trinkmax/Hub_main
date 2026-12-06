@@ -85,6 +85,11 @@ export type PurZone = {
   area: string | null
   sortOrder: number
   active: boolean
+  /**
+   * La sucursal de la zona: cada una tiene su recorrido (06/12/2026). `null` solo antes de la migración
+   * `compras_zonas_por_sucursal`: entonces las zonas eran del bar.
+   */
+  branchId: string | null
 }
 
 export type PurSupplier = {
@@ -93,7 +98,13 @@ export type PurSupplier = {
   contactName: string | null
   /** Dígitos con el país, para wa.me: 5493511234567. */
   whatsapp: string | null
+  /**
+   * Los días del proveedor (los mismos que en Administración). En un catálogo visto desde una sucursal
+   * (`catalogAt`), los de esa sucursal.
+   */
   deliveryWeekdays: number[]
+  /** Por sucursal, los días de entrega si no son los del proveedor (`pur_supplier_branches`). */
+  branchWeekdays: Record<string, number[]>
   leadDays: number
   notes: string | null
   active: boolean
@@ -115,20 +126,44 @@ export type SupplierParty = {
   active: boolean
 }
 
+/** Dónde se guarda un insumo en una sucursal y cuánto tiene que haber ahí (`pur_item_branches`). */
+export type PurItemPlace = {
+  zoneId: string | null
+  targetQty: number | null
+}
+
 export type PurItem = {
   id: string
   code: string | null
   name: string
   brand: string | null
+  /**
+   * La zona y el objetivo: los de la principal (`pur_items`) o, en un catálogo visto desde una sucursal
+   * (`catalogAt`), los de esa sucursal.
+   */
   zoneId: string | null
   unit: string
   frequency: Frequency
   targetQty: number | null
+  /** En cada sucursal (por id): dónde se guarda y cuánto tiene que haber. Vacío antes de la migración. */
+  places: Record<string, PurItemPlace>
   packLabel: string | null
   packSize: number | null
   supplierId: string | null
   notes: string | null
   active: boolean
+}
+
+/**
+ * El catálogo de Compras (`getCatalog`): ajustes, zonas, proveedores, insumos y recetas. Tal como está guardado, o visto
+ * desde una sucursal (`catalogAt`): sus zonas y, de cada insumo y proveedor, lo de ella.
+ */
+export type Catalog = {
+  settings: PurSettings
+  zones: PurZone[]
+  suppliers: PurSupplier[]
+  items: PurItem[]
+  recipes: PurRecipe[]
 }
 
 export type PurRecipeLine = {

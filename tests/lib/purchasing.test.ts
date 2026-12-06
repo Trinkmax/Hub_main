@@ -43,6 +43,7 @@ const item = (over: Partial<PurItem> = {}): PurItem => ({
   unit: 'kg',
   frequency: 'frequent',
   targetQty: 10,
+  places: {},
   packLabel: 'Por kg',
   packSize: 1,
   supplierId: 's1',
@@ -57,6 +58,7 @@ const supplier = (over: Partial<PurSupplier> = {}): PurSupplier => ({
   contactName: 'Juan',
   whatsapp: '5493511234567',
   deliveryWeekdays: [3, 5],
+  branchWeekdays: {},
   leadDays: 1,
   notes: null,
   active: true,
@@ -64,8 +66,22 @@ const supplier = (over: Partial<PurSupplier> = {}): PurSupplier => ({
 })
 
 const zones: PurZone[] = [
-  { id: 'z1', name: 'Freezer carnes y panes', area: 'Planta alta', sortOrder: 10, active: true },
-  { id: 'z2', name: 'Cámara de frío', area: 'Planta alta', sortOrder: 20, active: true },
+  {
+    id: 'z1',
+    name: 'Freezer carnes y panes',
+    area: 'Planta alta',
+    sortOrder: 10,
+    active: true,
+    branchId: null,
+  },
+  {
+    id: 'z2',
+    name: 'Cámara de frío',
+    area: 'Planta alta',
+    sortOrder: 20,
+    active: true,
+    branchId: null,
+  },
 ]
 
 const event = (over: Partial<CalendarEvent> = {}): CalendarEvent => ({

@@ -92,9 +92,10 @@ const HEADER_RULES: readonly HeaderRule<SheetField>[] = [
   [/^(codigo|cod|id|id insumo|codigo insumo|cod insumo)$/, 'code'],
   [/^(insumo|insumos|nombre|producto|articulo|descripcion)$/, 'name'],
   [/^marca$/, 'brand'],
-  [/^(zona|zona recorrido|sector|ubicacion|lugar)$/, 'zone'],
+  // «Zona en Cerro»: la planilla de una sucursal (06/12/2026) dice de cuál es.
+  [/^(zona|zona recorrido|sector|ubicacion|lugar)( en .+)?$/, 'zone'],
   [/^(unidad|unidad conteo|se cuenta en|medida|um|u m)$/, 'unit'],
-  [/^(objetivo|stock objetivo|objetivo stock|stock ideal|stock)$/, 'target'],
+  [/^(objetivo|stock objetivo|objetivo stock|stock ideal|stock)( en .+)?$/, 'target'],
   [/^(presentacion|como se compra|envase)$/, 'packLabel'],
   [
     /^(cada una trae|contenido|trae|cantidad por presentacion|unidades por presentacion)$/,
@@ -459,6 +460,11 @@ export type SheetPlan = {
     readonly name: string
     readonly items: number
   }>
+  /**
+   * La sucursal que nombran los títulos («Zona en Cerro»: la planilla bajada de esa sucursal), tal como está escrita.
+   * `null` = no nombran ninguna (la planilla de antes, o una propia).
+   */
+  readonly fileBranch: string | null
 }
 
 const EMPTY_PLAN: SheetPlan = {
@@ -472,6 +478,14 @@ const EMPTY_PLAN: SheetPlan = {
   notInSheet: 0,
   newZones: [],
   zoneList: [],
+  fileBranch: null,
+}
+
+/** «Zona en Cerro» → «Cerro». */
+function branchInTitle(cell: Cell | undefined): string | null {
+  const text = cellText(cell)
+  const match = /\s+en\s+(.+)$/i.exec(text)
+  return match?.[1]?.trim() || null
 }
 
 /** «Bondiola de cerdo (INS-006)». */
@@ -1036,6 +1050,9 @@ export function readItemsSheet(
     zoneList: [...catalog.zones]
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'es'))
       .map((z) => ({ id: z.id, name: z.name, items: itemsIn.get(z.id) ?? 0 })),
+    fileBranch:
+      (columns.zone !== undefined ? branchInTitle(rows[header.index]?.[columns.zone]) : null) ??
+      (columns.target !== undefined ? branchInTitle(rows[header.index]?.[columns.target]) : null),
   }
 }
 
@@ -1097,6 +1114,11 @@ export function itemsWorkbook(input: {
   readonly barName: string
   /** «09/11/2026 18:54». */
   readonly downloadedAt: string
+  /**
+   * En un bar con varias sucursales, la de esta planilla (con `items` y `zones` vistos desde ella): la zona y el objetivo
+   * dicen de cuál son («Zona en Cerro»), y al subirla se avisa si se eligió otra.
+   */
+  readonly branchName?: string | null
 }): XlsxSheetSpec[] {
   const zoneOrder = new Map(input.zones.map((z, i) => [z.id, i]))
   const zoneName = new Map(input.zones.map((z) => [z.id, z.name]))
@@ -1122,8 +1144,12 @@ export function itemsWorkbook(input: {
     notes: (item) => item.notes,
     key: (item) => item.id,
   }
+  const titleOf = (column: (typeof ITEM_SHEET_COLUMNS)[number]) =>
+    input.branchName && (column.field === 'zone' || column.field === 'target')
+      ? `${column.title} en ${input.branchName}`
+      : column.title
   const rows = [
-    ITEM_SHEET_COLUMNS.map((c) => c.title),
+    ITEM_SHEET_COLUMNS.map(titleOf),
     ...items.map((item) => ITEM_SHEET_COLUMNS.map((c) => cellOf[c.field](item))),
   ]
 
