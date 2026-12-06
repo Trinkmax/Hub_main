@@ -28,6 +28,8 @@ const branch = (id: string, over: Partial<Branch> = {}): Branch => ({
   isDefault: false,
   active: true,
   updatedAt: '2026-11-13T12:00:00.000Z',
+  transferAlias: null,
+  transferHolder: null,
   ...over,
 })
 

@@ -733,6 +733,13 @@ la última lectura; cada escritura viaja con lo que la persona veía y no pisa l
 - **Ajustes** (`?ver=ajustes`, valen para todo el bar): cuándo avisa una mesa, recargo de crédito, alias y
   titular para transferencias, propinas que se ofrecen, qué medios facturan, quién da el OK a descuentos y
   bajas, y con qué billetes se cuenta la caja.
+- **El alias de cada sucursal** (lista de los socios, 06/12/2026: «poder diferenciar las sucursales, para modificar el
+  alias de una o la otra»; migración `alias_por_sucursal`): con dos o más sucursales, en Ajustes › Cobrar ›
+  Transferencias va un bloque por sucursal con su alias y su titular (`branches.transfer_alias` /
+  `transfer_holder`, se guardan como cualquier dato de la sucursal, con «Deshacer»; el registro no guarda los valores).
+  Vacío = el de todo el bar (`pos_settings`). `pos_bill` muestra el de la sucursal de la mesa: el cobro por
+  transferencia, la cuenta impresa y el mostrador; el titular va con su alias (el de la sucursal si ella tiene alias).
+  La lista de apertura de cada sucursal mira el suyo. Las entradas online siguen con el suyo (`ticketing_settings`).
 
 Probado contra la base real en el bar de ejemplo (13/11): nombre corto que se guarda solo y se deshace; crear
 «Prueba QA» (persiana a medias, «Faltan tres pasos») y borrarla; recargo de 10 % a 12 % y deshacer.

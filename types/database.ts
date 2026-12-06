@@ -3651,6 +3651,8 @@ export type Database = {
           short_name: string | null
           slug: string
           tenant_id: string
+          transfer_alias: string | null
+          transfer_holder: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -3672,6 +3674,8 @@ export type Database = {
           short_name?: string | null
           slug: string
           tenant_id: string
+          transfer_alias?: string | null
+          transfer_holder?: string | null
           updated_at?: string
         }
         Update: {
@@ -3692,6 +3696,8 @@ export type Database = {
           short_name?: string | null
           slug?: string
           tenant_id?: string
+          transfer_alias?: string | null
+          transfer_holder?: string | null
           updated_at?: string
         }
         Relationships: [

@@ -61,7 +61,7 @@ async function readAll<Row>(
 }
 
 export const BRANCH_COLUMNS =
-  'id, name, short_name, slug, color, address, position, is_default, active, updated_at, practice_until'
+  'id, name, short_name, slug, color, address, position, is_default, active, updated_at, practice_until, transfer_alias, transfer_holder'
 
 export type BranchRow = {
   id: string
@@ -75,6 +75,8 @@ export type BranchRow = {
   active: boolean | null
   updated_at: string
   practice_until?: string | null
+  transfer_alias?: string | null
+  transfer_holder?: string | null
 }
 
 export function branchFromRow(row: BranchRow): Branch {
@@ -90,6 +92,8 @@ export function branchFromRow(row: BranchRow): Branch {
     active: row.active !== false,
     updatedAt: row.updated_at,
     practiceUntil: row.practice_until ?? null,
+    transferAlias: row.transfer_alias?.trim() || null,
+    transferHolder: row.transfer_holder?.trim() || null,
   }
 }
 

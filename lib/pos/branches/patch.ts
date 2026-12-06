@@ -20,6 +20,8 @@ export const BRANCH_COLUMN: Readonly<Record<BranchField, string>> = {
   color: 'color',
   address: 'address',
   active: 'active',
+  transferAlias: 'transfer_alias',
+  transferHolder: 'transfer_holder',
 }
 
 type AnyValue = BranchValues[BranchField]
@@ -39,6 +41,8 @@ export function branchValues(branch: Branch): BranchValues {
     color: branch.color,
     address: branch.address,
     active: branch.active,
+    transferAlias: branch.transferAlias,
+    transferHolder: branch.transferHolder,
   }
 }
 
@@ -114,5 +118,9 @@ export function describeBranchChange(change: BranchChange, name: string): string
       return change.value ? `${name}: dirección guardada` : `${name}: dirección borrada`
     case 'active':
       return change.value ? `${name} volvió a estar activa` : `${name} quedó desactivada`
+    case 'transferAlias':
+      return change.value ? `${name}: alias guardado` : `${name}: usa el alias de todo el bar`
+    case 'transferHolder':
+      return change.value ? `${name}: titular guardado` : `${name}: usa el titular de todo el bar`
   }
 }

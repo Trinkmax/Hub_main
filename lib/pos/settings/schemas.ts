@@ -69,7 +69,8 @@ const seenInvoiceByMethod = z.object(methods).partial()
 const isApprover = (role: string): role is ApproverRole =>
   (APPROVER_ROLES as ReadonlyArray<string>).includes(role)
 
-const alias = z
+/** El alias o CBU (o vacío): lo usan los ajustes del bar y cada sucursal (06/12/2026). */
+export const transferAliasField = z
   .string()
   .max(ALIAS_MAX * 2)
   .nullable()
@@ -82,7 +83,8 @@ const alias = z
     return read.alias
   })
 
-const holder = z
+/** El titular del alias (o vacío). */
+export const transferHolderField = z
   .string()
   .max(HOLDER_MAX * 4)
   .nullable()
@@ -126,8 +128,8 @@ const change = z.discriminatedUnion('key', [
   }),
   z.object({ key: z.literal('discountNeedsApproval'), value: z.boolean(), expected: z.boolean() }),
   z.object({ key: z.literal('voidNeedsApproval'), value: z.boolean(), expected: z.boolean() }),
-  z.object({ key: z.literal('transferAlias'), value: alias, expected: seenText }),
-  z.object({ key: z.literal('transferHolder'), value: holder, expected: seenText }),
+  z.object({ key: z.literal('transferAlias'), value: transferAliasField, expected: seenText }),
+  z.object({ key: z.literal('transferHolder'), value: transferHolderField, expected: seenText }),
   z.object({
     key: z.literal('billDenominations'),
     value: z.array(z.number().int().min(1).max(1_000_000)).min(1).max(24),

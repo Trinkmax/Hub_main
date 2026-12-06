@@ -141,8 +141,8 @@ function auditFields(fields: ReadonlyArray<BranchField>, before: Branch, after: 
   const changes: Record<string, unknown> = {}
   for (const field of fields) {
     changes[field] =
-      field === 'address'
-        ? { set: after.address !== null }
+      field === 'address' || field === 'transferAlias' || field === 'transferHolder'
+        ? { set: after[field] !== null }
         : { from: before[field], to: after[field] }
   }
   return changes

@@ -385,14 +385,15 @@ function teamStep(team: TeamFacts): OpeningStep {
   }
 }
 
-function chargeStep(settings: PosSettings): OpeningStep {
+function chargeStep(settings: PosSettings, branchAlias: string | null): OpeningStep {
   const base = { id: 'charge' as const, title: 'El cobro', shared: true, notes: [] }
   const surcharge =
     settings.creditSurchargeBp > 0
       ? `Crédito con ${formatPercent(settings.creditSurchargeBp)} de recargo`
       : 'Crédito sin recargo'
   const bills = `${count(settings.billDenominations.length, 'billete', 'billetes')} para contar la caja`
-  const alias = settings.transferAlias?.trim()
+  // El de la sucursal, si tiene uno propio (06/12/2026); si no, el de todo el bar.
+  const alias = branchAlias?.trim() || settings.transferAlias?.trim()
   if (!alias) {
     return {
       ...base,
@@ -417,6 +418,8 @@ export function buildOpening(input: {
   menu: MenuFacts
   team: TeamFacts
   settings: PosSettings
+  /** El alias propio de esta sucursal (`null` = el de todo el bar). */
+  branchAlias?: string | null
   now: Date
   timeZone: string
 }): Opening {
@@ -426,7 +429,7 @@ export function buildOpening(input: {
     kitchenStep(input.facts, input.team, input.now, input.timeZone),
     cashStep(input.facts),
     teamStep(input.team),
-    chargeStep(input.settings),
+    chargeStep(input.settings, input.branchAlias ?? null),
   ]
   const counted = steps.filter((step) => step.state !== 'soon')
   const pending = counted.filter((step) => step.state === 'todo')

@@ -27,6 +27,10 @@ export type Branch = {
   updatedAt: string
   /** Hasta cuándo está en modo práctica (`null` o pasado = no está). Lo pone `pos_set_practice`. */
   practiceUntil?: string | null
+  /** El alias para transferencias de esta sucursal (06/12/2026). `null` = el del bar (`PosSettings`). */
+  transferAlias: string | null
+  /** A nombre de quién sale ese alias. `null` = el del bar. */
+  transferHolder: string | null
 }
 
 /** Lo que una sucursal tiene cargado: de acá salen los pasos de su lista de apertura. */
@@ -96,7 +100,14 @@ export type BranchBoardSnapshot = {
 }
 
 /** Un dato de la sucursal que se cambia desde su ficha. */
-export type BranchField = 'name' | 'shortName' | 'color' | 'address' | 'active'
+export type BranchField =
+  | 'name'
+  | 'shortName'
+  | 'color'
+  | 'address'
+  | 'active'
+  | 'transferAlias'
+  | 'transferHolder'
 
 export type BranchValues = {
   name: string
@@ -104,6 +115,8 @@ export type BranchValues = {
   color: string
   address: string | null
   active: boolean
+  transferAlias: string | null
+  transferHolder: string | null
 }
 
 /** Un cambio pedido: qué dato, qué valor nuevo y qué valor veía la persona en la pantalla. */

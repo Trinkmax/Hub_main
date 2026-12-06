@@ -20,6 +20,8 @@ const CERRO: Branch = {
   isDefault: false,
   active: true,
   updatedAt: '2026-11-13T02:22:57.605825+00:00',
+  transferAlias: null,
+  transferHolder: null,
 }
 
 describe('planBranchPatch', () => {

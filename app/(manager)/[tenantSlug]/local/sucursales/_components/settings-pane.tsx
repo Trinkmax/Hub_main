@@ -7,7 +7,7 @@ import { Pill } from '@/components/administracion/kit/pill'
 import { Switch } from '@/components/ui/switch'
 import { formatCentsShort } from '@/lib/money'
 import { settingsAnchor } from '@/lib/pos/branches/links'
-import type { Borrowed } from '@/lib/pos/branches/types'
+import type { Borrowed, Branch, BranchChange, BranchField } from '@/lib/pos/branches/types'
 import { creditSurcharge } from '@/lib/pos/cash/bill'
 import { METHOD_LABEL, PAY_METHODS } from '@/lib/pos/cash/types'
 import { billChoices, toggleBill } from '@/lib/pos/settings/bills'
@@ -176,6 +176,11 @@ export function SettingsPane({
   errors,
   onChange,
   onClearError,
+  branches = [],
+  branchSaving = () => false,
+  branchError = () => null,
+  onBranchChange,
+  onClearBranchError,
 }: {
   /** El panel de la factura electrónica (va después de «Cobrar»). */
   invoicing?: ReactNode
@@ -187,7 +192,18 @@ export function SettingsPane({
   errors: Readonly<Partial<Record<SettingKey, string>>>
   onChange: (changes: SettingChange[]) => void
   onClearError: (key: SettingKey) => void
+  /**
+   * Con varias sucursales, cada una con su alias para transferencias (lista de los socios, 06/12/2026: «poder
+   * diferenciar las sucursales, para modificar el alias de una o la otra»). Vacío = el de todo el bar.
+   */
+  branches?: ReadonlyArray<Branch>
+  branchSaving?: (branch: Branch, field: BranchField) => boolean
+  branchError?: (branch: Branch, field: BranchField) => string | null
+  onBranchChange?: (branch: Branch, changes: BranchChange[]) => void
+  onClearBranchError?: (branch: Branch, field: BranchField) => void
 }) {
+  // El alias va por sucursal cuando hay más de una y se puede guardar en cada una.
+  const aliasByBranch = multiBranch && branches.length > 1 && onBranchChange !== undefined
   const set = <K extends SettingKey>(key: K, value: PosSettings[K]) =>
     onChange([settingChange(settings, key, value)])
 
@@ -216,7 +232,11 @@ export function SettingsPane({
           Ajustes del punto de venta
         </h2>
         <p className="mt-1.5 max-w-prose text-sm text-muted-foreground text-pretty">
-          {multiBranch ? 'Valen para todas las sucursales. ' : null}
+          {multiBranch
+            ? aliasByBranch
+              ? 'Valen para todas las sucursales, salvo el alias, que es de cada una. '
+              : 'Valen para todas las sucursales. '
+            : null}
           Cada cambio se guarda solo y lo podés deshacer.
         </p>
       </div>
@@ -257,50 +277,120 @@ export function SettingsPane({
             />
           </SettingRow>
 
-          <SettingRow
-            title="Transferencias"
-            text="El alias que el mozo le muestra al cliente para que transfiera, y a nombre de quién sale."
-          >
-            <div className="grid w-full gap-3 @2xl:w-80">
-              <AutosaveField<string | null>
-                label="Alias o CBU"
-                testId="setting-alias"
-                value={settings.transferAlias}
-                format={orEmpty}
-                read={readAliasField}
-                placeholder="tu.alias.mp"
-                autoCapitalize="none"
-                saving={saving('transferAlias')}
-                error={errors.transferAlias}
-                onEdit={() => onClearError('transferAlias')}
-                onCommit={(alias) => set('transferAlias', alias)}
-              />
-              {canBorrowAlias ? (
-                <button
-                  type="button"
-                  data-testid="borrow-alias"
-                  onClick={borrowAlias}
-                  className="-mt-1 inline-flex min-h-11 items-center self-start rounded-md text-left text-sm font-medium text-foreground underline decoration-foreground/30 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
-                >
-                  Usar «{borrowed.transferAlias}», el de las entradas online
-                </button>
-              ) : null}
-              <AutosaveField<string | null>
-                label="Titular"
-                testId="setting-holder"
-                value={settings.transferHolder}
-                format={orEmpty}
-                read={readHolderField}
-                placeholder="Como figura en el banco"
-                maxLength={HOLDER_MAX}
-                autoCapitalize="words"
-                saving={saving('transferHolder')}
-                error={errors.transferHolder}
-                onEdit={() => onClearError('transferHolder')}
-                onCommit={(holder) => set('transferHolder', holder)}
-              />
-            </div>
-          </SettingRow>
+          {aliasByBranch ? (
+            <SettingRow
+              title="Transferencias"
+              text="El alias que el mozo le muestra al cliente para que transfiera, y a nombre de quién sale. Cada sucursal muestra el suyo; sin uno propio, el de todo el bar."
+            >
+              <div className="grid w-full gap-6 @2xl:w-80">
+                {branches.map((branch) => {
+                  const change = (
+                    field: 'transferAlias' | 'transferHolder',
+                    value: string | null,
+                  ) =>
+                    onBranchChange?.(branch, [
+                      { field, value, expected: branch[field] } as BranchChange,
+                    ])
+                  const inherited = branch.transferAlias === null
+                  return (
+                    <fieldset
+                      key={branch.id}
+                      data-testid={`branch-alias-${branch.slug}`}
+                      className="grid min-w-0 gap-3"
+                    >
+                      <legend className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                        <span
+                          aria-hidden
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: branch.color }}
+                        />
+                        {branch.name}
+                      </legend>
+                      <AutosaveField<string | null>
+                        label="Alias o CBU"
+                        testId={`branch-alias-${branch.slug}-alias`}
+                        value={branch.transferAlias}
+                        format={orEmpty}
+                        read={readAliasField}
+                        placeholder={settings.transferAlias ?? 'tu.alias.mp'}
+                        autoCapitalize="none"
+                        saving={branchSaving(branch, 'transferAlias')}
+                        error={branchError(branch, 'transferAlias') ?? undefined}
+                        onEdit={() => onClearBranchError?.(branch, 'transferAlias')}
+                        onCommit={(alias) => change('transferAlias', alias)}
+                      />
+                      <AutosaveField<string | null>
+                        label="Titular"
+                        testId={`branch-alias-${branch.slug}-holder`}
+                        value={branch.transferHolder}
+                        format={orEmpty}
+                        read={readHolderField}
+                        placeholder={settings.transferHolder ?? 'Como figura en el banco'}
+                        maxLength={HOLDER_MAX}
+                        autoCapitalize="words"
+                        saving={branchSaving(branch, 'transferHolder')}
+                        error={branchError(branch, 'transferHolder') ?? undefined}
+                        onEdit={() => onClearBranchError?.(branch, 'transferHolder')}
+                        onCommit={(holder) => change('transferHolder', holder)}
+                      />
+                      {inherited ? (
+                        <p className="-mt-1 text-xs text-muted-foreground text-pretty">
+                          {settings.transferAlias
+                            ? `Sin uno propio: muestra el de todo el bar, «${settings.transferAlias}».`
+                            : 'Sin alias: el mozo no tiene qué mostrar para transferir.'}
+                        </p>
+                      ) : null}
+                    </fieldset>
+                  )
+                })}
+              </div>
+            </SettingRow>
+          ) : (
+            <SettingRow
+              title="Transferencias"
+              text="El alias que el mozo le muestra al cliente para que transfiera, y a nombre de quién sale."
+            >
+              <div className="grid w-full gap-3 @2xl:w-80">
+                <AutosaveField<string | null>
+                  label="Alias o CBU"
+                  testId="setting-alias"
+                  value={settings.transferAlias}
+                  format={orEmpty}
+                  read={readAliasField}
+                  placeholder="tu.alias.mp"
+                  autoCapitalize="none"
+                  saving={saving('transferAlias')}
+                  error={errors.transferAlias}
+                  onEdit={() => onClearError('transferAlias')}
+                  onCommit={(alias) => set('transferAlias', alias)}
+                />
+                {canBorrowAlias ? (
+                  <button
+                    type="button"
+                    data-testid="borrow-alias"
+                    onClick={borrowAlias}
+                    className="-mt-1 inline-flex min-h-11 items-center self-start rounded-md text-left text-sm font-medium text-foreground underline decoration-foreground/30 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
+                  >
+                    Usar «{borrowed.transferAlias}», el de las entradas online
+                  </button>
+                ) : null}
+                <AutosaveField<string | null>
+                  label="Titular"
+                  testId="setting-holder"
+                  value={settings.transferHolder}
+                  format={orEmpty}
+                  read={readHolderField}
+                  placeholder="Como figura en el banco"
+                  maxLength={HOLDER_MAX}
+                  autoCapitalize="words"
+                  saving={saving('transferHolder')}
+                  error={errors.transferHolder}
+                  onEdit={() => onClearError('transferHolder')}
+                  onCommit={(holder) => set('transferHolder', holder)}
+                />
+              </div>
+            </SettingRow>
+          )}
 
           <SettingRow
             stacked

@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod'
+import { transferAliasField, transferHolderField } from '@/lib/pos/settings/schemas'
 import { ADDRESS_MAX, cleanText, NAME_MAX, SHORT_NAME_MAX } from './naming'
 import { normalizeHex, readsWithLightInk } from './palette'
 
@@ -66,6 +67,17 @@ const change = z.discriminatedUnion('field', [
   z.object({ field: z.literal('color'), value: color, expected: seenText }),
   z.object({ field: z.literal('address'), value: address, expected: seenText.nullable() }),
   z.object({ field: z.literal('active'), value: z.boolean(), expected: z.boolean() }),
+  // El alias para transferencias de la sucursal (06/12/2026): vacío = el del bar.
+  z.object({
+    field: z.literal('transferAlias'),
+    value: transferAliasField,
+    expected: seenText.nullable(),
+  }),
+  z.object({
+    field: z.literal('transferHolder'),
+    value: transferHolderField,
+    expected: seenText.nullable(),
+  }),
 ])
 
 export const updateBranchSchema = z

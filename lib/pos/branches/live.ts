@@ -19,7 +19,15 @@ export const fieldKey = (branchId: string, field: BranchField) => `sucursal:${br
 /** Un ajuste del punto de venta. */
 export const settingKey = (key: SettingKey) => `ajuste:${key}`
 
-const FIELDS: ReadonlyArray<BranchField> = ['name', 'shortName', 'color', 'address', 'active']
+const FIELDS: ReadonlyArray<BranchField> = [
+  'name',
+  'shortName',
+  'color',
+  'address',
+  'active',
+  'transferAlias',
+  'transferHolder',
+]
 const ROW = /^sucursal:([^:]+)$/
 
 /**

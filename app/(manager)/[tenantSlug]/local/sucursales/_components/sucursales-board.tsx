@@ -139,7 +139,13 @@ const readShortName = readOptional(
 )
 const readAddress = readOptional(ADDRESS_MAX, `La dirección entra en ${ADDRESS_MAX} letras.`)
 const orEmpty = (value: string | null) => value ?? ''
-const TEXT_FIELDS: ReadonlyArray<BranchField> = ['name', 'shortName', 'address']
+const TEXT_FIELDS: ReadonlyArray<BranchField> = [
+  'name',
+  'shortName',
+  'address',
+  'transferAlias',
+  'transferHolder',
+]
 
 export function SucursalesBoard({
   tenantSlug,
@@ -209,6 +215,7 @@ export function SucursalesBoard({
           menu: snapshot.menu,
           team: snapshot.team,
           settings,
+          branchAlias: branch.transferAlias,
           now,
           timeZone,
         }),
@@ -550,6 +557,18 @@ export function SucursalesBoard({
           settings={settings}
           borrowed={snapshot.borrowed}
           multiBranch={!alone}
+          // El alias de cada sucursal (06/12/2026): se guarda como cualquier dato de la sucursal.
+          branches={branches.filter((branch) => branch.active)}
+          branchSaving={(branch, field) => overlaySaving(overlay, fieldKey(branch.id, field))}
+          branchError={(branch, field) => fieldErrors[fieldKey(branch.id, field)] ?? null}
+          onBranchChange={(branch, changes) => void saveBranch(branch, changes)}
+          onClearBranchError={(branch, field) =>
+            setFieldErrors((current) => {
+              const next = { ...current }
+              delete next[fieldKey(branch.id, field)]
+              return next
+            })
+          }
           saving={(key) => overlaySaving(overlay, settingKey(key))}
           errors={settingErrors}
           onChange={(changes) => void saveSettings(changes)}
