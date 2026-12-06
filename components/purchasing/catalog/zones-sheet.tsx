@@ -42,6 +42,7 @@ export function ZonesSheet({
   zones,
   counts,
   branch = null,
+  showBranch = false,
   onClose,
 }: {
   tenantSlug: string
@@ -49,8 +50,10 @@ export function ZonesSheet({
   /** Las zonas de la sucursal que se mira: cada una tiene su recorrido. */
   zones: readonly PurZone[]
   counts: ZoneItemCounts
-  /** En un bar con varias sucursales, la del recorrido: una zona nueva es de ella. */
+  /** La sucursal del recorrido: una zona nueva es de ella. */
   branch?: { id: string; name: string } | null
+  /** Nombrarla en el título. */
+  showBranch?: boolean
   onClose: () => void
 }) {
   const router = useRouter()
@@ -256,9 +259,11 @@ export function ZonesSheet({
         onClose={onClose}
         busy={pending}
         dirty={dirty}
-        title={branch ? `Zonas del recorrido de ${branch.name}` : 'Zonas del recorrido'}
+        title={
+          branch && showBranch ? `Zonas del recorrido de ${branch.name}` : 'Zonas del recorrido'
+        }
         description={
-          branch
+          branch && showBranch
             ? `El orden en que la cocina de ${branch.name} camina el local para contar. Cada sucursal tiene las suyas.`
             : 'El orden en que la cocina camina el local para contar. Así aparecen los insumos en el conteo.'
         }

@@ -46,7 +46,11 @@ export default async function InsumosPage({ params }: { params: Promise<{ tenant
   ])
   const several = scope.branches.length > 1
   const principal = scope.branches.find((b) => b.isDefault) ?? scope.branches[0] ?? null
+  // La sucursal que se ve es la que se edita, también para quien ve una sola (revisión del 06/12/2026: con `null`,
+  // alguien del Cerro escribía en la principal).
   const branch = scope.current ?? principal
+  // Se nombra si hay más de una, o si la que ve no es la principal (quien tiene solo el Cerro).
+  const showBranch = branch !== null && (several || !branch.isDefault)
   const catalog = catalogAt(stored, branch?.id ?? null)
   // Con varias sucursales, al lado de la ficha se ve dónde está en las otras.
   const others = several && branch ? scope.branches.filter((b) => b.id !== branch.id) : []
@@ -63,7 +67,8 @@ export default async function InsumosPage({ params }: { params: Promise<{ tenant
         zones={catalog.zones}
         suppliers={catalog.suppliers}
         usedIn={recipesByItem(catalog.recipes)}
-        branch={several && branch ? { id: branch.id, name: branch.name } : null}
+        branch={branch ? { id: branch.id, name: branch.name } : null}
+        showBranch={showBranch}
         elsewhere={elsewhere}
         otherRoutes={
           // En «Todas» se ve el de la principal: el link lleva al de cada una de las otras.

@@ -57,9 +57,12 @@ export function ItemsSheetImport({
   tenantSlug,
   itemCount,
   branch = null,
+  showBranch = false,
 }: {
   tenantSlug: string
   itemCount: number
+  /** Nombrar la sucursal en los textos (con varias, o si no es la principal). */
+  showBranch?: boolean
   /**
    * En un bar con varias sucursales, la de la planilla (la que se mira arriba): sus zonas y sus objetivos. Lo demás es
    * de todo el bar.
@@ -180,7 +183,7 @@ export function ItemsSheetImport({
           <Step n={1} title="Bajá la planilla">
             <p className="text-sm text-muted-foreground text-pretty">
               {itemCount > 0
-                ? branch
+                ? branch && showBranch
                   ? `Trae los ${plural(itemCount, 'insumo', 'insumos')} con su código, unidad, presentación y proveedor, y la zona y el objetivo de ${branch.name}.`
                   : `Trae los ${plural(itemCount, 'insumo', 'insumos')} con su código, zona, unidad, objetivo, presentación y proveedor.`
                 : 'Todavía no hay insumos: baja vacía, con los títulos y las listas para elegir.'}
@@ -188,13 +191,13 @@ export function ItemsSheetImport({
             <Button asChild variant="outline" className="h-11 gap-2 self-start md:h-10">
               <a href={downloadHref} download>
                 <Download className="size-4" aria-hidden />
-                {branch ? `Bajar la planilla de ${branch.name}` : 'Bajar la planilla'}
+                {branch && showBranch ? `Bajar la planilla de ${branch.name}` : 'Bajar la planilla'}
               </a>
             </Button>
           </Step>
           <Step n={2} title="Cambiala en Excel o en Google Sheets">
             <ul className="list-disc space-y-1.5 pl-5 text-sm text-pretty">
-              {branch ? (
+              {branch && showBranch ? (
                 <li>
                   La <strong>zona</strong> y el <strong>objetivo</strong> son de {branch.name}: cada
                   sucursal tiene los suyos. Lo demás (nombre, unidad, presentación, proveedor) vale

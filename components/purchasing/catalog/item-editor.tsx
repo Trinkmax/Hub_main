@@ -136,6 +136,7 @@ export function ItemEditorSheet({
   hadIssues,
   usedIn,
   branch = null,
+  showBranch = false,
   elsewhere = [],
   onClose,
   onSaved,
@@ -151,8 +152,10 @@ export function ItemEditorSheet({
   hadIssues: boolean
   /** Las recetas que lo usan: «Noche de Ramen · Cerdo». */
   usedIn: readonly string[]
-  /** En un bar con varias sucursales, la de la zona y el objetivo que se editan (lo demás es de todo el bar). */
+  /** La sucursal de la zona y el objetivo que se editan (lo demás es de todo el bar). */
   branch?: { id: string; name: string } | null
+  /** Nombrarla en los rótulos («Zona en Cerro»). */
+  showBranch?: boolean
   /** Dónde está en las otras sucursales: «En Cerro: Heladera del patio · 5 kg». */
   elsewhere?: readonly string[]
   onClose: () => void
@@ -213,9 +216,10 @@ export function ItemEditorSheet({
         suppliers: [],
         recipes: [],
         upcoming: [],
-        branch: branch
-          ? { id: branch.id, name: branch.name, slug: '', zoneCount: zones.length }
-          : null,
+        branch:
+          branch && showBranch
+            ? { id: branch.id, name: branch.name, slug: '', zoneCount: zones.length }
+            : null,
       }).map((issue) => issueText(issue.text, draft.name.trim()))
     : []
 
@@ -330,11 +334,11 @@ export function ItemEditorSheet({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               id={id('zone')}
-              label={branch ? `Zona en ${branch.name}` : 'Zona del recorrido'}
+              label={branch && showBranch ? `Zona en ${branch.name}` : 'Zona del recorrido'}
               hint={
                 zones.length
                   ? 'Dónde lo encuentra la cocina cuando cuenta.'
-                  : branch
+                  : branch && showBranch
                     ? `${branch.name} todavía no tiene zonas: armalas desde «Zonas del recorrido».`
                     : 'Todavía no hay zonas: armalas desde «Zonas del recorrido».'
               }
@@ -409,7 +413,7 @@ export function ItemEditorSheet({
 
           <Field
             id={id('target')}
-            label={branch ? `Stock objetivo en ${branch.name}` : 'Stock objetivo'}
+            label={branch && showBranch ? `Stock objetivo en ${branch.name}` : 'Stock objetivo'}
             error={errors.target}
             hint={
               draft.frequency === 'occasional'

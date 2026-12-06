@@ -226,6 +226,16 @@ socios: «posibilidad de modificar los días de entrega de PROVEEDORES, según l
 Quién cuenta: la cocina de cada sucursal (la del equipo, como desde la entrega 1). Los ajustes de los conteos (días,
 ventanas, «llegar antes») siguen siendo del bar.
 
+Lo que dejó la revisión independiente (06/12):
+- Se guarda siempre en la sucursal que se ve, también para quien ve una sola (antes de arreglarlo, alguien con solo el
+  Cerro escribía en la principal). El nombre de la sucursal se muestra si hay más de una o si no es la principal.
+- Un insumo nuevo lleva su objetivo solo en la sucursal donde se carga: las otras lo deciden (sin objetivo no se pide
+  solo en una sucursal que no lo usa). Si su lugar no se puede guardar, el insumo nuevo se saca (no queda a medias).
+- Con muchos insumos, lo de una sucursal se lee de a páginas (`branch-reads.ts`): cientos de ids no entran en la
+  dirección del pedido.
+- Las migraciones esperan un candado 5 s como mucho (`lock_timeout`): si el salón tiene tomada la tabla, fallan y se
+  reintentan en vez de frenarlo.
+
 Pruebas: `tests/lib/purchasing-branch-catalog.test.ts` (catálogo por sucursal y avisos), `tests/lib/purchasing-sheet.test.ts`
 › la planilla de una sucursal; la migración se ensayó en el clon local (`private.pur_tg_*`, permisos de cocina y de otro bar).
 

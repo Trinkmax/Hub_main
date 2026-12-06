@@ -14,6 +14,9 @@
 --    mismos que en Administración, que no cambian.
 -- La lista de insumos, los proveedores, las recetas y los ajustes siguen siendo del bar.
 
+-- Si una lectura larga tiene tomada la tabla, mejor fallar en 5 s y reintentar que frenar el salón esperando.
+set local lock_timeout = '5s';
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. Las zonas, de una sucursal
 -- ─────────────────────────────────────────────────────────────────────────────

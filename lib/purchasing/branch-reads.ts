@@ -17,6 +17,42 @@ function missingTable(error: { code?: string } | null): boolean {
   return error?.code === '42P01' || error?.code === 'PGRST205'
 }
 
+type PlaceRow = { item_id: string; zone_id: string | null; target_qty: number | null }
+
+/** Hasta tantos ids van en la lista `in.(…)`; con más, la dirección no entra (lib/accounting/context.ts usa 100). */
+const IN_LIST_MAX = 50
+/** PostgREST corta en 1.000 filas por pedido. */
+const PAGE_ROWS = 1_000
+
+/** Las filas de una sucursal: de los insumos pedidos, o (si son muchos) todas, de a páginas. */
+async function placeRows(
+  db: Db,
+  tenantId: string,
+  itemIds: readonly string[],
+  branchId: string,
+): Promise<{ rows: PlaceRow[]; error: { code?: string } | null }> {
+  const base = () =>
+    db
+      .from('pur_item_branches')
+      .select('item_id, zone_id, target_qty')
+      .eq('tenant_id', tenantId)
+      .eq('branch_id', branchId)
+  if (itemIds.length <= IN_LIST_MAX) {
+    const { data, error } = await base().in('item_id', [...itemIds])
+    return { rows: (data ?? []) as PlaceRow[], error }
+  }
+  const rows: PlaceRow[] = []
+  for (let from = 0; from < 50 * PAGE_ROWS; from += PAGE_ROWS) {
+    const { data, error } = await base()
+      .order('item_id')
+      .range(from, from + PAGE_ROWS - 1)
+    if (error) return { rows, error }
+    rows.push(...((data ?? []) as PlaceRow[]))
+    if (!data || data.length < PAGE_ROWS) break
+  }
+  return { rows, error: null }
+}
+
 /** Los insumos vistos desde una sucursal: su zona y su objetivo son los de ella. */
 export async function itemsAt(
   db: Db,
@@ -25,15 +61,12 @@ export async function itemsAt(
   branchId: string | null,
 ): Promise<PurItem[]> {
   if (!branchId || !items.length) return [...items]
-  const { data, error } = await db
-    .from('pur_item_branches')
-    .select('item_id, zone_id, target_qty')
-    .eq('tenant_id', tenantId)
-    .eq('branch_id', branchId)
-    .in(
-      'item_id',
-      items.map((item) => item.id),
-    )
+  const { rows: data, error } = await placeRows(
+    db,
+    tenantId,
+    items.map((item) => item.id),
+    branchId,
+  )
   if (error) {
     if (missingTable(error)) return [...items]
     console.error('[purchasing.itemsAt]', { code: error.code })

@@ -56,6 +56,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 })
     }
     const several = scope.branches.length > 1
+    // El nombre en los títulos, si hace falta (con varias, o si no es la principal).
+    const showBranch = branch !== null && (several || !branch.isDefault)
     const catalog = catalogAt(stored, branch?.id ?? null)
     const now = new Date()
     const bytes = buildXlsx(
@@ -65,12 +67,12 @@ export async function GET(request: Request) {
         suppliers: catalog.suppliers,
         barName: access.tenant.name,
         downloadedAt: formatDateTime(now),
-        branchName: several && branch ? branch.name : null,
+        branchName: showBranch && branch ? branch.name : null,
       }),
       { deflateRaw: (data) => new Uint8Array(deflateRawSync(data)), at: now },
     )
     const filename = itemsSheetFileName(
-      several && branch ? `${access.tenant.slug}-${branch.slug}` : access.tenant.slug,
+      showBranch && branch ? `${access.tenant.slug}-${branch.slug}` : access.tenant.slug,
       todayInCordoba(now),
     )
     return new NextResponse(new Blob([bytes as Uint8Array<ArrayBuffer>]), {

@@ -5,6 +5,9 @@
 -- puede decir cuántas horas fueron (`acc_payroll_movements.hours`), y la planilla de Sueldos las suma por persona.
 -- La plata sigue igual: se paga aparte del sueldo y no baja el saldo.
 
+-- Si una lectura larga tiene tomada la tabla, mejor fallar en 5 s y reintentar que frenar el salón esperando.
+set local lock_timeout = '5s';
+
 alter table public.acc_payroll_movements
   add column hours numeric(5, 2),
   add constraint apm_hours check (hours is null or (hours > 0 and hours <= 300)),

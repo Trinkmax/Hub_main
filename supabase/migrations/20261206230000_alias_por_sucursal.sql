@@ -5,6 +5,9 @@
 -- puede tener el suyo (`branches.transfer_alias` / `transfer_holder`); vacío = el del bar. La cuenta (`pos_bill`, y con
 -- ella el cobro por transferencia, la cuenta impresa y el mostrador) muestra el de la sucursal de la mesa.
 
+-- Si una lectura larga tiene tomada la tabla, mejor fallar en 5 s y reintentar que frenar el salón esperando.
+set local lock_timeout = '5s';
+
 alter table public.branches
   add column transfer_alias text
     check (transfer_alias is null or char_length(btrim(transfer_alias)) between 1 and 60),

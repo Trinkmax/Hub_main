@@ -54,7 +54,9 @@ export default async function PlanillaInsumosPage({
   // de la principal, con el link a las otras.
   const several = scope.branches.length > 1
   const principal = scope.branches.find((b) => b.isDefault) ?? scope.branches[0] ?? null
-  const branch = several ? (scope.current ?? principal) : null
+  // La de la sucursal que se ve, también para quien ve una sola (si no, escribía en la principal).
+  const branch = scope.current ?? principal
+  const showBranch = branch !== null && (several || !branch.isDefault)
   const others = scope.isAll && branch ? scope.branches.filter((b) => b.id !== branch.id) : []
 
   return (
@@ -69,7 +71,11 @@ export default async function PlanillaInsumosPage({
             Volver a Insumos
           </Link>
         }
-        title={branch ? `Editar con una planilla · ${branch.name}` : 'Editar con una planilla'}
+        title={
+          branch && showBranch
+            ? `Editar con una planilla · ${branch.name}`
+            : 'Editar con una planilla'
+        }
         description="Bajá la lista de insumos, cambiala en Excel o en Google Sheets y subila: antes de guardar te mostramos qué cambia."
       />
       {others.length && branch ? (
@@ -94,6 +100,7 @@ export default async function PlanillaInsumosPage({
         tenantSlug={tenantSlug}
         itemCount={count ?? 0}
         branch={branch ? { id: branch.id, name: branch.name } : null}
+        showBranch={showBranch}
       />
     </PageShell>
   )

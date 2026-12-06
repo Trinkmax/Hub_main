@@ -161,24 +161,43 @@ export function OrdersPanel({
   const several = branches.length > 1
   // Cada sucursal con lo suyo. Lo que no es de ninguna a la vista (una apagada) no se pierde: va al final.
   const known = new Set(branches.map((branch) => branch.id))
+  // Lo de una sucursal que no está a la vista (una apagada) va en su propio bloque: sus días de entrega y sus zonas no
+  // se mezclan con los de otra (revisión del 06/12/2026).
+  const hidden = [
+    ...new Set([
+      ...drafts.map((o) => o.branchId).filter((id) => !known.has(id)),
+      ...data.deadlines.map((e) => e.planned.event.branchId ?? '').filter((id) => !known.has(id)),
+    ]),
+  ]
   const blocks: Array<{
     branch: BranchRef | null
+    /** La sucursal del bloque aunque no esté a la vista. */
+    branchId: string | null
     orders: PurOrder[]
     deadlines: PanelData['deadlines']
   }> = several
     ? [
         ...branches.map((branch) => ({
           branch,
+          branchId: branch.id,
           orders: drafts.filter((o) => o.branchId === branch.id),
           deadlines: data.deadlines.filter((e) => e.planned.event.branchId === branch.id),
         })),
-        {
+        ...hidden.map((id) => ({
           branch: null,
-          orders: drafts.filter((o) => !known.has(o.branchId)),
-          deadlines: data.deadlines.filter((e) => !known.has(e.planned.event.branchId ?? '')),
-        },
+          branchId: id || null,
+          orders: drafts.filter((o) => o.branchId === id),
+          deadlines: data.deadlines.filter((e) => (e.planned.event.branchId ?? '') === id),
+        })),
       ].filter((block) => block.branch || block.orders.length || block.deadlines.length)
-    : [{ branch: branches[0] ?? null, orders: drafts, deadlines: data.deadlines }]
+    : [
+        {
+          branch: branches[0] ?? null,
+          branchId: branches[0]?.id ?? null,
+          orders: drafts,
+          deadlines: data.deadlines,
+        },
+      ]
 
   const eventsOf = (block: (typeof blocks)[number]) => (
     <div className="space-y-3">
@@ -200,12 +219,12 @@ export function OrdersPanel({
     </div>
   )
   const sheetOf = (block: (typeof blocks)[number]) => {
-    const branchId = block.branch?.id ?? block.orders[0]?.branchId ?? null
+    const branchId = block.branch?.id ?? block.branchId ?? block.orders[0]?.branchId ?? null
     // La planilla de una sucursal, con lo de ella: sus zonas, sus objetivos y los días en que le entregan.
     const here = catalogAt(catalog, branchId)
     return block.orders.length ? (
       <DraftsSheet
-        key={block.branch?.id ?? 'bar'}
+        key={block.branchId ?? 'bar'}
         slug={slug}
         today={today}
         branchId={branchId}
@@ -289,7 +308,7 @@ export function OrdersPanel({
       {several ? null : (
         <section id="pur-upcoming" className="scroll-mt-24">
           {blocks.map((block) => (
-            <div key={block.branch?.id ?? 'bar'}>{eventsOf(block)}</div>
+            <div key={block.branchId ?? 'bar'}>{eventsOf(block)}</div>
           ))}
         </section>
       )}
@@ -306,7 +325,7 @@ export function OrdersPanel({
         {several ? (
           <div className="space-y-9">
             {blocks.map((block) => (
-              <div key={block.branch?.id ?? 'otras'} className="space-y-4">
+              <div key={block.branchId ?? 'otras'} className="space-y-4">
                 <h3 className="flex items-center gap-2.5 font-serif text-xl font-semibold tracking-tight">
                   {block.branch ? (
                     <BranchAwning colors={[block.branch.color]} className="h-4 w-6" />

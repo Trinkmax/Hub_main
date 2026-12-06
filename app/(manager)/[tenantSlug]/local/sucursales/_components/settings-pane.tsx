@@ -287,10 +287,22 @@ export function SettingsPane({
                   const change = (
                     field: 'transferAlias' | 'transferHolder',
                     value: string | null,
-                  ) =>
-                    onBranchChange?.(branch, [
-                      { field, value, expected: branch[field] } as BranchChange,
-                    ])
+                  ) => {
+                    const changes = [{ field, value, expected: branch[field] } as BranchChange]
+                    // Sin alias propio, el titular propio no se usa: se va con él.
+                    if (
+                      field === 'transferAlias' &&
+                      value === null &&
+                      branch.transferHolder !== null
+                    ) {
+                      changes.push({
+                        field: 'transferHolder',
+                        value: null,
+                        expected: branch.transferHolder,
+                      })
+                    }
+                    onBranchChange?.(branch, changes)
+                  }
                   const inherited = branch.transferAlias === null
                   return (
                     <fieldset
@@ -319,20 +331,23 @@ export function SettingsPane({
                         onEdit={() => onClearBranchError?.(branch, 'transferAlias')}
                         onCommit={(alias) => change('transferAlias', alias)}
                       />
-                      <AutosaveField<string | null>
-                        label="Titular"
-                        testId={`branch-alias-${branch.slug}-holder`}
-                        value={branch.transferHolder}
-                        format={orEmpty}
-                        read={readHolderField}
-                        placeholder={settings.transferHolder ?? 'Como figura en el banco'}
-                        maxLength={HOLDER_MAX}
-                        autoCapitalize="words"
-                        saving={branchSaving(branch, 'transferHolder')}
-                        error={branchError(branch, 'transferHolder') ?? undefined}
-                        onEdit={() => onClearBranchError?.(branch, 'transferHolder')}
-                        onCommit={(holder) => change('transferHolder', holder)}
-                      />
+                      {/* El titular va con el alias: sin alias propio, la cuenta usaría el del bar igual. */}
+                      {inherited ? null : (
+                        <AutosaveField<string | null>
+                          label="Titular"
+                          testId={`branch-alias-${branch.slug}-holder`}
+                          value={branch.transferHolder}
+                          format={orEmpty}
+                          read={readHolderField}
+                          placeholder={settings.transferHolder ?? 'Como figura en el banco'}
+                          maxLength={HOLDER_MAX}
+                          autoCapitalize="words"
+                          saving={branchSaving(branch, 'transferHolder')}
+                          error={branchError(branch, 'transferHolder') ?? undefined}
+                          onEdit={() => onClearBranchError?.(branch, 'transferHolder')}
+                          onCommit={(holder) => change('transferHolder', holder)}
+                        />
+                      )}
                       {inherited ? (
                         <p className="-mt-1 text-xs text-muted-foreground text-pretty">
                           {settings.transferAlias

@@ -133,8 +133,9 @@ export async function saveItem(input: unknown): Promise<CatalogResult<{ id: stri
         .from('pur_items')
         .insert({
           ...shared,
-          // Uno nuevo arranca con este objetivo en todas las sucursales; la zona, solo en la suya (abajo).
-          ...(branch.id ? { target_qty: v.targetQty } : legacy),
+          // Uno nuevo: la zona y el objetivo, solo en la sucursal donde se carga (abajo). Las otras lo deciden (sin
+          // objetivo no se pide solo en una sucursal que no lo usa).
+          ...(branch.id ? {} : legacy),
           tenant_id: auth.tenantId,
           created_by: auth.userId,
         })
@@ -154,11 +155,20 @@ export async function saveItem(input: unknown): Promise<CatalogResult<{ id: stri
       },
       { onConflict: 'item_id,branch_id' },
     )
-    if (place.error) {
-      if (place.error.code === '23503') {
-        return { ok: false, message: 'Esa zona no es de esta sucursal: elegí una de su recorrido.' }
+    if (place.error && !missingTable(place.error)) {
+      // Uno nuevo no queda a medias: si su lugar no entra, se saca (si no, otro intento lo duplicaría).
+      if (!v.id) {
+        await db.from('pur_items').delete().eq('tenant_id', auth.tenantId).eq('id', res.data.id)
       }
-      if (!missingTable(place.error)) return dbError('saveItem', place.error)
+      if (place.error.code === '23503') {
+        return {
+          ok: false,
+          message: 'Esa zona ya no está en el recorrido de esta sucursal: elegí otra.',
+        }
+      }
+      return dbError('saveItem', place.error)
+    }
+    if (place.error) {
       // Sin la migración, la zona y el objetivo van en el insumo, como antes.
       const fallback = await db
         .from('pur_items')
