@@ -74,12 +74,18 @@ export default async function ProveedoresPage({
           canLink: canReadAcc && acc.write,
           enabled: acc.enabled,
         }}
-        // Con varias sucursales, cada una puede recibir otros días (06/12/2026).
+        // Con varias sucursales, cada una con sus días de entrega; la lista y la ficha muestran los de la sucursal
+        // elegida arriba (07/12/2026).
         branches={
           scope.branches.length > 1
-            ? scope.branches.map((branch) => ({ id: branch.id, name: branch.name }))
+            ? scope.branches.map((branch) => ({
+                id: branch.id,
+                name: branch.name,
+                isDefault: branch.isDefault,
+              }))
             : []
         }
+        viewBranchId={scope.branches.length > 1 ? (scope.current?.id ?? null) : null}
       />
     </PageShell>
   )
