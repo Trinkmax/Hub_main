@@ -375,9 +375,13 @@ partícipes (Waggon, Debelius, Vajilla y Duo Late en HUB; uno en el bar de ejemp
   vigentes al cierre del período, como las partidas abiertas de la misma tabla.
 - **Cómo se ve:** el renglón que muestra una parte lo dice debajo del comprobante: «De $ 971.063: $ 609.778 fueron a
   facturas en Cerro.» (en Alta Córdoba) y «Cargado en Alta Córdoba: de $ 971.063, esto fue a facturas de acá.» (en el
-  Cerro). Lo mismo en la ficha de un cliente, con ventas.
-- **Base:** `acc_report_party_statement` (migraciones `20261207192536_acc_estado_de_cuenta_por_sucursal` y
-  `20261207192605_acc_estado_de_cuenta_sin_anon`, aplicadas el 07/12) devuelve tres columnas más:
+  Cerro). Un pago que fue ENTERO a deudas de otra sucursal sigue a la vista en la suya, sin importe (no mueve el
+  saldo): «De $ 20.000: todo fue a facturas en Alta Córdoba.» (migración `20261207193605`; si no, quien lo cargó no lo
+  encontraba: Vajilla #111 en el Cerro, Debelius #188 en Alta Córdoba). Lo mismo en la ficha de un cliente, con
+  ventas.
+- **Base:** `acc_report_party_statement` (migraciones `20261207192536_acc_estado_de_cuenta_por_sucursal`,
+  `20261207192605_acc_estado_de_cuenta_sin_anon` y `20261207193605_acc_estado_de_cuenta_pago_entero_a_otra`,
+  aplicadas el 07/12) devuelve tres columnas más:
   `full_amount_cents`, `branch_share` (`part` | `other_branch`) y `other_branch_names`. Sin sucursal
   (también la exportación, que es de todo el bar) sale igual que antes. Ensayo en producción el 07/12, con copias
   temporales de la función vieja y la nueva: las 606 filas de «Todas» idénticas, y las 148 combinaciones de

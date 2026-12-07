@@ -15,8 +15,9 @@ export function parseBranchShare(value: unknown): StatementBranchShare | null {
 }
 
 /**
- * «De $ 971.063: $ 609.778 fueron a facturas en Cerro.» / «Cargado en Alta Córdoba: de $ 971.063, esto fue a
- * facturas de acá.» Sin reparto, nada.
+ * «De $ 971.063: $ 609.778 fueron a facturas en Cerro.» / «De $ 20.000: todo fue a facturas en Alta Córdoba.» (un
+ * pago de acá que fue entero a otra: sigue a la vista, sin importe) / «Cargado en Alta Córdoba: de $ 971.063, esto fue
+ * a facturas de acá.» Sin reparto, nada.
  */
 export function statementBranchNote(input: {
   share: StatementBranchShare | null
@@ -35,6 +36,7 @@ export function statementBranchNote(input: {
   if (share === 'part') {
     const elsewhere = Math.max(fullCents - shownCents, 0)
     const where = otherBranchNames ? `en ${otherBranchNames}` : 'de otra sucursal'
+    if (shownCents <= 0) return `De ${whole}: todo fue a ${what} ${where}.`
     return `De ${whole}: ${formatCentsShort(elsewhere)} fueron a ${what} ${where}.`
   }
   const from = otherBranchNames ? `Cargado en ${otherBranchNames}` : 'Cargado para todo el bar'
