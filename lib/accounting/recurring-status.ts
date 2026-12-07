@@ -27,7 +27,10 @@ export type RecurringRowFacts = {
   installmentsTotal: number | null
 }
 
-/** El último comprobante vigente de un gasto fijo, con lo pagado (`acc_report_recurring_status`). */
+/**
+ * El último comprobante vigente de un gasto fijo, con lo pagado (`acc_report_recurring_status`). En uno que se paga
+ * en partes, los importes son la suma de lo que cubrió ese vencimiento (los adelantos y el pago que lo completó).
+ */
 export type RecurringDocument = {
   id: string
   kind: string
@@ -40,11 +43,28 @@ export type RecurringDocument = {
   openCents: number
 }
 
+/**
+ * Lo adelantado del vencimiento pendiente de un gasto fijo que se paga en partes (`allows_advances`, 07/12/2026):
+ * pagos de menos que no lo dieron por cargado.
+ */
+export type RecurringAdvance = {
+  /** Lo pagado entre todos los adelantos. */
+  paidCents: number
+  /** Cuántos adelantos. */
+  count: number
+  /** El último, para verlo o anularlo. */
+  documentId: string | null
+  /** La fecha del último. */
+  date: string | null
+}
+
 export type RecurringPaymentFacts = {
   /** `null` = nunca se cargó, o el último se anuló. */
   document: RecurringDocument | null
   /** Lo que falta de los comprobantes anteriores a ese. */
   priorOpenCents: number
+  /** Lo adelantado del vencimiento pendiente (`null` o ausente = nada). */
+  advance?: RecurringAdvance | null
 }
 
 // ─── Cuotas ──────────────────────────────────────────────────────────────────
@@ -127,6 +147,11 @@ export type RecurringLine = {
   installment: RecurringInstallment | null
   /** Lo que quedó sin pagar de comprobantes de vencimientos anteriores. */
   priorOpenCents: number
+  /**
+   * Lo adelantado del vencimiento que muestra el renglón, que sigue pendiente (se paga en partes). `null` = nada, o
+   * el renglón muestra otro vencimiento (el cargado, uno que no vence este mes).
+   */
+  advance: RecurringAdvance | null
 }
 
 /**
@@ -137,6 +162,8 @@ export type RecurringLine = {
  * - «Vencido» le gana a «Pago parcial»: pasó el vencimiento y falta algo. En
  *   una factura en cuenta corriente manda el vencimiento de la factura.
  * - Uno pausado no se informa aunque tenga algo cargado.
+ * - Uno que se paga en partes, con adelantos del vencimiento pendiente: Pagado = lo adelantado y sigue pendiente
+ *   («Pago parcial» o «Vencido») por lo que falta.
  */
 export function recurringLine(
   row: RecurringRowFacts,
@@ -173,6 +200,7 @@ export function recurringLine(
       documentId: loaded.id,
       installment: recurringInstallment(row, 'loaded'),
       priorOpenCents,
+      advance: null,
     }
   }
 
@@ -183,23 +211,38 @@ export function recurringLine(
     pastDue: false,
     documentId: null,
     priorOpenCents,
+    advance: null,
   }
   if (row.ended) return { ...blank, state: 'ended', dueDate: null, installment: null }
   const installment = recurringInstallment(row)
   if (paused) return { ...blank, state: 'paused', dueDate: null, installment }
+
+  // Lo adelantado es del vencimiento pendiente (`nextDueDate`): el renglón lo muestra si muestra ese.
+  const advance = facts?.advance && facts.advance.paidCents > 0 ? facts.advance : null
 
   if (row.monthStatus === 'pending') {
     const dueDate = row.nextDueDate
     if (row.amountCents === null) {
       return { ...blank, state: 'no_amount', dueDate, pastDue: dueDate < today, installment }
     }
+    const paidCents = advance?.paidCents ?? 0
+    const remainingCents = Math.max(0, row.amountCents - paidCents)
     return {
       ...blank,
-      state: dueDate < today ? 'overdue' : 'unpaid',
+      // Los adelantos que ya llegan al monto dejan el vencimiento cargado en la base: acá no se ven.
+      state:
+        remainingCents === 0
+          ? 'paid'
+          : dueDate < today
+            ? 'overdue'
+            : paidCents > 0
+              ? 'partial'
+              : 'unpaid',
       dueDate,
-      paidCents: 0,
-      remainingCents: row.amountCents,
+      paidCents,
+      remainingCents,
       installment,
+      advance,
     }
   }
 
@@ -208,6 +251,7 @@ export function recurringLine(
     state: row.monthStatus === 'skipped' ? 'skipped' : 'upcoming',
     dueDate: row.nextDueDate,
     installment,
+    advance: row.monthStatus === 'upcoming' ? advance : null,
   }
 }
 

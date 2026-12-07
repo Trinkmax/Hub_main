@@ -16,6 +16,8 @@ import {
   payStripBlock,
   rowActions,
   rowStatus,
+  stripParts,
+  stripPartsNote,
 } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_lib/planilla-words'
 import type { AccActionState, AccSimpleState } from '@/lib/accounting/action-state'
 import { saveRecurringExpense, skipRecurringDue } from '@/lib/accounting/actions/master'
@@ -531,7 +533,9 @@ export const gastosActionTools = [
       'Prepara tildar un gasto fijo como pagado: como la planilla, es un gasto o, en los impuestos que se devengan solos (Rentas, Municipalidad) o si ya tiene factura, un pago. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       gasto: z.string().min(1).describe('El gasto fijo: nombre o id.'),
-      monto: pesosField('En pesos. Si no lo dijo, el del gasto fijo o lo que se debe.').optional(),
+      monto: pesosField(
+        'En pesos. Si no lo dijo, el del gasto fijo, lo que falta (si se paga en partes: uno de menos queda como adelanto) o lo que se debe.',
+      ).optional(),
       caja: z.string().min(1).optional().describe('Con qué se pagó: nombre o id.'),
       papel: z.enum(PAPER_WORDS).optional().describe('Si no es el papel de siempre.'),
       punto_de_venta: z.number().int().min(0).max(99999).optional(),
@@ -606,10 +610,16 @@ export const gastosActionTools = [
       const cuota = installmentLabel(item.line.installment)
 
       if (pay.kind === 'gasto') {
-        const amountCents = input.monto !== undefined ? pesosToCents(input.monto) : row.amountCents
+        // Se paga en partes: sin monto dicho, lo que falta; uno de menos queda como adelanto (lo decide la base).
+        const parts = stripParts(item, actions)
+        const amountCents =
+          input.monto !== undefined
+            ? pesosToCents(input.monto)
+            : (parts?.remainingCents ?? row.amountCents)
         if (amountCents === null) {
           return fail(`«${row.name}» no tiene monto: preguntale cuánto pagó.`)
         }
+        const partsNote = parts ? stripPartsNote(parts, amountCents) : null
         const chosen = await treasuryFor(
           ctx,
           posting,
@@ -660,6 +670,10 @@ export const gastosActionTools = [
             [
               ...(cuota ? [{ label: 'Cuota', value: cuota }] : []),
               ...(row.partyName ? [{ label: 'A quién', value: row.partyName }] : []),
+              ...(parts && parts.paidCents > 0
+                ? [{ label: 'Ya adelantaste', value: money(parts.paidCents) }]
+                : []),
+              ...(partsNote ? [{ label: 'En partes', value: partsNote }] : []),
               { label: 'Sale de', value: treasury.name },
               { label: 'Papel', value: QUICK_VOUCHER_LABELS[built.voucher] },
               { label: 'Fecha', value: dayText(date) ?? date },

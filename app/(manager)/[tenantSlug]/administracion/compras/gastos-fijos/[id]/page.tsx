@@ -114,6 +114,7 @@ export default async function GastoFijoPage({
         installmentsTotal: row.installmentsTotal,
         breakdown: row.breakdown,
         branchId: row.branchId ?? null,
+        allowsAdvances: row.allowsAdvances ?? false,
       }
     : {
         id: null,

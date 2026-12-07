@@ -45,6 +45,7 @@ import {
   rowStatus,
   rowSubline,
   type SheetItem,
+  stripParts,
   tickState,
 } from '../_lib/planilla-words'
 import { AMOUNT_ALIGN, CellMoney } from './cell-money'
@@ -131,8 +132,11 @@ export function SheetRow({
   const cuota = installmentWords(line.installment)
   const editable = amountEditable(item, actions)
   const edit = useRowEdit(tenantSlug, row)
-  const { busy, skip, unskip, pause, resume, keepAmount, remove } = useRowActions(tenantSlug)
+  const { busy, skip, unskip, pause, resume, keepAmount, markAdvance, remove } =
+    useRowActions(tenantSlug)
   const failure = edit.mark.failure
+  // Se paga en partes: la tira pregunta cuánto se paga (de entrada, lo que falta).
+  const parts = stripParts(item, actions)
 
   // El sello cae y el tilde se dibuja solo cuando el renglón pasa a pago en ESTA visita.
   const lastTick = useRef(tick)
@@ -165,8 +169,13 @@ export function SheetRow({
       })
     } else router.push(documentHref(tenantSlug, payAction.documentId))
   }
-  // De una factura cargada se paga lo que le falta; si no, lo que dice la celda.
-  const payCents = line.documentId !== null ? line.remainingCents : edit.amountCents
+  // De una factura cargada, o de uno que se paga en partes, se paga lo que falta; si no, lo que dice la celda.
+  const payCents =
+    line.documentId !== null
+      ? line.remainingCents
+      : parts !== null
+        ? parts.remainingCents
+        : edit.amountCents
   const payLabel = `Pagar ${row.name}${payCents !== null ? `, ${formatCentsShort(payCents)}` : ''}`
 
   const run = (entry: RowMenuItem) => {
@@ -182,6 +191,9 @@ export function SheetRow({
         break
       case 'keep':
         keepAmount(row, entry.cents ?? 0)
+        break
+      case 'advance':
+        markAdvance(row, line.remainingCents ?? 0)
         break
       case 'pause':
         pause(row)
@@ -361,6 +373,7 @@ export function SheetRow({
                       }
                     : null
                 }
+                parts={parts}
                 data={strip.data}
                 message={strip.message}
                 onRetry={strip.reload}

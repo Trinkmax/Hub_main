@@ -87,6 +87,11 @@ export function sheetRow(item: SheetItem, sucursal: string | null = null) {
     monto: line.dueCents === null ? 'Variable: todavía sin monto' : money(line.dueCents),
     pagado: moneyIf(line.paidCents),
     falta: moneyIf(line.remainingCents),
+    // Se paga en partes: lo pagado de menos es un adelanto y el vencimiento sigue pendiente por lo que falta.
+    adelantado: line.advance ? money(line.advance.paidCents) : null,
+    se_paga_en_partes: row.allowsAdvances
+      ? 'Sí: lo que se paga de menos queda como adelanto del mes'
+      : null,
     cuota: installmentWords(line.installment),
     comprobante_id: line.documentId,
     caja: row.treasuryName,

@@ -39,6 +39,7 @@ import {
 } from '@/lib/accounting/payroll'
 import type { RecurringExpenseRow, RecurringMonthStatus } from '@/lib/accounting/queries/documents'
 import type {
+  RecurringAdvance,
   RecurringDocument,
   RecurringInstallment,
   RecurringLine,
@@ -268,6 +269,17 @@ export function rowStatus(item: SheetItem, today: string): RowStatus {
         }
         return out('Lo debés', 'warn', `vence el ${shortDay(due, today)}`)
       }
+      // Se paga en partes: lo pagado de menos es un adelanto y el vencimiento sigue pendiente por lo que falta.
+      if (line.advance) {
+        if (line.state === 'overdue') {
+          return out(
+            'Lo debés',
+            'bad',
+            `${dueBehind(due, today)} · adelantaste ${pesos(paid)}, falta ${pesos(remaining)}`,
+          )
+        }
+        return out(advanceLabel(line.advance), 'warn', `falta ${pesos(remaining)}`)
+      }
       if (line.state === 'overdue') return out('Vencido', 'bad')
       // Cerca del vencimiento (los días de aviso de ese gasto) va en ámbar; lejos, en gris.
       const days = daysBetween(today, due)
@@ -278,7 +290,11 @@ export function rowStatus(item: SheetItem, today: string): RowStatus {
     case 'no_amount':
       return out('Sin monto', line.pastDue ? 'bad' : 'muted')
     case 'upcoming':
-      return out('Por vencer', 'muted')
+      return out(
+        'Por vencer',
+        'muted',
+        line.advance ? `adelantaste ${pesos(line.advance.paidCents)}` : null,
+      )
     case 'skipped':
       return out('Este mes no se paga', 'muted')
     case 'paused':
@@ -295,6 +311,11 @@ export function rowStatus(item: SheetItem, today: string): RowStatus {
 /** La pregunta de quien pagó menos de lo que calculaba: la contesta el «⋯» de la fila. */
 export function askWords(short: NonNullable<RowStatus['short']>): string {
   return `Calculabas ${pesos(short.expectedCents)}. ¿Era eso?`
+}
+
+/** «Adelanto $ 112.500»; con más de uno, «Adelantos $ 212.500» (lo que suman). */
+export function advanceLabel(advance: Pick<RecurringAdvance, 'paidCents' | 'count'>): string {
+  return `${advance.count > 1 ? 'Adelantos' : 'Adelanto'} ${pesos(advance.paidCents)}`
 }
 
 /** El casillero: vacío, tildado, a medias o con raya («este mes no se paga»). */
@@ -369,6 +390,11 @@ export type RowActions = {
   resume: boolean
   /** «¿Era eso?»: dejar como monto lo que se pagó. */
   ask: boolean
+  /**
+   * «No, fue un adelanto» (la otra respuesta de «¿Era eso?»): el gasto fijo pasa a pagarse en partes, ese pago queda
+   * como adelanto y lo que falta sigue pendiente. Solo en uno que todavía no se paga en partes.
+   */
+  advance: boolean
   /** Pagaste de más: «Usar $ X de ahora en más». */
   keepPaid: boolean
   /** Cambiar el monto en la celda y entrar a la ficha. */
@@ -386,6 +412,7 @@ const NO_ACTIONS: RowActions = {
   pause: false,
   resume: false,
   ask: false,
+  advance: false,
   keepPaid: false,
   edit: false,
   remove: false,
@@ -434,18 +461,22 @@ export function rowActions(
     payAhead = fresh !== null
   }
 
+  const ask = settled && (line.remainingCents ?? 0) > 0 && paid > 0 && !detailed
   return {
     pay,
     payInRow,
     payAhead,
     bill: !autoTax && row.active && realStatus !== 'skipped',
-    skip: row.active && realStatus === 'pending' && !loaded,
+    // Con un adelanto, el mes ya se empezó a pagar: no se saltea (lo que falta sigue pendiente).
+    skip: row.active && realStatus === 'pending' && !loaded && line.advance === null,
     // Devolverlo lo deja activo: vale en uno que sigue activo o en el que se apagó solo por no
     // pagar la última cuota. A uno que alguien puso en pausa no lo reanuda por la ventana.
     unskip: realStatus === 'skipped' && row.skippedDue !== null && (row.active || row.ended),
     pause: row.active,
     resume: !row.active && !row.ended,
-    ask: settled && (line.remainingCents ?? 0) > 0 && paid > 0 && !detailed,
+    ask,
+    // La base lo convierte solo si ese pago es el del último vencimiento y no pasó nada después.
+    advance: ask && !row.allowsAdvances && row.active && realStatus === 'loaded',
     keepPaid:
       line.state === 'paid' &&
       settled &&
@@ -463,7 +494,7 @@ export function amountEditable(item: SheetItem, actions: Pick<RowActions, 'edit'
 }
 
 /** Lo que hace una opción del «⋯» que no es un link. */
-export type RowDo = 'pay' | 'skip' | 'unskip' | 'keep' | 'pause' | 'resume' | 'remove'
+export type RowDo = 'pay' | 'skip' | 'unskip' | 'keep' | 'advance' | 'pause' | 'resume' | 'remove'
 
 export type RowMenuItem = {
   key: string
@@ -512,6 +543,13 @@ export function rowMenu(
       label: 'Ver el comprobante',
       href: documentHref(tenantSlug, doc.id),
     })
+  } else if (line.advance?.documentId) {
+    menu.push({
+      key: 'adelanto',
+      section: 'pay',
+      label: line.advance.count > 1 ? 'Ver el último adelanto' : 'Ver el adelanto',
+      href: documentHref(tenantSlug, line.advance.documentId),
+    })
   }
   if (actions.bill) {
     menu.push({
@@ -547,6 +585,15 @@ export function rowMenu(
       hint: 'Pasa a ser el monto de siempre.',
       run: 'keep',
       cents: paid,
+    })
+  }
+  if (actions.advance) {
+    menu.push({
+      key: 'advance',
+      section: 'pay',
+      label: 'No, fue un adelanto',
+      hint: `Los ${pesos(line.remainingCents ?? 0)} que faltan siguen pendientes. Y de ahora en más, lo que pagues de menos queda como adelanto.`,
+      run: 'advance',
     })
   }
   if (actions.keepPaid) {
@@ -696,6 +743,41 @@ export function defaultStripSupplier(
 }
 
 /**
+ * Un gasto fijo que se paga en partes, como lo ve la tira: el monto de siempre (la celda), lo adelantado y lo que
+ * falta. La tira pregunta cuánto se paga, con lo que falta de entrada, y la celda no se toca.
+ */
+export type StripParts = {
+  dueCents: number
+  paidCents: number
+  remainingCents: number
+}
+
+/** `null` = no se paga en partes (o el renglón no se paga con la tira). */
+export function stripParts(item: SheetItem, actions: Pick<RowActions, 'pay'>): StripParts | null {
+  const { row, line } = item
+  if (!row.allowsAdvances || actions.pay?.kind !== 'gasto') return null
+  if (line.documentId !== null || line.dueCents === null) return null
+  const paidCents = line.paidCents ?? line.advance?.paidCents ?? 0
+  return {
+    dueCents: line.dueCents,
+    paidCents,
+    remainingCents: line.remainingCents ?? Math.max(0, line.dueCents - paidCents),
+  }
+}
+
+/** Lo que dice la tira debajo, según cuánto se paga. `null` = nada que decir. */
+export function stripPartsNote(parts: StripParts, cents: number | null): string | null {
+  if (cents === null || cents <= 0) return null
+  if (cents < parts.remainingCents) {
+    return `Queda como adelanto: después faltan ${pesos(parts.remainingCents - cents)}.`
+  }
+  if (cents > parts.remainingCents) {
+    return `Son ${pesos(cents - parts.remainingCents)} más de lo que falta.`
+  }
+  return parts.paidCents > 0 ? `Con esto completás los ${pesos(parts.dueCents)}.` : null
+}
+
+/**
  * Lo que la tira no puede resolver todavía, en palabras. `null` = se puede cargar.
  *
  * Una factura pide de quién es (viene elegido: `defaultStripSupplier`). El número no es obligatorio
@@ -710,9 +792,11 @@ export function payStripBlock(input: {
   hasNumber: boolean
   /** Para avisar si el CUIT de un proveedor nuevo ya es de otro. */
   parties?: readonly StripParty[]
+  /** Se paga en partes: el monto se escribe en la tira, no en la columna. */
+  parts?: boolean
 }): string | null {
   if (input.amountCents === null || input.amountCents <= 0) {
-    return 'Falta el monto: escribilo en la columna Monto.'
+    return input.parts ? 'Escribí cuánto pagás.' : 'Falta el monto: escribilo en la columna Monto.'
   }
   const { target } = input
   if (target === null) return 'Este gasto fijo no tiene proveedor ni categoría que sirvan.'
@@ -829,6 +913,8 @@ export type RowEditPatch = {
   /** Solo la pregunta de cuotas de «Completar»: van las dos juntas, como en la ficha. */
   endsOn?: string | null
   installmentsTotal?: number | null
+  /** «No, fue un adelanto»: pasa a pagarse en partes. */
+  allowsAdvances?: boolean
 }
 
 /**
@@ -860,9 +946,10 @@ export type EditableRow = Pick<
 /**
  * El paquete de una edición del renglón para `saveRecurringExpense`: las
  * mismas 15 claves, en el mismo orden, que mandaba el «Deshacer» de «Saltear».
- * Nunca `endsOn`, `installmentsTotal` ni `breakdown`: la base conserva lo que
- * no se manda. La única excepción es la pregunta de cuotas de «Completar», que
- * suma `endsOn` + `installmentsTotal` como la ficha.
+ * Nunca `endsOn`, `installmentsTotal`, `breakdown` ni `allowsAdvances`: la base
+ * conserva lo que no se manda. Las excepciones son la pregunta de cuotas de
+ * «Completar», que suma `endsOn` + `installmentsTotal` como la ficha, y «No, fue
+ * un adelanto», que suma `allowsAdvances`.
  *
  * Con detalle (los sueldos) el monto es la suma del detalle: no se manda otro.
  */
@@ -885,8 +972,13 @@ export function recurringEditPayload(row: EditableRow, patch: RowEditPatch = {})
     active: patch.active ?? row.active,
     notes: row.notes,
   }
-  if (patch.endsOn === undefined) return base
-  return { ...base, endsOn: patch.endsOn, installmentsTotal: patch.installmentsTotal ?? null }
+  return {
+    ...base,
+    ...(patch.endsOn === undefined
+      ? {}
+      : { endsOn: patch.endsOn, installmentsTotal: patch.installmentsTotal ?? null }),
+    ...(patch.allowsAdvances === undefined ? {} : { allowsAdvances: patch.allowsAdvances }),
+  }
 }
 
 /**
