@@ -37,6 +37,7 @@ import {
 import { listSalesMethods } from '@/lib/accounting/queries/settings'
 import { type QueryOutcome, settleQuery } from '@/lib/accounting/queries/shared'
 import { listTreasuryAccounts } from '@/lib/accounting/queries/treasury'
+import { statementBranchNote } from '@/lib/accounting/statement-branch-note'
 import { formatIsoDay, todayInCordoba } from '@/lib/dates'
 import { formatCuit } from '@/lib/fiscal'
 import {
@@ -359,6 +360,14 @@ function Statement({
       debitCents: r.increaseCents > 0 ? r.increaseCents : null,
       creditCents: r.decreaseCents > 0 ? r.decreaseCents : null,
       balanceCents: r.runningBalanceCents,
+      // Mirando una sucursal: el cobro que también fue a ventas de otra, o que vino de otra (07/12/2026).
+      note: statementBranchNote({
+        share: r.branchShare,
+        shownCents: r.decreaseCents > 0 ? r.decreaseCents : r.increaseCents,
+        fullCents: r.fullAmountCents,
+        otherBranchNames: r.otherBranchNames,
+        group: 'receivables',
+      }),
     }))
   return (
     <div className="space-y-4">

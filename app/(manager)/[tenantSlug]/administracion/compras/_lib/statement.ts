@@ -9,6 +9,7 @@
 
 import type { StatementRow } from '@/components/administracion/statement-table'
 import type { PartyStatementRow } from '@/lib/accounting/queries/parties'
+import { statementBranchNote } from '@/lib/accounting/statement-branch-note'
 import { addDays, formatIsoDay } from '@/lib/dates'
 import { documentHref } from './links'
 
@@ -45,6 +46,14 @@ export function toStatementView(input: {
       debitCents: decrease,
       creditCents: increase,
       balanceCents: r.runningBalanceCents,
+      // Mirando una sucursal: el pago que también pagó facturas de otra, o que vino de otra (07/12/2026).
+      note: statementBranchNote({
+        share: r.branchShare,
+        shownCents: r.decreaseCents > 0 ? r.decreaseCents : r.increaseCents,
+        fullCents: r.fullAmountCents,
+        otherBranchNames: r.otherBranchNames,
+        group: 'payables',
+      }),
     }
   })
 

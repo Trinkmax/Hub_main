@@ -310,6 +310,9 @@ function line(patch: Partial<PartyStatementRow> = {}): PartyStatementRow {
     runningBalanceCents: 121_000_000,
     lineId: 'l1',
     openCents: 121_000_000,
+    fullAmountCents: null,
+    branchShare: null,
+    otherBranchNames: null,
     ...patch,
   }
 }
@@ -777,6 +780,47 @@ describe('la tabla de la cuenta corriente', () => {
     // La escalera queda plegada debajo, con la misma plata.
     expect(read).toContain('Ver cómo fue la deuda')
     expect(read).toContain('le pasaste a deber')
+  })
+
+  it('mirando Alta Córdoba, un pago que también pagó facturas del Cerro cuenta lo de acá y lo dice (07/12/2026)', async () => {
+    // Waggon: saldo inicial de Alta Córdoba y el pago #308 ($ 971.063), del que $ 609.778,16 fueron al Cerro.
+    reads.getPartyStatement.mockResolvedValue(
+      page([
+        line({
+          lineId: 'si',
+          documentLabel: 'Saldo inicial',
+          documentKind: 'opening',
+          documentSeq: 96,
+          dueDate: null,
+          increaseCents: 158_390_942,
+          runningBalanceCents: 158_390_942,
+          openCents: 122_262_458,
+        }),
+        line({
+          lineId: 'pago',
+          documentLabel: 'Pago',
+          documentKind: 'payment',
+          documentSeq: 308,
+          entryDate: '2026-12-07',
+          dueDate: null,
+          increaseCents: 0,
+          decreaseCents: 36_128_484,
+          runningBalanceCents: 122_262_458,
+          openCents: 0,
+          fullAmountCents: 97_106_300,
+          branchShare: 'part',
+          otherBranchNames: 'Cerro',
+        }),
+      ]),
+    )
+    const read = text(await statement(true, { branchId: 'b-alta' }))
+    expect(read).toContain('$ 361.284,84')
+    expect(read).toContain('De $ 971.063: $ 609.778 fueron a facturas en Cerro.')
+    expect(read).toContain('$ 1.222.624,58')
+    expect(reads.getPartyStatement).toHaveBeenLastCalledWith(
+      't-1',
+      expect.objectContaining({ branchId: 'b-alta' }),
+    )
   })
 
   it('con algo a favor sin usar, el saldo de la tabla lo aclara', async () => {

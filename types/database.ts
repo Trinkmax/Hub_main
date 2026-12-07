@@ -13877,6 +13877,7 @@ export type Database = {
         }
         Returns: {
           account_id: string
+          branch_share: string
           cursor: Json
           decrease_cents: number
           document_id: string
@@ -13886,10 +13887,12 @@ export type Database = {
           due_date: string
           entry_date: string
           entry_id: string
+          full_amount_cents: number
           increase_cents: number
           line_id: string
           memo: string
           open_cents: number
+          other_branch_names: string
           row_kind: string
           running_balance_cents: number
           total_rows: number
