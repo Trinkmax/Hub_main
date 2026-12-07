@@ -41,6 +41,7 @@ import { useAccounting } from '@/components/administracion/accounting-provider'
 import { attachPendingFiles } from '@/components/administracion/adjuntos/upload'
 import { type ComboOption, EntityCombobox } from '@/components/administracion/entity-combobox'
 import { FotoQrButton } from '@/components/administracion/foto-qr/foto-panel'
+import { MoneyInput } from '@/components/administracion/money-input'
 import { rankAndFilter, rankParty } from '@/components/administracion/search'
 import { TreasurySelect } from '@/components/administracion/treasury-select'
 import { Button } from '@/components/ui/button'
@@ -69,9 +70,11 @@ import {
   defaultStripSupplier,
   morePayOptionsHref,
   payStripBlock,
+  type StripParts,
   type StripSupplier,
   stripAsksSupplier,
   stripFromQr,
+  stripPartsNote,
   stripTarget,
   supplierAfterQr,
 } from '../_lib/planilla-words'
@@ -125,6 +128,11 @@ type PayStripProps = {
   amountCents: number | null
   /** El QR de la factura trae el total: es lo que vale la celda. `null`: el monto no se escribe. */
   onAmountRead: ((cents: number) => void) | null
+  /**
+   * Se paga en partes (`stripParts`): la tira pregunta cuánto se paga, con lo que falta de entrada, y lo que lee el
+   * QR va ahí (la celda es el monto de siempre). `null`: se paga lo de la celda.
+   */
+  parts?: StripParts | null
   data: SheetData | null
   /** No se pudieron traer los datos. */
   message: string | null
@@ -171,8 +179,9 @@ export function PayStrip({ data, message, onRetry, ...form }: PayStripProps) {
 function PayForm({
   row,
   month,
-  amountCents,
+  amountCents: cellCents,
   onAmountRead,
+  parts = null,
   data,
   onCancel,
   onPaid,
@@ -181,6 +190,10 @@ function PayForm({
   const router = useRouter()
   const uid = useId()
   const submitRef = useRef<HTMLButtonElement>(null)
+  const ownRef = useRef<HTMLInputElement>(null)
+  // En partes, lo que se paga se escribe acá (de entrada, lo que falta); si no, es lo de la celda.
+  const [ownCents, setOwnCents] = useState<number | null>(() => parts?.remainingCents ?? null)
+  const amountCents = parts ? ownCents : cellCents
 
   const recurring = useMemo(
     () => data.recurring.find((r) => r.id === row.id) ?? null,
@@ -335,6 +348,7 @@ function PayForm({
     voucher,
     hasNumber,
     parties: data.parties,
+    parts: parts !== null,
   })
   // El número va entero o no va: la mitad se avisa (si no, se guardaría sin número sin que se note).
   const halfNumber =
@@ -342,9 +356,14 @@ function PayForm({
       ? 'Al número de la factura le falta una parte: completalo o borralo.'
       : null
   const problem = block ?? halfNumber ?? (preview && !preview.ok ? preview.message : null)
+  const partsNote = parts !== null ? stripPartsNote(parts, amountCents) : null
   // biome-ignore lint/correctness/useExhaustiveDependencies: solo al abrir la tira
   useEffect(() => {
-    if (problem === null) submitRef.current?.focus({ preventScroll: true })
+    // En partes, lo primero es cuánto (Enter paga lo que falta); si no, con todo puesto, el botón.
+    if (parts !== null) {
+      ownRef.current?.focus({ preventScroll: true })
+      ownRef.current?.select()
+    } else if (problem === null) submitRef.current?.focus({ preventScroll: true })
   }, [])
 
   // Un impuesto que se devenga solo no se puede pagar acá (quedaría dos veces): la hoja lo manda a
@@ -480,6 +499,26 @@ function PayForm({
     // biome-ignore lint/a11y/noStaticElementInteractions: no es un control: solo escucha Esc para cerrar la tira
     <div onKeyDown={onKeyDown} className="grid gap-2.5">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2.5">
+        {parts !== null ? (
+          <div className="grid w-full gap-1.5 sm:w-40">
+            <Label htmlFor={`${uid}-monto`} className="text-xs">
+              ¿Cuánto pagás?
+            </Label>
+            <MoneyInput
+              id={`${uid}-monto`}
+              value={ownCents}
+              onValueChange={(cents) => {
+                setOwnCents(cents)
+                posting.clearFieldErrors()
+              }}
+              minCents={1}
+              decimals="auto"
+              disabled={posting.pending}
+              inputRef={ownRef}
+              className={BOX}
+            />
+          </div>
+        ) : null}
         <div className="grid w-full gap-1.5 sm:w-56">
           <Label htmlFor={`${uid}-caja`} className="text-xs">
             Salió de
@@ -633,7 +672,10 @@ function PayForm({
                 number: padNumber(String(read.number)),
               })
             }
-            if (read.amountCents !== null) onAmountRead?.(read.amountCents)
+            if (read.amountCents !== null) {
+              if (parts !== null) setOwnCents(read.amountCents)
+              else onAmountRead?.(read.amountCents)
+            }
             // Sin proveedor en el gasto fijo, el CUIT del QR dice de quién es la factura.
             if (stripAsksSupplier(fixedTarget, nextVoucher)) {
               setSupplier((current) => supplierAfterQr(current, qr, data.parties, row.name))
@@ -680,6 +722,11 @@ function PayForm({
         <p role="status" className="text-xs text-warning-text text-pretty">
           {problem}
           {qrHint ? ' O sacale una foto a la factura: se completa sola.' : null}
+        </p>
+      ) : null}
+      {partsNote !== null && problem === null ? (
+        <p role="status" className="text-xs text-muted-foreground text-pretty">
+          {partsNote}
         </p>
       ) : null}
       {numberlessNote ? (

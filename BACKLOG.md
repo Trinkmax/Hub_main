@@ -3,6 +3,16 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **El job de RLS de CI no arranca desde el 05/12/2026 (visto el 07/12).** Muere en «Start Supabase»:
+  `ERROR: function "sena_patch" already exists with same argument types (SQLSTATE 42723)`. CI arma la base con
+  todas las migraciones en una sola sesión, y `20261205015952_sena_en_la_cuenta` y `20261205205408_sena_por_cobro`
+  crean las dos `pg_temp.sena_patch(regprocedure, text, text)`: la segunda choca con la temporal que dejó la
+  primera. En producción no pasa (cada `apply_migration` es su sesión). Desde entonces ningún `tests/rls` corrió
+  (tampoco `acc-gastos-fijos-adelantos`, del 07/12). Sin editar las commiteadas: una migración solo para el
+  armado desde cero entre las dos (por ejemplo `20261205120000_…` con
+  `drop function if exists pg_temp.sena_patch(regprocedure, text, text);`), y de acá en más un nombre de ayudante
+  temporal distinto en cada migración.
+
 - **«¿Olvidaste tu contraseña?» manda a `localhost:3000` (01/12/2026).** Lo vio Malena (encargada de Alta
   Córdoba): el link del mail abre «No se puede acceder a este sitio». Pasa con todos (Tomás Burgos esa mañana
   también). Nacho: «no importa ahora, si alguno pierde la contraseña la regeneramos nosotros» (Equipo; con

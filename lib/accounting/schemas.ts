@@ -1877,6 +1877,14 @@ export const recurringSchema = obj({
   breakdown: list(recurringBreakdownLineSchema).max(200, 'Hasta 200 renglones.').default([]),
   /** La sucursal del gasto fijo: sus pagos quedan en ella. Vacía en un alta = la que se mira. */
   branchId: optionalUuid('Elegí la sucursal.'),
+  /**
+   * Se paga en partes (07/12/2026): lo que se paga de menos queda como adelanto. Ausente = no se toca (en un alta,
+   * apagado).
+   */
+  allowsAdvances: z.preprocess(
+    (v) => (v === undefined || v === null || v === '' ? undefined : v),
+    formBool.optional(),
+  ),
 })
 export type RecurringInput = z.infer<typeof recurringSchema>
 

@@ -39,6 +39,8 @@ export type RecurringFormValues = {
   breakdown: RecurringBreakdownRow[]
   /** La sucursal del gasto fijo (vacía = todavía no se eligió: mirando «Todas»). */
   branchId?: string | null
+  /** Se paga en partes: lo que se paga de menos queda como adelanto. Ausente = no se manda (no cambia). */
+  allowsAdvances?: boolean
 }
 
 // ─── El detalle (los sueldos) ────────────────────────────────────────────────
@@ -180,6 +182,8 @@ export function buildRecurringPayload({ form, initial, dues, lines }: RecurringP
     // La sucursal va siempre que hay una: en un alta es la de sus pagos; en una edición, si cambia, la base
     // mueve sus pagos con ella.
     ...(form.branchId ? { branchId: form.branchId } : {}),
+    // «Se paga en partes»: la ficha lo manda siempre; quien no lo conoce (Tex) no lo toca.
+    ...(form.allowsAdvances === undefined ? {} : { allowsAdvances: form.allowsAdvances }),
   }
 }
 

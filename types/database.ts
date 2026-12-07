@@ -953,6 +953,7 @@ export type Database = {
           party_name_snapshot: string | null
           period_id: string
           point_of_sale: number | null
+          recurring_due: string | null
           recurring_expense_id: string | null
           related_document_id: string | null
           replaces_document_id: string | null
@@ -999,6 +1000,7 @@ export type Database = {
           party_name_snapshot?: string | null
           period_id: string
           point_of_sale?: number | null
+          recurring_due?: string | null
           recurring_expense_id?: string | null
           related_document_id?: string | null
           replaces_document_id?: string | null
@@ -1044,6 +1046,7 @@ export type Database = {
           party_name_snapshot?: string | null
           period_id?: string
           point_of_sale?: number | null
+          recurring_due?: string | null
           recurring_expense_id?: string | null
           related_document_id?: string | null
           replaces_document_id?: string | null
@@ -2669,6 +2672,7 @@ export type Database = {
         Row: {
           account_id: string
           active: boolean
+          allows_advances: boolean
           amount_cents: number | null
           archived_at: string | null
           branch_id: string
@@ -2699,6 +2703,7 @@ export type Database = {
         Insert: {
           account_id: string
           active?: boolean
+          allows_advances?: boolean
           amount_cents?: number | null
           archived_at?: string | null
           branch_id: string
@@ -2728,6 +2733,7 @@ export type Database = {
         Update: {
           account_id?: string
           active?: boolean
+          allows_advances?: boolean
           amount_cents?: number | null
           archived_at?: string | null
           branch_id?: string
@@ -13906,6 +13912,10 @@ export type Database = {
         Args: { p_branch_id?: string; p_tenant_id: string }
         Returns: {
           accounting_date: string
+          advance_cents: number
+          advance_count: number
+          advance_date: string
+          advance_document_id: string
           document_id: string
           document_kind: string
           due_date: string

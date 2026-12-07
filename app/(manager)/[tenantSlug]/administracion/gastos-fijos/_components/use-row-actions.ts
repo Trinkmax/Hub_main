@@ -31,7 +31,8 @@ import type { SaveState } from './save-mark'
  * - `saveRecurringExpense` con el paquete de una edición del renglón
  *   (`recurringEditPayload`: las 15 claves del «Deshacer» de antes) para todo lo
  *   demás: «Sí se paga este mes», pausar y reanudar, «Volver a dejarlo
- *   pendiente», dejar como monto lo que se pagó y cambiar monto y día.
+ *   pendiente», dejar como monto lo que se pagó, «No, fue un adelanto» y
+ *   cambiar monto y día.
  *
  * Después de cada una el servidor revalida la sección y la pantalla se
  * actualiza sola; el `refresh` es por si la respuesta no trajo la página.
@@ -199,6 +200,22 @@ export function useRowActions(tenantSlug: string) {
     [edit],
   )
 
+  /**
+   * «No, fue un adelanto»: el gasto fijo pasa a pagarse en partes y la base convierte ese pago en un adelanto (el
+   * vencimiento vuelve a quedar pendiente por lo que falta). Sin «Deshacer»: apagarlo no vuelve a dar el mes por pagado.
+   */
+  const markAdvance = useCallback(
+    (row: RecurringExpenseRow, remainingCents: number) =>
+      edit(
+        row,
+        { allowsAdvances: true },
+        {
+          message: `Listo: quedó como adelanto. De «${row.name}» faltan ${formatCentsShort(remainingCents)}.`,
+        },
+      ),
+    [edit],
+  )
+
   const remove = useCallback(
     (row: Pick<RecurringExpenseRow, 'id' | 'updatedAt'>, done?: () => void) =>
       start(async () => {
@@ -222,7 +239,7 @@ export function useRowActions(tenantSlug: string) {
     [tenantSlug, router],
   )
 
-  return { busy, skip, unskip, pause, resume, restore, keepAmount, remove }
+  return { busy, skip, unskip, pause, resume, restore, keepAmount, markAdvance, remove }
 }
 
 // ─── Monto y día, en el lugar ────────────────────────────────────────────────

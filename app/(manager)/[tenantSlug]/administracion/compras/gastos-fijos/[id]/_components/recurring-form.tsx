@@ -619,6 +619,26 @@ export function RecurringForm({
           ) : null}
         </div>
 
+        {stillEnded ? null : (
+          <Label
+            htmlFor={id('parts')}
+            className="flex items-start justify-between gap-4 border-t border-border/70 px-4 py-3 sm:px-5"
+          >
+            <span className="space-y-1">
+              <span className="block text-sm font-medium leading-none">Se paga en partes</span>
+              <span className="block text-xs font-normal text-muted-foreground text-pretty">
+                Si pagás menos que el monto, queda como adelanto y lo que falta sigue pendiente
+                hasta completarlo. Sirve para los sueldos.
+              </span>
+            </span>
+            <Switch
+              id={id('parts')}
+              checked={form.allowsAdvances ?? false}
+              onCheckedChange={(checked) => set('allowsAdvances', checked)}
+            />
+          </Label>
+        )}
+
         {editing ? (
           stillEnded ? (
             <p className="border-t border-border/70 px-4 py-3 text-sm text-muted-foreground sm:px-5">

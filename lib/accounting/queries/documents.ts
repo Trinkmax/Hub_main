@@ -361,6 +361,11 @@ export type RecurringExpenseRow = {
   ended: boolean
   /** El detalle (por ejemplo los sueldos); vacío si no tiene. */
   breakdown: RecurringBreakdownRow[]
+  /**
+   * Se paga en partes (07/12/2026): lo que se paga de menos queda como adelanto y el vencimiento sigue pendiente
+   * hasta completar el monto. La lectura siempre lo trae; ausente = no.
+   */
+  allowsAdvances?: boolean
   updatedAt: string
   /**
    * «Este mes»: `loaded` el último comprobante cubre el vencimiento de este
@@ -1874,7 +1879,7 @@ export async function getDailyCloseCalendar(
 // ─── Gastos fijos ────────────────────────────────────────────────────────────
 
 const RECURRING_COLUMNS =
-  'id, name, branch_id, party_id, account_id, voucher_type, vat_rate_bp, amount_cents, frequency, due_day, next_due_date, remind_days_before, treasury_account_id, active, last_document_id, notes, ends_on, installments_total, skipped_due, loaded_due, breakdown, updated_at'
+  'id, name, branch_id, party_id, account_id, voucher_type, vat_rate_bp, amount_cents, frequency, due_day, next_due_date, remind_days_before, treasury_account_id, active, last_document_id, notes, ends_on, installments_total, skipped_due, loaded_due, breakdown, allows_advances, updated_at'
 
 const FREQUENCY_MONTHS = { monthly: 1, bimonthly: 2, quarterly: 3, yearly: 12 } as const
 type Frequency = keyof typeof FREQUENCY_MONTHS
@@ -2008,6 +2013,7 @@ async function parseRecurring(
       ended:
         !bool(row.active) && remainingDues(nextDueDate, dayOrNull(row.ends_on), frequency) === 0,
       breakdown: parseBreakdown(row.breakdown),
+      allowsAdvances: row.allows_advances === true,
       updatedAt: str(row.updated_at),
       monthStatus: recurringMonthStatus({
         nextDueDate,

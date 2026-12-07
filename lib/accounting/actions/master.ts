@@ -210,6 +210,8 @@ export type SavedRecurringExpense = {
   /** En cuotas: de cuántas es (`null` = no se sabe o no termina). */
   installmentsTotal: number | null
   breakdown: RecurringBreakdownRow[]
+  /** Se paga en partes: lo que se paga de menos queda como adelanto. */
+  allowsAdvances: boolean
   updatedAt: string | null
   /** La sucursal del gasto fijo. */
   branchId?: string | null
@@ -348,6 +350,7 @@ function recurringRow(r: Rec): SavedRecurringExpense {
     endsOn: dayOf(r.ends_on),
     installmentsTotal: intOf(r.installments_total),
     breakdown: parseBreakdown(r.breakdown),
+    allowsAdvances: boolOf(r.allows_advances),
     updatedAt: textOf(r.updated_at),
     branchId: textOf(r.branch_id),
   }
@@ -913,6 +916,7 @@ const RECURRING_FIELDS: FieldMap = [
   ['installmentsTotal', 'installments_total'],
   ['breakdown', 'breakdown'],
   ['branchId', 'branch_id'],
+  ['allowsAdvances', 'allows_advances'],
 ]
 
 /** Alta o edición de un gasto fijo (recordatorio con vencimiento; no devenga). */
