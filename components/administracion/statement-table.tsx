@@ -33,6 +33,11 @@ export type StatementRow = {
   secondaryLabel?: string
   /** Leyenda o detalle; opcional. */
   detail?: string | null
+  /**
+   * Mirando una sucursal, un pago que también pagó cosas de otra (o que vino de otra): «De $ 971.063: $ 609.778
+   * fueron a facturas en Cerro». Chico y gris, debajo del comprobante.
+   */
+  note?: string | null
   /** Vencimiento de la partida (con `showDue`). */
   dueDate?: string | null
   /** La partida ya está cancelada (con `showDue`: «Pagada»). */
@@ -176,6 +181,11 @@ export function StatementTable({
                     <DataTableCell className="font-medium">
                       <Voucher row={row} />
                       <SecondaryLink row={row} />
+                      {row.note ? (
+                        <span className="block text-[11px] font-normal text-muted-foreground text-pretty">
+                          {row.note}
+                        </span>
+                      ) : null}
                     </DataTableCell>
                     <DataTableCell className="max-w-[280px] text-muted-foreground">
                       <span className="line-clamp-2">{row.detail || '—'}</span>
@@ -268,6 +278,9 @@ export function StatementTable({
                       <SecondaryLink row={row} />
                       {row.detail ? (
                         <p className="line-clamp-2 text-xs text-muted-foreground">{row.detail}</p>
+                      ) : null}
+                      {row.note ? (
+                        <p className="text-xs text-muted-foreground text-pretty">{row.note}</p>
                       ) : null}
                       {withDue && today && row.dueDate ? (
                         <DueStatus

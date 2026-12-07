@@ -438,6 +438,11 @@ export async function StatementTab({
                     {row.detail ? (
                       <span className="ml-1.5 text-[11px] text-muted-foreground">{row.detail}</span>
                     ) : null}
+                    {row.note ? (
+                      <span className="block text-[11px] text-muted-foreground text-pretty">
+                        {row.note}
+                      </span>
+                    ) : null}
                   </PTd>
                   <PTd
                     className={cn(

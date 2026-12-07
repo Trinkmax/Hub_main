@@ -22,11 +22,13 @@ describe('qué de Compras se mira por sucursal', () => {
     expect(branchScopeForPath('/hub/compras/insumos/planilla', 'hub')).toBe('branch')
   })
 
-  it('recetas y proveedores son del bar, y el selector lo dice en una frase que cierra', () => {
+  it('proveedores sigue al selector: los días de entrega son de cada sucursal (07/12/2026)', () => {
+    expect(branchScopeForPath('/hub/compras/proveedores', 'hub')).toBe('branch')
+  })
+
+  it('el recetario es del bar, y el selector lo dice en una frase que cierra', () => {
     expect(branchScopeForPath('/hub/compras/recetas/abc', 'hub')).toBe('bar')
-    expect(branchScopeForPath('/hub/compras/proveedores', 'hub')).toBe('bar')
     expect(barSectionName('/hub/compras/recetas', 'hub')).toBe('El recetario')
-    expect(barSectionName('/hub/compras/proveedores', 'hub')).toBe('La lista de proveedores')
   })
 
   it('el stock de la cocina es del salón: la sucursal del equipo', () => {

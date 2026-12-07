@@ -67,15 +67,23 @@ type SupplierDraft = {
   active: boolean
 }
 
-function toDraft(supplier: SupplierView | null): SupplierDraft {
+/**
+ * La ficha como se edita. Con varias sucursales, los días del proveedor son los de la principal (los mismos que en
+ * Administración) y cada otra sucursal tiene los suyos o usa esos. Si la principal tuviera días propios guardados (de la
+ * primera versión, 06/12/2026), pasan a ser los del proveedor: así se ve y se guarda lo mismo.
+ */
+function toDraft(supplier: SupplierView | null, principalId: string | null = null): SupplierDraft {
+  const own = Object.fromEntries(
+    Object.entries(supplier?.branchWeekdays ?? {}).map(([id, days]) => [id, [...days].sort()]),
+  ) as Record<string, number[] | null>
+  const principalOwn = principalId ? own[principalId] : undefined
+  if (principalId && principalOwn) own[principalId] = null
   return {
     name: supplier?.name ?? '',
     contact: supplier?.contactName ?? '',
     whatsapp: supplier?.whatsappDisplay ?? '',
-    days: [...(supplier?.deliveryWeekdays ?? [])].sort(),
-    branchDays: Object.fromEntries(
-      Object.entries(supplier?.branchWeekdays ?? {}).map(([id, days]) => [id, [...days].sort()]),
-    ),
+    days: [...(principalOwn ?? supplier?.deliveryWeekdays ?? [])].sort(),
+    branchDays: own,
     leadDays: supplier?.leadDays ?? 1,
     notes: supplier?.notes ?? '',
     active: supplier?.active ?? true,
@@ -142,6 +150,7 @@ export function SupplierEditorSheet({
   supplier,
   accounting,
   branches = [],
+  viewBranchId = null,
   onClose,
   onSaved,
   onLinked,
@@ -152,16 +161,24 @@ export function SupplierEditorSheet({
   open: boolean
   supplier: SupplierView | null
   accounting: SupplierAccounting
-  /** Con varias sucursales: cada una puede recibir otros días (HUB, 06/12/2026). */
-  branches?: ReadonlyArray<{ id: string; name: string }>
+  /**
+   * Con varias sucursales, cada una con sus días de entrega (Tomás, 07/12/2026: «San José entrega martes y viernes en el
+   * Cerro, y en Alta Córdoba martes y jueves»). La principal usa los del proveedor.
+   */
+  branches?: ReadonlyArray<{ id: string; name: string; isDefault: boolean }>
+  /** La sucursal elegida arriba: la ficha muestra y cambia sus días. `null` = «Todas»: las de todas. */
+  viewBranchId?: string | null
   onClose: () => void
   onSaved: () => void
   /** Se unió o se soltó una razón social: la ficha sigue abierta y la lista se actualiza. */
   onLinked: () => void
 }) {
   const uid = useId()
-  const [draft, setDraft] = useState<SupplierDraft>(() => toDraft(supplier))
-  const [baseline, setBaseline] = useState(() => signature(toDraft(supplier)))
+  const several = branches.length > 1
+  const principal = several ? (branches.find((b) => b.isDefault) ?? branches[0] ?? null) : null
+  const principalId = principal?.id ?? null
+  const [draft, setDraft] = useState<SupplierDraft>(() => toDraft(supplier, principalId))
+  const [baseline, setBaseline] = useState(() => signature(toDraft(supplier, principalId)))
   const [submitted, setSubmitted] = useState(false)
   const [pending, startTransition] = useTransition()
 
@@ -170,7 +187,7 @@ export function SupplierEditorSheet({
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
-      const fresh = toDraft(supplier)
+      const fresh = toDraft(supplier, principalId)
       setDraft(fresh)
       setBaseline(signature(fresh))
       setSubmitted(false)
@@ -249,7 +266,13 @@ export function SupplierEditorSheet({
     setDraft((prev) => ({ ...prev, [key]: value }))
   const dirty = signature(draft) !== baseline
   const nameError = submitted && !draft.name.trim() ? 'Poné el nombre del proveedor.' : null
-  const preview = deliveryPreview(today, draft.days, draft.leadDays)
+  // Los días de cada sucursal: la principal, los del proveedor; las otras, los suyos o los de la principal.
+  const daysOf = (branchId: string): number[] =>
+    branchId === principalId ? draft.days : (draft.branchDays[branchId] ?? draft.days)
+  const viewed =
+    several && viewBranchId ? (branches.find((b) => b.id === viewBranchId) ?? null) : null
+  const shownDays = viewed ? daysOf(viewed.id) : draft.days
+  const preview = deliveryPreview(today, shownDays, draft.leadDays)
   const daysText = weekdaysText(draft.days)
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -266,15 +289,17 @@ export function SupplierEditorSheet({
       name,
       contactName: draft.contact.trim() || null,
       whatsapp: draft.whatsapp.trim() || null,
+      // Los del proveedor son los de la principal (y los de Administración).
       deliveryWeekdays: [...draft.days].sort(),
-      // Cada sucursal: sus días, o `null` = los del proveedor.
-      ...(branches.length > 1
+      // Cada otra sucursal: sus días, o `null` = los de la principal. La principal nunca tiene propios.
+      ...(several
         ? {
             branchWeekdays: branches.map((branch) => ({
               branchId: branch.id,
-              weekdays: draft.branchDays[branch.id]
-                ? [...(draft.branchDays[branch.id] ?? [])].sort()
-                : null,
+              weekdays:
+                branch.id !== principalId && draft.branchDays[branch.id]
+                  ? [...(draft.branchDays[branch.id] ?? [])].sort()
+                  : null,
             })),
           }
         : {}),
@@ -362,65 +387,37 @@ export function SupplierEditorSheet({
             )}
           </div>
 
-          <div className="space-y-2">
-            <WeekdayToggles
-              legend="Días de entrega"
-              value={draft.days}
-              onChange={(days) => set('days', days)}
-              describedById={id('days-hint')}
+          {several && principal ? (
+            <BranchDays
+              branches={branches}
+              principalId={principal.id}
+              viewBranchId={viewed?.id ?? null}
+              daysOf={daysOf}
+              ownOf={(branchId) => draft.branchDays[branchId] ?? null}
+              onChange={(branchId, days) => {
+                if (branchId === principal.id) set('days', days ?? draft.days)
+                else set('branchDays', { ...draft.branchDays, [branchId]: days })
+              }}
+              hintId={id('days-hint')}
             />
-            <p id={id('days-hint')} className="text-xs text-muted-foreground text-pretty">
-              {daysText
-                ? `Trae la mercadería ${daysText}.`
-                : 'Tocá los días en que trae la mercadería.'}
-            </p>
-            {draft.days.length ? null : (
-              <WarningNote>Sin días de entrega no se calcula cuándo llega.</WarningNote>
-            )}
-          </div>
-
-          {branches.length > 1 ? (
-            <div className="space-y-3">
-              {branches.map((branch) => {
-                const own = draft.branchDays[branch.id] ?? null
-                const switchId = id(`branch-${branch.id}`)
-                return (
-                  <div key={branch.id} className="space-y-3 rounded-xl border border-border/70 p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <Label htmlFor={switchId} className="min-w-0 leading-snug text-pretty">
-                        {branch.name} recibe otros días
-                      </Label>
-                      <Switch
-                        id={switchId}
-                        checked={own !== null}
-                        onCheckedChange={(on) =>
-                          set('branchDays', {
-                            ...draft.branchDays,
-                            [branch.id]: on ? [...draft.days] : null,
-                          })
-                        }
-                      />
-                    </div>
-                    {own !== null ? (
-                      <WeekdayToggles
-                        legend={`Días de entrega en ${branch.name}`}
-                        value={own}
-                        onChange={(days) =>
-                          set('branchDays', { ...draft.branchDays, [branch.id]: days })
-                        }
-                      />
-                    ) : (
-                      <p className="text-xs text-muted-foreground text-pretty">
-                        {daysText
-                          ? `Le trae ${daysText}, como a todas.`
-                          : 'Los mismos días que arriba.'}
-                      </p>
-                    )}
-                  </div>
-                )
-              })}
+          ) : (
+            <div className="space-y-2">
+              <WeekdayToggles
+                legend="Días de entrega"
+                value={draft.days}
+                onChange={(days) => set('days', days)}
+                describedById={id('days-hint')}
+              />
+              <p id={id('days-hint')} className="text-xs text-muted-foreground text-pretty">
+                {daysText
+                  ? `Trae la mercadería ${daysText}.`
+                  : 'Tocá los días en que trae la mercadería.'}
+              </p>
+              {draft.days.length ? null : (
+                <WarningNote>Sin días de entrega no se calcula cuándo llega.</WarningNote>
+              )}
             </div>
-          ) : null}
+          )}
 
           <div className="space-y-2">
             <Label htmlFor={id('lead')}>Hay que pedirle con</Label>
@@ -611,5 +608,88 @@ export function SupplierEditorSheet({
         </CatalogSheetFooter>
       </form>
     </CatalogSheet>
+  )
+}
+
+/**
+ * Los días de entrega de cada sucursal (Tomás, 07/12/2026). Con una sucursal elegida arriba, los de esa (y una línea con los
+ * de las otras); en «Todas», un renglón por sucursal, la principal primero. La principal usa los del proveedor (los de
+ * Administración); las otras, los suyos o, si no se tocaron, los de la principal.
+ */
+export function BranchDays({
+  branches,
+  principalId,
+  viewBranchId,
+  daysOf,
+  ownOf,
+  onChange,
+  hintId,
+}: {
+  branches: ReadonlyArray<{ id: string; name: string; isDefault: boolean }>
+  principalId: string
+  viewBranchId: string | null
+  daysOf: (branchId: string) => number[]
+  /** Los días propios de una sucursal que no es la principal (`null` = usa los de la principal). */
+  ownOf: (branchId: string) => number[] | null
+  onChange: (branchId: string, days: number[] | null) => void
+  hintId: string
+}) {
+  const principal = branches.find((b) => b.id === principalId)
+  const ordered = [
+    ...branches.filter((b) => b.id === principalId),
+    ...branches.filter((b) => b.id !== principalId),
+  ]
+  const shown = viewBranchId ? ordered.filter((b) => b.id === viewBranchId) : ordered
+  const others = viewBranchId ? ordered.filter((b) => b.id !== viewBranchId) : []
+  return (
+    <div className="space-y-4">
+      {shown.map((branch) => {
+        const days = daysOf(branch.id)
+        const text = weekdaysText(days)
+        const isPrincipal = branch.id === principalId
+        const inherited = !isPrincipal && ownOf(branch.id) === null
+        return (
+          <div key={branch.id} className="space-y-2">
+            <WeekdayToggles
+              legend={`Días de entrega en ${branch.name}`}
+              value={days}
+              onChange={(next) => onChange(branch.id, next)}
+              describedById={`${hintId}-${branch.id}`}
+            />
+            <p
+              id={`${hintId}-${branch.id}`}
+              className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground text-pretty"
+            >
+              <span>
+                {text ? `Le trae ${text}.` : 'Tocá los días en que trae la mercadería.'}
+                {inherited && principal ? ` Los mismos que ${principal.name}.` : ''}
+              </span>
+              {!isPrincipal && !inherited && principal ? (
+                <button
+                  type="button"
+                  onClick={() => onChange(branch.id, null)}
+                  className="font-medium text-foreground underline underline-offset-4 pointer-coarse:py-2"
+                >
+                  Usar los de {principal.name}
+                </button>
+              ) : null}
+            </p>
+            {days.length ? null : (
+              <WarningNote>Sin días de entrega no se calcula cuándo llega.</WarningNote>
+            )}
+          </div>
+        )
+      })}
+      {others.length ? (
+        <p className="text-xs text-muted-foreground text-pretty">
+          {others
+            .map(
+              (other) => `En ${other.name}: ${weekdaysText(daysOf(other.id)) || 'sin días fijos'}`,
+            )
+            .join(' · ')}
+          .
+        </p>
+      ) : null}
+    </div>
   )
 }

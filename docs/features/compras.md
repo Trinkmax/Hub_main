@@ -223,6 +223,13 @@ socios: «posibilidad de modificar los días de entrega de PROVEEDORES, según l
 - **Datos para corregir**, con varias sucursales, dicen dónde falta («no tiene zona en Cerro») y llevan a esa
   sucursal; una sucursal sin zonas da un solo aviso («Cerro todavía no tiene zonas…») en vez de uno por insumo.
 
+- **Proveedores sigue al selector de arriba (07/12/2026).** Tomás: «cuando entro a proveedores, se me selecciona "todo el
+  bar". Necesito que quede todo dividido dentro del panel de compras, por ejemplo San José entrega martes y viernes en el
+  Cerro, y en Alta Córdoba martes y jueves». Con una sucursal elegida, la lista y la ficha muestran y cambian sus días
+  («Días de entrega en Cerro», con una línea con los de las otras); en «Todas», un renglón por sucursal. La principal usa
+  los días del proveedor (los mismos que en Administración); las otras, los suyos o («Usar los de Alta Córdoba») los de
+  la principal. Nombre, WhatsApp y anticipación siguen siendo del proveedor.
+
 Quién cuenta: la cocina de cada sucursal (la del equipo, como desde la entrega 1). Los ajustes de los conteos (días,
 ventanas, «llegar antes») siguen siendo del bar.
 

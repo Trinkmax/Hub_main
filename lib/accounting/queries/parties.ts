@@ -1,3 +1,4 @@
+import { parseBranchShare, type StatementBranchShare } from '@/lib/accounting/statement-branch-note'
 import 'server-only'
 import {
   AGING_TRAMOS,
@@ -190,6 +191,13 @@ export type PartyStatementRow = {
   lineId: string | null
   /** Pendiente de la partida al final del período (`null` en la fila de saldo anterior). */
   openCents: number | null
+  /**
+   * Mirando una sucursal (07/12/2026): el renglón entero cuando se muestra una parte, de qué reparto se trata y las
+   * otras sucursales (`statementBranchNote` lo dice en una línea). Sin sucursal, vacíos.
+   */
+  fullAmountCents: number | null
+  branchShare: StatementBranchShare | null
+  otherBranchNames: string | null
 }
 
 export type PartyStatementPage = QueryPage<PartyStatementRow> & {
@@ -549,6 +557,9 @@ function parseStatementRow(row: UnknownRecord): PartyStatementRow {
     runningBalanceCents: cents(row.running_balance_cents),
     lineId: strOrNull(row.line_id),
     openCents: opening ? null : intOrNull(row.open_cents),
+    fullAmountCents: intOrNull(row.full_amount_cents),
+    branchShare: parseBranchShare(row.branch_share),
+    otherBranchNames: strOrNull(row.other_branch_names),
   }
 }
 

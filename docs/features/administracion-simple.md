@@ -359,6 +359,36 @@ el pago a San José ($ 915.574,29) se guardó a cuenta: Compras y pagos mostraba
 - Pruebas: `tests/lib/administracion-pago-imputa-siempre.test.ts` (el caso de San José, el orden, lo que sobra, la
   imputación después de guardar) y las de siempre de la hoja y de Tex.
 
+## El estado de cuenta por sucursal reparte los pagos (07/12/2026)
+
+Tomás, mirando Waggon en Alta Córdoba: «debía 1.583.909 y pagué 971.063, ¿cuál es el saldo?». El pago #308 estaba
+cargado en Alta Córdoba, pero «Pagar» lo había imputado a cinco facturas del Cerro que vencían esa semana
+($ 609.778,16) y el resto al saldo inicial ($ 361.284,84), como dice la regla de arriba. Arriba, «Saldo»
+($ 1.222.624,58, las partidas abiertas de los comprobantes de la sucursal) y la tabla ($ 612.846,42, que restaba el
+pago entero porque el comprobante es de Alta Córdoba) no coincidían. En la base había 9 imputaciones así en 5
+partícipes (Waggon, Debelius, Vajilla y Duo Late en HUB; uno en el bar de ejemplo).
+
+- **La regla:** mirando una sucursal, lo que cancela (pago, nota de crédito, cobro, saldo a favor) cuenta donde está
+  la deuda que canceló. En su sucursal, lo que fue a deudas de ahí más lo que no canceló nada; en cada otra, lo que fue
+  a deudas de esa. Las deudas (facturas, ventas, saldos iniciales) siguen enteras en su sucursal. Así el saldo final
+  de cada sucursal es el de sus partidas abiertas (el de arriba) y «Todas» no cambia. Cuentan las imputaciones
+  vigentes al cierre del período, como las partidas abiertas de la misma tabla.
+- **Cómo se ve:** el renglón que muestra una parte lo dice debajo del comprobante: «De $ 971.063: $ 609.778 fueron a
+  facturas en Cerro.» (en Alta Córdoba) y «Cargado en Alta Córdoba: de $ 971.063, esto fue a facturas de acá.» (en el
+  Cerro). Lo mismo en la ficha de un cliente, con ventas.
+- **Base:** `acc_report_party_statement` (migraciones `20261207192536_acc_estado_de_cuenta_por_sucursal` y
+  `20261207192605_acc_estado_de_cuenta_sin_anon`, aplicadas el 07/12) devuelve tres columnas más:
+  `full_amount_cents`, `branch_share` (`part` | `other_branch`) y `other_branch_names`. Sin sucursal
+  (también la exportación, que es de todo el bar) sale igual que antes. Ensayo en producción el 07/12, con copias
+  temporales de la función vieja y la nueva: las 606 filas de «Todas» idénticas, y las 148 combinaciones de
+  partícipe y sucursal cierran en sus partidas abiertas (antes fallaban 10). Trampa: al recrear una función en
+  `public`, los privilegios por defecto le dan EXECUTE a `anon`; la segunda migración se lo saca (ningún informe lo
+  tiene).
+- **La app:** `statementBranchNote` (`lib/accounting/statement-branch-note.ts`) arma la línea; la usan la tabla del
+  proveedor (`compras/_lib/statement.ts`) y la del cliente (`StatementTable`, campo `note`).
+- Pruebas: `tests/lib/accounting-statement-branch-note.test.ts` y la de Waggon en
+  `tests/lib/administracion-proveedor-libreta.test.ts`.
+
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 
 Pedido de los socios (Piojo y Tomás): «en sueldos, opción en blanco y en negro», «una opción de hora extra […] se

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
+import { weekdaysAt } from '@/lib/purchasing/branch-catalog'
 import { weekdaysText } from '@/lib/purchasing/dates'
 import { cn } from '@/lib/utils'
 import { FIELD_INPUT, matchesSearch } from './form-bits'
@@ -18,8 +19,8 @@ import { WeekdayDots } from './weekdays'
 /** `?editar=<id>` abre la ficha del proveedor · `?nuevo=1` una vacía. */
 const SHEET_KEYS = ['editar', 'nuevo'] as const
 
-function isMissing(supplier: SupplierView): boolean {
-  return !supplier.whatsapp || supplier.deliveryWeekdays.length === 0
+function isMissing(supplier: SupplierView, days: readonly number[]): boolean {
+  return !supplier.whatsapp || days.length === 0
 }
 
 function byName(a: SupplierView, b: SupplierView) {
@@ -46,16 +47,24 @@ export function SuppliersManager({
   suppliers,
   accounting,
   branches = [],
+  viewBranchId = null,
 }: {
   tenantSlug: string
   today: string
   suppliers: readonly SupplierView[]
   /** Los proveedores de Administración para unir (vacío sin acceso allá) y si se puede unir. */
   accounting: SupplierAccounting
-  /** Con varias sucursales: cada una puede recibir otros días (`pur_supplier_branches`). */
-  branches?: ReadonlyArray<{ id: string; name: string }>
+  /** Con varias sucursales: cada una con sus días de entrega (`pur_supplier_branches`). */
+  branches?: ReadonlyArray<{ id: string; name: string; isDefault: boolean }>
+  /** La sucursal elegida arriba: la lista muestra sus días (07/12/2026). `null` = «Todas». */
+  viewBranchId?: string | null
 }) {
-  const branchNames = new Map(branches.map((branch) => [branch.id, branch.name]))
+  // En «Todas», los de la principal y una línea por cada otra sucursal con días propios.
+  const branchNames = new Map(
+    branches.filter((branch) => !branch.isDefault).map((branch) => [branch.id, branch.name]),
+  )
+  /** Los días que se ven de un proveedor: los de la sucursal elegida arriba. */
+  const daysOf = (supplier: SupplierView) => weekdaysAt(supplier, viewBranchId)
   const router = useRouter()
   const { params, open: openSheet, close: closeSheet } = useSheetUrl(SHEET_KEYS)
   const [query, setQuery] = useState('')
@@ -81,7 +90,7 @@ export function SuppliersManager({
 
   const active = suppliers.filter((supplier) => supplier.active)
   const noWhatsapp = active.filter((supplier) => !supplier.whatsapp).length
-  const noDays = active.filter((supplier) => supplier.deliveryWeekdays.length === 0).length
+  const noDays = active.filter((supplier) => daysOf(supplier).length === 0).length
 
   const matches = suppliers.filter((supplier) =>
     matchesSearch(query, [
@@ -93,9 +102,11 @@ export function SuppliersManager({
   )
   // Lo urgente: primero a quien más se le pide.
   const toComplete = matches
-    .filter((supplier) => supplier.active && isMissing(supplier))
+    .filter((supplier) => supplier.active && isMissing(supplier, daysOf(supplier)))
     .sort((a, b) => b.activeItems - a.activeItems || byName(a, b))
-  const ready = matches.filter((supplier) => supplier.active && !isMissing(supplier)).sort(byName)
+  const ready = matches
+    .filter((supplier) => supplier.active && !isMissing(supplier, daysOf(supplier)))
+    .sort(byName)
   const inactive = matches.filter((supplier) => !supplier.active).sort(byName)
 
   const open = (supplier: SupplierView) => openSheet({ editar: supplier.id })
@@ -203,7 +214,8 @@ export function SuppliersManager({
                     <SupplierCard
                       key={supplier.id}
                       supplier={supplier}
-                      branchNames={branchNames}
+                      days={daysOf(supplier)}
+                      branchNames={viewBranchId ? EMPTY_NAMES : branchNames}
                       onOpen={() => open(supplier)}
                     />
                   ))}
@@ -219,7 +231,8 @@ export function SuppliersManager({
                     <SupplierCard
                       key={supplier.id}
                       supplier={supplier}
-                      branchNames={branchNames}
+                      days={daysOf(supplier)}
+                      branchNames={viewBranchId ? EMPTY_NAMES : branchNames}
                       onOpen={() => open(supplier)}
                     />
                   ))}
@@ -236,7 +249,8 @@ export function SuppliersManager({
                     <SupplierCard
                       key={supplier.id}
                       supplier={supplier}
-                      branchNames={branchNames}
+                      days={daysOf(supplier)}
+                      branchNames={viewBranchId ? EMPTY_NAMES : branchNames}
                       onOpen={() => open(supplier)}
                     />
                   ))}
@@ -254,6 +268,7 @@ export function SuppliersManager({
         supplier={mode === 'edit' ? shown : null}
         accounting={accounting}
         branches={branches}
+        viewBranchId={viewBranchId}
         onClose={closeSheet}
         onSaved={() => {
           closeSheet()
@@ -355,13 +370,19 @@ function MissingLine({ children }: { children: ReactNode }) {
   )
 }
 
+/** Mirando una sucursal no se nombran las otras en la tarjeta. */
+const EMPTY_NAMES: ReadonlyMap<string, string> = new Map()
+
 function SupplierCard({
   supplier,
+  days,
   branchNames,
   onOpen,
 }: {
   supplier: SupplierView
-  /** Para nombrar las sucursales que reciben otros días. */
+  /** Los días que se ven: los de la sucursal elegida arriba (o los del proveedor, en «Todas»). */
+  days: readonly number[]
+  /** Para nombrar las sucursales que reciben otros días (en «Todas»). */
   branchNames: ReadonlyMap<string, string>
   onOpen: () => void
 }) {
@@ -374,7 +395,7 @@ function SupplierCard({
     }))
   // A un desactivado no se le mandan pedidos: lo que le falta no es urgente y no se marca.
   const noWhatsapp = !supplier.whatsapp && supplier.active
-  const noDays = supplier.deliveryWeekdays.length === 0 && supplier.active
+  const noDays = days.length === 0 && supplier.active
   return (
     <li className="min-w-0">
       <button
@@ -420,7 +441,7 @@ function SupplierCard({
         )}
 
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <WeekdayDots days={supplier.deliveryWeekdays} />
+          <WeekdayDots days={days} />
           <span className="text-xs text-muted-foreground">{leadText(supplier.leadDays)}</span>
         </span>
         {elsewhere.map((line) => (
