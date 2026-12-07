@@ -27,6 +27,20 @@ describe('la línea del reparto entre sucursales', () => {
     ).toBe('De $ 971.063: $ 609.778 fueron a facturas en Cerro.')
   })
 
+  it('un pago de acá que fue entero a facturas de otra sigue a la vista y lo dice', () => {
+    expect(
+      plain(
+        statementBranchNote({
+          share: 'part',
+          shownCents: 0,
+          fullCents: 2_000_000,
+          otherBranchNames: 'Alta Córdoba',
+          group: 'payables',
+        }),
+      ),
+    ).toBe('De $ 20.000: todo fue a facturas en Alta Córdoba.')
+  })
+
   it('un pago cargado en otra sucursal que pagó facturas de acá', () => {
     expect(
       plain(
