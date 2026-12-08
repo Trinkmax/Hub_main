@@ -210,3 +210,71 @@ pagado $ 915.575,29, decía «Te pasaste $ 1»). «Falta pagar» es la suma de e
 le falta a otro. Mirando «Todas», un proveedor con presupuesto en las dos sucursales salía repetido: ahora es una fila.
 
 Pruebas: `tests/lib/administracion-plan-semana.test.ts` y `tests/lib/administracion-libreta.test.ts`.
+
+## Addendum 07/12/2026 — Gastos fijos que se pagan en partes (adelantos)
+
+> Audio de los socios: «nosotros nuestros sueldos los cargamos como gasto fijo y ahí les hice un pago de 112.500. Yo
+> necesito que figure como un adelanto, únicamente esos conceptos» (los seis «Sueldo …» de los socios, $ 2.200.000 cada
+> uno, que vencen el 20).
+
+Hasta acá cualquier pago de un gasto fijo daba por cargado su vencimiento: $ 112.500 contra un sueldo de $ 2.200.000
+dejaba el mes «pagado» y la planilla preguntaba «Calculabas $ 2.200.000. ¿Era eso?». Ahora cada gasto fijo puede
+**pagarse en partes** (apagado de fábrica). Con eso prendido:
+
+- **Un pago que no llega al monto es un adelanto.** El vencimiento sigue pendiente: «Adelanto $ 112.500 · falta
+  $ 2.087.500», con el casillero a medias. Pasada la fecha, «Lo debés · venció hace N días · adelantaste …, falta …».
+  Con varios, «Adelantos $ X» (lo que suman). El «⋯» trae «Ver el adelanto» (el último).
+- **El que completa el monto lo da por cargado**, como siempre: el renglón queda «Pagado» y su comprobante es el último;
+  los importes del vencimiento son la suma de todo lo que lo cubrió.
+- **La tira pregunta «¿Cuánto pagás?»**, con lo que falta de entrada y seleccionado (Enter paga lo que falta). La celda
+  Monto sigue siendo el monto de siempre y no se toca; lo que lee la foto va a la tira. Debajo dice «Queda como adelanto:
+  después faltan $ X», «Con esto completás los $ Y» o «Son $ Z más de lo que falta».
+- Con un adelanto, «Este mes no se paga» no se ofrece.
+- **«¿Era eso?» tiene otra respuesta: «No, fue un adelanto».** Prende la opción y la base convierte ese pago en un adelanto:
+  el vencimiento vuelve a quedar pendiente por lo que falta. Solo si ese pago es el del último vencimiento y no pasó nada
+  después (y su mes está abierto). No tiene «Deshacer»: apagar la opción no vuelve a dar el mes por pagado.
+- **La ficha** tiene el interruptor «Se paga en partes» (encima de «En pausa»). Prenderlo hace la misma conversión.
+- **Tex** propone pagar lo que falta y su tique dice «Ya adelantaste» y si queda como adelanto; `ver_gastos_fijos` dice
+  `adelantado` y `se_paga_en_partes`.
+- El Resumen, el totalizador de la hoja, «Plata que viene», «Gastos fijos por cargar» y el cierre del mes cuentan lo
+  adelantado como pagado y muestran lo que falta.
+
+**Base** (migración `20261207203506_acc_gastos_fijos_adelantos`, por parches sobre el texto de producción):
+
+- `acc_recurring_expenses.allows_advances` y `acc_documents.recurring_due` (qué vencimiento cubre cada comprobante; vacío
+  en los de antes). Los comprobantes siguen inmutables: `recurring_due` solo cambia bajo la marca `acc.recurring_due` de la
+  transacción (como `acc.branch_move`).
+- `private.acc_write_document`: el comprobante de un gasto fijo cubre el vencimiento pendiente; si el gasto fijo se paga en
+  partes y lo cargado para ese vencimiento (la suma de los totales vigentes) no llega al monto, no mueve nada (adelanto).
+  **Un cambio para todos:** corregir un comprobante de un vencimiento que ya pasó (no el último) ya no corre el próximo
+  vencimiento (antes lo corría otra vez).
+- `private.acc_recurring_parts`, después de guardar o saltear un gasto fijo: los adelantos siguen al vencimiento pendiente
+  si se movió (otro día, «Saltear», «Volver a dejarlo pendiente»; los de un mes cerrado quedan donde estaban), al prender
+  la opción convierte el pago de menos del último vencimiento, y si los adelantos ya llegan al monto (bajó el monto) da el
+  vencimiento por cargado.
+- `acc_report_recurring_status` (se borró y se creó de nuevo: columnas nuevas al final): `advance_cents`, `advance_count`,
+  `advance_document_id`, `advance_date`; los importes del vencimiento cargado suman lo que lo cubrió.
+- `acc_report_cash_projection`, `acc_report_summary` y `acc_report_close_checklist` descuentan lo adelantado.
+
+**Lo que no hace:** con el monto variable (sin monto) no hay adelantos: el primer pago carga el mes. Un adelanto con
+factura en cuenta corriente cuenta su total para llegar al monto. Subir el monto de un mes ya cargado no lo vuelve a dejar
+pendiente (sigue «¿Era eso?»). En el celular el renglón muestra «Adelanto $ X» sin el «falta» (como «Pagaste $ X»).
+
+**HUB:** el 07/12 quedó prendido en los seis sueldos de los socios; el pago #354 de Ezequiel Fuica pasó a ser el adelanto
+del 20/12 (falta $ 2.087.500).
+
+Pruebas: `tests/lib/administracion-gastos-fijos-adelantos.test.ts`, `…-adelantos-lectura.test.ts` y
+`tests/rls/acc-gastos-fijos-adelantos.test.ts` (corre en CI).
+
+### Smoke manual (bar de ejemplo, 07/12/2026, con la base aplicada)
+
+1. «Sueldo QA Socio A» ($ 2.200.000, vence el 20/12, se paga en partes): tildar → la tira trae «¿Cuánto pagás?» con
+   2.200.000 seleccionado; escribir 112.500 → «Queda como adelanto: después faltan $ 2.087.500» →
+   Cargar pago (aceptar «Caja quedaría en −$ …» y «Ya cargaste algo igual») → el renglón dice «Adelanto $ 112.500 · falta
+   $ 2.087.500» y el casillero queda a medias. El «⋯» ofrece «Ver el adelanto» y no «Este mes no se paga».
+2. Tildar otra vez → la tira trae 2.087.500 y «Con esto completás los $ 2.200.000» → Cargar pago → «Pagado el 07/12».
+3. «Sueldo QA Socio B» (sin la opción) con un pago de $ 112.500 → «Pagaste $ 112.500 · Calculabas $ 2.200.000. ¿Era
+   eso?»; el «⋯» trae «Sí, dejar $ 112.500» y «No, fue un adelanto» → tocar la segunda → «Listo: quedó como adelanto. De
+   «Sueldo QA Socio B» faltan $ 2.087.500.» y el renglón pasa a «Adelanto $ 112.500 · falta $ 2.087.500». Su ficha muestra
+   «Se paga en partes» prendido.
+4. En el celular (390 × 844), la tira pone «¿Cuánto pagás?» arriba de todo, a lo ancho.
