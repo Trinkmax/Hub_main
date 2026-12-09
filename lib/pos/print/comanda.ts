@@ -36,11 +36,21 @@ function itemLine(line: CardLine): PrintLine {
   }
 }
 
+/** El sector de la mesa, si no lo dice ya el título (una mesa que se llama como su sector). */
+function sectorOf(card: KitchenCard): string | null {
+  const sector = card.counter ? null : card.sector?.trim()
+  if (!sector) return null
+  return sector.toLocaleLowerCase('es-AR') === card.title.trim().toLocaleLowerCase('es-AR')
+    ? null
+    : sector
+}
+
 /**
  * El tique de cada comanda (pedido de Nacho, 27/11/2026): «debe tener el logo de HUB y ser bien
  * vistosa la info, solo lo necesario, porque es para que el mozo identifique a qué mesa pertenece el
- * pedido». Va con el plato: de arriba a abajo, el logo, de qué estación sale, la MESA enorme, quién la
- * atiende y qué es. Los avisos de salud siguen en negativo: eso no se puede perder.
+ * pedido». Va con el plato: de arriba a abajo, el logo, de qué estación sale, la MESA enorme con su
+ * sector debajo (pedido del 09/12/2026: «el SECTOR, patio, terraza…, además del número de mesa»), quién
+ * la atiende y qué es. Los avisos de salud siguen en negativo: eso no se puede perder.
  */
 export function comandaDoc(card: KitchenCard, context: ComandaContext): PrintDoc {
   const lines: PrintLine[] = [{ kind: 'logo' }]
@@ -51,6 +61,9 @@ export function comandaDoc(card: KitchenCard, context: ComandaContext): PrintDoc
   // El número de una venta de mostrador no es de una mesa: se dice arriba, para que no salga a buscarla.
   const caption = card.counter ? 'Mostrador' : 'Mesa'
   lines.push({ kind: 'hero', caption: numbered ? caption : null, text: card.title })
+  // A dónde lleva el plato el mozo: grande, en mayúsculas y pegado al número («MESA 52 · PATIO»).
+  const sector = sectorOf(card)
+  if (sector) lines.push(p.center(sector, { size: 'xl', bold: true, upper: true }))
   if (card.counter && numbered && card.alias) {
     lines.push(p.center(card.alias, { size: 'xl', bold: true }))
   }

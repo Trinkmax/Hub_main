@@ -160,6 +160,41 @@ describe('la comanda en papel', () => {
     expect(textOf(comandaDoc(card, CONTEXT))).toContain('Mozo: Sofía Giménez')
   })
 
+  it('el sector de la mesa va pegado al número, grande (Nacho, 09/12)', () => {
+    const [card] = buildCards(
+      queue([ticket({ table_label: '112', area: 'Bajo terraza', waiter: 'Sofía Giménez' })]),
+      [],
+    )
+    if (!card) throw new Error('sin comanda')
+    const doc = comandaDoc(card, CONTEXT)
+    const hero = doc.lines.findIndex((entry) => entry.kind === 'hero')
+    expect(doc.lines[hero]).toEqual({ kind: 'hero', caption: 'Mesa', text: '112' })
+    // Justo debajo del número y antes del mozo: «MESA 112 · BAJO TERRAZA».
+    expect(doc.lines[hero + 1]).toMatchObject({
+      kind: 'text',
+      text: 'Bajo terraza',
+      size: 'xl',
+      bold: true,
+      upper: true,
+      align: 'center',
+    })
+    expect(doc.lines[hero + 2]).toMatchObject({ kind: 'text', text: 'Mozo: Sofía Giménez' })
+  })
+
+  it('sin sector, o si es el mismo nombre de la mesa, no agrega nada', () => {
+    const texts = (over: Partial<KitchenTicket>) => {
+      const [card] = buildCards(queue([ticket(over)]), [])
+      if (!card) throw new Error('sin comanda')
+      return comandaDoc(card, CONTEXT)
+        .lines.filter((entry) => entry.kind === 'text')
+        .map((entry) => entry.text)
+    }
+    expect(texts({ area: null })).not.toContain('Salón')
+    expect(texts({ area: '  ' }).filter((text) => text.trim() === '')).toEqual([])
+    expect(texts({ table_label: 'Patio', area: 'patio' })).not.toContain('patio')
+    expect(texts({ table_label: '52', area: 'Patio' })).toContain('Patio')
+  })
+
   it('entre varias formas, la que no lleva nada dice «Común»', () => {
     const [card] = buildCards(
       queue([
@@ -224,6 +259,8 @@ describe('la comanda en papel', () => {
     expect(text).toContain('Martín')
     expect(text.split('Martín')).toHaveLength(2)
     expect(text).not.toContain('Mesa')
+    // El mostrador no tiene sector: se entrega en la barra, por el número.
+    expect(card.sector).toBeNull()
   })
 
   it('la reimpresión lo dice, y la comandera de una estación lleva su nombre', () => {

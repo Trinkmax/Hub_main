@@ -150,11 +150,18 @@ Lo justo para que el mozo sepa de qué mesa es (`comandaDoc`, el mismo para WiFi
 - el **logo del bar** (el PNG de Configuración; se pasa a puntos negros: lo de color también sale);
 - la **estación** en negativo (COCINA, PLANCHA, BARRA, PIZZEROS);
 - **MESA** y el número **gigante** (8 veces la letra: unos 2,5 cm de alto);
+- el **sector** de la mesa debajo del número, grande y en mayúsculas (PATIO, TERRAZA, BAJO TERRAZA; en Alta
+  Córdoba, PLANTA BAJA o PLANTA ALTA). Es el del plano (`floor_plan_areas`), y no sale en el mostrador ni si la
+  mesa se llama igual que su sector;
 - **Mozo:** quién la atiende, la hora y la tanda si es la segunda o más;
 - los avisos de salud en negativo (celíaco);
 - lo pedido: la cantidad y el producto en letra alta, y debajo cada aclaración.
 
-Ya no van: la sucursal, el sector, las personas, lo de las otras estaciones ni la cantidad de productos.
+Ya no van: la sucursal, las personas, lo de las otras estaciones ni la cantidad de productos.
+
+**El sector volvió el 09/12/2026** (pedido de Nacho: «el SECTOR (patio, terraza, bajo terraza, etc.), además del
+número de mesa»). El tique se arma adentro de la app de Windows: sale con la **versión 1.0.1** de HUB Impresoras
+(se instala sola a la mañana o con «Actualizar ahora») y con el programa de Mac y Linux bajado de nuevo.
 
 ## Detalles para que ande en cualquier marca
 

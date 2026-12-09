@@ -262,6 +262,8 @@ describe('la comanda', () => {
       titleFit: 'big',
       spoken: 'la mesa 7',
       where: 'Salón',
+      // El sector de la mesa, para el papel (09/12/2026).
+      sector: 'Salón',
     })
     expect(one(ticket({ table_label: 'VIP 2' }))?.titleFit).toBe('mid')
     expect(one(ticket({ table_label: 'Barra alta' }))).toMatchObject({
@@ -276,12 +278,19 @@ describe('la comanda', () => {
       title: 'Martín',
       spoken: 'el pedido de Martín',
       where: 'Mostrador',
+      sector: null,
       alias: null,
     })
     const delivery = one(ticket({ table_label: null, area: null, kind: 'delivery', alias: null }))
-    expect(delivery).toMatchObject({ title: 'Delivery', spoken: 'el delivery', where: null })
+    expect(delivery).toMatchObject({
+      title: 'Delivery',
+      spoken: 'el delivery',
+      where: null,
+      sector: null,
+    })
     const loose = one(ticket({ table_label: ' ', kind: 'table', alias: null }))
-    expect(loose).toMatchObject({ title: 'Sin mesa', spoken: 'el pedido sin mesa' })
+    // Sin mesa no hay sector que decir, aunque la tanda traiga uno.
+    expect(loose).toMatchObject({ title: 'Sin mesa', spoken: 'el pedido sin mesa', sector: null })
   })
 
   it('una venta de mostrador se llama por su número, como una mesa, y dice que es del mostrador', () => {

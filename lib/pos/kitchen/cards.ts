@@ -197,6 +197,8 @@ export type KitchenCard = {
   spoken: string
   /** Sector, o «Mostrador» / «Delivery» si no hay mesa. */
   where: string | null
+  /** El sector del plano donde está la mesa («Patio», «Bajo terraza»): solo si es una mesa. Va en el papel. */
+  sector: string | null
   alias: string | null
   partySize: number | null
   /** Quién atiende la mesa: a quién llamar cuando sale. `null` si la cola no lo trae. */
@@ -299,6 +301,7 @@ function nameIt(ticket: KitchenTicket) {
       counter: false,
       spoken: `la mesa ${label}`,
       where: area,
+      sector: area,
       alias,
     } as const
   }
@@ -311,6 +314,7 @@ function nameIt(ticket: KitchenTicket) {
       counter: true,
       spoken: `el mostrador ${number}`,
       where: KIND_WORD.quick,
+      sector: null,
       alias: counterAlias(alias),
     } as const
   }
@@ -323,6 +327,7 @@ function nameIt(ticket: KitchenTicket) {
       counter: kind === 'quick',
       spoken: `el pedido de ${alias}`,
       where: KIND_WORD[kind],
+      sector: null,
       alias: null,
     } as const
   }
@@ -332,6 +337,7 @@ function nameIt(ticket: KitchenTicket) {
     counter: kind === 'quick',
     spoken: KIND_SPOKEN[kind],
     where: area,
+    sector: null,
     alias: null,
   } as const
 }
@@ -740,6 +746,7 @@ function assembleCard(
     counter: named.counter,
     spoken,
     where: named.where,
+    sector: named.sector,
     alias: named.alias,
     partySize: head.party_size && head.party_size > 0 ? head.party_size : null,
     // El de la tanda más nueva: si la mesa cambió de manos, vale quien la tiene ahora.
