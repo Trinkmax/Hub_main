@@ -13,6 +13,7 @@ import {
   dueSentence,
   type LinkNode,
   linksTitle,
+  openingVoidNote,
   paperNote,
   photoHint,
   recurringCandidates,
@@ -2806,6 +2807,31 @@ describe('lo que hay que saber antes de anular', () => {
     expect(voidNotes({ recurringExpenseId: null }, { recurring: undefined, origin: null })).toEqual(
       [],
     )
+  })
+
+  it('el asiento de apertura avisa que borra los saldos de todos, no solo el de uno (09/12/2026)', () => {
+    // El de Alta Córdoba: 28 proveedores (uno a favor) y la contrapartida, sin proveedor.
+    const line = (partyId: string | null, treasuryAccountId: string | null = null) =>
+      ({ partyId, treasuryAccountId }) as DocumentDetail['lines'][number]
+    const lines = [
+      ...Array.from({ length: 28 }, (_, i) => line(`prov-${i + 1}`)),
+      line('prov-1'),
+      line(null),
+    ]
+    const notes = voidNotes(
+      { recurringExpenseId: null, kind: 'opening', lines },
+      { recurring: undefined, origin: null },
+    )
+    expect(notes).toEqual([
+      'Es el asiento de apertura: tiene los saldos iniciales de 28 proveedores. Si lo anulás se borran todos, no solo el de uno, y para cambiar uno hay que volver a cargarlos todos.',
+    ])
+    expect(openingVoidNote({ kind: 'opening', lines: [line('p'), line(null, 'caja-1')] })).toMatch(
+      /de 1 proveedor y 1 caja\./,
+    )
+    expect(openingVoidNote({ kind: 'opening', lines: [] })).toMatch(
+      /^Es el asiento de apertura: tiene los saldos iniciales\. /,
+    )
+    expect(openingVoidNote({ kind: 'purchase', lines })).toBeNull()
   })
 })
 

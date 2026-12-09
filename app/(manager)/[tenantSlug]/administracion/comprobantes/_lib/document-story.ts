@@ -2693,15 +2693,41 @@ export function linksTitle(
 // ─── ④ Lo que hay que saber antes de anular ──────────────────────────────────
 
 /**
- * Hasta dos avisos que se suman al diálogo de anulación: anular NO devuelve el
- * vencimiento de un gasto fijo (lo comprobamos en la base) y, si el
- * comprobante vino de un archivo, su línea vuelve a quedar para revisar.
+ * Lo que borra anular el asiento de apertura: los saldos iniciales de TODOS los proveedores (y las cajas)
+ * de la sucursal, no solo el del proveedor desde el que se llegó. El 09/12/2026 Tomás quiso sacar el saldo
+ * inicial de Marketing, anuló el asiento («mal cargado») y se borraron los 28: los pagos imputados a esos
+ * saldos quedaron «a favor». `null` si no es una apertura.
+ */
+export function openingVoidNote(
+  doc: Partial<Pick<DocumentDetail, 'kind' | 'lines'>>,
+): string | null {
+  if (doc.kind !== 'opening') return null
+  const lines = doc.lines ?? []
+  const parties = new Set(lines.flatMap((line) => (line.partyId ? [line.partyId] : []))).size
+  const boxes = new Set(
+    lines.flatMap((line) => (line.treasuryAccountId ? [line.treasuryAccountId] : [])),
+  ).size
+  const what = [
+    parties > 0 ? (parties === 1 ? '1 proveedor' : `${parties} proveedores`) : null,
+    boxes > 0 ? (boxes === 1 ? '1 caja' : `${boxes} cajas`) : null,
+  ].filter((part): part is string => part !== null)
+  const of = what.length > 0 ? ` de ${what.join(' y ')}` : ''
+  return `Es el asiento de apertura: tiene los saldos iniciales${of}. Si lo anulás se borran todos, no solo el de uno, y para cambiar uno hay que volver a cargarlos todos.`
+}
+
+/**
+ * Hasta tres avisos que se suman al diálogo de anulación: el asiento de apertura
+ * borra los saldos de todos, anular NO devuelve el vencimiento de un gasto fijo
+ * (lo comprobamos en la base) y, si el comprobante vino de un archivo, su línea
+ * vuelve a quedar para revisar.
  */
 export function voidNotes(
-  doc: Pick<DocumentDetail, 'recurringExpenseId'>,
+  doc: Pick<DocumentDetail, 'recurringExpenseId'> & Partial<Pick<DocumentDetail, 'kind' | 'lines'>>,
   ctx: Pick<StoryContext, 'recurring' | 'origin'>,
 ): string[] {
   const notes: string[] = []
+  const opening = openingVoidNote(doc)
+  if (opening) notes.push(opening)
   if (doc.recurringExpenseId) {
     const row = ctx.recurring
     const name = row && row !== 'error' ? `del gasto fijo «${row.name}»` : 'de un gasto fijo'

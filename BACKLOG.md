@@ -1578,6 +1578,13 @@ Lo que quedó afuera de la primera versión (ver `docs/features/entradas-online.
 - **Ficha del comprobante:** sigue con su ticket y «Con qué está unido»; se dejó como estaba. Para Silvia el camino es el
   panel lateral del Mayor. Se puede simplificar si no la usan.
 - **`/favicon.ico` cae en `[tenantSlug]`** y loguea `TenantNotFoundError` en cada carga: falta el ícono en `app/` o excluirlo del matcher.
+- **[MEDIA] Corregir el saldo inicial de UN proveedor** (09/12/2026): hoy la única forma es anular el asiento de apertura
+  entero y volver a cargar los de todos. El 09/12 Tomás quiso sacar el de Marketing y se borraron los 28 (restaurado
+  por soporte, ver `docs/features/administracion-simple.md` › «Anular el asiento de apertura…»). Ya avisa antes de
+  anular; falta un «Corregir este saldo» que haga el ajuste de un solo proveedor (o que la pantalla de Saldos iniciales
+  arranque con los renglones del asiento anulado, para cambiar uno y guardar).
+- **[BAJA] Los importadores imputan lo que quedó a favor de hasta 20 proveedores por archivo** (`settleSupplierCredits`,
+  `MAX_PARTIES`): los demás se imputan con su próximo comprobante. Los saldos iniciales ya recorren a todos.
 
 ## Gastos fijos: pagar con factura desde la planilla (12/11/2026)
 

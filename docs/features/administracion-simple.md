@@ -359,6 +359,35 @@ el pago a San José ($ 915.574,29) se guardó a cuenta: Compras y pagos mostraba
 - Pruebas: `tests/lib/administracion-pago-imputa-siempre.test.ts` (el caso de San José, el orden, lo que sobra, la
   imputación después de guardar) y las de siempre de la hoja y de Tex.
 
+## Anular el asiento de apertura borra los saldos de todos (09/12/2026)
+
+**Qué pasó:** a las 17:23 Tomás anuló el asiento de apertura de Alta Córdoba (#96, motivo «mal cargado»). Venía de
+cargar gastos de «Marketing»: un pago de $ 450.000 se había imputado solo al saldo inicial de Marketing, lo anuló y
+20 segundos después anuló el asiento entero, que tenía los saldos de los 28 proveedores. Los 25 pagos imputados a
+esos saldos quedaron «a favor», y la ficha de cada proveedor mostraba plata a favor (Nacho: «aparecen todos como si
+tuvieran saldo a favor»). A las 18:18 una compra de Va Food además se llevó solo el pago a favor de Va Food.
+
+**Cómo se restauró (por soporte, con el «Todos menos Marketing» de Nacho):** los comprobantes no se «desanulan» (la
+base lo frena). Se cargó una apertura nueva (**#550**, Alta Córdoba, al 12/10/2026) con los mismos renglones del #96
+menos Marketing, por `acc_post_bundle` con la sesión de Ignacio Baldovino, y se volvieron a imputar los 25 pagos a
+su saldo inicial con su fecha de entonces (`acc_allocate`). Antes se deshizo la imputación automática de Va Food
+(`acc_unallocate`). Controles del guion: cada saldo inicial quedó con lo mismo pendiente que tenía justo antes de
+anular, y ningún proveedor del bar quedó con plata a favor. El #96 sigue anulado con el nombre de Tomás. Auditado como
+`acc_document.opening_restored` (`via: soporte`).
+
+**Para que no vuelva a pasar:**
+
+- En la ficha del asiento de apertura, «¿Hay algo mal?» dice «Los saldos iniciales están mal.» y que anularlo borra
+  los de todos los proveedores de la sucursal, no solo el de uno. El diálogo de «Anular» (también desde Libros) suma
+  «Es el asiento de apertura: tiene los saldos iniciales de 28 proveedores. Si lo anulás se borran todos…»
+  (`openingVoidNote` en `comprobantes/_lib/document-story.ts`).
+- Al volver a cargar los saldos iniciales, la imputación automática (`settleSupplierCredits`) recorre a **todos** los
+  proveedores del asiento (`OPENING_MAX_PARTIES`), no a los primeros 20: con 28, del 21 en adelante los pagos
+  quedaban a favor.
+
+**Sin hacer:** corregir el saldo inicial de UN proveedor sin anular todo el asiento (hoy la única forma es anularlo
+y cargarlos todos de nuevo).
+
 ## El estado de cuenta por sucursal reparte los pagos (07/12/2026)
 
 Tomás, mirando Waggon en Alta Córdoba: «debía 1.583.909 y pagué 971.063, ¿cuál es el saldo?». El pago #308 estaba

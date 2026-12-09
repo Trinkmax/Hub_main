@@ -142,10 +142,13 @@ export function FixBlock({
   }
 
   if (actions.void) {
+    // El asiento de apertura tiene los saldos de TODOS los proveedores de la sucursal: anularlo para
+    // corregir uno los borra a todos (Tomás, 09/12/2026, con el de Marketing).
+    const opening = doc.kind === 'opening'
     rows.push(
       <FixRow
         key="void"
-        what="Lo cargué mal."
+        what={opening ? 'Los saldos iniciales están mal.' : 'Lo cargué mal.'}
         action={
           <VoidDocumentButton
             tenantSlug={tenantSlug}
@@ -158,8 +161,9 @@ export function FixBlock({
           />
         }
       >
-        Anulalo y cargalo de nuevo: no existe «editar». Queda anulado con tu nombre y el motivo; no
-        se borra.
+        {opening
+          ? 'Anularlo borra los saldos iniciales de todos los proveedores de la sucursal, no solo el de uno: después hay que volver a cargarlos todos.'
+          : 'Anulalo y cargalo de nuevo: no existe «editar». Queda anulado con tu nombre y el motivo; no se borra.'}
       </FixRow>,
     )
   }

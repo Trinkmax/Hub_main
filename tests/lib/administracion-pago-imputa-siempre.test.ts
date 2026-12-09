@@ -312,6 +312,44 @@ describe('settleSupplierCredits: después de guardar, con acc_allocate', () => {
     errors.mockRestore()
   })
 
+  it('los saldos iniciales imputan a TODOS sus proveedores, no a los primeros 20 (09/12/2026)', async () => {
+    // Al volver a cargar el asiento de apertura de Alta Córdoba (28 proveedores), cada uno tiene que
+    // recuperar los pagos que tenía imputados a su saldo inicial. Con el tope de siempre, del 21 en
+    // adelante quedaban «a favor».
+    const { OPENING_MAX_PARTIES, settleSupplierCredits } = await import(
+      '@/lib/accounting/server/settle-credits'
+    )
+    const parties = Array.from({ length: 28 }, (_, i) => `prov-${i + 1}`)
+    loadOpenItems.mockImplementation(
+      async (_tenant: string, refs: { openItemsOf: Array<{ partyId: string }> }) => {
+        const partyId = refs.openItemsOf[0]?.partyId ?? 'x'
+        return [
+          item(`${partyId}:saldo`, 'credit', 1_000, '2026-10-12'),
+          item(`${partyId}:pago`, 'debit', 400, '2026-12-05'),
+        ]
+      },
+    )
+    rpc.mockResolvedValue({ data: {}, error: null })
+
+    expect(await settleSupplierCredits('test', 'hub', parties, ctx)).toBe(20 * 400)
+    expect(loadOpenItems).toHaveBeenCalledTimes(20)
+
+    loadOpenItems.mockClear()
+    rpc.mockClear()
+    const settled = await settleSupplierCredits('test', 'hub', parties, ctx, {
+      maxParties: OPENING_MAX_PARTIES,
+    })
+    expect(settled).toBe(28 * 400)
+    expect(loadOpenItems).toHaveBeenCalledTimes(28)
+    expect(rpc).toHaveBeenLastCalledWith('acc_allocate', {
+      p_tenant_id: 'hub',
+      p_pairs: [
+        { debit_line_id: 'prov-28:pago', credit_line_id: 'prov-28:saldo', amount_cents: 400 },
+      ],
+      p_date: '2026-12-02',
+    })
+  })
+
   it('solo los proveedores que ya existían en el comprobante', async () => {
     const { supplierPartiesOf } = await import('@/lib/accounting/server/settle-credits')
     const parties = new Map<string, PartyRef>([

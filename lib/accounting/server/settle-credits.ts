@@ -25,6 +25,12 @@ import { createClient } from '@/lib/supabase/server'
 const PAIRS_PER_CALL = 100
 /** Tope de proveedores por comprobante (un importador puede traer varios). */
 const MAX_PARTIES = 20
+/**
+ * Los saldos iniciales de una sucursal traen a todos sus proveedores de una vez (HUB: 28, hasta 200 deudas y
+ * 200 créditos). Con el tope de 20, al volver a cargarlos (la única forma de corregirlos: anular el asiento y
+ * cargarlo de nuevo) los pagos de los proveedores del 21 en adelante quedaban «a favor» (09/12/2026).
+ */
+export const OPENING_MAX_PARTIES = 400
 
 /**
  * Los proveedores que ya existían y aparecen en el bundle (en el documento o en un renglón). Uno
@@ -54,14 +60,16 @@ export async function settleSupplierCredits(
   tenantId: string,
   partyIds: readonly string[],
   ctx: Pick<PostingContext, 'today' | 'sys'>,
+  opts: { maxParties?: number } = {},
 ): Promise<number> {
   if (partyIds.length === 0) return 0
+  const maxParties = Math.max(1, Math.floor(opts.maxParties ?? MAX_PARTIES))
   let settled = 0
   try {
     const supabase = await createClient()
     // El IVA que espera la factura no es deuda con el proveedor: no se toca (como en sus saldos).
     const skip = ctx.sys.vat_credit_pending?.id ?? null
-    for (const partyId of [...new Set(partyIds)].slice(0, MAX_PARTIES)) {
+    for (const partyId of [...new Set(partyIds)].slice(0, maxParties)) {
       const items = await loadOpenItems(tenantId, { openItemsOf: [{ partyId }] })
       const pairs = settlementPairs(
         items.filter((i) => i.accountId !== skip),
