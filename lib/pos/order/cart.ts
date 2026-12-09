@@ -11,7 +11,7 @@
  */
 import type { PayMethod } from '@/lib/pos/cash/types'
 import type { OrderLineInput, OrderPromo, OrderRefill } from '@/lib/pos/types'
-import { comboListCents, comboRegularCents } from '@/lib/promos/combo'
+import { comboListCents, comboRegularCents, manualPriceCents } from '@/lib/promos/combo'
 import { type MenuIndex, missingRequired } from './menu-index'
 
 export const MAX_QUANTITY = 99
@@ -330,12 +330,21 @@ export function priceDraft(draft: Draft, index: MenuIndex): DraftTotals {
       )
       const picked = line.promo.picks.map((pick) => index.items.get(pick.menu_item_id))
       const extras = parts.reduce((sum, part) => sum + extrasOf(part.modifiers), 0)
-      const unit = (promo?.price_cents ?? 0) + extras
+      const priceOf = (id: string) => index.items.get(id)?.price_cents ?? 0
+      const list = comboListCents(line.promo.picks, priceOf)
+      // Una rebaja que se carga (un 2x1 desde Promociones) no tiene precio propio: lo elegido menos lo que baja su regla, y
+      // con otro medio, lo de la carta.
+      const manual = promo !== undefined && promo.kind !== 'combo' && promo.manual
+      const unit =
+        (manual
+          ? manualPriceCents(promo, [{ quantity: 1, picks: line.promo.picks }], priceOf)
+          : (promo?.price_cents ?? 0)) + extras
       const regular = promo
-        ? comboRegularCents(
-            promo,
-            comboListCents(line.promo.picks, (id) => index.items.get(id)?.price_cents ?? 0),
-          ) + extras
+        ? manual
+          ? promo.methods
+            ? list + extras
+            : unit
+          : comboRegularCents(promo, list) + extras
         : unit
       const missing = !promo || picked.some((item) => item === undefined)
       const soldOut = picked.some((item) => item?.sold_out)

@@ -69,6 +69,19 @@ const CHIP =
   'inline-flex min-h-11 items-center justify-center rounded-full border px-4 text-sm font-medium outline-none transition-colors duration-(--duration-fast) focus-visible:ring-[3px] focus-visible:ring-ring/50'
 const CHIP_OFF = 'border-border bg-card text-foreground hover:bg-(--cream-tint)'
 const CHIP_ON = 'border-primary bg-primary text-primary-foreground'
+
+/**
+ * Cómo entra una rebaja en la mesa (09/12/2026): sola, a todo lo que se pide mientras corre, o desde Promociones, como un
+ * combo, solo para lo que el mozo carga ahí («le comandamos dos hamburguesas desde Promociones»).
+ */
+const ENTERS = [
+  { manual: false, label: 'Sola', what: 'Se aplica a todo lo que pidan mientras corre.' },
+  {
+    manual: true,
+    label: 'Desde Promociones',
+    what: 'La carga quien atiende y elige lo que lleva. A lo pedido suelto no le toca.',
+  },
+] as const
 /** El precio de la promo es lo que más se mira: va grande, como en el vale. */
 const BIG_MONEY =
   '[&_input]:h-14 [&_input]:pl-9 [&_input]:font-serif [&_input]:text-2xl [&_input]:font-semibold [&_input]:tracking-tight md:[&_input]:h-14 md:[&_input]:text-2xl [&>span]:font-serif [&>span]:text-xl'
@@ -456,6 +469,49 @@ export function PromoEditor({
                   </fieldset>
                 </Question>
               ) : null}
+
+              {combo ? null : (
+                <Question
+                  title="¿Cómo entra en la mesa?"
+                  hint={
+                    draft.manual
+                      ? 'Sale en Promociones de la comanda, como un combo. La cocina recibe lo que se eligió.'
+                      : undefined
+                  }
+                >
+                  <fieldset>
+                    <legend className="sr-only">Cómo entra en la mesa</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {ENTERS.map(({ manual, label, what }) => {
+                        const on = draft.manual === manual
+                        return (
+                          <button
+                            key={label}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => patch({ manual })}
+                            className={cn(
+                              'min-h-16 rounded-xl border px-4 py-3 text-left outline-none transition-colors duration-(--duration-fast) focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                              on ? CHIP_ON : CHIP_OFF,
+                            )}
+                            data-testid={`promo-manual-${manual ? 'on' : 'off'}`}
+                          >
+                            <span className="block text-sm font-medium">{label}</span>
+                            <span
+                              className={cn(
+                                'mt-0.5 block text-[13px] leading-snug text-pretty',
+                                on ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                              )}
+                            >
+                              {what}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </fieldset>
+                </Question>
+              )}
 
               <Question
                 title="¿Con qué se paga?"

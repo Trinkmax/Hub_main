@@ -5,8 +5,9 @@
  * elegir y cuánto sale; la base lo vuelve a mirar todo al mandar la tanda (`private.pos_order_promo`).
  */
 import type { PosMenu } from '@/lib/pos/types'
+import { promoRuleCents } from './rule'
 import { scopeItemIds } from './scope'
-import type { Promo, PromoPart } from './types'
+import type { Promo, PromoPart, PromoRule } from './types'
 
 /** Lo elegido para UNA promo: un producto por cada unidad de cada parte. */
 export type ComboPick = {
@@ -28,8 +29,36 @@ export type ComboPart = {
   fixed: Item | null
 }
 
-export function comboParts(promo: Pick<Promo, 'parts'>, menu: Menu): ComboPart[] {
-  return promo.parts.map((part, index) => {
+/**
+ * Las partes que se eligen. Una rebaja manual (09/12/2026) tiene una sola: lo que abarca, de a tantas como pide la regla (dos
+ * en un 2x1), igual que en la base (`private.pos_order_promo`). Se llama como su grupo de la carta si abarca uno solo
+ * («Hamburguesas»).
+ */
+type PartsSource = Pick<Promo, 'parts'> & Partial<Pick<Promo, 'kind' | 'manual' | 'scope' | 'take'>>
+
+export function promoParts(
+  promo: PartsSource,
+  menu: { categories: ReadonlyArray<{ id: string; name: string }> },
+): PromoPart[] {
+  const { scope } = promo
+  if (!promo.manual || !promo.kind || promo.kind === 'combo' || !scope) return promo.parts
+  const only =
+    !scope.all && scope.items.length === 0 && scope.categories.length === 1
+      ? menu.categories.find((category) => category.id === scope.categories[0])
+      : undefined
+  return [
+    {
+      label: only?.name ?? 'Productos',
+      qty: promo.kind === 'nxm' ? Math.max(1, promo.take ?? 2) : 1,
+      scope,
+      free: false,
+      free_max: null,
+    },
+  ]
+}
+
+export function comboParts(promo: PartsSource, menu: Menu): ComboPart[] {
+  return promoParts(promo, menu).map((part, index) => {
     const ids = scopeItemIds(part.scope, menu)
     const options = menu.items.filter((item) => ids.has(item.id))
     return { index, part, options, fixed: options.length === 1 ? (options[0] ?? null) : null }
@@ -132,6 +161,39 @@ export function comboRegularCents(
   const price = promo.price_cents ?? 0
   if (!promo.methods) return price
   return Math.max(price, promo.other_price_cents ?? listCents)
+}
+
+/**
+ * Lo que sale lo elegido en una rebaja manual con el medio de la promo: lo de la carta menos lo que baja su regla. Es lo que se
+ * muestra al cargarla; la cuenta la hace la base (`private.pos_refresh_promos`), que además junta todo lo que entró por esa
+ * promo en la mesa (dos 2x1 cargados por separado se emparejan de la más cara a la más barata).
+ */
+export function manualPriceCents(
+  promo: Pick<Promo, 'kind' | 'take' | 'bp' | 'pays' | 'price_cents'>,
+  lines: ReadonlyArray<{ quantity: number; picks: ReadonlyArray<Pick<ComboPick, 'menu_item_id'>> }>,
+  priceOf: (itemId: string) => number,
+): number {
+  const ruleLines = lines.flatMap((line, index) =>
+    line.picks.map((pick, at) => {
+      const unit = priceOf(pick.menu_item_id)
+      return {
+        id: `${index}:${at}`,
+        menu_item_id: pick.menu_item_id,
+        quantity: line.quantity,
+        unit_price_cents: unit,
+        line_total_cents: unit * line.quantity,
+      }
+    }),
+  )
+  const list = ruleLines.reduce((sum, line) => sum + line.line_total_cents, 0)
+  const rule: PromoRule = {
+    kind: promo.kind,
+    take: promo.take ?? undefined,
+    bp: promo.bp ?? undefined,
+    pays: promo.pays,
+    price_cents: promo.price_cents ?? undefined,
+  }
+  return list - promoRuleCents(ruleLines, rule)
 }
 
 /** Las partes «libres» a las que les toca un producto: para cargar otra vuelta sin cargo. */

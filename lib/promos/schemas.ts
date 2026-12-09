@@ -54,6 +54,8 @@ export const savePromoSchema = z.object({
     ends_on: day.nullable(),
     branch_ids: z.array(id).min(1).max(50).nullable(),
     loaded_by: z.enum(['floor', 'cash']),
+    /** Una rebaja que se carga desde Promociones. Sin el dato (una pantalla de antes), la base no lo toca. */
+    manual: z.boolean().optional(),
     in_menu: z.boolean(),
   }),
 })

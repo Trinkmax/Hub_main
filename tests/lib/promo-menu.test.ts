@@ -39,6 +39,7 @@ const base: Promo = {
   ends_on: null,
   branch_ids: null,
   loaded_by: 'floor',
+  manual: false,
   in_menu: true,
   active: true,
   position: 0,

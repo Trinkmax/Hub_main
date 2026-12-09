@@ -66,3 +66,36 @@ describe('runningPromos — lo que corre ahora', () => {
     expect(searchCombos(combos, '  ')).toEqual([])
   })
 })
+
+describe('una rebaja que se carga desde Promociones (09/12/2026)', () => {
+  // El 2x1 de hamburguesas: «le comandamos dos hamburguesas desde Promociones y se le aplica el descuento».
+  const manual = promo({
+    name: '2x1 en hamburguesas',
+    manual: true,
+    methods: ['cash'],
+    scope: { ...EMPTY_SCOPE, categories: ['burgers'] },
+  })
+
+  it('va con las que se cargan, sin cartelito en los productos ni «Falta 1 para el 2x1»', () => {
+    const running = runningPromos([manual], menu, at, TZ, false)
+    expect(running.combos.map((offer) => offer.promo.name)).toEqual(['2x1 en hamburguesas'])
+    expect(running.autos).toEqual([])
+    expect(running.tags.size).toBe(0)
+  })
+
+  it('se elige de a dos, de lo que abarca, con el nombre de su grupo', () => {
+    const [offer] = runningPromos([manual], menu, at, TZ, false).combos
+    if (!offer) throw new Error('sin la promo')
+    expect(offer.parts).toHaveLength(1)
+    expect(offer?.parts[0]?.part).toMatchObject({ label: 'Hamburguesas', qty: 2, free: false })
+    expect(offer?.parts[0]?.options.map((option) => option.id)).toEqual(['Bacon burger'])
+    expect(offer?.blocked).toBeNull()
+    expect(searchCombos([offer], 'bacon')).toHaveLength(1)
+  })
+
+  it('la misma rebaja sin marcar sigue aplicándose sola', () => {
+    const running = runningPromos([{ ...manual, manual: false }], menu, at, TZ, false)
+    expect(running.combos).toEqual([])
+    expect(running.autos.map((each) => each.name)).toEqual(['2x1 en hamburguesas'])
+  })
+})

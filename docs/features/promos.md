@@ -26,9 +26,9 @@ Configuración › Equipo › Roles). Necesita el punto de venta (`pos`).
 | | Ejemplo | Cómo entra en la mesa |
 |---|---|---|
 | **Varias cosas a un precio** (`combo`) | Lomito + fernet libre a $ 27.000 | La carga quien atiende, como un producto |
-| **2x1, 3x2, la segunda al 50 %** (`nxm`) | 2x1 en hamburguesas | Se aplica sola |
-| **Un porcentaje menos** (`percent`) | 20 % pagando en efectivo | Se aplica sola |
-| **Un precio especial** (`price`) | Happy hour: tragos a $ 5.000 de 19 a 21 | Se aplica sola |
+| **2x1, 3x2, la segunda al 50 %** (`nxm`) | 2x1 en hamburguesas | Se aplica sola, o desde Promociones |
+| **Un porcentaje menos** (`percent`) | 20 % pagando en efectivo | Se aplica sola, o desde Promociones |
+| **Un precio especial** (`price`) | Happy hour: tragos a $ 5.000 de 19 a 21 | Se aplica sola, o desde Promociones |
 
 - **Combo.** Cada parte es un renglón de verdad: el lomito sale a la plancha y el fernet a la barra, y las ventas por producto
   dicen la verdad (el precio se reparte según lo que vale cada cosa en la carta). Una parte puede ser **libre**: después de la
@@ -70,6 +70,40 @@ los demás medios. Un evento no es un plato: se cobra por persona y lo que comen
 cada día corren desde las 19; el Happy Hour, todos los días de 18 a 21. Lo que el manual dice en dos renglones, «-Efectivo» y
 «-Transfer», acá es uno con dos precios. El 10 % en efectivo, el 20 % en hamburguesas con otros medios y el de las tablas no
 estaban en la lista de «cómo figuran en el sistema»: se siguen haciendo a mano.
+
+## Un 2x1 que se carga desde Promociones (09/12/2026)
+
+> Audio de un socio: «es distinta la dinámica para cargar una promoción de 2x1: al que tiene reserva se lo sienta en la mesa y
+> automáticamente ya le aplica el descuento, y al que entra de la calle porque vio el cartel hay que comandarlo manualmente,
+> entonces la información que le mostramos a cocina es distinta. Lo que tenemos que hacer es que no le aplique el descuento
+> automáticamente, que se lo comandemos desde el salón: le comandamos dos hamburguesas desde Promociones, le va a figurar dos
+> hamburguesas y se le va a aplicar el descuento».
+
+El martes 08/12 el 2x1 de hamburguesas se puso solo en 12 mesas del Cerro y el encargado sacó 7 a mano: una rebaja que se aplica
+sola le toca a cualquiera que pida dos, haya venido o no por la promo.
+
+- **El armador pregunta «¿Cómo entra en la mesa?»** en un 2x1, un porcentaje o un precio especial: **Sola** (como siempre) o
+  **Desde Promociones** (`promos.manual`).
+- **Desde Promociones** sale en la comanda como un vale, al lado de los combos, y no le pone cartelito a los productos ni abre
+  «Falta 1 para el 2x1». Se elige como un combo: una sola parte, lo que abarca, de a tantas como pide la regla (dos en un 2x1,
+  con el nombre del grupo si es uno solo: «Hamburguesas»). La hoja dice cuánto sale lo elegido («Agregar · $ 17.500») y debajo
+  del nombre, «2x1 en efectivo · la más barata va gratis · con otro medio, a precio de carta».
+- **La cocina recibe lo que se eligió** (dos hamburguesas), cada una a su estación, igual que si se pidieran sueltas.
+- **La cuenta** es la de cualquier rebaja: cada cosa a su precio de carta y el descuento aparte, con su medio de pago. Vale
+  solo para lo que entró por la promo: lo pedido suelto en la misma mesa va a precio de carta. Si se cargan dos por separado,
+  se emparejan todas de la más cara a la más barata (como el 2x1 que se aplica solo). Si se da de baja una parte, lo que quedó
+  vale lo de la carta y no se empareja con otra (como un combo partido).
+- **Base** (migración `promo_rebaja_que_se_carga`, por parches): `promos.manual`; `pos_running_promos` no anota las manuales en
+  lo pedido suelto; `pos_order_promo` carga una rebaja manual con su parte (`promo_id` y `promo_use` en el renglón, a precio de
+  carta; `ticket_items_promo_chk` no deja anotarle además `promo_ids`); `pos_refresh_promos` le pone la rebaja a lo que entró
+  por ahí mientras no esté partida; `save_promo` guarda `manual` (solo en una rebaja; si el pedido no lo trae, no lo toca) y
+  `promos_stats` lo cuenta como rebaja, no como combo.
+- **App**: `loadsFromPromos` y `Promo.manual` (`lib/promos/types.ts`), `promoParts` y `manualPriceCents` (`combo.ts`),
+  `runningPromos`, el precio del borrador (`priceDraft`), la hoja del mozo (`promo-sheet.tsx`), el armador y su vista previa.
+- **Ensayo**: clon del esquema de producción (las 14 funciones con la misma huella), casos en `scratchpad` de la sesión: suelto
+  sin 2x1, desde Promociones −$ 15.500, dos cargadas, partida, con débito a precio de carta, baja entera, y el 2x1 que se
+  aplica solo y los combos iguales que antes (`p1.sql` del 03/12 da lo mismo con y sin la migración). Con usuarios de verdad:
+  `tests/rls/pos-promos.test.ts` › «un 2x1 Desde Promociones…».
 
 ## Con qué se paga
 

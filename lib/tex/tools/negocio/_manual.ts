@@ -13,7 +13,7 @@ export const negocioManual = `## La Carta
 - Solo en la pantalla: fotos y videos, ordenar arrastrando, borrar productos, categorías o etiquetas, mover o desetiquetar varios a la vez y un precio en $ 0.
 
 ## Promos (Carta › Promos; de fábrica, solo los dueños)
-- Dos familias. Con precio propio («Lomito + fernet libre»): la carga quien atiende y cada cosa va a su estación; lo «libre» se repite sin cargo. Rebajas (2x1, %, precio especial): se aplican solas a lo que se pide mientras corren.
+- Dos familias. Con precio propio («Lomito + fernet libre»): la carga quien atiende y cada cosa va a su estación; lo «libre» se repite sin cargo. Rebajas (2x1, %, precio especial): se aplican solas a lo que se pide, o se cargan desde Promociones.
 - Si se paga con un medio que no es de la promo, esa parte se cobra a precio normal: la cuenta lo calcula sola, también si pagan mezclado. Si dos van al mismo producto, gana la de más arriba.
 - Cambiar o apagar una no toca las mesas que ya la pidieron. Con tique: prender y apagar. Armarlas y cambiarlas, en la pantalla.
 

@@ -85,6 +85,11 @@ export type Promo = {
   branch_ids: string[] | null
   /** Quién carga una promo con precio propio. */
   loaded_by: 'floor' | 'cash'
+  /**
+   * Una rebaja que NO se aplica sola: la carga quien atiende desde Promociones (eligiendo lo que lleva) y vale solo para lo
+   * que entró por ahí (pedido de los socios, 09/12/2026). En un combo, siempre `false`.
+   */
+  manual: boolean
   /** La ve el cliente en la carta del QR. */
   in_menu: boolean
   active: boolean
@@ -144,6 +149,7 @@ const promoSchema = z.object({
   ends_on: z.string().nullable().default(null),
   branch_ids: z.array(z.string()).nullable().default(null),
   loaded_by: z.enum(['floor', 'cash']).catch('floor').default('floor'),
+  manual: z.boolean().catch(false).default(false),
   in_menu: z.boolean().default(false),
   active: z.boolean().default(true),
   position: z.number().default(0),
@@ -162,4 +168,9 @@ export function parsePromos(raw: unknown): Promo[] {
 /** ¿Es con precio propio (la carga el mozo) o una rebaja que se aplica sola? */
 export function isCombo(promo: Pick<Promo, 'kind'>): boolean {
   return promo.kind === 'combo'
+}
+
+/** ¿Se carga desde Promociones (un combo, o una rebaja manual) en vez de aplicarse sola a lo que se pide? */
+export function loadsFromPromos(promo: Pick<Promo, 'kind' | 'manual'>): boolean {
+  return promo.kind === 'combo' || promo.manual
 }

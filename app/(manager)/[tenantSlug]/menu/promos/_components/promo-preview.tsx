@@ -6,7 +6,7 @@ import { Ticket, TicketRow, TicketRule } from '@/components/administracion/kit/t
 import { PromoCoupon, PromoTag } from '@/components/pos/order/promo-bits'
 import { formatCentsShort } from '@/lib/money/format'
 import { posFont } from '@/lib/pos/font'
-import { comboParts } from '@/lib/promos/combo'
+import { comboParts, promoParts } from '@/lib/promos/combo'
 import { type EditorMenu, promoExample } from '@/lib/promos/draft'
 import type { Promo } from '@/lib/promos/types'
 import { methodsSuffix, methodsWords, promoHero } from '@/lib/promos/words'
@@ -20,6 +20,8 @@ export function PromoPreview({ promo, menu }: { promo: Promo; menu: EditorMenu }
   const [turn, setTurn] = useState(0)
   const example = promoExample(promo, menu, turn)
   const sample = promo.kind === 'combo' ? null : example?.lines[example.lines.length - 1]
+  // Una rebaja que se carga desde Promociones se ve como un combo: un vale en Promociones, sin cartelito en los productos.
+  const coupon = promo.kind === 'combo' || promo.manual
 
   return (
     <div className="space-y-6">
@@ -36,11 +38,19 @@ export function PromoPreview({ promo, menu }: { promo: Promo; menu: EditorMenu }
           // Es un dibujo de la comanda: no se toca ni se lee dos veces.
           inert
         >
-          {promo.kind === 'combo' ? (
+          {coupon ? (
             <PromoCoupon
               offer={{
                 promo,
-                parts: comboParts(promo, { categories: [], items: [] }),
+                parts:
+                  promo.kind === 'combo'
+                    ? comboParts(promo, { categories: [], items: [] })
+                    : promoParts(promo, menu).map((part, index) => ({
+                        index,
+                        part,
+                        options: [],
+                        fixed: null,
+                      })),
                 blocked: null,
               }}
               quantity={0}

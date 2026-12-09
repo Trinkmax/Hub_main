@@ -370,3 +370,63 @@ describe('a dónde va el pedido', () => {
     expect(priceDraft(run([add(BURGER)]), withEvents).goes).toBe('kitchen')
   })
 })
+
+describe('un 2x1 cargado desde Promociones (09/12/2026)', () => {
+  const TRIPLE = 'triple'
+  const withPromo: PosMenu = {
+    ...menu,
+    items: [
+      ...menu.items,
+      {
+        id: TRIPLE,
+        name: 'Cheese triple',
+        category_id: 'c-burgers',
+        position: 2,
+        price_cents: 1_750_000,
+        description: null,
+        station_id: null,
+        sold_out: false,
+      },
+    ],
+    promos: [
+      {
+        id: 'p-2x1',
+        name: '2x1 en hamburguesas',
+        kind: 'nxm',
+        take: 2,
+        bp: 10_000,
+        pays: 'highest',
+        manual: true,
+        methods: ['cash'],
+        scope: { all: false, categories: ['c-burgers'], items: [], except: [] },
+      },
+    ],
+  }
+  const index = buildMenuIndex(withPromo)
+  const picks = [BURGER, TRIPLE].map((menu_item_id) => ({
+    part: 0,
+    menu_item_id,
+    option_ids: [],
+    notes: null,
+  }))
+
+  it('sale la más cara; con otro medio, lo de la carta', () => {
+    const draft = run([
+      (n) => ({
+        type: 'add',
+        menu_item_id: BURGER,
+        lineKey: `l${n}`,
+        draftKey: `draft-${n}`,
+        promo: { id: 'p-2x1', picks },
+      }),
+    ])
+    const [line] = priceDraft(draft, index).lines
+    expect(line).toMatchObject({
+      name: '2x1 en hamburguesas',
+      unit_cents: 1_750_000,
+      regular_cents: 3_300_000,
+      methods: ['cash'],
+      missing: false,
+    })
+  })
+})

@@ -2,14 +2,15 @@
  * Qué promos hay AHORA en la comanda — PURO y testeado (`tests/lib/promo-running.test.ts`).
  *
  * La base manda las prendidas de la sucursal; acá, con el reloj de la pantalla, quedan las que corren: las que se cargan (con
- * precio propio) con lo que se puede elegir hoy, y las que se aplican solas, con el cartelito que lleva cada producto.
+ * precio propio, o una rebaja manual) con lo que se puede elegir hoy, y las que se aplican solas, con el cartelito que lleva
+ * cada producto.
  */
 import { normalize, wordsOf } from '@/lib/pos/order/text'
 import type { PosMenu } from '@/lib/pos/types'
 import { type ComboPart, comboBlocked, comboParts } from './combo'
 import { promoOpenAt } from './schedule'
 import { scopeItemIds } from './scope'
-import { isCombo, type Promo } from './types'
+import { loadsFromPromos, type Promo } from './types'
 import { promoHero } from './words'
 
 export type ComboOffer = {
@@ -38,13 +39,14 @@ export function runningPromos(
 ): RunningPromos {
   const open = [...promos].filter((promo) => promo.active && promoOpenAt(promo, at, timeZone))
   if (open.length === 0) return NO_PROMOS
+  // Las que se cargan desde Promociones: los combos y las rebajas manuales (un 2x1 que no se aplica solo, 09/12/2026).
   const combos = open
-    .filter((promo) => isCombo(promo) && (canCash || promo.loaded_by === 'floor'))
+    .filter((promo) => loadsFromPromos(promo) && (canCash || promo.loaded_by === 'floor'))
     .map((promo) => {
       const parts = comboParts(promo, menu)
       return { promo, parts, blocked: comboBlocked(parts) }
     })
-  const autos = open.filter((promo) => !isCombo(promo))
+  const autos = open.filter((promo) => !loadsFromPromos(promo))
   const tags = new Map<string, string>()
   for (const promo of autos) {
     // «Toda la carta» con su cartelito en cada producto no dice nada: eso va arriba, una sola vez.

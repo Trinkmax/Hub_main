@@ -57,6 +57,7 @@ const burgers: PromoRow = {
   ends_on: null,
   branch_ids: ['cerro'],
   loaded_by: 'floor',
+  manual: false,
   in_menu: false,
   active: true,
   position: 0,

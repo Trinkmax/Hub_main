@@ -10,6 +10,8 @@ import {
   comboRegularCents,
   comboUnits,
   freePartOf,
+  manualPriceCents,
+  promoParts,
 } from '@/lib/promos/combo'
 import { EMPTY_SCOPE, type Promo, parsePromo } from '@/lib/promos/types'
 
@@ -154,8 +156,60 @@ describe('parsePromo — lo que llega de la base', () => {
       schedule: null,
       needs: null,
       loaded_by: 'floor',
+      manual: false,
     })
     expect(parsePromo({ id: 'a', name: 'x', kind: 'otra' })).toBeNull()
     expect(parsePromo(null)).toBeNull()
+  })
+})
+
+describe('un 2x1 que se carga desde Promociones (09/12/2026)', () => {
+  const burgers: Pick<PosMenu, 'categories' | 'items'> = {
+    categories: [{ ...category('burgers'), name: 'Hamburguesas' }],
+    items: [item('cheese', 'burgers', 1_650_000), item('triple', 'burgers', 1_750_000)],
+  }
+  const twoForOne = {
+    kind: 'nxm' as const,
+    manual: true,
+    parts: [],
+    scope: { ...EMPTY_SCOPE, categories: ['burgers'] },
+    take: 2,
+    bp: 10_000,
+    pays: 'highest' as const,
+    price_cents: null,
+  }
+  const priceOf = (id: string) => burgers.items.find((each) => each.id === id)?.price_cents ?? 0
+  const pick = (menu_item_id: string) => ({ part: 0, menu_item_id, option_ids: [], notes: null })
+
+  it('tiene una sola parte: lo que abarca, de a dos, con el nombre de su grupo', () => {
+    expect(promoParts(twoForOne, burgers)).toEqual([
+      { label: 'Hamburguesas', qty: 2, scope: twoForOne.scope, free: false, free_max: null },
+    ])
+    // Con productos sueltos o varios grupos, «Productos».
+    const loose = { ...twoForOne, scope: { ...EMPTY_SCOPE, items: ['cheese', 'triple'] } }
+    expect(promoParts(loose, burgers)[0]?.label).toBe('Productos')
+    // Una de a una (precio especial o porcentaje) se elige de a una.
+    expect(promoParts({ ...twoForOne, kind: 'price', take: null }, burgers)[0]?.qty).toBe(1)
+    // Un combo y una rebaja que se aplica sola, como siempre.
+    expect(promoParts({ ...twoForOne, manual: false }, burgers)).toEqual([])
+    expect(promoParts(lomito, burgers)).toBe(lomito.parts)
+  })
+
+  it('dos distintas: se paga la más cara; con cantidad, cada par igual', () => {
+    const parts = comboParts(twoForOne, burgers)
+    const lines = buildCombos(parts, [{ cheese: 1, triple: 1 }])
+    expect(lines).toEqual([{ quantity: 1, picks: [pick('cheese'), pick('triple')] }])
+    const first = lines[0]
+    if (!first) throw new Error('sin la promo')
+    expect(manualPriceCents(twoForOne, lines, priceOf)).toBe(1_750_000)
+    // Tres promos iguales (3 cheese y 3 triple): como en la cuenta, se emparejan todas de la más cara a la más barata
+    // (triple+triple, triple+cheese, cheese+cheese): se pagan dos triple y una cheese.
+    expect(manualPriceCents(twoForOne, [{ quantity: 3, picks: first.picks }], priceOf)).toBe(
+      5_150_000,
+    )
+    // La más barata se paga si así está armada.
+    expect(manualPriceCents({ ...twoForOne, pays: 'lowest' }, lines, priceOf)).toBe(1_650_000)
+    // Falta una: no se arma nada.
+    expect(comboMissing(parts, [{ cheese: 1 }])).toEqual({ label: 'Hamburguesas', units: 1 })
   })
 })

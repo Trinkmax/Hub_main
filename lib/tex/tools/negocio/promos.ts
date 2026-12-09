@@ -81,7 +81,9 @@ export const promosTools = [
                 ? promo.loaded_by === 'cash'
                   ? 'quien tiene la caja'
                   : 'quien atiende'
-                : 'se aplica sola',
+                : promo.manual
+                  ? 'quien atiende, desde Promociones (no se aplica sola)'
+                  : 'se aplica sola',
             la_ve_el_cliente: promo.in_menu,
             ultimos_30_dias: stats
               ? (statWords(promo, stats.get(promo.id))?.map(plain).join(' · ') ?? 'sin uso')

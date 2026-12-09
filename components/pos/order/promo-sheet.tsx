@@ -20,9 +20,12 @@ import {
   comboMissing,
   comboRegularCents,
   comboUnits,
+  manualPriceCents,
 } from '@/lib/promos/combo'
 import type { ComboOffer } from '@/lib/promos/running'
 import type { FreePour } from '@/lib/promos/session'
+import type { Promo } from '@/lib/promos/types'
+import { methodsWords, PAYS_WORDS, promoHero } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
 import { promoPriceWords } from './promo-bits'
 import { useLast } from './use-last'
@@ -37,6 +40,19 @@ import { useLast } from './use-last'
 type Form = { source: ComboOffer | null; counts: Record<string, number>[] }
 
 const NONE: Form = { source: null, counts: [] }
+
+/**
+ * Lo que dice debajo del nombre una rebaja que se carga (un 2x1 de hamburguesas, 09/12/2026): «2x1 en efectivo · la más
+ * barata va gratis · con otro medio, a precio de carta».
+ */
+function manualWords(promo: Promo): string {
+  const pays =
+    promo.kind === 'nxm' && (promo.take ?? 2) > 1
+      ? ` · ${PAYS_WORDS[promo.pays].what.replace(/\.$/, '').toLowerCase()}`
+      : ''
+  const other = promo.methods ? ' · con otro medio, a precio de carta' : ''
+  return `${promoHero(promo)} ${methodsWords(promo.methods)}${pays}${other}`
+}
 
 function startForm(offer: ComboOffer): Form {
   const choosable = offer.parts.filter((part) => part.fixed === null)
@@ -74,12 +90,14 @@ export function PromoSheet({
   const choosable = parts.filter((part) => part.fixed === null)
   const fixed = parts.filter((part) => part.fixed !== null)
   const price = promo?.price_cents ?? 0
+  // Una rebaja que se carga no tiene un precio propio: sale lo elegido, menos lo que baja su regla.
+  const manual = promo !== null && promo.kind !== 'combo' && promo.manual
 
   const priceOf = (id: string) =>
     parts.flatMap((part) => part.options).find((item) => item.id === id)?.price_cents ?? 0
   // Con otro medio: lo que dice el dueño. Si no dice, lo que suma la carta con lo que se eligió.
   const regular =
-    promo === null
+    promo === null || manual
       ? null
       : promo.other_price_cents !== null
         ? comboRegularCents(promo, 0)
@@ -120,7 +138,7 @@ export function PromoSheet({
               <div className="cmd-sheet-head">
                 <SheetTitle className="pos-sheet-title cmd-sheet-title">{promo.name}</SheetTitle>
                 <SheetDescription className="cmd-sheet-sub">
-                  {promoPriceWords(promo, regular)}
+                  {manual ? manualWords(promo) : promoPriceWords(promo, regular)}
                 </SheetDescription>
                 {promo.description ? (
                   <p className="cmd-sheet-sub is-ink">{promo.description}</p>
@@ -250,8 +268,10 @@ export function PromoSheet({
                 {missing
                   ? units === 0
                     ? `Elegí qué ${missing.label.toLowerCase()}`
-                    : `Falta elegir: ${missing.units} ${missing.label.toLowerCase()}`
-                  : `Agregar ${units > 1 ? `${units} ` : ''}· ${formatCentsShort(price * units)}${people && units > 1 && units === people ? ' · una por persona' : ''}`}
+                    : manual
+                      ? `Falta elegir ${missing.units}`
+                      : `Falta elegir: ${missing.units} ${missing.label.toLowerCase()}`
+                  : `Agregar ${units > 1 ? `${units} ` : ''}· ${formatCentsShort(manual ? manualPriceCents(promo, lines, priceOf) : price * units)}${people && units > 1 && units === people ? ' · una por persona' : ''}`}
               </button>
             </div>
           </>

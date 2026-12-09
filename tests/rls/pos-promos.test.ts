@@ -178,7 +178,7 @@ describeIfRls('Promos del salón', () => {
     const plan = await svc
       .from('physical_tables')
       .insert(
-        ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'].map((label) => ({
+        ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10'].map((label) => ({
           tenant_id: tenantId,
           branch_id: branchId,
           label,
@@ -493,5 +493,57 @@ describeIfRls('Promos del salón', () => {
       .eq('menu_item_id', event.data.id)
     expect(lines).toMatchObject([{ prep_status: 'served', station_id: null }])
     expect((await charge(session, 'cash', 15 * 1_500_000 + 900_000)).error).toBeNull()
+  })
+
+  it('un 2x1 «Desde Promociones» no se aplica solo: vale para lo que el mozo carga ahí (09/12/2026)', async () => {
+    const saved = await save(
+      owner,
+      {
+        name: '2x1 en hamburguesas',
+        kind: 'nxm',
+        take: 2,
+        bp: 10_000,
+        pays: 'highest',
+        manual: true,
+        scope: scope({ categories: [categories.Hamburguesas] as never }),
+        methods: ['cash'],
+      },
+      burgers,
+    )
+    expect(saved.error).toBeNull()
+    expect((saved.data as { manual: boolean }).manual).toBe(true)
+    const session = await open(9)
+    // Pedidas sueltas: a precio de carta, aunque la promo corra.
+    const loose = await send(waiter, session, [
+      { menu_item_id: items.Bacon, quantity: 1 },
+      { menu_item_id: items.Clasica, quantity: 1 },
+    ])
+    expect(loose.error).toBeNull()
+    expect((await bill(session)).bill).toMatchObject({
+      subtotal_cents: 3_300_000,
+      due_cents: 3_300_000,
+    })
+    // Desde Promociones: dos hamburguesas que la cocina ve como tales, y la más barata va gratis.
+    const picks = [items.Bacon, items.Clasica].map((id) => ({ part: 0, menu_item_id: id }))
+    expect(
+      (await send(waiter, session, [{ promo_id: burgers, quantity: 1, picks }])).error,
+    ).toBeNull()
+    const now = await bill(session)
+    expect(now.bill).toMatchObject({
+      subtotal_cents: 6_600_000,
+      discount_cents: 1_550_000,
+      due_cents: 5_050_000,
+    })
+    expect(now.discounts).toMatchObject([{ promo_id: burgers, methods: ['cash'] }])
+    const loaded = now.lines.filter((line) => line.promo_use)
+    expect(loaded.map((line) => line.line_total_cents).sort((a, b) => a - b)).toEqual([
+      1_550_000, 1_750_000,
+    ])
+    // Una sola no alcanza.
+    const half = await send(waiter, session, [
+      { promo_id: burgers, quantity: 1, picks: picks.slice(0, 1) },
+    ])
+    expect(half.error?.message).toBe('promo_incomplete')
+    expect((await charge(session, 'cash', 5_050_000)).error).toBeNull()
   })
 })
