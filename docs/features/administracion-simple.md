@@ -383,6 +383,16 @@ tenía $ 370.000 para Coppento y Alta Córdoba $ 156.340 aparte: lo de cada sucu
   primero contra las deudas de su sucursal.
 - Pruebas: `tests/lib/administracion-pago-por-sucursal.test.ts` (Coppento, Carnes La Recta, Carnicería Norte, lo que
   sobra, lo tildado solo, los saldos a favor) y una de Tex en `tests/lib/tex-actions-compras.test.ts`.
+- **HUB (10/12, por soporte como Ignacio Baldovino, con el «sí» de Nacho):** los pagos que se habían ido a deudas de
+  la otra sucursal se reimputaron con la regla nueva (`acc_unallocate` + `acc_allocate` con la fecha de hoy, en un
+  bloque con controles: cada pago imputado por lo mismo, la deuda total de cada proveedor igual, ningún renglón de
+  más). 16 imputaciones anuladas y 13 nuevas ($ 3.125.822,69) en 9 proveedores: Coppento (#461 → compra #44 del
+  Cerro), Carnes La Recta (#569, cargado en Alta Córdoba desde su Plan de la semana → compra #103 de Alta Córdoba),
+  Carnicería Norte (#441 del Cerro → compras del Cerro; #443 → saldo inicial), La Ucho (#463 → #325 del Cerro),
+  Matías Mondino (#577 → #34 y #95 del Cerro), Basilico (#455), Debelius (#188), Waggon (#308) y THILIZ (#449) →
+  deudas de Alta Córdoba. En los 9 la sucursal del pago coincidía con la del Plan de la semana. Auditado
+  `acc_allocation.reimputed_by_branch` (`via: soporte`). Quedan cruzados solo tres, porque en la sucursal del pago no
+  se debía nada: Magnum #495 y Vajilla #111 (del Cerro, a Alta Córdoba) y los $ 2 a favor de Duo Late.
 
 ## Anular el asiento de apertura borra los saldos de todos (09/12/2026)
 
