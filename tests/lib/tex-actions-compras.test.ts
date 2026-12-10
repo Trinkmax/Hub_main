@@ -1051,6 +1051,40 @@ describe('preparar_pago: la cuenta de la hoja', () => {
     )
   })
 
+  it('Con la sucursal del pago: cancela primero lo de esa sucursal, aunque lo de la otra sea más viejo (10/12/2026)', () => {
+    const fixture = open('E7.F1', 'E7.F2', 'E7.F3')
+    const alta = '00000000-0000-4000-8000-00000000a1a1'
+    const cerro = '00000000-0000-4000-8000-00000000c3c3'
+    const { r } = fixture
+    const branchOf = new Map([
+      [r.item('E7.F1'), alta],
+      [r.item('E7.F2'), cerro],
+      [r.item('E7.F3'), cerro],
+    ])
+    const items = [...fixture.ctx.openItems.values()].map((i) => ({
+      ...i,
+      branchId: branchOf.get(i.lineId) ?? null,
+    }))
+    const conMonto = ok(
+      pagoPlan(pago(fixture, 'cocacola', { items, amountCents: 40_000_000, branchId: cerro })),
+    )
+    expect(conMonto.values.applications).toEqual([
+      { lineId: r.item('E7.F2'), amountCents: 38_000_000 },
+      { lineId: r.item('E7.F3'), amountCents: 2_000_000 },
+    ])
+    // «Todo» es todo lo de esa sucursal.
+    const todo = ok(pagoPlan(pago(fixture, 'cocacola', { items, scope: 'todo', branchId: cerro })))
+    expect(todo.values.applications).toEqual([
+      { lineId: r.item('E7.F2'), amountCents: 38_000_000 },
+      { lineId: r.item('E7.F3'), amountCents: 79_950_000 },
+    ])
+    // Sin sucursal, como antes: lo más viejo primero.
+    const sinSucursal = ok(pagoPlan(pago(fixture, 'cocacola', { items, amountCents: 40_000_000 })))
+    expect(sinSucursal.values.applications).toEqual([
+      { lineId: r.item('E7.F1'), amountCents: 40_000_000 },
+    ])
+  })
+
   it('Más que lo que le debe: lo que sobra queda a cuenta', () => {
     const fixture = open('E7.F1', 'E7.F2')
     const plan = ok(pagoPlan(pago(fixture, 'cocacola', { amountCents: 100_000_000 })))

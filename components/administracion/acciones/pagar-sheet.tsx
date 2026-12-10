@@ -47,8 +47,9 @@ import {
   payTargetSheet,
 } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/pay-target'
 import {
+  compareDebtsFor,
   creditPairs,
-  debtAgeDate,
+  debtsOfBranch,
   defaultDebtSelection,
   type MethodRow,
   type PlanCredit,
@@ -71,6 +72,7 @@ import type {
 } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/sheet-types'
 import { BranchField, useDefaultBranchId } from '@/components/branches/branch-field'
 import { useBranchScope } from '@/components/branches/branch-scope-provider'
+import { BranchTag } from '@/components/branches/branch-tag'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -554,8 +556,9 @@ export function PaymentForm({
   const formRef = useRef<HTMLFormElement>(null)
   const rowsTouchedRef = useRef(false)
   const name = partyName(party)
-  // La sucursal del pago: la que se mira (en «Todas», hay que elegir); si paga un gasto fijo, la suya.
-  // «¿Con qué pagás?» ofrece las cajas de esa sucursal y las de todo el bar.
+  // La sucursal del pago: la que se mira (en «Todas», hay que elegir); si paga un gasto fijo, la suya; si
+  // paga una compra puntual (`?partida=`), la de esa compra. «¿Con qué pagás?» ofrece las cajas de esa
+  // sucursal y las de todo el bar. El pago cancela primero lo de su sucursal (`planPayment`).
   const branchScope = useBranchScope()
   const viewedBranchId = useDefaultBranchId()
   const [branchId, setBranchId] = useState<string | null>(
@@ -565,6 +568,7 @@ export function PaymentForm({
       (recurringExpenseId
         ? data.recurring.find((r) => r.id === recurringExpenseId)?.branchId
         : null) ??
+      (focusLine ? partyItems.items.find((i) => i.lineId === focusLine)?.branchId : null) ??
       viewedBranchId,
   )
   const [branchError, setBranchError] = useState<string | null>(null)
@@ -593,18 +597,17 @@ export function PaymentForm({
     : undefined
   const [accountId, setAccountId] = useState<string | null>(focusAccount ?? accounts[0]?.id ?? null)
 
-  // De la más vieja a la más nueva: el saldo inicial (sin vencimiento) va arriba, por su fecha.
+  // Las de la sucursal del pago arriba y después las de la otra; dentro, de la más vieja a la más nueva
+  // (el saldo inicial, sin vencimiento, va primero por su fecha).
   const debts = useMemo(
     () =>
       partyItems.items
         .filter((i) => i.side === 'credit' && (accountId === null || i.accountId === accountId))
-        .sort((a, b) => {
-          const da = debtAgeDate(a)
-          const db = debtAgeDate(b)
-          return da < db ? -1 : da > db ? 1 : a.entryDate < b.entryDate ? -1 : 1
-        }),
-    [partyItems.items, accountId],
+        .sort(compareDebtsFor(branchId)),
+    [partyItems.items, accountId, branchId],
   )
+  // Si le debe en más de una sucursal, cada renglón dice de cuál es.
+  const mixedBranches = new Set(debts.map((d) => d.branchId ?? null)).size > 1
   const credits = useMemo(
     () =>
       partyItems.items
@@ -615,12 +618,15 @@ export function PaymentForm({
 
   // Con `?partida=` («Pagar» en un renglón de la libreta o en la ficha de un comprobante) se
   // tilda SOLO esa: quien tocó «Pagar» en una compra no quiere pagarle todo al proveedor.
-  // Sin partida, lo vencido y lo de esta semana, como siempre.
+  // Sin partida, lo vencido y lo de esta semana de la sucursal del pago (lo de la otra, a mano).
+  const focusTicked = focusLine !== null && debts.some((d) => d.lineId === focusLine)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() =>
-    focusLine && debts.some((d) => d.lineId === focusLine)
+    focusTicked && focusLine
       ? new Set([focusLine])
-      : new Set(defaultDebtSelection(debts, today)),
+      : new Set(defaultDebtSelection(debts, today, { branchId })),
   )
+  /** Tildó o destildó algo a mano: cambiar de sucursal ya no vuelve a tildar lo de esa sucursal. */
+  const selectionTouchedRef = useRef(false)
   /** Importe a cancelar de cada factura tildada (`undefined` = todo lo pendiente). */
   const [targets, setTargets] = useState<ReadonlyMap<string, number | null>>(() => new Map())
   const [partialOpen, setPartialOpen] = useState<ReadonlySet<string>>(() => new Set())
@@ -707,6 +713,7 @@ export function PaymentForm({
       targetCents: targets.get(d.lineId) ?? d.openCents,
       dueDate: d.dueDate,
       entryDate: d.entryDate,
+      branchId: d.branchId ?? null,
     }))
   const otherDebts: PlanDebt[] = debts
     .filter((d) => !selected.has(d.lineId))
@@ -718,6 +725,7 @@ export function PaymentForm({
       targetCents: d.openCents,
       dueDate: d.dueDate,
       entryDate: d.entryDate,
+      branchId: d.branchId ?? null,
     }))
   const planCredits: PlanCredit[] = credits
     .filter((c) => creditOn.has(c.lineId))
@@ -727,6 +735,7 @@ export function PaymentForm({
       accountId: c.accountId,
       openCents: c.openCents,
       entryDate: c.entryDate,
+      branchId: c.branchId ?? null,
     }))
   const plan = planPayment({
     debts: planDebts,
@@ -734,6 +743,7 @@ export function PaymentForm({
     amountCents: amountTouched ? amount : null,
     writeOff,
     others: otherDebts,
+    branchId,
   })
   /** Lo que sobró de lo tildado y fue a cada deuda sin tildar. */
   const spilledTo = new Map(
@@ -889,6 +899,7 @@ export function PaymentForm({
     })
 
   const toggleDebt = (lineId: string, on: boolean) => {
+    selectionTouchedRef.current = true
     setSelected((prev) => {
       const next = new Set(prev)
       if (on) next.add(lineId)
@@ -903,6 +914,10 @@ export function PaymentForm({
     if (next === branchId) return
     setBranchId(next)
     setBranchError(null)
+    // Lo que se tilda solo sigue a la sucursal del pago, mientras no haya tildado nada a mano.
+    if (!selectionTouchedRef.current && !focusTicked) {
+      setSelected(new Set(defaultDebtSelection(debts, today, { branchId: next })))
+    }
     const fits = treasuriesForBranch(data.treasuries, next)
     setRows((prev) =>
       prev.map((row) =>
@@ -960,9 +975,13 @@ export function PaymentForm({
     plan.amountCents > 0 ? `Cargar pago · ${exactAmountText(plan.amountCents)}` : 'Cargar pago'
 
   // ── Lo que se lee: los atajos, cómo queda la deuda y el ticket ──
-  const quick = quickSelections(debts, today)
+  // Los atajos son de la sucursal del pago («Todo» = todo lo de esa sucursal); si ahí no se le debe nada,
+  // de todo lo que se le debe.
+  const ownDebts = debtsOfBranch(debts, branchId)
+  const quick = quickSelections(ownDebts.length > 0 ? ownDebts : debts, today)
   const quickActive = activeQuick(selected, quick)
   const pickQuick = (ids: readonly string[]) => {
+    selectionTouchedRef.current = true
     setSelected(new Set(ids))
     posting.clearFieldErrors()
   }
@@ -1164,6 +1183,13 @@ export function PaymentForm({
                                   className="block cursor-pointer after:absolute after:inset-0 after:content-['']"
                                 >
                                   <VoucherText text={itemText(d.label)} />
+                                  {mixedBranches ? (
+                                    <BranchTag
+                                      branchId={d.branchId}
+                                      when="always"
+                                      className="ml-1.5"
+                                    />
+                                  ) : null}
                                 </label>
                                 {on ? (
                                   partial ? (

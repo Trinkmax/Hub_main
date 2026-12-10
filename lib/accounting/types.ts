@@ -344,6 +344,11 @@ export type OpenItemRef = {
   dueDate: IsoDate | null
   label: string
   salesMethodId: string | null
+  /**
+   * La sucursal del comprobante (`null`: de todo el bar). Un pago paga primero lo de su sucursal
+   * (`planPayment`, pedido de Tomás del 10/12/2026). Sin dato, no cuenta.
+   */
+  branchId?: string | null
 }
 
 export type PostingSettings = {

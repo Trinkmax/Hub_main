@@ -750,7 +750,7 @@ export const comprasActionTools = [
   defineTool({
     name: 'preparar_pago',
     description:
-      'Prepara un pago a un proveedor, organismo, socio o sueldos. Con monto, cancela sus comprobantes más viejos hasta cubrirlo (el saldo inicial es el más viejo); solo queda a cuenta lo que pasa de todo lo que se le debe. Sin monto, lo vencido y lo de esta semana. No guarda nada: muestra un tique para confirmar.',
+      'Prepara un pago a un proveedor, organismo, socio o sueldos. Con monto, cancela primero los comprobantes de la sucursal del pago, del más viejo al más nuevo, y lo que sobre va a los de la otra; solo queda a cuenta lo que pasa de todo lo que se le debe. Sin monto, lo vencido y lo de esta semana de esa sucursal. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       proveedor: z.string().min(1).describe('Nombre, CUIT o id.'),
       monto: pesosField('En pesos. Si no lo dijo, lo que se le vence.').optional(),

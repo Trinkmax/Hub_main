@@ -356,7 +356,7 @@ describe('toOpenItems', () => {
   it('arma la partida con su etiqueta, su abierto y su medio de cobro', () => {
     const items = toOpenItems({
       lines: [line({})],
-      documents: [doc({})],
+      documents: [doc({ branch_id: fixedUuid(950) })],
       allocations: [
         { debit_line_id: fixedUuid(1), credit_line_id: fixedUuid(600), amount_cents: 6_000_000 },
       ],
@@ -376,6 +376,8 @@ describe('toOpenItems', () => {
         dueDate: '2026-10-24',
         label: 'Factura A 0003-00001290',
         salesMethodId: fixedUuid(42),
+        // La sucursal del comprobante: un pago paga primero lo de la suya (10/12/2026).
+        branchId: fixedUuid(950),
       },
     ])
   })

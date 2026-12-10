@@ -418,9 +418,10 @@ export function recurringPaymentValues(input: {
   const credits = items.filter((i) => i.side === 'debit' && i.accountId === accountId)
 
   // Lo que se tilda: la factura del gasto fijo; con un monto dicho, toda la deuda (el plan cancela de
-  // lo más viejo a lo más nuevo); si no, lo de la hoja (lo vencido y lo de esta semana) y, si eso es
-  // nada, toda la deuda.
-  const usual = new Set(defaultDebtSelection(debts, input.today))
+  // lo más viejo a lo más nuevo, lo de la sucursal del pago primero); si no, lo de la hoja (lo vencido
+  // y lo de esta semana de esa sucursal) y, si eso es nada, toda la deuda.
+  const branchId = input.branchId ?? null
+  const usual = new Set(defaultDebtSelection(debts, input.today, { branchId }))
   const picked = focus
     ? debts.filter((d) => d.documentId === input.documentId)
     : input.amountCents !== null || usual.size === 0
@@ -435,6 +436,7 @@ export function recurringPaymentValues(input: {
     targetCents: d.openCents,
     dueDate: d.dueDate,
     entryDate: d.entryDate,
+    branchId: d.branchId ?? null,
   })
   const pickedIds = new Set(picked.map((d) => d.lineId))
   const plan = planPayment({
@@ -445,11 +447,13 @@ export function recurringPaymentValues(input: {
       accountId: c.accountId,
       openCents: c.openCents,
       entryDate: c.entryDate,
+      branchId: c.branchId ?? null,
     })),
     amountCents: input.amountCents,
     writeOff: false,
     // Lo que pase de lo que se paga va a las otras deudas, como en la hoja: no queda a favor.
     others: debts.filter((d) => !pickedIds.has(d.lineId)).map(asPlanDebt),
+    branchId,
   })
   const { methods } = resolveMethods(
     [{ key: 'm1', treasuryId: input.treasuryId, amountCents: null, reference: '' }],

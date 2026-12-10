@@ -603,6 +603,7 @@ export type RawDocument = {
   number: number | string | null
   description: string | null
   seq: number | string | null
+  branch_id?: string | null
 }
 
 export type RawAllocation = {
@@ -687,6 +688,7 @@ export function toOpenItems(input: {
       dueDate: isoDay(l.due_date),
       label: documentLabel(doc),
       salesMethodId: input.methodByDocLine.get(l.document_line_id) ?? null,
+      branchId: doc.branch_id ?? null,
     })
   }
   return out
@@ -829,7 +831,7 @@ async function decorate(
     selectByIds<RawDocument>(
       supabase,
       'acc_documents',
-      'id, status, kind, voucher_type, point_of_sale, number, description, seq',
+      'id, status, kind, voucher_type, point_of_sale, number, description, seq, branch_id',
       tenantId,
       'id',
       uniqueUuids(lines.map((l) => l.document_id)),

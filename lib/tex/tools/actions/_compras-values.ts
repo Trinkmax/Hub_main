@@ -20,7 +20,9 @@ import {
   weekBudgetNote,
 } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/pay-summary'
 import {
+  branchRank,
   debtAgeDate,
+  debtsOfBranch,
   defaultDebtSelection,
   type PlanCredit,
   type PlanDebt,
@@ -975,6 +977,8 @@ export function pickLines(
  * solo queda a cuenta lo que pasa de todo lo que se le debe (también con `a_cuenta`: a un proveedor no
  * se le deja plata a favor mientras se le deba algo); sin monto, cancela lo que la hoja trae tildado
  * (lo vencido y lo de esta semana). Los saldos a favor se usan primero, como vienen tildados en la hoja.
+ * Como en la hoja, el pago cancela primero lo de su sucursal (`draft.branchId`): «lo vencido», «todo» y
+ * lo de esta semana son de esa sucursal, y con un monto lo de la otra recibe solo lo que sobre.
  */
 export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'> {
   const { party, items } = draft
@@ -1008,7 +1012,14 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
 
   const debts = items
     .filter((i) => i.side === 'credit' && i.accountId === accountId && i.openCents > 0)
-    .sort(byAge)
+    .sort(
+      (a, b) =>
+        branchRank(a.branchId, draft.branchId) - branchRank(b.branchId, draft.branchId) ||
+        byAge(a, b),
+    )
+  // Lo de la sucursal del pago (y lo de todo el bar); si ahí no se le debe nada, todo.
+  const ownBranch = debtsOfBranch(debts, draft.branchId)
+  const own = ownBranch.length > 0 ? ownBranch : debts
   const credits = items.filter(
     (i) => i.side === 'debit' && i.accountId === accountId && i.openCents > 0,
   )
@@ -1024,17 +1035,22 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
     if (draft.amountCents === null) return fail('Preguntale cuánto le deja a cuenta.')
     selected = []
   } else if (draft.scope === 'lo_vencido') {
-    const overdue = new Set(quickSelections(debts, draft.today).overdue.ids)
-    selected = debts.filter((d) => overdue.has(d.lineId))
+    const overdue = new Set(quickSelections(own, draft.today).overdue.ids)
+    selected = own.filter((d) => overdue.has(d.lineId))
     if (selected.length === 0) {
       return fail(
         `${party.name} no tiene nada vencido; le debés ${money(debtTotal)} sin vencer. Preguntale cuánto paga.`,
       )
     }
-  } else if (draft.scope === 'todo' || draft.amountCents !== null) {
+  } else if (draft.scope === 'todo') {
+    selected = own
+  } else if (draft.amountCents !== null) {
+    // Todo tildado: `planPayment` cancela lo de la sucursal del pago primero y lo demás con lo que sobre.
     selected = debts
   } else {
-    const tildado = new Set(defaultDebtSelection(debts, draft.today))
+    const tildado = new Set(
+      defaultDebtSelection(debts, draft.today, { branchId: draft.branchId ?? null }),
+    )
     selected = debts.filter((d) => tildado.has(d.lineId))
     if (selected.length === 0) {
       return fail(
@@ -1054,6 +1070,7 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
     targetCents: d.openCents,
     dueDate: d.dueDate,
     entryDate: d.entryDate,
+    branchId: d.branchId ?? null,
   })
   const planDebts: PlanDebt[] = selected.map(asPlanDebt)
   const selectedIds = new Set(selected.map((d) => d.lineId))
@@ -1063,6 +1080,7 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
     accountId: c.accountId,
     openCents: c.openCents,
     entryDate: c.entryDate,
+    branchId: c.branchId ?? null,
   }))
   const plan = planPayment({
     debts: planDebts,
@@ -1070,6 +1088,7 @@ export function pagoPlan(draft: PagoDraft): PlanFailure | DocumentPlan<'payment'
     amountCents: draft.amountCents,
     writeOff: draft.writeOff,
     others: debts.filter((d) => !selectedIds.has(d.lineId)).map(asPlanDebt),
+    branchId: draft.branchId ?? null,
   })
   if (draft.writeOff && plan.restCents > 0 && plan.writeOffCents === 0) {
     return fail(

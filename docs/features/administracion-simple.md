@@ -353,11 +353,36 @@ el pago a San José ($ 915.574,29) se guardó a cuenta: Compras y pagos mostraba
   quedó imputado a su saldo inicial (Alta Córdoba queda en $ 4.389.823,79), el #135 a La Selecta ($ 769.867, del
   mismo día) también a su saldo inicial, y los $ 2 a favor de Duo Late (de la lista de saldos iniciales) a su factura
   del 25/11 en el Cerro. No quedó ningún proveedor con saldo a favor.
-- **Lo que no hace:** no prefiere las deudas de la sucursal del pago (un pago de Alta Córdoba puede cancelar una
-  factura vieja del Cerro: es la misma empresa y un solo libro). Si hiciera falta, `OpenItemRef` tendría que traer la
-  sucursal.
+- **Desde el 10/12 prefiere la sucursal del pago:** ver la sección siguiente.
 - Pruebas: `tests/lib/administracion-pago-imputa-siempre.test.ts` (el caso de San José, el orden, lo que sobra, la
   imputación después de guardar) y las de siempre de la hoja y de Tex.
+
+## Un pago paga primero lo de su sucursal (10/12/2026)
+
+Pedido de Tomás (10/12, por WhatsApp a Nacho): «esta asignación automática nos rompe cosas… ese pago de 370.000 lo
+cargué a la sucursal Cerro, no sé por qué se asigna un poco para cada sucursal». El pago #461 a Coppento (Cerro,
+$ 370.000) se repartió $ 156.340 al saldo inicial de Alta Córdoba y $ 213.660 a la compra #44 del Cerro: la hoja
+listaba las deudas de las dos sucursales sin decir de cuál era cada una y cancelaba de la más vieja a la más nueva, y
+los saldos iniciales (todos de Alta Córdoba, al 12/10) siempre son lo más viejo. En su Plan de la semana el Cerro
+tenía $ 370.000 para Coppento y Alta Córdoba $ 156.340 aparte: lo de cada sucursal se paga desde esa sucursal.
+
+- **La regla:** un pago cancela primero las deudas de su sucursal, después las de todo el bar y recién al final las de
+  la otra (`branchRank` y `compareDebtsFor` en `compras/_lib/payment-plan.ts`); dentro de cada grupo, de la más vieja
+  a la más nueva, como antes. La regla del 01/12 sigue: lo que pasa de todo lo que se le debe en su sucursal va a las
+  deudas de la otra (nunca queda a favor mientras se le deba algo).
+- **De dónde sale la sucursal de cada deuda:** `OpenItemRef.branchId` (la del comprobante, `acc_documents.branch_id`),
+  que lee `loadOpenItems`. Sin migración.
+- **La hoja «Pagar»:** la sucursal del pago es la del retiro de la caja, la del gasto fijo, la de la compra que se paga
+  (`?partida=`) o la que se mira. Lista primero las deudas de esa sucursal; si el proveedor tiene deudas en las dos,
+  cada renglón lleva el toldito de su sucursal (`BranchTag`). Tilda sola lo vencido y lo de esta semana de ESA
+  sucursal; lo de la otra se tilda a mano. «Lo vencido» y «Todo» son de esa sucursal (si ahí no se le debe nada, de
+  todo). Al cambiar la sucursal del pago, lo tildado solo sigue a la nueva mientras no se haya tildado nada a mano.
+- **Tex** (`pagoPlan`, `recurringPaymentValues`): lo mismo, con la sucursal del pago (`draft.branchId`): «todo» y «lo
+  vencido» son de esa sucursal; con un monto, lo de la otra recibe solo lo que sobre.
+- **Lo que se imputa solo** (`settlementPairs`, «Usar lo que tenés a favor» con `creditPairs`): cada saldo a favor va
+  primero contra las deudas de su sucursal.
+- Pruebas: `tests/lib/administracion-pago-por-sucursal.test.ts` (Coppento, Carnes La Recta, Carnicería Norte, lo que
+  sobra, lo tildado solo, los saldos a favor) y una de Tex en `tests/lib/tex-actions-compras.test.ts`.
 
 ## Anular el asiento de apertura borra los saldos de todos (09/12/2026)
 

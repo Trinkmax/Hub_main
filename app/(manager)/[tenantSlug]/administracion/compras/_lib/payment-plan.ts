@@ -17,6 +17,15 @@
  * (pedido de Tomás del 01/12/2026): lo que se paga de más sobre lo tildado va
  * a las otras deudas (`others`), de la más vieja a la más nueva. Solo queda a
  * cuenta lo que pasa de TODO lo que se le debe.
+ *
+ * **Un pago paga primero lo de su sucursal** (pedido de Tomás del 10/12/2026:
+ * «ese pago de 370.000 lo cargué a la sucursal Cerro, no sé por qué se asigna
+ * un poco para cada sucursal»). Con la sucursal del pago (`branchId`), lo
+ * tildado y lo que sobra van antes a las deudas de esa sucursal, después a las
+ * de todo el bar y recién al final a las de la otra (`branchRank`); dentro de
+ * cada grupo, de la más vieja a la más nueva. Los saldos iniciales son todos de
+ * una sucursal y son lo más viejo: sin esto, un pago del Cerro se iba primero al
+ * saldo inicial de Alta Córdoba.
  */
 
 import { addDays } from '@/lib/dates'
@@ -35,6 +44,8 @@ export type PlanDebt = {
   targetCents: number
   dueDate: string | null
   entryDate: string
+  /** La sucursal del comprobante (`null`: de todo el bar). Sin dato, no cuenta. */
+  branchId?: string | null
 }
 
 export type PlanCredit = {
@@ -43,6 +54,8 @@ export type PlanCredit = {
   accountId?: string | null
   openCents: number
   entryDate: string
+  /** La sucursal del saldo a favor: se usa primero contra las deudas de esa sucursal. */
+  branchId?: string | null
 }
 
 export type PaymentPlanInput = {
@@ -60,6 +73,11 @@ export type PaymentPlanInput = {
    * nueva. Sin `others`, lo que sobra queda a cuenta.
    */
   others?: readonly PlanDebt[]
+  /**
+   * La sucursal del pago: lo tildado y lo que sobra van primero a las deudas de esa sucursal
+   * (`compareDebtsFor`). Sin sucursal, de la más vieja a la más nueva sin mirar de dónde es.
+   */
+  branchId?: string | null
 }
 
 export type PlannedItem = { lineId: string; amountCents: number }
@@ -107,13 +125,47 @@ export function debtAgeDate(d: { dueDate: string | null; entryDate: string }): s
   return d.dueDate ?? d.entryDate
 }
 
+type DebtOrder = {
+  dueDate: string | null
+  entryDate: string
+  label: string
+  branchId?: string | null
+}
+
 /** De la más vieja a la más nueva (`debtAgeDate`) → fecha → etiqueta. */
-export function compareDebts(a: PlanDebt, b: PlanDebt): number {
+export function compareDebts(a: DebtOrder, b: DebtOrder): number {
   const da = debtAgeDate(a)
   const db = debtAgeDate(b)
   if (da !== db) return da < db ? -1 : 1
   if (a.entryDate !== b.entryDate) return a.entryDate < b.entryDate ? -1 : 1
   return a.label.localeCompare(b.label, 'es')
+}
+
+/**
+ * Qué tan «de acá» es una partida para un pago (o un saldo a favor) de la sucursal `own`: 0 de esa
+ * sucursal, 1 de todo el bar (o sin dato), 2 de otra sucursal. Sin `own`, todas son 0.
+ */
+export function branchRank(
+  item: string | null | undefined,
+  own: string | null | undefined,
+): 0 | 1 | 2 {
+  if (!own || item === own) return 0
+  return item ? 2 : 1
+}
+
+/** Las deudas que son de la sucursal `own` (o de todo el bar). Sin `own`, todas. */
+export function debtsOfBranch<T extends { branchId?: string | null }>(
+  debts: readonly T[],
+  own: string | null | undefined,
+): T[] {
+  return debts.filter((d) => branchRank(d.branchId, own) < 2)
+}
+
+/** `compareDebts`, con las de la sucursal `own` primero (`branchRank`). */
+export function compareDebtsFor(
+  own: string | null | undefined,
+): (a: DebtOrder, b: DebtOrder) => number {
+  return (a, b) => branchRank(a.branchId, own) - branchRank(b.branchId, own) || compareDebts(a, b)
 }
 
 function compareCredits(a: PlanCredit, b: PlanCredit): number {
@@ -141,13 +193,15 @@ function fill<T extends { lineId: string }>(
 }
 
 export function planPayment(input: PaymentPlanInput): PaymentPlan {
+  // Lo de la sucursal del pago primero; dentro, de la más vieja a la más nueva.
+  const order = compareDebtsFor(input.branchId)
   const debts = [...input.debts]
     .map((d) => ({
       ...d,
       openCents: nonNegative(d.openCents),
       targetCents: Math.min(nonNegative(d.targetCents), nonNegative(d.openCents)),
     }))
-    .sort(compareDebts)
+    .sort(order)
   const credits = [...input.credits]
     .map((c) => ({ ...c, openCents: nonNegative(c.openCents) }))
     .sort(compareCredits)
@@ -165,8 +219,9 @@ export function planPayment(input: PaymentPlanInput): PaymentPlan {
   const A = appliedWithoutWriteOff + W
   const ticked = fill(debts, (d) => d.targetCents, A)
 
-  // Lo que pasa de lo tildado: a las otras deudas, de la más vieja a la más nueva (lo que no se tildó
-  // de una factura pagada en parte también cuenta). Solo lo que pasa de todo queda a cuenta.
+  // Lo que pasa de lo tildado: a las otras deudas, las de la sucursal del pago primero y de la más vieja
+  // a la más nueva (lo que no se tildó de una factura pagada en parte también cuenta). Solo lo que pasa
+  // de todo queda a cuenta.
   const tickedIds = new Set(debts.map((d) => d.lineId))
   const pool = [
     ...debts.map((d) => ({ ...d, capCents: d.openCents - d.targetCents })),
@@ -179,7 +234,7 @@ export function planPayment(input: PaymentPlanInput): PaymentPlan {
       })),
   ]
     .filter((d) => d.capCents > 0)
-    .sort(compareDebts)
+    .sort(order)
   const spilled = fill(pool, (d) => d.capCents, Math.max(0, M + Cr - D))
   const S = spilled.reduce((sum, s) => sum + s.amountCents, 0)
 
@@ -227,8 +282,8 @@ function mergeItems(items: readonly PlannedItem[]): PlannedItem[] {
  * «Aplicar el saldo a favor» sin pagar nada (`allocateItems`): cada saldo a
  * favor, del más viejo al más nuevo, contra las facturas tildadas de la más
  * vieja a la más nueva y, si sobra, contra las otras (`others`), igual que un
- * pago. En proveedores la factura es la partida del Haber y el saldo a favor la
- * del Debe.
+ * pago. Dentro de cada grupo, las de la sucursal del saldo a favor primero. En
+ * proveedores la factura es la partida del Haber y el saldo a favor la del Debe.
  */
 export function creditPairs(
   debts: readonly PlanDebt[],
@@ -240,6 +295,8 @@ export function creditPairs(
     ...[...debts].sort(compareDebts).map((d) => ({
       lineId: d.lineId,
       accountId: d.accountId ?? null,
+      branchId: d.branchId,
+      group: 0,
       left: Math.min(nonNegative(d.targetCents), nonNegative(d.openCents)),
     })),
     ...[...others]
@@ -248,6 +305,8 @@ export function creditPairs(
       .map((d) => ({
         lineId: d.lineId,
         accountId: d.accountId ?? null,
+        branchId: d.branchId,
+        group: 1,
         left: nonNegative(d.openCents),
       })),
   ]
@@ -255,7 +314,14 @@ export function creditPairs(
   for (const credit of [...credits].sort(compareCredits)) {
     let available = nonNegative(credit.openCents)
     const account = credit.accountId ?? null
-    for (const debt of debtLeft) {
+    // Lo tildado antes que lo otro; dentro de cada uno, lo de la sucursal del saldo a favor primero (el
+    // orden de `sort` es estable: lo demás queda de la más vieja a la más nueva).
+    const order = [...debtLeft].sort(
+      (a, b) =>
+        a.group - b.group ||
+        branchRank(a.branchId, credit.branchId) - branchRank(b.branchId, credit.branchId),
+    )
+    for (const debt of order) {
       if (available <= 0) break
       if (debt.left <= 0) continue
       if (account !== null && debt.accountId !== null && account !== debt.accountId) continue
@@ -271,8 +337,9 @@ export function creditPairs(
 /**
  * Lo que se imputa solo después de guardar un comprobante de un proveedor: lo que tenga a favor
  * (pagos a cuenta, notas de crédito sueltas, saldos iniciales a favor) contra lo que se le debe, en
- * la misma cuenta, el saldo a favor más viejo contra la deuda más vieja. Cada par va con la fecha
- * del más nuevo de los dos (nunca después de `today`). Puro: lo usa `settleSupplierCredits`.
+ * la misma cuenta, el saldo a favor más viejo contra la deuda más vieja, y las deudas de la sucursal
+ * del saldo a favor antes que las de la otra (`branchRank`). Cada par va con la fecha del más nuevo
+ * de los dos (nunca después de `today`). Puro: lo usa `settleSupplierCredits`.
  */
 export function settlementPairs(
   items: ReadonlyArray<{
@@ -283,6 +350,7 @@ export function settlementPairs(
     entryDate: string
     dueDate: string | null
     label: string
+    branchId?: string | null
   }>,
   today: string,
 ): Array<{ debitLineId: string; creditLineId: string; amountCents: number; date: string }> {
@@ -304,7 +372,11 @@ export function settlementPairs(
       .map((c) => ({ ...c, left: nonNegative(c.openCents) }))
       .sort(compareCredits)
     for (const credit of credits) {
-      for (const debt of debts) {
+      // Las de la sucursal del saldo a favor primero (`sort` es estable: lo demás sigue por antigüedad).
+      const order = [...debts].sort(
+        (a, b) => branchRank(a.branchId, credit.branchId) - branchRank(b.branchId, credit.branchId),
+      )
+      for (const debt of order) {
         if (credit.left <= 0) break
         if (debt.left <= 0) continue
         const take = Math.min(credit.left, debt.left)
@@ -331,17 +403,22 @@ export function sumMethods(methods: ReadonlyArray<{ amountCents: number | null }
 /**
  * Lo que se tilda solo al abrir «Pagar» (H.8): lo vencido, lo que vence en
  * los próximos `soonDays` días y la factura que vino en `?partida=`. Las sin
- * vencimiento no se tildan solas.
+ * vencimiento no se tildan solas. Con la sucursal del pago (`branchId`), solo
+ * lo de esa sucursal (y lo de todo el bar): lo de la otra se tilda a mano.
  */
 export function defaultDebtSelection(
-  debts: ReadonlyArray<{ lineId: string; dueDate: string | null }>,
+  debts: ReadonlyArray<{ lineId: string; dueDate: string | null; branchId?: string | null }>,
   today: string,
-  opts: { soonDays?: number; extra?: string | null } = {},
+  opts: { soonDays?: number; extra?: string | null; branchId?: string | null } = {},
 ): string[] {
   const soonDays = opts.soonDays ?? 7
   const limit = addDays(today, soonDays)
   return debts
-    .filter((d) => d.lineId === opts.extra || (d.dueDate !== null && d.dueDate <= limit))
+    .filter(
+      (d) =>
+        d.lineId === opts.extra ||
+        (d.dueDate !== null && d.dueDate <= limit && branchRank(d.branchId, opts.branchId) < 2),
+    )
     .map((d) => d.lineId)
 }
 
