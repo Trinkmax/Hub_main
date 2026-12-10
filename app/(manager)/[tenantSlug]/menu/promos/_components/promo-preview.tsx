@@ -61,6 +61,7 @@ export function PromoPreview({ promo, menu }: { promo: Promo; menu: EditorMenu }
               <p className="text-[0.92rem] leading-snug text-(--pos-ink-soft)">
                 <b className="font-extrabold text-(--pos-ink)">{promo.name}</b>
                 {methodsSuffix(promo)}
+                {promo.returning_only ? ' · solo en la mesa de quien ya vino a una función' : null}
               </p>
               <p className="rounded-xl bg-(--pos-paper-2) px-3 py-2.5 leading-tight font-bold shadow-[inset_0_0_0_1.5px_var(--pos-rule)]">
                 {sample?.name ?? 'Un producto de la promo'}

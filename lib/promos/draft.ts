@@ -57,6 +57,8 @@ export type PromoDraft = {
   loadedBy: 'floor' | 'cash'
   /** Una rebaja que no se aplica sola: la carga quien atiende desde Promociones. */
   manual: boolean
+  /** Una rebaja que se aplica sola, pero solo en la mesa de una reserva de quien ya vino a una función. */
+  returningOnly: boolean
   inMenu: boolean
 }
 
@@ -85,6 +87,7 @@ const BLANK: Omit<PromoDraft, 'kind'> = {
   branchIds: null,
   loadedBy: 'floor',
   manual: false,
+  returningOnly: false,
   inMenu: false,
 }
 
@@ -124,6 +127,7 @@ export function draftOf(promo: Promo): PromoDraft {
     branchIds: promo.branch_ids,
     loadedBy: promo.loaded_by,
     manual: promo.manual,
+    returningOnly: promo.returning_only,
     inMenu: promo.in_menu,
   }
 }
@@ -159,6 +163,7 @@ export function draftPromo(draft: PromoDraft, menu: EditorMenu): Promo {
     branch_ids: draft.branchIds,
     loaded_by: kind === 'combo' ? draft.loadedBy : 'floor',
     manual: kind !== 'combo' && draft.manual,
+    returning_only: kind !== 'combo' && !draft.manual && draft.returningOnly,
     in_menu: draft.inMenu,
     active: true,
     position: 0,
@@ -321,6 +326,7 @@ export type PromoPayload = {
   branch_ids: string[] | null
   loaded_by: 'floor' | 'cash'
   manual: boolean
+  returning_only: boolean
   in_menu: boolean
 }
 

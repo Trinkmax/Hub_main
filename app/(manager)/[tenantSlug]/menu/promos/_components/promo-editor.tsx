@@ -72,14 +72,30 @@ const CHIP_ON = 'border-primary bg-primary text-primary-foreground'
 
 /**
  * Cómo entra una rebaja en la mesa (09/12/2026): sola, a todo lo que se pide mientras corre, o desde Promociones, como un
- * combo, solo para lo que el mozo carga ahí («le comandamos dos hamburguesas desde Promociones»).
+ * combo, solo para lo que el mozo carga ahí («le comandamos dos hamburguesas desde Promociones»). Y desde el 10/12, sola pero
+ * solo en la mesa de una reserva de quien ya vino a una función (el precio del cine para quien vuelve).
  */
 const ENTERS = [
-  { manual: false, label: 'Sola', what: 'Se aplica a todo lo que pidan mientras corre.' },
   {
+    key: 'auto',
+    manual: false,
+    returningOnly: false,
+    label: 'Sola',
+    what: 'Se aplica a todo lo que pidan mientras corre.',
+  },
+  {
+    key: 'manual',
     manual: true,
+    returningOnly: false,
     label: 'Desde Promociones',
     what: 'La carga quien atiende y elige lo que lleva. A lo pedido suelto no le toca.',
+  },
+  {
+    key: 'returning',
+    manual: false,
+    returningOnly: true,
+    label: 'Sola, a quien ya vino',
+    what: 'Solo en la mesa de una reserva de quien ya vino a una función.',
   },
 ] as const
 /** El precio de la promo es lo que más se mira: va grande, como en el vale. */
@@ -476,25 +492,29 @@ export function PromoEditor({
                   hint={
                     draft.manual
                       ? 'Sale en Promociones de la comanda, como un combo. La cocina recibe lo que se eligió.'
-                      : undefined
+                      : draft.returningOnly
+                        ? 'La reserva lo dice: quien la carga elige el precio de quien vuelve. En las demás mesas no se aplica.'
+                        : undefined
                   }
                 >
                   <fieldset>
                     <legend className="sr-only">Cómo entra en la mesa</legend>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {ENTERS.map(({ manual, label, what }) => {
-                        const on = draft.manual === manual
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {ENTERS.map(({ key, manual, returningOnly, label, what }) => {
+                        const on =
+                          draft.manual === manual &&
+                          (manual || draft.returningOnly === returningOnly)
                         return (
                           <button
-                            key={label}
+                            key={key}
                             type="button"
                             aria-pressed={on}
-                            onClick={() => patch({ manual })}
+                            onClick={() => patch({ manual, returningOnly })}
                             className={cn(
-                              'min-h-16 rounded-xl border px-4 py-3 text-left outline-none transition-colors duration-(--duration-fast) focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                              'flex min-h-16 flex-col justify-start rounded-xl border px-4 py-3 text-left outline-none transition-colors duration-(--duration-fast) focus-visible:ring-[3px] focus-visible:ring-ring/50',
                               on ? CHIP_ON : CHIP_OFF,
                             )}
-                            data-testid={`promo-manual-${manual ? 'on' : 'off'}`}
+                            data-testid={`promo-enters-${key}`}
                           >
                             <span className="block text-sm font-medium">{label}</span>
                             <span

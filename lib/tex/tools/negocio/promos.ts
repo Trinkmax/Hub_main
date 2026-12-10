@@ -83,7 +83,9 @@ export const promosTools = [
                   : 'quien atiende'
                 : promo.manual
                   ? 'quien atiende, desde Promociones (no se aplica sola)'
-                  : 'se aplica sola',
+                  : promo.returning_only
+                    ? 'se aplica sola, solo en la mesa de una reserva de quien ya vino a una función'
+                    : 'se aplica sola',
             la_ve_el_cliente: promo.in_menu,
             ultimos_30_dias: stats
               ? (statWords(promo, stats.get(promo.id))?.map(plain).join(' · ') ?? 'sin uso')

@@ -207,7 +207,8 @@ Reunión con Nacho Badra del 02/12/2026.
 En Precios, «Descuento para quien vuelve» (`event_experiences.return_discount_cents`, vacío = no hay): cuánto menos por
 persona paga quien ya vino a una función, en efectivo (HUB: $ 10.000, o sea $ 35.000 en vez de $ 45.000). La venta online
 NO lo ofrece: aparece al cargar una reserva a mano de esa función, como segundo precio. Ver `docs/reservas.md` ›
-«Precio del cine».
+«Precio del cine». En el salón lo cobra una promo «Sola, a quien ya vino» (`docs/features/promos.md`): su precio es aparte
+del descuento de la película, así que si cambia uno hay que cambiar el otro.
 
 ### El píxel de Meta: cuánto cuesta cada compra (04/12/2026)
 

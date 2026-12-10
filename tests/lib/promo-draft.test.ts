@@ -225,3 +225,38 @@ describe('statWords — cómo viene', () => {
     expect(statWords(draftPromo(burgers(), menu), undefined)).toBeNull()
   })
 })
+
+describe('«Sola, a quien ya vino» (el precio del cine, 10/12/2026)', () => {
+  const cine = (patch: Partial<PromoDraft> = {}): PromoDraft => ({
+    ...newDraft('price'),
+    priceCents: 1_500_000,
+    methods: ['cash'],
+    scope: { ...EMPTY_SCOPE, items: [CHEF] },
+    ...patch,
+  })
+
+  it('viaja a guardar y vuelve igual', () => {
+    const payload = draftPayload(cine({ returningOnly: true }), menu)
+    expect(payload).toMatchObject({ manual: false, returning_only: true })
+    expect(savePromoSchema.safeParse({ id: null, active: true, promo: payload }).success).toBe(true)
+    const back = draftOf(parsePromo({ id: 'p', ...payload, active: true, position: 0 }) ?? fail())
+    expect(back).toMatchObject({ manual: false, returningOnly: true })
+  })
+
+  it('una rebaja desde Promociones o un combo nunca es «a quien ya vino»', () => {
+    expect(draftPayload(cine({ manual: true, returningOnly: true }), menu)).toMatchObject({
+      manual: true,
+      returning_only: false,
+    })
+    expect(draftPayload(lomito({ returningOnly: true }), menu).returning_only).toBe(false)
+  })
+
+  it('una pantalla de antes, sin el dato, se puede guardar igual', () => {
+    const { returning_only: _returning, ...old } = draftPayload(cine(), menu)
+    expect(savePromoSchema.safeParse({ id: null, active: true, promo: old }).success).toBe(true)
+  })
+})
+
+function fail(): never {
+  throw new Error('no se entendió la promo')
+}

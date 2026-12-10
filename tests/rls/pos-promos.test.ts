@@ -546,4 +546,168 @@ describeIfRls('Promos del salón', () => {
     expect(half.error?.message).toBe('promo_incomplete')
     expect((await charge(session, 'cash', 5_050_000)).error).toBeNull()
   })
+
+  it('el cine para quien ya vino: $ 35.000 en efectivo solo en la mesa de esa reserva, y se pone al día sola (10/12/2026)', async () => {
+    const svc = getServiceClient()
+    const category = await svc
+      .from('menu_categories')
+      .insert({ tenant_id: tenantId, name: 'Cine', pos_only: true })
+      .select('id')
+      .single()
+    if (category.error) throw new Error(`category failed: ${category.error.message}`)
+    const cine = await svc
+      .from('menu_items')
+      .insert({
+        tenant_id: tenantId,
+        category_id: category.data.id,
+        name: 'E-Cine y degustación',
+        price_cents: 4_500_000,
+      })
+      .select('id')
+      .single()
+    if (cine.error) throw new Error(`item failed: ${cine.error.message}`)
+    const saved = await save(owner, {
+      name: 'E-Cine y degustación-Ya vino',
+      kind: 'price',
+      price_cents: 3_500_000,
+      scope: scope({ items: [cine.data.id] as never }),
+      methods: ['cash'],
+      returning_only: true,
+    })
+    expect(saved.error?.message ?? null).toBeNull()
+    const promoId = (saved.data as { id: string; returning_only: boolean }).id
+    expect((saved.data as { returning_only: boolean }).returning_only).toBe(true)
+    // Una rebaja desde Promociones nunca es «solo a quien ya vino».
+    const both = await save(owner, {
+      name: 'Las dos cosas',
+      kind: 'price',
+      price_cents: 3_500_000,
+      scope: scope({ items: [cine.data.id] as never }),
+      manual: true,
+      returning_only: true,
+    })
+    expect((both.data as { returning_only: boolean }).returning_only).toBe(false)
+    expect(
+      (await owner.client.rpc('archive_promo', { p_promo_id: (both.data as { id: string }).id }))
+        .error,
+    ).toBeNull()
+
+    const plan = await svc
+      .from('physical_tables')
+      .insert(['C1', 'C2'].map((label) => ({ tenant_id: tenantId, branch_id: branchId, label })))
+      .select('id, label')
+    if (plan.error) throw new Error(`tables failed: ${plan.error.message}`)
+    const [c1, c2] = [...plan.data]
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map((row) => row.id)
+    const manager = await svc
+      .from('reservation_managers')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .eq('user_id', waiter.userId)
+      .single()
+    if (manager.error) throw new Error(`manager failed: ${manager.error.message}`)
+    const reservation = await svc
+      .from('salon_reservations')
+      .insert({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        guest_name: 'Ya vino',
+        reservation_date: '2027-01-15',
+        reservation_time_local: '21:00',
+        meal_type: 'dinner',
+        estimated_guests: 2,
+        primary_manager_id: manager.data.id,
+        guest_price_cents: 3_500_000,
+      })
+      .select('id')
+      .single()
+    if (reservation.error) throw new Error(`reservation failed: ${reservation.error.message}`)
+
+    const seat = async (table: string | undefined, reservationId: string | null) => {
+      const { data, error } = await waiter.client.rpc('pos_open_table', {
+        p_table_id: table,
+        p_party_size: 2,
+        p_reservation_id: reservationId,
+      })
+      if (error) throw new Error(`open failed: ${error.message}`)
+      return (data as { session_id: string }).session_id
+    }
+    const returning = await seat(c1, reservation.data.id)
+    const walkIn = await seat(c2, null)
+    for (const session of [returning, walkIn]) {
+      expect(
+        (await send(waiter, session, [{ menu_item_id: cine.data.id, quantity: 2 }])).error,
+      ).toBeNull()
+    }
+    const due = async (session: string) => (await bill(session)).bill.due_cents
+
+    // La mesa de quien ya vino: $ 35.000 cada uno en efectivo. La de al lado, la carta.
+    const now = await bill(returning)
+    expect(now.bill).toMatchObject({ subtotal_cents: 9_000_000, due_cents: 7_000_000 })
+    expect(now.discounts).toMatchObject([{ promo_id: promoId, methods: ['cash'] }])
+    expect(await due(walkIn)).toBe(9_000_000)
+
+    // Le sacan la marca a la reserva con la mesa abierta: la cuenta vuelve a la carta. Y vuelve.
+    const unmark = await owner.client
+      .from('salon_reservations')
+      .update({ guest_price_cents: null })
+      .eq('id', reservation.data.id)
+    expect(unmark.error).toBeNull()
+    expect(await due(returning)).toBe(9_000_000)
+    await owner.client
+      .from('salon_reservations')
+      .update({ guest_price_cents: 3_500_000 })
+      .eq('id', reservation.data.id)
+    expect(await due(returning)).toBe(7_000_000)
+
+    // La cuenta deja de ser de esa reserva, o pasa a serlo: lo mismo.
+    await svc.from('table_sessions').update({ reservation_id: null }).eq('id', returning)
+    expect(await due(returning)).toBe(9_000_000)
+    await svc
+      .from('table_sessions')
+      .update({ reservation_id: reservation.data.id })
+      .eq('id', returning)
+    expect(await due(returning)).toBe(7_000_000)
+
+    // Es en efectivo: pagar la mitad con débito pierde la mitad de la rebaja, y la base está de acuerdo.
+    const half = await charge(returning, 'debit', 4_500_000, 1_000_000)
+    expect(half.error?.message ?? null).toBeNull()
+    // Con un cobro hecho, la marca ya no mueve la cuenta: sacarla no deja la mesa pagada de más.
+    await owner.client
+      .from('salon_reservations')
+      .update({ guest_price_cents: null })
+      .eq('id', reservation.data.id)
+    expect((await bill(returning)).bill.remaining_cents).toBe(3_500_000)
+    expect((await charge(returning, 'cash', 3_500_000)).error).toBeNull()
+
+    // Y al revés: un débito cobrado antes de marcarla no queda pagando el precio en efectivo.
+    const other = await svc
+      .from('salon_reservations')
+      .insert({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        guest_name: 'Se acordaron tarde',
+        reservation_date: '2027-01-15',
+        reservation_time_local: '21:00',
+        meal_type: 'dinner',
+        estimated_guests: 2,
+        primary_manager_id: manager.data.id,
+      })
+      .select('id')
+      .single()
+    if (other.error) throw new Error(`reservation failed: ${other.error.message}`)
+    await svc.from('table_sessions').update({ reservation_id: other.data.id }).eq('id', walkIn)
+    expect(await due(walkIn)).toBe(9_000_000)
+    expect((await charge(walkIn, 'debit', 4_500_000)).error).toBeNull()
+    await owner.client
+      .from('salon_reservations')
+      .update({ guest_price_cents: 3_500_000 })
+      .eq('id', other.data.id)
+    expect((await bill(walkIn)).bill).toMatchObject({
+      due_cents: 9_000_000,
+      remaining_cents: 4_500_000,
+    })
+    expect((await charge(walkIn, 'cash', 4_500_000)).error).toBeNull()
+  })
 })

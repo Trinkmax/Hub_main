@@ -6,13 +6,12 @@ import { listMenu } from '@/lib/menu/queries'
 import { createClient } from '@/lib/supabase/server'
 import type { EditorMenu } from './draft'
 import { type PromoStat, parseStats } from './stats'
-import { type Promo, parsePromo } from './types'
+import { PROMO_COLUMNS, type Promo, parsePromo } from './types'
 
 /** Una promo del bar, con cuándo se tocó por última vez (para no pisar lo que cambió otra persona). */
 export type PromoRow = Promo & { updated_at: string }
 
-const COLUMNS =
-  'id, name, description, kind, price_cents, other_price_cents, take, bp, pays, parts, scope, needs, methods, schedule, starts_on, ends_on, branch_ids, loaded_by, in_menu, active, position, updated_at'
+const COLUMNS = `${PROMO_COLUMNS}, updated_at`
 
 /** Los días que suman los números de la lista. */
 export const STATS_DAYS = 30

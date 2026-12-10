@@ -90,6 +90,12 @@ export type Promo = {
    * que entró por ahí (pedido de los socios, 09/12/2026). En un combo, siempre `false`.
    */
   manual: boolean
+  /**
+   * Una rebaja que se aplica sola, pero solo en la mesa de una reserva de quien ya vino a una función: la reserva tiene el
+   * precio de quien vuelve (`salon_reservations.guest_price_cents`, cine de HUB, 10/12/2026). En un combo o una rebaja manual,
+   * siempre `false`.
+   */
+  returning_only: boolean
   /** La ve el cliente en la carta del QR. */
   in_menu: boolean
   active: boolean
@@ -150,10 +156,19 @@ const promoSchema = z.object({
   branch_ids: z.array(z.string()).nullable().default(null),
   loaded_by: z.enum(['floor', 'cash']).catch('floor').default('floor'),
   manual: z.boolean().catch(false).default(false),
+  returning_only: z.boolean().catch(false).default(false),
   in_menu: z.boolean().default(false),
   active: z.boolean().default(true),
   position: z.number().default(0),
 })
+
+/**
+ * Lo que se lee de cada promo para la lista y el armador: TODO lo que tiene una `Promo`. Si falta uno, la promo se abre con el
+ * valor de fábrica y al guardarla se pisa (el 09/12/2026 faltaba `manual`: abrir el 2x1 «Desde Promociones» y guardarlo lo
+ * volvía a aplicar solo). `tests/lib/promo-running.test.ts` lo compara con `parsePromo`.
+ */
+export const PROMO_COLUMNS =
+  'id, name, description, kind, price_cents, other_price_cents, take, bp, pays, parts, scope, needs, methods, schedule, starts_on, ends_on, branch_ids, loaded_by, manual, returning_only, in_menu, active, position'
 
 /** Una promo como llega de la base. Lo que no se entiende se ignora: no puede romper una comanda. */
 export function parsePromo(raw: unknown): Promo | null {

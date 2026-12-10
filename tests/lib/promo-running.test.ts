@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MenuItem } from '@/lib/pos/types'
 import { runningPromos, searchCombos } from '@/lib/promos/running'
-import { EMPTY_SCOPE, type Promo, parsePromo } from '@/lib/promos/types'
+import { EMPTY_SCOPE, PROMO_COLUMNS, type Promo, parsePromo } from '@/lib/promos/types'
 
 const TZ = 'America/Argentina/Cordoba'
 const at = new Date('2026-12-03T21:00:00-03:00').getTime()
@@ -97,5 +97,51 @@ describe('una rebaja que se carga desde Promociones (09/12/2026)', () => {
     const running = runningPromos([{ ...manual, manual: false }], menu, at, TZ, false)
     expect(running.combos).toEqual([])
     expect(running.autos.map((each) => each.name)).toEqual(['2x1 en hamburguesas'])
+  })
+})
+
+describe('el precio del cine para quien ya vino (10/12/2026)', () => {
+  // «Porque es la mesa de 35, ya le corresponde»: la promo se aplica sola, pero solo si la reserva de la mesa lo dice.
+  const cine = promo({
+    name: 'E-Cine y degustación-Ya vino',
+    kind: 'price',
+    price_cents: 3_500_000,
+    returning_only: true,
+    methods: ['cash'],
+    scope: { ...EMPTY_SCOPE, items: ['Lomo del Chef'] },
+  })
+
+  it('en una mesa cualquiera (o en el mostrador) no corre ni pone cartelito', () => {
+    const running = runningPromos([cine], menu, at, TZ, false)
+    expect(running.autos).toEqual([])
+    expect(running.tags.size).toBe(0)
+    expect(runningPromos([cine], menu, at, TZ, true).autos).toEqual([])
+  })
+
+  it('en la mesa de una reserva de quien ya vino se aplica sola, con su cartelito', () => {
+    const running = runningPromos([cine], menu, at, TZ, false, true)
+    expect(running.combos).toEqual([])
+    expect(running.autos.map((each) => each.name)).toEqual(['E-Cine y degustación-Ya vino'])
+    expect([...running.tags]).toEqual([['Lomo del Chef', 'Precio especial']])
+  })
+
+  it('las demás promos corren igual en las dos mesas', () => {
+    const others = list.filter((each) => !each.returning_only)
+    expect(runningPromos(others, menu, at, TZ, false, true)).toEqual(
+      runningPromos(others, menu, at, TZ, false),
+    )
+  })
+
+  it('lo que llega de la base sin el dato es una promo para todos', () => {
+    expect(promo({ name: 'Vieja' }).returning_only).toBe(false)
+    expect(promo({ name: 'Rara', returning_only: 'sí' }).returning_only).toBe(false)
+  })
+})
+
+describe('la lista de Carta › Promos lee todo lo que tiene una promo', () => {
+  // El 09/12/2026 no leía `manual`: abrir el 2x1 «Desde Promociones» y guardarlo lo volvía a aplicar solo.
+  it('cada campo de la promo está en lo que se pide a la base', () => {
+    const columns = PROMO_COLUMNS.split(',').map((column) => column.trim())
+    expect(Object.keys(promo({ name: 'Cualquiera' })).sort()).toEqual([...columns].sort())
   })
 })

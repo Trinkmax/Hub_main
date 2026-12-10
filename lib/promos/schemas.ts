@@ -56,6 +56,8 @@ export const savePromoSchema = z.object({
     loaded_by: z.enum(['floor', 'cash']),
     /** Una rebaja que se carga desde Promociones. Sin el dato (una pantalla de antes), la base no lo toca. */
     manual: z.boolean().optional(),
+    /** Solo en la mesa de una reserva de quien ya vino. Sin el dato (una pantalla de antes), la base no lo toca. */
+    returning_only: z.boolean().optional(),
     in_menu: z.boolean(),
   }),
 })

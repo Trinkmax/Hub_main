@@ -36,8 +36,16 @@ export function runningPromos(
   timeZone: string,
   /** Puede cargar también las que son solo de la caja. */
   canCash: boolean,
+  /**
+   * La mesa es de una reserva de quien ya vino a una función (tiene el precio de quien vuelve): corren también las que son
+   * solo para esa gente. El mostrador no tiene reserva.
+   */
+  returning = false,
 ): RunningPromos {
-  const open = [...promos].filter((promo) => promo.active && promoOpenAt(promo, at, timeZone))
+  const open = [...promos].filter(
+    (promo) =>
+      promo.active && (returning || !promo.returning_only) && promoOpenAt(promo, at, timeZone),
+  )
   if (open.length === 0) return NO_PROMOS
   // Las que se cargan desde Promociones: los combos y las rebajas manuales (un 2x1 que no se aplica solo, 09/12/2026).
   const combos = open

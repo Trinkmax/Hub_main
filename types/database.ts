@@ -8911,6 +8911,7 @@ export type Database = {
           in_menu: boolean
           kind: string
           loaded_by: string
+          manual: boolean
           methods: string[] | null
           name: string
           needs: Json | null
@@ -8919,6 +8920,7 @@ export type Database = {
           pays: string
           position: number
           price_cents: number | null
+          returning_only: boolean
           schedule: Json | null
           scope: NonNullable<Json>
           starts_on: string | null
@@ -8941,6 +8943,7 @@ export type Database = {
           in_menu?: boolean
           kind: string
           loaded_by?: string
+          manual?: boolean
           methods?: string[] | null
           name: string
           needs?: Json | null
@@ -8949,6 +8952,7 @@ export type Database = {
           pays?: string
           position?: number
           price_cents?: number | null
+          returning_only?: boolean
           schedule?: Json | null
           scope?: NonNullable<Json>
           starts_on?: string | null
@@ -8970,6 +8974,7 @@ export type Database = {
           in_menu?: boolean
           kind?: string
           loaded_by?: string
+          manual?: boolean
           methods?: string[] | null
           name?: string
           needs?: Json | null
@@ -8978,6 +8983,7 @@ export type Database = {
           pays?: string
           position?: number
           price_cents?: number | null
+          returning_only?: boolean
           schedule?: Json | null
           scope?: NonNullable<Json>
           starts_on?: string | null

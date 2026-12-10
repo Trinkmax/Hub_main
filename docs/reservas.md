@@ -2770,8 +2770,9 @@ cualquiera que sea: Chihiro, Ratatouille, Shrek, Coraline, el mismo concepto».
   en el Operativo y en la tarjeta del salón de los mozos, «Precio» en el panel del Operativo y en el popup, debajo del
   lugar en la lista de reservas, «Precio por persona» en la ficha, y en la mesa del punto de venta, junto al evento:
   «$ 35.000 c/u · ya vino, en efectivo».
-- **El cobro** no cambia: la mesa se cobra con «E-Cine y degustación» y el descuento de $ 10.000 por persona se hace como
-  cualquier descuento (por monto). Lo que cambia es que el chip dice cuánto corresponde.
+- **El cobro** (desde la tarde del 10/12, ver abajo «El cobro sale solo»): la mesa se cobra con «E-Cine y degustación»
+  como siempre y la rebaja de quien vuelve la pone sola la promo «E-Cine y degustación-Ya vino». Antes de eso el cajero
+  bajaba $ 10.000 por persona a mano.
 
 **Decisiones**
 
@@ -2811,3 +2812,37 @@ su descuento y no la cambian; el descuento tiene que dejar algo para cobrar).
 6. Marcar «Llegó», abrir su mesa en el punto de venta → junto al evento, «$ 35.000 c/u · ya vino, en efectivo».
 7. Con un usuario mozo (permiso de reservas) cargar la misma reserva → ve las dos opciones.
 8. Una película sin descuento (campo vacío) → la reserva no muestra nada nuevo.
+
+### El cobro sale solo (10/12/2026, a la tarde)
+
+Audio del mismo socio: «cuando tengan que cobrar, ¿ellos tienen que bajarle manualmente los 10 mil pesos, o ya el sistema
+va a registrar que, porque es la mesa de 35, ya le corresponde?». Ahora le corresponde solo.
+
+- **Carta › Promos**: una rebaja que se aplica sola (2x1, porcentaje o precio especial) puede entrar **«Sola, a quien ya
+  vino»** (`promos.returning_only`): corre como cualquier otra, pero solo en la mesa de una reserva con el precio de quien
+  vuelve (`salon_reservations.guest_price_cents` no vacío). Detalle en `docs/features/promos.md` › «Sola, a quien ya vino».
+- **HUB**: «E-Cine y degustación-Ya vino», precio especial de $ 35.000 sobre «E-Cine y degustación», solo en efectivo. Con
+  otro medio, la carta ($ 45.000), como las «E-…-Efectivo».
+- **El mozo no hace nada distinto**: sienta la reserva («Llegó»), carga «E-Cine y degustación» × personas, y la cuenta ya
+  dice $ 35.000 cada uno en efectivo. Si la reserva se marca «ya vino» con la mesa abierta (o se le saca), o la cuenta pasa a
+  otra reserva, la mesa se pone al día sola.
+- **Con un cobro hecho, la marca ya no mueve la cuenta**: si alguien ya pagó algo en esa mesa, marcar o desmarcar «ya
+  vino» deja la rebaja como estaba (si no, un débito cobrado antes quedaba pagando el precio en efectivo, o la mesa quedaba
+  pagada de más y no cerraba). En ese caso se hace a mano.
+- **Lo que no hace**: vale para todo el cine de esa mesa, aunque se sienten más de los que reservaron (se quita como
+  cualquier promo, desde la cuenta). Si se juntan dos mesas, la cuenta junta se queda con la reserva de la que queda, o con
+  la de la otra si la que queda no tenía, y la rebaja vale para todo el cine junto. La cuenta tiene que nacer de la reserva
+  («Llegó» abriendo la mesa): si el mozo abrió la mesa antes, la reserva no queda atada y no hay rebaja. El precio de la
+  promo y el descuento de la película son dos números: si cambia uno, hay que cambiar el otro. Si el cajero sigue bajando
+  $ 10.000 a mano como descuento a toda la mesa, se suma a la promo: ya no hace falta.
+
+**Smoke manual**
+
+1. Reserva de una función con «$ 35.000 · Ya vino», «Llegó» en una mesa del salón.
+2. En la mesa, cargar «E-Cine y degustación» × 2 → «Cargar a la cuenta». La cuenta: $ 90.000, «E-Cine y degustación-Ya
+   vino −$ 20.000 en efectivo», paga $ 70.000.
+3. Otra mesa sin reserva, lo mismo → $ 90.000, sin rebaja.
+4. Editar la reserva a «$ 45.000 · El de siempre» con la mesa abierta → la cuenta vuelve a $ 90.000; y al revés.
+5. Cobrar con débito → la pantalla pide $ 90.000 (la carta).
+6. Con un cobro ya hecho en la mesa, cambiar la marca de la reserva → la cuenta no cambia.
+

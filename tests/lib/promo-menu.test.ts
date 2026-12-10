@@ -40,6 +40,7 @@ const base: Promo = {
   branch_ids: null,
   loaded_by: 'floor',
   manual: false,
+  returning_only: false,
   in_menu: true,
   active: true,
   position: 0,

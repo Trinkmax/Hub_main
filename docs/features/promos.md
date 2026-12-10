@@ -105,6 +105,37 @@ sola le toca a cualquiera que pida dos, haya venido o no por la promo.
   aplica solo y los combos iguales que antes (`p1.sql` del 03/12 da lo mismo con y sin la migración). Con usuarios de verdad:
   `tests/rls/pos-promos.test.ts` › «un 2x1 Desde Promociones…».
 
+## Sola, a quien ya vino (10/12/2026)
+
+> Audio de un socio, sobre el precio del cine para quien ya fue a una función (`docs/reservas.md` › «Precio del cine»):
+> «¿ellos tienen que bajarle manualmente los 10 mil pesos, o ya el sistema va a registrar que, porque es la mesa de 35, ya le
+> corresponde?».
+
+- **El armador** tiene una tercera respuesta en «¿Cómo entra en la mesa?»: **Sola, a quien ya vino**
+  (`promos.returning_only`). Solo en un 2x1, un porcentaje o un precio especial que se aplica solo; nunca en un combo ni en una
+  rebaja desde Promociones (la base lo exige: `promos_returning_only_auto`).
+- **Corre como cualquier rebaja que se aplica sola** (se anota en lo pedido, `pos_running_promos` no cambia), pero
+  `pos_refresh_promos` la pone solo si la reserva de la mesa (`table_sessions.reservation_id`) tiene el precio de quien
+  vuelve (`salon_reservations.guest_price_cents`). Si no, la saca, como a una promo que dejó de valer.
+- **Se pone al día sola**: si cambia el precio de la reserva con la mesa abierta, o la cuenta pasa a otra reserva, los
+  disparadores `salon_reservations_returning_promos` (toma la mesa `for update`, como un pedido) y
+  `table_sessions_returning_promos` rehacen las rebajas de esa mesa y avisan a las pantallas.
+- **Salvo que la mesa ya tenga un cobro**: entonces queda como estaba (puesta o no). Lo perdido por pagar con otro medio se
+  calcula en cada cobro y no se vuelve a mirar: una rebaja en efectivo que entra después de un débito lo dejaría pagando el
+  precio en efectivo (−$ 10.000), y una que sale después de un cobro podría dejar la mesa pagada de más (`bill_overpaid`). Lo
+  encontró la revisión independiente antes de publicar.
+- `returning_only` se lee de la promo en cada repaso, no de la foto de la regla: si el dueño la pasa de «Sola» a «a quien ya
+  vino» (o al revés), las mesas abiertas sin cobros se acomodan en el próximo pedido.
+- La carta del QR no la muestra aunque tenga «Los clientes, en la carta» (se leería como una promo para todos).
+- **En la comanda** el cartelito («Precio especial») sale solo en esas mesas: `runningPromos(…, returning)` con
+  `reservation.guest_price_cents` de la mesa. El mostrador no tiene reserva: ahí no corre.
+- La lista de Carta › Promos lee todo lo que tiene una promo (`PROMO_COLUMNS`, con prueba): hasta el 10/12 no leía `manual`, y
+  abrir el 2x1 «Desde Promociones» y guardarlo lo volvía a aplicar solo.
+- **Migración** `cine_rebaja_quien_vuelve` (parches de `promo_json`, `pos_refresh_promos` y `save_promo`; `save_promo` sin el
+  dato no lo toca). Ensayada en producción con la transacción deshecha: la mesa de la reserva $ 70.000, la de al lado
+  $ 90.000, y sacar y poner la marca o la reserva mueve la cuenta. Con usuarios de verdad:
+  `tests/rls/pos-promos.test.ts` › «el cine para quien ya vino…».
+
 ## Con qué se paga
 
 Una promo puede valer con cualquier medio o solo con algunos. Quien paga con otro **paga su parte a precio normal**, y la

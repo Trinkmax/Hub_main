@@ -288,9 +288,11 @@ export function OrderScreen({
   const summary = useMemo(() => summarizeSession(view.tickets), [view.tickets])
   // ── Promos (docs/features/promos.md) ──
   // Las que corren ahora: se miran de a minutos, como los horarios de la carta.
+  // La reserva de la mesa es de quien ya vino a una función: el precio del cine para quien vuelve se aplica solo.
+  const returning = view.reservation?.guest_price_cents != null
   const running = useMemo(
-    () => runningPromos(index.promos.values(), menu, minute * 60_000, timeZone, canCash),
-    [index.promos, menu, minute, timeZone, canCash],
+    () => runningPromos(index.promos.values(), menu, minute * 60_000, timeZone, canCash, returning),
+    [index.promos, menu, minute, timeZone, canCash, returning],
   )
   // Las que ya tiene la mesa, aunque no corran más: valen hasta que se va.
   const tablePromos = useMemo(
