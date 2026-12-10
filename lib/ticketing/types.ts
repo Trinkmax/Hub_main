@@ -62,6 +62,11 @@ export type ExperienceRow = {
   deposit_cents: number
   /** Total por persona con seña + efectivo en el bar. null = price_cents. */
   cash_price_cents: number | null
+  /**
+   * Cuánto menos por persona paga quien ya vino a una función (la reserva cargada a mano, en efectivo). null = no hay.
+   * Opcional en el tipo: una fila leída antes de que la base tuviera la columna no lo trae.
+   */
+  return_discount_cents?: number | null
   /** Si se puede pagar todo online. En false se reserva solo con seña. */
   allow_full_payment: boolean
   min_party_size: number

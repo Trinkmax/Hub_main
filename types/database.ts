@@ -4969,6 +4969,7 @@ export type Database = {
           price_cents: number
           price_note: string | null
           published: boolean
+          return_discount_cents: number | null
           schedule_note: string | null
           series: string | null
           slug: string
@@ -5004,6 +5005,7 @@ export type Database = {
           price_cents: number
           price_note?: string | null
           published?: boolean
+          return_discount_cents?: number | null
           schedule_note?: string | null
           series?: string | null
           slug: string
@@ -5038,6 +5040,7 @@ export type Database = {
           price_cents?: number
           price_note?: string | null
           published?: boolean
+          return_discount_cents?: number | null
           schedule_note?: string | null
           series?: string | null
           slug?: string
@@ -10669,6 +10672,7 @@ export type Database = {
           guest_instagram: string | null
           guest_name: string
           guest_phone: string | null
+          guest_price_cents: number | null
           highlight_comment: boolean
           id: string
           kind: Database["public"]["Enums"]["reservation_kind"]
@@ -10714,6 +10718,7 @@ export type Database = {
           guest_instagram?: string | null
           guest_name: string
           guest_phone?: string | null
+          guest_price_cents?: number | null
           highlight_comment?: boolean
           id?: string
           kind?: Database["public"]["Enums"]["reservation_kind"]
@@ -10758,6 +10763,7 @@ export type Database = {
           guest_instagram?: string | null
           guest_name?: string
           guest_phone?: string | null
+          guest_price_cents?: number | null
           highlight_comment?: boolean
           id?: string
           kind?: Database["public"]["Enums"]["reservation_kind"]

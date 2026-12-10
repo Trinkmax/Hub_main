@@ -27,6 +27,7 @@ import {
   UnauthenticatedError,
 } from '@/lib/tenant'
 import { segmentScopeFromFilter } from './branch-scope'
+import { withEventPricing } from './guest-price-queries'
 import { serviceDayEndIso, serviceDayStartIso } from './operativo'
 import {
   listScheduledEventsForDate,
@@ -98,7 +99,13 @@ export async function fetchScheduledEventsForDate(
       date: parsed.data.date,
       branch: scoped.filter,
     })
-    return { ok: true, events: await withEventExtras(access.tenant.id, events) }
+    return {
+      ok: true,
+      events: await withEventPricing(
+        access.tenant.id,
+        await withEventExtras(access.tenant.id, events),
+      ),
+    }
   } catch {
     return { ok: false, message: 'No pudimos leer los eventos.' }
   }

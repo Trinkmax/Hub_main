@@ -127,6 +127,17 @@ export function ReservationDetailSidebar({
             <span className="text-sm text-muted-foreground">Sin seña</span>
           )}
         </div>
+        {reservation.guest_price_cents != null ? (
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-sm text-muted-foreground">Precio por persona</span>
+            <span className="flex flex-col items-end leading-tight">
+              <span className="font-mono text-base font-semibold tabular-nums">
+                {ARSFormat(reservation.guest_price_cents)}
+              </span>
+              <span className="text-xs text-muted-foreground">Ya vino · en efectivo</span>
+            </span>
+          </div>
+        ) : null}
         <div className="space-y-1 border-t border-border/60 pt-3">
           <span className="text-sm text-muted-foreground">
             {reservation.highlight_comment && reservation.comments

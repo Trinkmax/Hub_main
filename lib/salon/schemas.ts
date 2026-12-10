@@ -213,6 +213,15 @@ export const areaIdField = z
   .union([z.uuid('Sector inválido'), z.literal(''), z.null()])
   .transform((v) => (v ? v : null))
   .optional()
+/**
+ * El precio por persona pactado de una reserva de cine (docs/reservas.md › «Precio del cine»): `null` = el de
+ * siempre; un número, el de quien vuelve. Ausente = la action no lo toca (Tex, la edición rápida). `z.null()` va
+ * primero: con `coerce`, un `null` pasaría como 0.
+ */
+const guestPriceField = z
+  .union([z.null(), z.coerce.number().int().min(0).max(100_000_000)])
+  .optional()
+
 export const salonStatusEnum = z.enum([
   'pending',
   'arrived',
@@ -251,6 +260,7 @@ export const createSalonReservationSchema = z
     champagne_count: z.coerce.number().int().min(0).max(2).default(0),
     deposit_cents: z.coerce.number().int().min(0).default(0),
     deposit_method: depositMethodField,
+    guest_price_cents: guestPriceField,
 
     origin: reservationOriginEnum.default('whatsapp'),
     primary_manager_id: z.string().uuid({ message: 'Asignar gestor' }),
@@ -314,6 +324,7 @@ export const updateSalonReservationSchema = z
     champagne_count: z.coerce.number().int().min(0).max(2).default(0),
     deposit_cents: z.coerce.number().int().min(0).default(0),
     deposit_method: depositMethodField,
+    guest_price_cents: guestPriceField,
 
     origin: reservationOriginEnum,
     primary_manager_id: z.string().uuid(),

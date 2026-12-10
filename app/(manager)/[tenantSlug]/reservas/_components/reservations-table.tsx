@@ -326,6 +326,14 @@ export function ReservationsTable({
                             ) : null}
                             {placeLabel(r, joinedEventName(r))}
                           </span>
+                          {r.guest_price_cents != null ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              <span className="font-mono tabular-nums text-foreground">
+                                {ARSFormat(r.guest_price_cents)}
+                              </span>{' '}
+                              c/u · ya vino
+                            </span>
+                          ) : null}
                         </div>
                       </DataTableCell>
                       <DataTableCell className="text-right font-mono text-sm tabular-nums">

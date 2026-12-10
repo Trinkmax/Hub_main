@@ -130,6 +130,10 @@ export function experienceToFormValues(experience: AdminExperience): ExperienceF
       experience.cashPriceCents === null
         ? ''
         : pesosToInput(centsToPesos(experience.cashPriceCents)),
+    return_discount:
+      experience.returnDiscountCents === null
+        ? ''
+        : pesosToInput(centsToPesos(experience.returnDiscountCents)),
     allow_full_payment: experience.allowFullPayment,
     min_party_size: experience.minPartySize,
     max_party_size: experience.maxPartySize,
@@ -157,6 +161,7 @@ const FIELD_SECTION: Record<string, string> = {
   price: 'Precios',
   deposit: 'Precios',
   cash_price: 'Precios',
+  return_discount: 'Precios',
   allow_full_payment: 'Precios',
   min_party_size: 'Precios',
   max_party_size: 'Precios',

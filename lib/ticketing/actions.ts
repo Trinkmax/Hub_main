@@ -195,7 +195,7 @@ export async function createExperience(
     supabase
       .from('event_experiences')
       .select(
-        'slug, price_cents, deposit_cents, cash_price_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, series, schedule_note, listed, sort_order, updated_at',
+        'slug, price_cents, deposit_cents, cash_price_cents, return_discount_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, series, schedule_note, listed, sort_order, updated_at',
       )
       .eq('tenant_id', tenantId)
       .order('updated_at', { ascending: false }),
@@ -208,6 +208,7 @@ export async function createExperience(
       price_cents: number
       deposit_cents: number
       cash_price_cents: number | null
+      return_discount_cents: number | null
       allow_full_payment: boolean
       min_party_size: number
       max_party_size: number
@@ -275,6 +276,13 @@ export async function createExperience(
             cash_price_cents:
               last.cash_price_cents !== null && Number(last.cash_price_cents) > depositCents
                 ? Number(last.cash_price_cents)
+                : null,
+            // El descuento para quien vuelve, si sigue siendo menor que el precio nuevo (la base lo exige).
+            return_discount_cents:
+              last.return_discount_cents !== null &&
+              Number(last.return_discount_cents) > 0 &&
+              Number(last.return_discount_cents) < priceCents
+                ? Number(last.return_discount_cents)
                 : null,
           }
         : {}),
@@ -389,6 +397,7 @@ export async function saveExperience(
       price_cents: v.price,
       deposit_cents: v.deposit,
       cash_price_cents: v.cash_price,
+      ...(v.return_discount === undefined ? {} : { return_discount_cents: v.return_discount }),
       allow_full_payment: v.allow_full_payment,
       min_party_size: v.min_party_size,
       max_party_size: v.max_party_size,
@@ -421,6 +430,7 @@ export async function saveExperience(
       price_cents: v.price,
       deposit_cents: v.deposit,
       cash_price_cents: v.cash_price,
+      ...(v.return_discount === undefined ? {} : { return_discount_cents: v.return_discount }),
       allow_full_payment: v.allow_full_payment,
       min_party_size: v.min_party_size,
       max_party_size: v.max_party_size,

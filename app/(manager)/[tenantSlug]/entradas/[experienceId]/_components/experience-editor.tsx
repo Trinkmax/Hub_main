@@ -64,6 +64,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { reach } from '@/lib/actions/reach'
 import { eventInk } from '@/lib/salon/event-ink'
 import { deleteExperience, saveExperience, setExperiencePublished } from '@/lib/ticketing/actions'
+import { formatPesos } from '@/lib/ticketing/pricing'
 import type { AdminExperience } from '@/lib/ticketing/queries'
 import { type ExperienceFormInput, experienceFormSchema } from '@/lib/ticketing/schemas'
 import { youtubeVideoId, youtubeWatchUrl } from '@/lib/ticketing/video'
@@ -77,6 +78,7 @@ import {
   invalidFormMessage,
   isExperienceFieldPath,
   MAX_PARTY_SIZE,
+  pesosFieldValue,
   priceExample,
   sanitizeSlugInput,
 } from '../../_lib/experience-form'
@@ -90,6 +92,17 @@ const HEX_RE = /^#[0-9a-f]{6}$/i
 /** Las medidas que se le piden a la diseñadora (las dice cada campo). */
 const POSTER_SIZE = { width: 1000, height: 1500 }
 const COVER_SIZE = { width: 1920, height: 1080 }
+
+/** Qué paga quien ya vino a una función, con lo que está escrito ahora. */
+function returnDiscountHint(price: unknown, discount: unknown): string {
+  const where = 'Lo elige quien carga la reserva a mano; la venta online no lo ofrece.'
+  const full = pesosFieldValue(price)
+  const off = pesosFieldValue(discount)
+  if (full === null || off === null || off <= 0 || off >= full) {
+    return `Para quien ya vino a una función, en efectivo. Vacío = no hay. ${where}`
+  }
+  return `Quien ya vino a una función paga ${formatPesos((full - off) * 100)} por persona, en efectivo. ${where}`
+}
 
 /** Lista plana de los campos con error («steps.2.title»), para el aviso de «revisá…». */
 function errorPaths(errors: FieldErrors<ExperienceFormInput>): string[] {
@@ -150,6 +163,7 @@ export function ExperienceEditor({
   const price = useWatch({ control, name: 'price' })
   const deposit = useWatch({ control, name: 'deposit' })
   const cashPrice = useWatch({ control, name: 'cash_price' })
+  const returnDiscount = useWatch({ control, name: 'return_discount' })
   const allowFullPayment = useWatch({ control, name: 'allow_full_payment' })
   const minParty = useWatch({ control, name: 'min_party_size' })
   const maxParty = useWatch({ control, name: 'max_party_size' })
@@ -930,6 +944,27 @@ export function ExperienceEditor({
                     )}
                   />
                 </div>
+
+                {/* El descuento para quien ya vino a una función (HUB desde el 10/12: $ 10.000, en
+                    efectivo). No toca la venta online: lo elige quien carga la reserva a mano. */}
+                <Controller
+                  control={control}
+                  name="return_discount"
+                  render={({ field }) => (
+                    <PesosField
+                      id="return_discount"
+                      label="Descuento para quien vuelve"
+                      value={String(field.value ?? '')}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      inputRef={field.ref}
+                      placeholder="Vacío"
+                      className="sm:max-w-[calc((100%-2rem)/3)]"
+                      hint={returnDiscountHint(price, returnDiscount)}
+                      error={errors.return_discount?.message}
+                    />
+                  )}
+                />
 
                 {/* Apagado, se reserva solo con seña (HUB desde el 30/10: $45.000,
                     seña de $20.000 y el resto en el local). */}

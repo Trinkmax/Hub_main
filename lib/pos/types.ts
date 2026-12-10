@@ -266,6 +266,11 @@ export type SessionDetail = {
     cake_count: number
     champagne_count: number
     event: string | null
+    /**
+     * Precio por persona pactado al reservar, cuando no es el de siempre (el cine con el descuento de quien vuelve).
+     * `null` = el de siempre. Llega desde la migración `cine_precio_en_la_reserva`; antes no viene.
+     */
+    guest_price_cents?: number | null
   } | null
   customer: {
     id: string

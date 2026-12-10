@@ -275,6 +275,12 @@ export function ReservationQuickView({
             </Field>
           )}
           <Field label="Origen">{ORIGIN_LABELS[r.origin]}</Field>
+          {r.guest_price_cents != null ? (
+            <Field label="Precio">
+              <span className="font-mono tabular-nums">{ARSFormat(r.guest_price_cents)}</span>
+              <span className="text-[11px] text-muted-foreground"> c/u · ya vino, en efectivo</span>
+            </Field>
+          ) : null}
           {/* La seña se veía solo entrando a la edición completa; es lo primero
               que pregunta el dueño cuando mira una reserva. */}
           <Field label="Seña">

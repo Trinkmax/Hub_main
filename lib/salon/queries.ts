@@ -30,6 +30,7 @@ import {
   type ReportReservationRow,
   type TemplateReport,
 } from './events-report'
+import type { EventPriceOption } from './guest-price'
 import { instagramSearchTerm } from './instagram'
 import {
   type PartySizeBucket,
@@ -663,6 +664,11 @@ export type ScheduledEventWithTemplate = ScheduledEventRow & {
   > | null
   /** Cómo viene el extra por función llena. Solo lo trae `withEventExtras`, para el formulario de reserva. */
   extra?: EventExtra | null
+  /**
+   * El precio de su película, si tiene descuento para quien vuelve (el cine). Solo lo trae `withEventPricing`, para el
+   * formulario de reserva. Ver `lib/salon/guest-price.ts`.
+   */
+  price_option?: EventPriceOption | null
 }
 
 export async function listScheduledEventsForDateRange(opts: {

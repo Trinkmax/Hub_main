@@ -36,6 +36,8 @@ import {
 import { branchHasFloors } from './branch-scope'
 import { isRealIsoDay, todayInCordoba } from './date-presets'
 import { depositMethodForSave } from './deposit-method'
+import { resolveGuestPrice } from './guest-price'
+import { getEventPriceOption } from './guest-price-queries'
 import { eventDateMismatchCode, humanizeSalonError } from './humanize'
 import { LAST_MANAGER_COOKIE_MAX_AGE, lastManagerCookieName } from './managers'
 import { moveOpenAccount } from './open-account'
@@ -622,6 +624,18 @@ export async function createSalonReservation(
   )
   if (!area.ok) return area.state
 
+  // El precio del cine (docs/reservas.md › «Precio del cine»): el de quien vuelve tiene que ser el de la película de
+  // ESTA función. Solo se lee la película si pidieron ese precio.
+  const guestPrice = resolveGuestPrice({
+    requested: parsed.data.guest_price_cents,
+    option:
+      typeof parsed.data.guest_price_cents === 'number' && scheduledEventIdFinal
+        ? await getEventPriceOption(supabase, access.tenant.id, scheduledEventIdFinal)
+        : null,
+    mode: 'create',
+  })
+  if (!guestPrice.ok) return badInput(guestPrice.message, 'guest_price_cents')
+
   const depositMethod = depositMethodForSave(parsed.data.deposit_cents, parsed.data.deposit_method)
   const { data, error } = await supabase
     .from('salon_reservations')
@@ -651,6 +665,8 @@ export async function createSalonReservation(
       deposit_cents: parsed.data.deposit_cents,
       // Con qué se cobró la seña. Solo viaja si hay algo que guardar (sin seña no hay medio).
       ...(depositMethod ? { deposit_method: depositMethod } : {}),
+      // El precio de quien vuelve. El de siempre no viaja (la columna queda vacía).
+      ...(guestPrice.value != null ? { guest_price_cents: guestPrice.value } : {}),
       origin: parsed.data.origin,
       primary_manager_id: parsed.data.primary_manager_id,
       assistant_manager_id: parsed.data.assistant_manager_id ?? null,
@@ -696,6 +712,7 @@ export async function createSalonReservation(
       origin: parsed.data.origin,
       branch_id: branchId,
       area_id: area.areaId,
+      ...(guestPrice.value != null ? { guest_price_cents: guestPrice.value } : {}),
     },
   })
 
@@ -758,10 +775,10 @@ export async function updateSalonReservation(
     eventBranchId = check.branchId
   }
 
-  // Cómo está hoy la reserva: su sucursal, su evento y su sector.
+  // Cómo está hoy la reserva: su sucursal, su evento, su sector y el precio pactado del cine.
   const { data: currentRow } = await supabase
     .from('salon_reservations')
-    .select('branch_id, area_id, scheduled_event_id')
+    .select('branch_id, area_id, scheduled_event_id, guest_price_cents')
     .eq('tenant_id', access.tenant.id)
     .eq('id', id)
     .maybeSingle()
@@ -769,7 +786,22 @@ export async function updateSalonReservation(
     branch_id: string | null
     area_id: string | null
     scheduled_event_id: string | null
+    guest_price_cents: number | null
   } | null
+
+  // El precio del cine: el de quien vuelve de ESTA función, o el que ya tenía si sigue en la misma. Si la reserva se va
+  // de la función con la que se pactó, vuelve al de siempre (ver `resolveGuestPrice`).
+  const guestPrice = resolveGuestPrice({
+    requested: patch.guest_price_cents,
+    option:
+      typeof patch.guest_price_cents === 'number' && patch.scheduled_event_id
+        ? await getEventPriceOption(supabase, access.tenant.id, patch.scheduled_event_id)
+        : null,
+    mode: 'update',
+    current: current?.guest_price_cents ?? null,
+    sameEvent: (patch.scheduled_event_id ?? null) === (current?.scheduled_event_id ?? null),
+  })
+  if (!guestPrice.ok) return badInput(guestPrice.message, 'guest_price_cents')
 
   // La planta se acomoda a la sucursal de la reserva (sin plantas, ninguna):
   // la elegida en el pedido o, si no vino (la edición rápida, Tex), la que ya
@@ -885,6 +917,8 @@ export async function updateSalonReservation(
       ...(patch.deposit_method !== undefined
         ? { deposit_method: depositMethodForSave(patch.deposit_cents, patch.deposit_method) }
         : {}),
+      // Ausente ≠ el de siempre: lo decide `resolveGuestPrice` (undefined = no se toca).
+      ...(guestPrice.value !== undefined ? { guest_price_cents: guestPrice.value } : {}),
       origin: patch.origin,
       primary_manager_id: patch.primary_manager_id,
       assistant_manager_id: patch.assistant_manager_id ?? null,
@@ -926,16 +960,23 @@ export async function updateSalonReservation(
   // Si cambió gestor / actual_guests / meal_type, recalc.
   await supabase.rpc('recalc_reservation_commission', { p_reservation_id: id })
 
+  const auditPayload = {
+    ...(areaPatch && areaPatch.area_id !== (current?.area_id ?? null)
+      ? { area_id: areaPatch.area_id }
+      : {}),
+    ...(guestPrice.value !== undefined && guestPrice.value !== (current?.guest_price_cents ?? null)
+      ? { guest_price_cents: guestPrice.value }
+      : {}),
+  }
+
   await logAudit({
     tenantId: access.tenant.id,
     userId: access.user.id,
     action: 'salon_reservation.updated',
     entity: 'salon_reservation',
     entityId: id,
-    // El sector que quedó, si este cambio lo tocó (quién la cambió de sector y a cuál).
-    ...(areaPatch && areaPatch.area_id !== (current?.area_id ?? null)
-      ? { payload: { area_id: areaPatch.area_id } }
-      : {}),
+    // El sector que quedó y el precio del cine, si este cambio los tocó (quién y a cuál).
+    ...(Object.keys(auditPayload).length > 0 ? { payload: auditPayload } : {}),
   })
 
   revalidatePath(`/${slug}/reservas`)

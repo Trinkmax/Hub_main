@@ -10,6 +10,7 @@ import { withEventExtras } from '@/lib/commissions/event-extra-queries'
 import { branchHasFloors, singleBranchSegmentScope } from '@/lib/salon/branch-scope'
 import { type ReservationReturnTo, reservationBackLink } from '@/lib/salon/calendar-links'
 import { todayInCordoba } from '@/lib/salon/date-presets'
+import { withEventPricing } from '@/lib/salon/guest-price-queries'
 import { lastManagerCookieName } from '@/lib/salon/managers'
 import { resolveNewReservationDefaults } from '@/lib/salon/new-reservation-defaults'
 import {
@@ -178,8 +179,9 @@ export default async function NuevaReservaPage({
       snapshotOrNull(tenantId, requestedEvent.event_date, branch),
     ])
   }
-  // La comisión estimada de abajo necesita saber si ese evento da extra.
-  eventsForDate = await withEventExtras(tenantId, eventsForDate)
+  // La comisión estimada de abajo necesita saber si ese evento da extra,
+  // y el precio del cine, si la película tiene descuento para quien vuelve.
+  eventsForDate = await withEventPricing(tenantId, await withEventExtras(tenantId, eventsForDate))
 
   const resolved = resolveNewReservationDefaults({
     params: query,

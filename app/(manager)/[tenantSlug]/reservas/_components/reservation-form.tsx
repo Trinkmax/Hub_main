@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Ticket,
   User as UserIcon,
   Users,
   X,
@@ -74,6 +75,7 @@ import {
   zoneForBranch,
 } from '@/lib/salon/event-floor'
 import { durationLabel, endsNextDay, isImplausibleSpan, tableSpanMinutes } from '@/lib/salon/format'
+import { guestPriceChoices, guestPriceToSave } from '@/lib/salon/guest-price'
 import { parseInstagramHandle } from '@/lib/salon/instagram'
 import { groupManagersForSelect, pickDefaultManagerId } from '@/lib/salon/managers'
 import { buildReservationCandidate } from '@/lib/salon/new-reservation-defaults'
@@ -387,6 +389,8 @@ export function ReservationForm({
       cake_option_id: null,
       champagne_count: 0,
       deposit_cents: 0,
+      // El precio del cine: el de siempre hasta que elijan el de quien vuelve.
+      guest_price_cents: null,
       origin: 'whatsapp',
       primary_manager_id: defaultPrimary,
       assistant_manager_id: undefined,
@@ -471,6 +475,11 @@ export function ReservationForm({
   const branchId = values.branch_id ?? null
   const hasFloors = floorsOf(branchId)
   const needsBranch = Boolean(branchContext?.scope.multi) && !branchId
+  // El precio del cine que la reserva ya tenía pactado, mientras siga en la misma función (edición).
+  const initialEventId = initialValues?.scheduled_event_id ?? null
+  const initialGuestPrice = initialValues?.guest_price_cents ?? null
+  const keptGuestPrice = (eventId: string | null | undefined): number | null =>
+    mode === 'edit' && (eventId ?? null) === initialEventId ? initialGuestPrice : null
   // Los sectores del plano de la sucursal elegida (sin plantas): los que se reservan, más el que la reserva ya tenía
   // aunque lo hayan apagado después (editarla no se lo saca).
   const initialAreaId = initialValues?.area_id ?? null
@@ -669,6 +678,14 @@ export function ReservationForm({
   const chosenEvent = hasEvent
     ? (eventsForDate.find((e) => e.id === values.scheduled_event_id) ?? null)
     : null
+  // El precio del cine (docs/reservas.md › «Precio del cine»): solo si la película de la función tiene descuento para
+  // quien vuelve. En la edición, en la misma función, se ofrece el que ya tenía pactado.
+  const priceChoices = guestPriceChoices(
+    chosenEvent?.price_option ?? null,
+    keptGuestPrice(values.scheduled_event_id),
+  )
+  const returnChosen =
+    guestPriceToSave(values.guest_price_cents, priceChoices) !== null && priceChoices !== null
   const lockedSegment: SegmentKey | null = hasEvent
     ? chosenEvent
       ? segmentOfEventStart(chosenEvent.starts_at_local)
@@ -955,7 +972,16 @@ export function ReservationForm({
       const event = isEventReservation(raw)
         ? (eventsForDate.find((e) => e.id === raw.scheduled_event_id) ?? null)
         : null
-      const data = { ...raw, meal_type: mealTypeToSave(raw.meal_type, event) }
+      const kept = keptGuestPrice(raw.scheduled_event_id)
+      const data = {
+        ...raw,
+        meal_type: mealTypeToSave(raw.meal_type, event),
+        guest_price_cents: guestPriceToSave(
+          raw.guest_price_cents,
+          guestPriceChoices(event?.price_option ?? null, kept),
+          kept,
+        ),
+      }
       // Mirando «Todas» hay que decir dónde: nunca se guarda una reserva sin sucursal.
       if (needsBranch) {
         form.setError('branch_id', { message: 'Elegí en qué sucursal.' })
@@ -1004,6 +1030,7 @@ export function ReservationForm({
         champagne_count: 'Champagne',
         deposit_cents: 'Seña',
         deposit_method: 'Medio de la seña',
+        guest_price_cents: 'Precio por persona',
         primary_manager_id: 'Gestor',
         assistant_manager_id: 'Asistente',
         comments: 'Comentarios',
@@ -1450,6 +1477,59 @@ export function ReservationForm({
           </p>
         ) : null}
       </FieldGroup>
+
+      {/* El precio del cine: a quien ya vino a una función se le ofrece un descuento en la próxima, en efectivo. Solo
+          aparece con una función cuya película lo tiene cargado (Entradas › Precios). */}
+      {priceChoices ? (
+        <FieldGroup title="Precio por persona" icon={Ticket}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              aria-pressed={!returnChosen}
+              onClick={() =>
+                form.setValue('guest_price_cents', null, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                })
+              }
+              className={cn(ZONE_TILE, !returnChosen ? ZONE_TILE_ACTIVE : ZONE_TILE_IDLE)}
+            >
+              <span className="font-mono text-base tabular-nums">
+                {ARSFormat(priceChoices.regularCents)}
+              </span>
+              <span className="text-[11px] font-normal text-muted-foreground">El de siempre</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={returnChosen}
+              onClick={() =>
+                form.setValue('guest_price_cents', priceChoices.returnCents, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                })
+              }
+              className={cn(ZONE_TILE, returnChosen ? ZONE_TILE_ACTIVE : ZONE_TILE_IDLE)}
+            >
+              <span className="font-mono text-base tabular-nums">
+                {ARSFormat(priceChoices.returnCents)}
+              </span>
+              <span className="text-[11px] font-normal text-muted-foreground">
+                Ya vino a una función · en efectivo
+              </span>
+            </button>
+          </div>
+          <GuestPriceTotal
+            guests={values.estimated_guests}
+            priceCents={returnChosen ? priceChoices.returnCents : priceChoices.regularCents}
+            depositCents={values.deposit_cents}
+          />
+          {form.formState.errors.guest_price_cents?.message ? (
+            <p className="text-sm text-destructive">
+              {form.formState.errors.guest_price_cents.message}
+            </p>
+          ) : null}
+        </FieldGroup>
+      ) : null}
 
       {/* Tipo de reserva */}
       <FieldGroup title="Naturaleza" icon={HandHeart}>
@@ -1967,6 +2047,38 @@ export function ReservationForm({
 // ──────────────────────────────────────────────────────────
 // Subcomponentes
 // ──────────────────────────────────────────────────────────
+
+/** Cuánto es para todos con el precio elegido y, si hay seña, cuánto queda para cobrar en el bar. */
+function GuestPriceTotal({
+  guests,
+  priceCents,
+  depositCents,
+}: {
+  guests: number
+  priceCents: number
+  depositCents: number
+}) {
+  // Mientras se escribe pueden llegar como texto.
+  const n = Number(guests)
+  const count = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+  if (count === 0) return null
+  const total = count * priceCents
+  const deposit = Number(depositCents) || 0
+  const left = deposit > 0 && deposit < total ? total - deposit : null
+  return (
+    <p className="text-xs text-muted-foreground">
+      {count === 1 ? '1 persona' : `${count} personas`}:{' '}
+      <span className="font-mono tabular-nums text-foreground">{ARSFormat(total)}</span>
+      {left !== null ? (
+        <>
+          {' '}
+          · con la seña quedan{' '}
+          <span className="font-mono tabular-nums text-foreground">{ARSFormat(left)}</span>
+        </>
+      ) : null}
+    </p>
+  )
+}
 
 function FieldGroup({
   title,

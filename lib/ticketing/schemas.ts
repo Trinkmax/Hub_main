@@ -104,6 +104,28 @@ const optionalPesosField = (label: string) =>
       return pesosToCents(raw)
     })
 
+/**
+ * El descuento para quien vuelve: como `optionalPesosField`, pero ausente queda `undefined` (no se toca) y 0 es «no
+ * hay» (`null`), igual que vacío.
+ */
+const returnDiscountField = z
+  .union([z.number(), z.string()])
+  .nullish()
+  .transform((v, ctx) => {
+    if (v === undefined) return undefined
+    if (v === null || (typeof v === 'string' && v.trim() === '')) return null
+    const raw = typeof v === 'number' ? v : Number(v.replace(/\./g, '').replace(',', '.').trim())
+    if (!Number.isFinite(raw) || raw < 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Descuento para quien vuelve: escribí un monto en pesos',
+      })
+      return z.NEVER
+    }
+    const cents = pesosToCents(raw)
+    return cents > 0 ? cents : null
+  })
+
 // ──────────────────────────────────────────────
 // Panel — la página de una película
 // ──────────────────────────────────────────────
@@ -143,6 +165,10 @@ export const experienceFormSchema = z
     // precio para cualquier medio (HUB hasta noviembre: $30.000 en efectivo
     // contra $35.000 con Mercado Pago; desde el 30/10, $45.000 para todo).
     cash_price: optionalPesosField('Precio en efectivo'),
+    // Cuánto menos por persona paga quien ya vino a una función (en efectivo). Lo ofrece la reserva cargada a mano,
+    // no la venta online (docs/reservas.md › «Precio del cine»). Vacío o 0 = no hay. Ausente (una pestaña del panel
+    // abierta desde antes) = no se toca.
+    return_discount: returnDiscountField,
     // En false se reserva solo con seña (HUB desde el 30/10).
     allow_full_payment: z.boolean(),
     min_party_size: z.coerce
@@ -183,6 +209,18 @@ export const experienceFormSchema = z
         code: 'custom',
         path: ['cash_price'],
         message: 'El precio en efectivo tiene que ser mayor que la seña.',
+      })
+    }
+    if (
+      v.return_discount !== undefined &&
+      v.return_discount !== null &&
+      v.price >= 100 &&
+      v.return_discount >= v.price
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['return_discount'],
+        message: 'El descuento tiene que ser menor que el precio.',
       })
     }
     if (!v.allow_full_payment && v.deposit <= 0) {

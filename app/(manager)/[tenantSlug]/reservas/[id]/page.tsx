@@ -13,6 +13,7 @@ import { singleBranchSegmentScope } from '@/lib/salon/branch-scope'
 import { type ReservationReturnTo, reservationBackLink } from '@/lib/salon/calendar-links'
 import { formatDayLabel, todayInCordoba } from '@/lib/salon/date-presets'
 import { timeRangeLabel } from '@/lib/salon/format'
+import { withEventPricing } from '@/lib/salon/guest-price-queries'
 import {
   getBonusRule,
   getManagerForUser,
@@ -127,7 +128,9 @@ export default async function ReservaDetailPage({
             tenantId: access.tenant.id,
             date: r.reservation_date,
             branch: { ids: [r.branch_id] },
-          }).then((events) => withEventExtras(access.tenant.id, events))
+          })
+            .then((events) => withEventExtras(access.tenant.id, events))
+            .then((events) => withEventPricing(access.tenant.id, events))
         : [],
     ),
     reservationPromise.then((r) =>
@@ -255,6 +258,8 @@ export default async function ReservaDetailPage({
               deposit_cents: reservation.deposit_cents,
               // Sin medio anotado no viaja nada: guardar otra cosa no toca la columna.
               deposit_method: reservation.deposit_method ?? undefined,
+              // El precio pactado del cine (null = el de siempre).
+              guest_price_cents: reservation.guest_price_cents ?? null,
               origin: reservation.origin,
               primary_manager_id: reservation.primary_manager_id,
               assistant_manager_id: reservation.assistant_manager_id ?? undefined,

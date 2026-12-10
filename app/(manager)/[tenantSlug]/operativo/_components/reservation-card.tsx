@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { BranchTag } from '@/components/branches/branch-tag'
 import { CakeChip } from '@/components/reservations/cake-chip'
 import { CelebrationChip } from '@/components/reservations/celebration-chip'
+import { GuestPriceChip } from '@/components/reservations/guest-price-chip'
 import { ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import type { RecentQrAward } from '@/lib/points/queries'
 import { highestSeverity, resolveReservationAlerts, SERVICE_ALERT_META } from '@/lib/salon/alerts'
@@ -264,7 +265,10 @@ export function ReservationCard({
         </div>
 
         {/* Chips: lo crítico primero, siempre visible. */}
-        {alerts.length > 0 || r.cake_count > 0 || r.kind !== 'normal' ? (
+        {alerts.length > 0 ||
+        r.cake_count > 0 ||
+        r.kind !== 'normal' ||
+        r.guest_price_cents != null ? (
           <div className="mt-1 flex flex-wrap items-center gap-1">
             <ServiceAlertChips alerts={alerts} size="xs" />
             {r.cake_count > 0 ? (
@@ -272,6 +276,8 @@ export function ReservationCard({
             ) : r.kind !== 'normal' ? (
               <CelebrationChip kind={r.kind} compact />
             ) : null}
+            {/* El precio del cine pactado: en la puerta se cobra eso. */}
+            <GuestPriceChip cents={r.guest_price_cents} />
           </div>
         ) : null}
 

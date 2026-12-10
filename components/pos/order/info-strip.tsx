@@ -140,6 +140,13 @@ export function InfoStrip({
               {reservation.event}
             </li>
           ) : null}
+          {/* El precio del cine pactado al reservar (ya vino a una función): se cobra eso por persona. */}
+          {reservation?.guest_price_cents != null ? (
+            <li className="cmd-tag" data-testid="order-guest-price">
+              <Ticket aria-hidden strokeWidth={2.4} />
+              {formatCentsShort(reservation.guest_price_cents)} c/u · ya vino, en efectivo
+            </li>
+          ) : null}
           {reservation && reservation.deposit_cents > 0 ? (
             <li className="cmd-tag">
               <Banknote aria-hidden strokeWidth={2.4} />

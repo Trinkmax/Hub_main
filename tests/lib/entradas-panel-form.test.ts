@@ -113,6 +113,7 @@ const EXPERIENCE: AdminExperience = {
   priceCents: 3_500_000,
   depositCents: 500_000,
   cashPriceCents: null,
+  returnDiscountCents: null,
   allowFullPayment: true,
   minPartySize: 1,
   maxPartySize: 10,

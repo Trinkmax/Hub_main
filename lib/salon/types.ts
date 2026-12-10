@@ -184,6 +184,12 @@ export type SalonReservationRow = {
    * la columna no lo trae.
    */
   deposit_method?: DepositMethod | null
+  /**
+   * Precio por persona pactado al cargarla, cuando no es el de siempre (el cine con el descuento de quien vuelve, ver
+   * `lib/salon/guest-price.ts`). `null` = el de siempre. Opcional en el tipo porque una fila leída antes de que la
+   * base tuviera la columna no lo trae.
+   */
+  guest_price_cents?: number | null
   origin: ReservationOrigin
   primary_manager_id: string
   assistant_manager_id: string | null

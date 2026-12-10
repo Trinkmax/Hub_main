@@ -202,6 +202,13 @@ Reunión con Nacho Badra del 02/12/2026.
   app). HUB había subido los afiches con un marco transparente para compensarlo: al subir una imagen vertical, ese marco se
   saca solo (`lib/images/trim.ts`).
 
+### Descuento para quien vuelve (10/12/2026)
+
+En Precios, «Descuento para quien vuelve» (`event_experiences.return_discount_cents`, vacío = no hay): cuánto menos por
+persona paga quien ya vino a una función, en efectivo (HUB: $ 10.000, o sea $ 35.000 en vez de $ 45.000). La venta online
+NO lo ofrece: aparece al cargar una reserva a mano de esa función, como segundo precio. Ver `docs/reservas.md` ›
+«Precio del cine».
+
 ### El píxel de Meta: cuánto cuesta cada compra (04/12/2026)
 
 «Que entre, ponga comprar y efectivamente compre, y yo poder ver cuánto me cuesta la compra.» El dueño carga el número del

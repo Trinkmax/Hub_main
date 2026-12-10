@@ -2749,3 +2749,65 @@ popup), `byArea` en `lib/salon/segments.ts`, `bySector` en `lib/salon/services.t
 6. Plano del Cerro › Ajustes de Lateral → apagar «Se puede reservar» → en la reserva nueva ya no aparece.
 7. Mapa del salón: tocar una mesa libre de la Terraza → «¿Son ellos?» muestra primero la de la Terraza.
 8. Alta Córdoba: todo igual que antes (Planta Alta / Planta Baja).
+
+## Addendum 2026-12-10 — Precio del cine: el de quien ya vino a una función
+
+Audios de un socio (10/12/2026): «a las personas que efectivamente fueron a una función se les ofrece un descuento de
+10.000 pesos para su próxima película, en efectivo. Cuando cargan manualmente una de cine, que puedan seleccionar el
+precio de 35.000 en vez de 45, para que ya se sepa que esa reserva tiene eso». Y: «solamente en los eventos de cine,
+cualquiera que sea: Chihiro, Ratatouille, Shrek, Coraline, el mismo concepto».
+
+**Qué cambió**
+
+- **Entradas › Precios** (cada película): campo nuevo «Descuento para quien vuelve», en pesos. Vacío = no hay. El texto
+  de abajo dice cuánto paga quien ya vino («paga $ 35.000 por persona, en efectivo»). No toca la venta online: lo ofrece
+  solo la reserva cargada a mano. Una película nueva lo copia de la última que se tocó, como los otros precios.
+- **Alta y edición de una reserva**: al elegir una función cuya película tiene descuento aparece «Precio por persona»
+  con dos opciones, «$ 45.000 · El de siempre» (elegido de entrada) y «$ 35.000 · Ya vino a una función · en efectivo»,
+  y abajo cuánto es para todos y, con seña, cuánto queda para cobrar. Sin evento, o con un evento sin descuento, no
+  aparece nada. Lo puede elegir cualquiera que cargue reservas (dueño, encargado, mozo, reservista).
+- **Dónde se ve el precio pactado** (solo el de quien vuelve; el de siempre no se marca): chip «$ 35.000 c/u · ya vino»
+  en el Operativo y en la tarjeta del salón de los mozos, «Precio» en el panel del Operativo y en el popup, debajo del
+  lugar en la lista de reservas, «Precio por persona» en la ficha, y en la mesa del punto de venta, junto al evento:
+  «$ 35.000 c/u · ya vino, en efectivo».
+- **El cobro** no cambia: la mesa se cobra con «E-Cine y degustación» y el descuento de $ 10.000 por persona se hace como
+  cualquier descuento (por monto). Lo que cambia es que el chip dice cuánto corresponde.
+
+**Decisiones**
+
+- El descuento es de la película (`event_experiences.return_discount_cents`) y no un número fijo en el código: cada
+  bar pone el suyo, y lo puede cambiar sin pedirlo.
+- La reserva guarda el precio por persona pactado (`salon_reservations.guest_price_cents`), no «tiene descuento»: si
+  la película sube de precio después, a quien ya reservó no se le cambia. `null` = el de siempre.
+- El servidor no confía en lo que manda el formulario (`resolveGuestPrice`): el de quien vuelve tiene que ser el de la
+  película de ESA función, o el que la reserva ya tenía en la misma función. Si la reserva se pasa a otra función sin
+  mandar el precio (la vista rápida), vuelve al de siempre; en el formulario, pasar de una película a otra con el mismo
+  precio mantiene la elección (quien ya vino sigue siéndolo).
+- Ausente ≠ vacío, como el medio de la seña: una edición que no lo manda no lo toca.
+- Quien carga reservas ahora LEE las películas (política `event_experiences_reservations_select`, solo lectura); escribirlas
+  sigue siendo del dueño. Nada de esa tabla es reservado: lo publicado ya está en la cartelera.
+
+**Base de datos**: `cine_precio_en_la_reserva` — `event_experiences.return_discount_cents bigint` (null, o > 0 y menor
+que el precio), `salon_reservations.guest_price_cents bigint` (null, o entre 0 y $ 1.000.000), la política de lectura, y
+`pos_session_detail` (parche de un fragmento) devuelve `reservation.guest_price_cents` para la mesa del punto de venta.
+Sin GRANTs nuevos (los de la tabla alcanzan). La migración va ANTES del deploy: la lectura de las películas pide la columna.
+
+**Piezas**: `lib/salon/guest-price.ts` (puro: opciones, validación del servidor y lo que manda el formulario),
+`lib/salon/guest-price-queries.ts` (`withEventPricing`, `getEventPriceOption`), `guestPriceField` en
+`lib/salon/schemas.ts`, `lib/salon/actions.ts` (alta y edición), `components/reservations/guest-price-chip.tsx`,
+`returnDiscountField` en `lib/ticketing/schemas.ts` y el campo del editor de Entradas. Pruebas:
+`tests/lib/salon-guest-price.test.ts` y `tests/rls/ticketing.test.ts` (el encargado y la anfitriona leen la película con
+su descuento y no la cambian; el descuento tiene que dejar algo para cobrar).
+
+**Smoke manual**
+
+1. Entradas › una película › Precios: «Descuento para quien vuelve» 10.000 → el texto dice «paga $ 35.000 por persona»;
+   guardar. Con 45.000 → «El descuento tiene que ser menor que el precio».
+2. Reservas › Nueva, el día de una función de esa película, elegir la función → aparece «Precio por persona» con
+   $ 45.000 elegido; tocar $ 35.000 → «2 personas: $ 70.000»; con seña de $ 40.000, «quedan $ 30.000». Guardar.
+3. En la lista, debajo del lugar: «$ 35.000 c/u · ya vino». En la ficha, «Precio por persona $ 35.000».
+4. Editar y pasar a «Reserva común» (o a un evento sin película) → desaparece el bloque y al guardar se limpia.
+5. Operativo y salón de los mozos: el chip en la tarjeta.
+6. Marcar «Llegó», abrir su mesa en el punto de venta → junto al evento, «$ 35.000 c/u · ya vino, en efectivo».
+7. Con un usuario mozo (permiso de reservas) cargar la misma reserva → ve las dos opciones.
+8. Una película sin descuento (campo vacío) → la reserva no muestra nada nuevo.

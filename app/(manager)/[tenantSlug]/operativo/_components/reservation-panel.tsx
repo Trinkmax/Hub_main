@@ -565,6 +565,15 @@ export function ReservationPanel({
                   </span>
                 </Field>
               ) : null}
+              {r.guest_price_cents != null ? (
+                <Field label="Precio">
+                  <span className="font-mono tabular-nums">{ARSFormat(r.guest_price_cents)}</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {' '}
+                    c/u · ya vino a una función, en efectivo
+                  </span>
+                </Field>
+              ) : null}
               {r.deposit_cents > 0 ? (
                 <Field label="Seña">
                   <span className="font-mono tabular-nums">{ARSFormat(r.deposit_cents)}</span>

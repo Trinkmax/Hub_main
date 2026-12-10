@@ -25,7 +25,9 @@ const TEST_TIMEOUT = 60_000
  *    fila, insert (el upsert de PostgREST pondría tenant_id en el SET y el
  *    GRANT de UPDATE por columna lo rechaza). El navegador del dueño NO puede
  *    leer ni escribir el token cifrado de Mercado Pago.
- * 2. Las películas son del dueño y de su bar; el staff y otro bar no las ven.
+ * 2. Las películas son del dueño y de su bar: otro bar no las ve. Desde el 10/12/2026
+ *    (`cine_precio_en_la_reserva`) quien carga reservas las lee, para ofrecer el precio de quien
+ *    vuelve, pero no las escribe.
  * 3. Los pedidos los leen el dueño y la anfitriona (Ventas online, 20261106190000) y no los
  *    escribe nadie desde la API: los crea y aplica el server con service_role (funciones de la
  *    base). El cajero no los ve; la anfitriona tampoco ve la configuración ni las películas.
@@ -163,6 +165,7 @@ describeIfRls('RLS — entradas online (películas, configuración, pedidos)', (
           title: 'Cine Test',
           price_cents: 3_500_000,
           deposit_cents: 500_000,
+          return_discount_cents: 1_000_000,
           published: true,
         })
         .select('id')
@@ -170,14 +173,37 @@ describeIfRls('RLS — entradas online (películas, configuración, pedidos)', (
       expect(error).toBeNull()
       experienceA = (data as { id: string }).id
 
+      // Quien carga reservas (el encargado, la anfitriona) la lee con su descuento para quien vuelve...
       const cashier = await cashierA.client
         .from('event_experiences')
-        .select('id')
+        .select('id, price_cents, return_discount_cents')
         .eq('id', experienceA)
-      expect(cashier.data ?? []).toHaveLength(0)
-
+      expect(cashier.data).toEqual([
+        { id: experienceA, price_cents: 3_500_000, return_discount_cents: 1_000_000 },
+      ])
       const host = await hostA.client.from('event_experiences').select('id').eq('id', experienceA)
-      expect(host.data ?? []).toHaveLength(0)
+      expect(host.data).toEqual([{ id: experienceA }])
+
+      // ...pero no la cambia: escribir sigue siendo del dueño.
+      const tamper = await cashierA.client
+        .from('event_experiences')
+        .update({ return_discount_cents: 3_000_000 })
+        .eq('id', experienceA)
+        .select('id')
+      expect(tamper.data ?? []).toHaveLength(0)
+      const { data: after } = await service
+        .from('event_experiences')
+        .select('return_discount_cents')
+        .eq('id', experienceA)
+        .single()
+      expect(after).toEqual({ return_discount_cents: 1_000_000 })
+
+      // El descuento tiene que dejar algo para cobrar.
+      const tooMuch = await ownerA.client
+        .from('event_experiences')
+        .update({ return_discount_cents: 3_500_000 })
+        .eq('id', experienceA)
+      expect(tooMuch.error?.code).toBe('23514')
 
       const other = await ownerB.client.from('event_experiences').select('id').eq('id', experienceA)
       expect(other.data ?? []).toHaveLength(0)

@@ -83,7 +83,7 @@ type SBAny = any
 export const DEFAULT_ACCENT = '#c0573e'
 
 const EXPERIENCE_COLUMNS =
-  'id, tenant_id, template_id, slug, published, series, title, tagline, synopsis, schedule_note, poster_url, hero_url, card_image_url, video_url, accent_hex, steps, steps_note, gallery, price_cents, deposit_cents, cash_price_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, listed, sort_order, created_at, updated_at'
+  'id, tenant_id, template_id, slug, published, series, title, tagline, synopsis, schedule_note, poster_url, hero_url, card_image_url, video_url, accent_hex, steps, steps_note, gallery, price_cents, deposit_cents, cash_price_cents, return_discount_cents, allow_full_payment, min_party_size, max_party_size, price_note, terms, listed, sort_order, created_at, updated_at'
 
 type TenantRow = {
   id: string
@@ -1184,6 +1184,8 @@ export type AdminExperience = Omit<PublicExperience, 'functions'> & {
   templateColor: string
   sortOrder: number
   updatedAt: string
+  /** Cuánto menos paga quien ya vino a una función (la reserva cargada a mano). null = no hay. */
+  returnDiscountCents: number | null
 }
 
 type TemplateRow = { id: string; name: string; slug: string; color_hex: string; active: boolean }
@@ -1246,6 +1248,10 @@ function toAdminExperience(
     templateColor: template?.color_hex ?? '#7c3aed',
     sortOrder: row.sort_order,
     updatedAt: row.updated_at,
+    returnDiscountCents:
+      row.return_discount_cents === null || row.return_discount_cents === undefined
+        ? null
+        : Number(row.return_discount_cents),
   }
 }
 
