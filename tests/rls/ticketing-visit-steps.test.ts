@@ -19,7 +19,7 @@ const HOOK_TIMEOUT = 180_000
 const TEST_TIMEOUT = 60_000
 
 /**
- * Lo que mide el píxel, contado acá (20261211160000, Marketing › Píxel).
+ * Lo que mide el píxel, contado acá (20261211154945, Marketing › Píxel).
  *
  * 1. Los pasos de las visitas los ve solo el dueño de su bar; el resto del equipo, otro bar y `anon`, nada.
  * 2. Nadie los escribe desde la API: solo el servidor (service_role, /api/entradas/paso).

@@ -86,7 +86,7 @@ Facebook» como «Link de la bio». En HUB, el botón «Cine y Degustación-Pró
 
 ## Qué se guarda y qué no
 
-`ticketing_visit_steps` (migración `20261211160000_pixel_lo_que_mide.sql`): el bar, la visita, el paso, la película, el origen
+`ticketing_visit_steps` (migración `20261211154945_pixel_lo_que_mide.sql`): el bar, la visita, el paso, la película, el origen
 ya clasificado, la campaña y el anuncio (`utm_campaign` / `utm_content`), la página del bar y si es un celular. **Ni la IP, ni
 el navegador, ni la dirección de donde venía, ni nada de la persona**: la IP y el navegador solo deciden si se cuenta.
 

@@ -8549,6 +8549,7 @@ export type Database = {
           created_by: string | null
           created_by_name: string
           deposit_cents: number
+          deposit_new_cents: number
           id: string
           idempotency_key: string | null
           invoice: boolean
@@ -8581,6 +8582,7 @@ export type Database = {
           created_by?: string | null
           created_by_name: string
           deposit_cents?: number
+          deposit_new_cents?: number
           id?: string
           idempotency_key?: string | null
           invoice: boolean
@@ -8612,6 +8614,7 @@ export type Database = {
           created_by?: string | null
           created_by_name?: string
           deposit_cents?: number
+          deposit_new_cents?: number
           id?: string
           idempotency_key?: string | null
           invoice?: boolean
@@ -10224,7 +10227,7 @@ export type Database = {
         Insert: {
           active?: boolean
           area?: string | null
-          branch_id?: string
+          branch_id: string
           created_at?: string
           id?: string
           name: string
@@ -11962,6 +11965,9 @@ export type Database = {
           total_cents: number
           unit_price_cents: number
           updated_at: string
+          visit_ad: string | null
+          visit_campaign: string | null
+          visit_channel: string | null
         }
         ComputedFields: never
         Insert: {
@@ -12008,6 +12014,9 @@ export type Database = {
           total_cents: number
           unit_price_cents: number
           updated_at?: string
+          visit_ad?: string | null
+          visit_campaign?: string | null
+          visit_channel?: string | null
         }
         Update: {
           attention?: string | null
@@ -12053,6 +12062,9 @@ export type Database = {
           total_cents?: number
           unit_price_cents?: number
           updated_at?: string
+          visit_ad?: string | null
+          visit_campaign?: string | null
+          visit_channel?: string | null
         }
         Relationships: [
           {
@@ -12222,6 +12234,71 @@ export type Database = {
             foreignKeyName: "ticketing_settings_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ticketing_visit_steps: {
+        Row: {
+          ad: string | null
+          campaign: string | null
+          channel: string
+          created_at: string
+          experience_id: string | null
+          id: string
+          landing_page_id: string | null
+          mobile: boolean | null
+          step: string
+          tenant_id: string
+          visit_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          ad?: string | null
+          campaign?: string | null
+          channel: string
+          created_at?: string
+          experience_id?: string | null
+          id?: string
+          landing_page_id?: string | null
+          mobile?: boolean | null
+          step: string
+          tenant_id: string
+          visit_id: string
+        }
+        Update: {
+          ad?: string | null
+          campaign?: string | null
+          channel?: string
+          created_at?: string
+          experience_id?: string | null
+          id?: string
+          landing_page_id?: string | null
+          mobile?: boolean | null
+          step?: string
+          tenant_id?: string
+          visit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticketing_visit_steps_experience_same_tenant"
+            columns: ["experience_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "event_experiences"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "ticketing_visit_steps_landing_same_tenant"
+            columns: ["landing_page_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "landing_pages"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "ticketing_visit_steps_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
             referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
@@ -14904,6 +14981,7 @@ export type Database = {
           p_amount_cents: number
           p_deposit_cents?: number
           p_deposit_method?: string
+          p_deposit_new_cents?: number
           p_even?: boolean
           p_idempotency_key?: string
           p_invoice?: boolean
@@ -15543,6 +15621,9 @@ export type Database = {
           total_cents: number
           unit_price_cents: number
           updated_at: string
+          visit_ad: string | null
+          visit_campaign: string | null
+          visit_channel: string | null
         }
         SetofOptions: {
           from: "*"
@@ -15582,6 +15663,15 @@ export type Database = {
         }
         Returns: Json
       }
+      ticketing_visit_report: {
+        Args: {
+          p_from: string
+          p_tenant_id: string
+          p_to: string
+          p_tz?: string
+        }
+        Returns: Json
+      }
       transition_reservation_status: {
         Args: {
           p_actual_guests?: number
@@ -15613,6 +15703,7 @@ export type Database = {
           guest_instagram: string | null
           guest_name: string
           guest_phone: string | null
+          guest_price_cents: number | null
           highlight_comment: boolean
           id: string
           kind: Database["public"]["Enums"]["reservation_kind"]
@@ -15676,6 +15767,7 @@ export type Database = {
           guest_instagram: string | null
           guest_name: string
           guest_phone: string | null
+          guest_price_cents: number | null
           highlight_comment: boolean
           id: string
           kind: Database["public"]["Enums"]["reservation_kind"]
