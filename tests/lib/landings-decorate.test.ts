@@ -190,3 +190,55 @@ describe('de qué página salió la compra', () => {
     }
   })
 })
+
+describe('el anuncio que trajo a la persona llega a la compra (Marketing › Píxel)', () => {
+  const BUY = 'https://bar.test/entradas/bar/noche/comprar'
+  const AD =
+    'utm_source=meta&utm_medium=paid&utm_campaign=Navidad&utm_content=Grinch+1&fbclid=IwAR1'
+
+  /** Corre un script de la página como lo corre el navegador, con la página abierta desde `pageUrl`. */
+  const clickFrom = (pageUrl: string, href: string) => {
+    const code = /<script>([\s\S]*)<\/script>/.exec(sourceScript('noche'))?.[1] ?? ''
+    let listener: (event: unknown) => void = () => {}
+    new Function('document', 'location', 'URL', code)(
+      { addEventListener: (_: string, fn: typeof listener) => (listener = fn) },
+      { href: pageUrl },
+      URL,
+    )
+    const link = { href }
+    listener({ target: { closest: () => link } })
+    return new URL(link.href)
+  }
+
+  it('los parámetros del link de la página pasan al de la cartelera', () => {
+    const url = clickFrom(`https://paginas.bar.test/noche?${AD}`, BUY)
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      desde: 'noche',
+      utm_source: 'meta',
+      utm_medium: 'paid',
+      utm_campaign: 'Navidad',
+      utm_content: 'Grinch 1',
+      fbclid: 'IwAR1',
+    })
+  })
+
+  it('lo que el botón ya trae no se pisa', () => {
+    const url = clickFrom(`https://paginas.bar.test/noche?${AD}`, `${BUY}?utm_campaign=Boton`)
+    expect(url.searchParams.get('utm_campaign')).toBe('Boton')
+    expect(url.searchParams.get('utm_source')).toBe('meta')
+  })
+
+  it('la barra de compra también los lleva', () => {
+    const script = barScript(BAR)
+    const code = /<script>([\s\S]*)<\/script>/.exec(script)?.[1] ?? ''
+    expect(code).toContain('link(fw(d.buy)')
+    // El mismo `fw` que la otra: compilado y corrido aparte.
+    const fw = new Function(
+      'location',
+      'URL',
+      `${/var fw=function\(u\)\{[\s\S]*?\};/.exec(code)?.[0] ?? ''}return fw`,
+    )({ href: `https://paginas.bar.test/noche?${AD}` }, URL) as (u: string) => string
+    expect(new URL(fw(BAR.buyUrl ?? '')).searchParams.get('utm_content')).toBe('Grinch 1')
+    expect(new URL(fw(BAR.buyUrl ?? '')).searchParams.get('desde')).toBe('noche-coreana')
+  })
+})

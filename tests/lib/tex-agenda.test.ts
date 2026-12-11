@@ -573,6 +573,7 @@ describe('las pantallas', () => {
     '/mis-numeros',
     '/entradas',
     '/entradas/:id',
+    '/pixel',
     '/ventas-online',
     '/ventas-online/funciones',
     '/estadisticas/comisiones',

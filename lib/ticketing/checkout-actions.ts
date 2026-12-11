@@ -4,6 +4,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { cookies, headers } from 'next/headers'
 import { getAppUrl } from '@/lib/app-url'
 import { getRequestIp } from '@/lib/ip'
+import { LANDINGS_HOST } from '@/lib/landings/security'
 import { createPreference, mercadoPagoPhone, type PreferenceInput } from '@/lib/mercadopago/client'
 import { RateLimitedError, rateLimit } from '@/lib/rate-limit'
 import { mealTypeToSave } from '@/lib/salon/segments'
@@ -19,6 +20,7 @@ import { type CheckoutInput, checkoutSchema, orderIdSchema } from './schemas'
 import { reconcileOrder, reconcilePaymentById } from './settle'
 import type { OrderEntry, OrderStatus, TicketOrderRow } from './types'
 import { viewerIsTeam } from './viewer'
+import { classifyTouch, type VisitTouch } from './visit-source'
 
 /**
  * Las acciones de la compra pública: las llama gente SIN cuenta desde
@@ -37,13 +39,13 @@ type SBAny = any
 const MP_DATE = "yyyy-MM-dd'T'HH:mm:ss.SSSxxx"
 
 /**
- * De dónde vino la compra: la página de marketing y, solo si el bar tiene píxel, lo que Meta pide para reconocer el clic de su
- * anuncio. Con sesión del equipo no: es una prueba o una venta hecha por alguien del bar, y Meta aprendería de eso. Es
- * información, no parte de la venta: si algo falla, se compra igual.
+ * De dónde vino la compra: la página de marketing, de dónde vino la visita (Marketing › Píxel) y, solo si el bar tiene píxel,
+ * lo que Meta pide para reconocer el clic de su anuncio. Con sesión del equipo no: es una prueba o una venta hecha por alguien
+ * del bar, y Meta aprendería de eso. Es información, no parte de la venta: si algo falla, se compra igual.
  */
 async function saveAttribution(
   service: SBAny,
-  input: { tenantId: string; orderId: string; source: string | null },
+  input: { tenantId: string; orderId: string; source: string | null; touch: VisitTouch | null },
 ): Promise<void> {
   try {
     const [{ data: landing }, { data: settings }, jar, head, team] = await Promise.all([
@@ -76,18 +78,44 @@ async function saveAttribution(
           })
         : {}),
     }
-    if (Object.keys(values).length === 0) return
-    const { error } = await service
-      .from('ticket_orders')
-      .update(values)
-      .eq('tenant_id', input.tenantId)
-      .eq('id', input.orderId)
-    if (error) {
-      console.error('[ticketing.checkout] no se guardó de dónde vino', {
-        tenantId: input.tenantId,
-        orderId: input.orderId,
-        code: error.code,
-      })
+    // De dónde vino la visita que terminó en esta compra (Marketing › Píxel). Va en una escritura aparte a propósito: si la
+    // base no la acepta, no se pierde lo de arriba, que es lo que usa Meta.
+    const visit =
+      input.touch && !team ? classifyTouch(input.touch, { landingsHost: LANDINGS_HOST }) : null
+    const writes: Array<{ what: string; values: Record<string, unknown> }> = [
+      ...(Object.keys(values).length > 0 ? [{ what: 'origen', values }] : []),
+      ...(visit
+        ? [
+            {
+              what: 'visita',
+              values: {
+                visit_channel: visit.channel,
+                visit_campaign: visit.campaign,
+                visit_ad: visit.ad,
+              },
+            },
+          ]
+        : []),
+    ]
+    const results = await Promise.all(
+      writes.map(async (write) => {
+        const { error } = await service
+          .from('ticket_orders')
+          .update(write.values)
+          .eq('tenant_id', input.tenantId)
+          .eq('id', input.orderId)
+        return { what: write.what, error }
+      }),
+    )
+    for (const { what, error } of results) {
+      if (error) {
+        console.error('[ticketing.checkout] no se guardó de dónde vino', {
+          tenantId: input.tenantId,
+          orderId: input.orderId,
+          what,
+          code: error.code,
+        })
+      }
     }
   } catch (error) {
     console.error('[ticketing.checkout] no se guardó de dónde vino', {
@@ -215,6 +243,7 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
     tenantId: tenant.id,
     orderId: order.id,
     source: data.source,
+    touch: data.touch ?? null,
   })
   const appUrl = await getAppUrl()
   const secure = appUrl.startsWith('https://')

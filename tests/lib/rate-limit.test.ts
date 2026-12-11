@@ -35,6 +35,22 @@ describe('rateLimit', () => {
     expect(() => rateLimit({ key: 'y', limit: 3, windowMs: 1000, now: clock })).not.toThrow()
   })
 
+  it('con muchas claves tira las vencidas, y las vigentes siguen contando', () => {
+    let now = 1000
+    const clock = () => now
+    rateLimit({ key: 'vigente', limit: 2, windowMs: 1_000_000, now: clock })
+    for (let i = 0; i < 10_001; i++)
+      rateLimit({ key: `ip-${i}`, limit: 5, windowMs: 10, now: clock })
+    now = 2000
+    // Al pasar de 10.000 se limpia: las de 10 ms vencieron; la vigente no.
+    rateLimit({ key: 'otra', limit: 5, windowMs: 10, now: clock })
+    rateLimit({ key: 'vigente', limit: 2, windowMs: 1_000_000, now: clock })
+    expect(() => rateLimit({ key: 'vigente', limit: 2, windowMs: 1_000_000, now: clock })).toThrow(
+      RateLimitedError,
+    )
+    expect(() => rateLimit({ key: 'ip-7', limit: 1, windowMs: 10, now: clock })).not.toThrow()
+  })
+
   it('RateLimitedError lleva retryAfterMs', () => {
     const now = 1000
     const clock = () => now

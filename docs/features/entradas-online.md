@@ -213,8 +213,9 @@ del descuento de la película, así que si cambia uno hay que cambiar el otro.
 ### El píxel de Meta: cuánto cuesta cada compra (04/12/2026)
 
 «Que entre, ponga comprar y efectivamente compre, y yo poder ver cuánto me cuesta la compra.» El dueño carga el número del
-píxel en Entradas › Píxel de Meta y, si quiere, el token de la API de conversiones (`ticketing_settings.meta_*`; el token va
-cifrado, lo escribe y lo lee solo el servidor, y se prueba contra Meta antes de guardarlo).
+píxel en Marketing › Píxel (hasta el 11/12/2026, en Entradas) y, si quiere, el token de la API de conversiones
+(`ticketing_settings.meta_*`; el token va cifrado, lo escribe y lo lee solo el servidor, y se prueba contra Meta antes de
+guardarlo). HUB tiene el suyo desde el 11/12 (`1860087098360890`). Lo que mide se ve en la misma pantalla: `pixel.md`.
 
 | Evento | Cuándo | Desde dónde |
 |---|---|---|
@@ -238,6 +239,9 @@ cifrado, lo escribe y lo lee solo el servidor, y se prueba contra Meta antes de 
 - No se cuenta a quien tiene sesión en el sistema (`viewerIsTeam`), ni lo que mira ni lo que compra: el equipo está en estas
   páginas todo el día. Para probar, una ventana de incógnito.
 - Si Meta rechaza un aviso, la tarjeta dice por qué en castellano y hasta que se arregle cuenta el navegador.
+- Cada pantalla manda su `PageView`: como las cuenta la cartelera (`disablePushState`), hace falta
+  `fbq.allowDuplicatePageViews = true`; sin eso la librería de Meta tira todos menos el primero de la carga (medido el 11/12).
+- Cada paso se cuenta también acá, en el mismo momento (`markStep`), para Marketing › Píxel: ver `pixel.md`.
 
 ### La pauta de cada fecha y el extra de quien reserva (04/12/2026)
 

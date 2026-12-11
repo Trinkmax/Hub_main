@@ -97,8 +97,15 @@ export const agendaScreens: readonly TexScreenDef[] = [
   {
     id: 'entradas.lista',
     label: 'Marketing › Entradas',
-    what: 'La venta online: el link de la cartelera, Mercado Pago, las películas (se arrastran para cambiar el orden de la cartelera), los otros eventos que se venden con su link, el píxel de Meta y la configuración. Las compras están en Ventas online.',
+    what: 'La venta online: el link de la cartelera, Mercado Pago, las películas (se arrastran para cambiar el orden de la cartelera), los otros eventos que se venden con su link y la configuración. Las compras están en Ventas online; el píxel de Meta, en Marketing › Píxel.',
     path: '/entradas',
+    root: true,
+  },
+  {
+    id: 'pixel.resumen',
+    label: 'Marketing › Píxel',
+    what: 'El píxel de Meta y lo que mide en la cartelera: cuántos entran, abren una función, empiezan a comprar y compran (hoy, 7 o 30 días), en qué paso se va la mayoría, de dónde vienen (anuncios de Meta, Instagram y Facebook, las páginas del bar, Google, link directo) con sus campañas y anuncios, y qué película atrae y cuál vende. Ahí se carga o se cambia el número del píxel y el token, y están los parámetros para pegar en los anuncios.',
+    path: '/pixel',
     root: true,
   },
   {

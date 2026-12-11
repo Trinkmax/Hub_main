@@ -76,6 +76,7 @@ export function ExperienceView({
         />
 
         <ViewContent
+          experienceId={experience.id}
           slug={experience.slug}
           title={experience.title}
           priceCents={experience.priceCents}
@@ -199,6 +200,7 @@ export function ExperienceView({
               <TicketCheckout
                 preview={preview}
                 experience={{
+                  id: experience.id,
                   slug: experience.slug,
                   title: experience.title,
                   listed: experience.listed,

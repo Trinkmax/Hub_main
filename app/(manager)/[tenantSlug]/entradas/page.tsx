@@ -17,7 +17,6 @@ import { getAdminOverview, getTicketingSettings, listActiveManagers } from '@/li
 import { CarteleraCard } from './_components/cartelera-card'
 import { ExperiencesSection } from './_components/experiences-section'
 import { MercadoPagoCard } from './_components/mercado-pago-card'
-import { MetaPixelCard } from './_components/meta-pixel-card'
 import { SettingsSection } from './_components/settings-section'
 import { carteleraSummary, latestPrices } from './_lib/overview'
 
@@ -108,16 +107,6 @@ export default async function EntradasPage({
         defaults={{
           film: latestPrices(overview.experiences.filter((e) => e.listed)),
           event: latestPrices(overview.experiences.filter((e) => !e.listed)),
-        }}
-      />
-
-      <MetaPixelCard
-        tenantSlug={tenantSlug}
-        pixel={{
-          meta_pixel_id: settings.meta_pixel_id,
-          meta_capi_connected_at: settings.meta_capi_connected_at,
-          meta_capi_ok_at: settings.meta_capi_ok_at,
-          meta_capi_error: settings.meta_capi_error,
         }}
       />
 

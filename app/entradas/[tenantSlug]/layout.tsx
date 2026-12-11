@@ -1,5 +1,5 @@
 import type { Viewport } from 'next'
-import { getPublicPixelId } from '@/lib/ticketing/queries'
+import { getPublicMeasure } from '@/lib/ticketing/queries'
 import { viewerIsTeam } from '@/lib/ticketing/viewer'
 import { Tracker } from '../_components/tracker'
 import '../entradas.css'
@@ -25,8 +25,9 @@ export default async function EntradasLayout({
   params: Promise<{ tenantSlug: string }>
 }) {
   const { tenantSlug } = await params
-  // El equipo del bar mira estas páginas todo el día: con el píxel puesto, los anuncios aprenderían de gente que no compra.
-  const pixelId = (await viewerIsTeam()) ? null : await getPublicPixelId(tenantSlug)
+  // El equipo del bar mira estas páginas todo el día: no se lo cuenta. Con el píxel, los anuncios aprenderían de gente que no
+  // compra; en Marketing › Píxel, las visitas serían del bar.
+  const measure = (await viewerIsTeam()) ? null : await getPublicMeasure(tenantSlug)
   return (
     <div className="ent">
       {/* El rebote del scroll en iPhone deja ver el fondo del <body> (crema en
@@ -34,7 +35,7 @@ export default async function EntradasLayout({
       <style>{'html,body{background-color:#090d0b}'}</style>
       <div className="ent-grain" aria-hidden />
       {/* Antes que la página: sus efectos corren primero. */}
-      <Tracker pixelId={pixelId} />
+      <Tracker pixelId={measure?.pixelId ?? null} tenantId={measure?.tenantId ?? null} />
       {children}
     </div>
   )

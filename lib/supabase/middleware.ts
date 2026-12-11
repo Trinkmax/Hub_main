@@ -51,6 +51,7 @@ const PUBLIC_PREFIXES = [
   '/p/', // páginas HTML que sube el bar (landings)
   '/entradas/', // cartelera, página de cada película y la entrada del cliente
   '/api/wallet/', // pulso de la billetera del socio (capability por qr_token, sin sesión)
+  '/api/entradas/paso', // cada paso de una visita a la cartelera (Marketing › Píxel): lo manda la cartelera, pública
   '/api/webhooks/',
   '/api/cron/', // jobs de fondo: se auto-protegen con Bearer CRON_SECRET en cada route handler
   '/_next/',
@@ -69,6 +70,7 @@ const MACHINE_PREFIXES = [
   '/api/webhooks/',
   '/api/wallet/',
   '/api/version', // sin sesión y muy seguido (ver `proxy.ts`): si alguna vez pasa por acá, que no haga nada
+  '/api/entradas/paso', // lo mismo: cada paso de una visita a la cartelera, sin sesión que refrescar
   // Las landings del bar son 100% anónimas: no hay sesión que refrescar y el
   // Route Handler no lee cookies. Saltear el cliente de Supabase le saca un
   // hop a cada visita que llega desde Instagram.

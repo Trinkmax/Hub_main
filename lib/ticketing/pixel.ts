@@ -17,6 +17,7 @@ type Fbq = ((...args: unknown[]) => void) & {
   loaded: boolean
   version: string
   disablePushState?: boolean
+  allowDuplicatePageViews?: boolean
 }
 
 declare global {
@@ -48,6 +49,9 @@ export function installPixel(id: string): void {
       fbq.queue = []
       // Cada pantalla la contamos nosotros: si no, al pasar de una a otra la contaría dos veces.
       fbq.disablePushState = true
+      // Y por eso hay que dejarlo: la librería de Meta tira el segundo PageView de la misma carga, así que al pasar de la
+      // cartelera a una película esa pantalla no le llegaba (medido el 11/12/2026). Lo lee de `this` en cada `track`.
+      fbq.allowDuplicatePageViews = true
       window.fbq = fbq
       window._fbq = fbq
       const script = document.createElement('script')

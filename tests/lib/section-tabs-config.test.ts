@@ -114,14 +114,21 @@ describe('pestañas de sección: qué ve cada uno', () => {
     expect(activeSectionTab(tabs, '/hub/ventas-online/funciones')).toBe('ventas')
   })
 
-  it('Marketing: Tareas, Link de Instagram, Páginas y Entradas (los editores van sin barra)', () => {
+  it('Marketing: Tareas, Link de Instagram, Páginas, Entradas y Píxel (los editores van sin barra)', () => {
     // Desde el 15/11/2026 Tareas también es de Contenido y de la anfitriona: la barra pregunta quién mira.
     expect(sectionNeedsViewer('marketing')).toBe(true)
     const section = resolveSection('marketing', SLUG, viewer({ role: 'owner' }))
-    expect(labels(section)).toEqual(['Tareas', 'Link de Instagram', 'Páginas', 'Entradas'])
-    expect(hrefs(section)).toEqual(['/hub/tareas', '/hub/enlaces', '/hub/paginas', '/hub/entradas'])
+    expect(labels(section)).toEqual(['Tareas', 'Link de Instagram', 'Páginas', 'Entradas', 'Píxel'])
+    expect(hrefs(section)).toEqual([
+      '/hub/tareas',
+      '/hub/enlaces',
+      '/hub/paginas',
+      '/hub/entradas',
+      '/hub/pixel',
+    ])
     expect(section.tabs.find((t) => t.value === 'paginas')?.exact).toBe(true)
     expect(section.tabs.find((t) => t.value === 'entradas')?.exact).toBe(true)
+    expect(section.tabs.find((t) => t.value === 'pixel')?.exact).toBe(true)
   })
 
   describe('Estadísticas: Reseñas con la misma regla que tenía el menú', () => {

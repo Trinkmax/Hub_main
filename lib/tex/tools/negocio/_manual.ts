@@ -57,7 +57,7 @@ Las deja el cliente desde su panel del club: de 1 a 5 estrellas y un comentario.
 - Clientes: Personas y Club (puntos y niveles, aliados, bienvenida, sellos y el QR del club). Sumar puntos es un botón.
 - Mensajería: bandeja, difusiones, flows, audiencias y plantillas.
 - Carta: los productos, Promos, Precios y Cocina y aclaraciones.
-- Marketing: Tareas, Link de Instagram, Páginas y Entradas (la cartelera, Mercado Pago y las películas).
+- Marketing: Tareas, Link de Instagram, Páginas, Entradas (la cartelera, Mercado Pago y las películas) y Píxel.
 - Estadísticas: Resumen, Cómo nos fue, Señas, Comisiones y Reseñas.
 - Mis números: lo que va ganando quien gestiona reservas.
 - Administración: compras, gastos, sueldos, ventas, caja y contabilidad.
