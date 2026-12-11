@@ -2122,3 +2122,22 @@ que tenían un marco transparente (el de antes está en el historial de cada pel
 - **Meta, ventas viejas.** La API de conversiones cuenta desde que se carga el token; lo anterior no se puede reconstruir (no se
   guardaba el navegador).
 
+## Píxel de Meta y Marketing › Píxel — lo que queda (11/12/2026)
+
+Hecho: el número del píxel de HUB cargado, apagado en las 13 páginas internas, cada pantalla llega a Meta, y Marketing › Píxel
+con lo que mide la cartelera (`docs/features/pixel.md`). Falta:
+
+- **El token de la API de conversiones de HUB.** Sin él, Meta cuenta la compra solo de quien vuelve a su entrada después de pagar.
+  Lo genera quien administra el píxel en Meta y se pega en Marketing › Píxel.
+- **El gasto de cada anuncio, solo.** Con el permiso `ads_read` sobre la cuenta publicitaria se puede traer el gasto por campaña y
+  anuncio y poner el costo por compra al lado de cada fila de «De dónde vienen» (los nombres ya llegan por `utm_campaign` y
+  `utm_content`). Hoy el costo por compra se ve en el Administrador de anuncios.
+- **Las visitas a las páginas de marketing por período.** `landing_pages.views` es un total de siempre; lo que mide la pantalla
+  empieza en la cartelera. Contar también las visitas a cada página (en `/p/[slug]`, del lado del servidor, sin robots) daría el
+  primer paso de la escalera para lo que se vende desde una página.
+- **Por sucursal.** Los pasos no guardan sucursal (la cartelera muestra las dos); las compras sí la tienen.
+- **Cuánto se guarda.** `ticketing_visit_steps` crece con cada visita (unos pocos pasos por visita). Si pesa, borrar lo de más de
+  13 meses con un cron. Los topes del punto público (por conexión y por bar) viven en la memoria de cada instancia: si alguna
+  vez hace falta uno compartido, el mismo cambio que pide `lib/rate-limit.ts` (Upstash o similar).
+- **`nueva-sucursal` sigue midiéndose con el píxel.** No se sabe si es para clientes o para socios: si es interna, apagarla en
+  sus Ajustes.

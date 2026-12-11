@@ -235,6 +235,11 @@ falla al armar los agregados, la página sale sin ellos.
 se apaga en las que son para el equipo (manuales, fichas, exámenes). Solo con host dedicado: con sandbox la página no tiene cookies
 propias y no mediría nada.
 
+**Los parámetros del anuncio pasan a la compra (11/12/2026).** Si alguien llega a una página por un link con `utm_*`, `fbclid` o
+`gclid`, al tocar un link a `/entradas/` (y en la barra «Comprar») esos parámetros viajan con él, además de `?desde=`. Así
+Marketing › Píxel sabe de qué anuncio vino una compra aunque haya pasado por la página (`pixel.md`). Lo que el botón ya trae no
+se pisa.
+
 ### Ajustes
 
 Nombre interno, link y **"Que Google la encuentre"** (`indexable`, apagado por

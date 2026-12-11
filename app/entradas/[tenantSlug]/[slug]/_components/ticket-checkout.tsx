@@ -23,6 +23,7 @@ import {
 } from '@/lib/ticketing/pricing'
 import { splitTerms } from '@/lib/ticketing/terms'
 import type { PaymentOption } from '@/lib/ticketing/types'
+import { markStep, visitTouch } from '@/lib/ticketing/visit'
 import { cn } from '@/lib/utils'
 import { RollNumber } from '../../../_components/roll-number'
 import { useExperience } from './experience-context'
@@ -43,6 +44,7 @@ import { FunctionPicker } from './function-picker'
 type Step = 'build' | 'details'
 
 type ExperienceInfo = {
+  id: string
   slug: string
   title: string
   /** Está en la cartelera: es una película. En false, un evento que se vende con su link. */
@@ -194,6 +196,7 @@ export function TicketCheckout({
   function goTo(next: Step, keepError: CheckoutError | null = null) {
     if (next === 'details' && !checkoutCounted.current) {
       checkoutCounted.current = true
+      markStep('checkout', experience.id)
       trackPixel('InitiateCheckout', ticketContent({ ...experience, people }))
     }
     setDir(next === 'details' ? 'fwd' : 'back')
@@ -264,6 +267,8 @@ export function TicketCheckout({
         website: '',
         // De qué página de marketing vino, si vino de una.
         source: readSource(),
+        // De dónde vino la visita (Marketing › Píxel). null con sesión del equipo.
+        touch: visitTouch(),
       })
       if (result.ok) {
         saveGuest(name.trim(), normalizedPhone)

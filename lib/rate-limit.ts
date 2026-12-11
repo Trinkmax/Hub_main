@@ -29,8 +29,14 @@ export type RateLimitOpts = {
   now?: () => number
 }
 
+/** Más de esto y se tiran los vencidos: las claves por IP de las páginas públicas no tienen fin. */
+const PRUNE_AT = 10_000
+
 export function rateLimit({ key, limit, windowMs, now = Date.now }: RateLimitOpts): void {
   const t = now()
+  if (buckets.size > PRUNE_AT) {
+    for (const [k, bucket] of buckets) if (bucket.resetAt <= t) buckets.delete(k)
+  }
   const existing = buckets.get(key)
 
   if (!existing || existing.resetAt <= t) {

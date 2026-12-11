@@ -9,13 +9,13 @@ import {
   Loader2,
   Minus,
   Pencil,
-  Target,
   TriangleAlert,
   Unplug,
 } from 'lucide-react'
 import { type ReactNode, useState, useTransition } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
+import { Panel } from '@/components/administracion/kit/panel'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,7 +35,6 @@ import { type MetaPixelInput, metaPixelSchema } from '@/lib/ticketing/meta-pixel
 import { removeMetaPixel, saveMetaPixel } from '@/lib/ticketing/meta-pixel-actions'
 import type { TicketingSettingsView } from '@/lib/ticketing/types'
 import { cn } from '@/lib/utils'
-import { PanelSection } from './panel-section'
 
 const EVENTS_MANAGER_URL = 'https://business.facebook.com/events_manager2'
 
@@ -72,12 +71,15 @@ export function MetaPixelCard({ tenantSlug, pixel }: { tenantSlug: string; pixel
   }
 
   return (
-    <PanelSection
+    <Panel
       id="pixel-meta"
-      icon={Target}
-      title="Píxel de Meta"
-      description="Para ver en tus anuncios cuánta gente compró y cuánto te costó cada compra."
-      actions={
+      title={id ? 'El píxel' : 'Poné el píxel de Meta'}
+      description={
+        id
+          ? 'Lo que mide va a tus anuncios: ahí ves cuánto te costó cada compra.'
+          : 'Con el píxel, tus anuncios saben quién compró y cuánto te costó cada compra. Lo de abajo se cuenta igual, con o sin píxel.'
+      }
+      action={
         id && !editing ? (
           <>
             <Button
@@ -186,7 +188,7 @@ export function MetaPixelCard({ tenantSlug, pixel }: { tenantSlug: string; pixel
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </PanelSection>
+    </Panel>
   )
 }
 

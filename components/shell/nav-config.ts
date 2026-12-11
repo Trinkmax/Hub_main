@@ -194,14 +194,14 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         // Lo que el bar muestra puertas afuera y cómo se organiza el equipo
-        // para producirlo: Tareas, Link de Instagram, Páginas y Entradas son
+        // para producirlo: Tareas, Link de Instagram, Páginas, Entradas y Píxel son
         // pestañas. Quien solo tiene las tareas (la reservista) la ve como «Tareas».
         key: 'marketing',
         label: 'Marketing',
         href: (s) => `/${s}/tareas`,
         icon: 'ListChecks',
         section: 'marketing',
-        activePaths: (s) => [`/${s}/enlaces`, `/${s}/paginas`, `/${s}/entradas`],
+        activePaths: (s) => [`/${s}/enlaces`, `/${s}/paginas`, `/${s}/entradas`, `/${s}/pixel`],
       },
       {
         // Resumen, Clientes, Cómo nos fue, Señas, Comisiones y Reseñas (con su flag) son

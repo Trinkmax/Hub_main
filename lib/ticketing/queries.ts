@@ -685,20 +685,26 @@ export async function listSellOptions(
   }
 }
 
-/** El píxel del bar, para las páginas públicas de entradas (una sola consulta liviana). */
-export async function getPublicPixelId(tenantSlug: string): Promise<string | null> {
+/**
+ * Lo que necesitan las páginas públicas de entradas para medir (una sola consulta liviana): el bar, para contar cada paso
+ * de la visita (Marketing › Píxel), y su píxel de Meta, si lo cargó. `null` si el bar no vende entradas.
+ */
+export async function getPublicMeasure(
+  tenantSlug: string,
+): Promise<{ tenantId: string; pixelId: string | null } | null> {
   const service = createServiceClient() as SBAny
   const { data, error } = await service
     .from('ticketing_settings')
-    .select('meta_pixel_id, tenant:tenants!inner(slug)')
+    .select('tenant_id, meta_pixel_id, tenant:tenants!inner(slug)')
     .eq('tenant.slug', tenantSlug)
     .maybeSingle()
   if (error) {
     // Sin medir se vende igual.
-    console.error('[ticketing.getPublicPixelId]', { code: error.code })
+    console.error('[ticketing.getPublicMeasure]', { code: error.code })
     return null
   }
-  return (data as { meta_pixel_id: string | null } | null)?.meta_pixel_id ?? null
+  const row = data as { tenant_id: string; meta_pixel_id: string | null } | null
+  return row ? { tenantId: row.tenant_id, pixelId: row.meta_pixel_id ?? null } : null
 }
 
 // ──────────────────────────────────────────────

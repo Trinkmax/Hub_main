@@ -4,6 +4,7 @@ import { cache } from 'react'
 import { LinkPageView } from '@/components/public-links/link-page-view'
 import { BrandAccent } from '@/components/theme/brand-accent-provider'
 import { getAppUrl } from '@/lib/app-url'
+import { bioLinkUrl } from '@/lib/public-links/bio-params'
 import { getPublicLinkPageBySlug } from '@/lib/public-links/queries'
 
 /**
@@ -71,12 +72,20 @@ export async function generateMetadata({
 
 export default async function PublicLinksPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ tenantSlug: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const { tenantSlug } = await params
+  const [{ tenantSlug }, incoming] = await Promise.all([params, searchParams])
   const data = await resolvePage(tenantSlug)
   if (!data?.page.active) notFound()
+  // Los botones a la cartelera dicen que vienen del link de la bio (Marketing › Píxel).
+  const appUrl = await getAppUrl()
+  const links = data.links.map((link) => ({
+    ...link,
+    url: bioLinkUrl(link.url, { appUrl, incoming }),
+  }))
 
   return (
     <BrandAccent
@@ -88,7 +97,7 @@ export default async function PublicLinksPage({
         headline={data.page.headline}
         bio={data.page.bio}
         logoUrl={data.tenant.logoUrl}
-        links={data.links}
+        links={links}
         className="min-h-[100dvh]"
       />
     </BrandAccent>

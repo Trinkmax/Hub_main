@@ -37,7 +37,7 @@ const { SellingPanel } = await import(
   '@/app/(manager)/[tenantSlug]/paginas/[pageId]/_components/selling-panel'
 )
 const { MetaPixelCard } = await import(
-  '@/app/(manager)/[tenantSlug]/entradas/_components/meta-pixel-card'
+  '@/app/(manager)/[tenantSlug]/pixel/_components/meta-pixel-card'
 )
 const { CapacityList } = await import(
   '@/app/(manager)/[tenantSlug]/ventas-online/funciones/_components/capacity-list'

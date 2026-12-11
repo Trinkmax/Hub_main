@@ -4,6 +4,7 @@ import { parseSource } from './attribution'
 import { pesosToCents } from './pricing'
 import type { ExperienceStep, GalleryItem } from './types'
 import { youtubeVideoId } from './video'
+import { visitTouchSchema } from './visit-source'
 
 /**
  * Los bordes de las entradas online (CLAUDE.md §6): lo que manda el panel, lo
@@ -366,6 +367,9 @@ export const checkoutSchema = z.object({
   // El link de la página de marketing desde la que llegó (`?desde=`). Si falta (una pestaña abierta desde antes de publicar) o
   // vino algo raro, se compra igual y no se anota.
   source: z.unknown().optional().transform(parseSource),
+  // De dónde vino la visita (Marketing › Píxel): los parámetros del link y el sitio de origen, nada de la persona. Si falta o
+  // vino algo raro, se compra igual y no se anota.
+  touch: visitTouchSchema.nullish().catch(null),
 })
 
 export type CheckoutInput = z.input<typeof checkoutSchema>

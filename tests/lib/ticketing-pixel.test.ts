@@ -52,6 +52,9 @@ describe('installPixel', () => {
     ])
     // Las pantallas las contamos nosotros: sin esto, cada cambio se contaría dos veces.
     expect(window.fbq?.disablePushState).toBe(true)
+    // Y por eso la librería de Meta tiene que dejar pasar el PageView de cada pantalla: sin esto tira todos menos el primero
+    // (medido en producción el 11/12/2026: de la cartelera a una película, a Meta no le llegaba esa pantalla).
+    expect(window.fbq?.allowDuplicatePageViews).toBe(true)
   })
 
   it('lo que se contó antes de ponerlo sale igual', async () => {

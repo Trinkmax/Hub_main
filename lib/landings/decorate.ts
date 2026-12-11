@@ -71,12 +71,29 @@ export function pixelScript(pixel: NonNullable<LandingExtras['pixel']>): string 
 }
 
 /**
+ * Los parámetros del link por el que llegó la persona a la página que se le pasan a la cartelera: si entró por un anuncio, la
+ * compra tiene que saber de qué anuncio vino (Marketing › Píxel), y la página es solo un paso en el medio.
+ */
+const FORWARDED_PARAMS = [
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+  'fbclid',
+  'gclid',
+]
+
+/** `fw(link)`: el link con los parámetros del anuncio que trajo a la persona, si todavía no los tiene. Para adentro de un script. */
+const FORWARD_FN = `var fw=function(u){try{var x=new URL(u,location.href),h=new URL(location.href).searchParams,K=${scriptJson(FORWARDED_PARAMS)};for(var i=0;i<K.length;i++){var v=h.get(K[i]);if(v&&!x.searchParams.has(K[i]))x.searchParams.set(K[i],v)}return x.href}catch(_){return u}};`
+
+/**
  * Al tocar un link que va a las entradas, le pone `?desde=<esta página>`, aunque traiga otro: si la página se duplicó o le cambiaron
  * el link, el botón pegado todavía dice la de antes. Al tocarlo y no al cargar: así vale también para los botones que la página
- * arma después con JavaScript.
+ * arma después con JavaScript. Y le pasa los parámetros del anuncio por el que se llegó a la página.
  */
 export function sourceScript(pageSlug: string): string {
-  return `<script>(function(){var s=${scriptJson(pageSlug)};document.addEventListener('click',function(e){try{var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var u=new URL(a.href,location.href);if(u.pathname.indexOf('/entradas/')!==0||u.searchParams.get('desde')===s)return;u.searchParams.set('desde',s);a.href=u.href}catch(_){}},true)})()</script>`
+  return `<script>(function(){var s=${scriptJson(pageSlug)};${FORWARD_FN}document.addEventListener('click',function(e){try{var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var u=new URL(a.href,location.href);if(u.pathname.indexOf('/entradas/')!==0)return;if(u.searchParams.get('desde')!==s)u.searchParams.set('desde',s);var n=fw(u.href);if(n!==a.href)a.href=n}catch(_){}},true)})()</script>`
 }
 
 /**
@@ -123,7 +140,7 @@ export function barScript(bar: LandingBar, preview = false): string {
     ink: inkOn(bar.accent),
     preview,
   }
-  return `<script>(function(){try{var d=${scriptJson(data)};var go=function(){if(document.getElementById('hub-compra'))return;var h=document.createElement('div');h.id='hub-compra';var r=h.attachShadow({mode:'open'});var el=function(n,c,t){var x=document.createElement(n);if(c)x.className=c;if(t)x.textContent=t;return x};var st=el('style');st.textContent=d.css;r.appendChild(st);var b=el('div','b'),c=el('div','c');c.setAttribute('role','region');c.setAttribute('aria-label','Reservar '+d.title);c.style.setProperty('--k',d.accent);c.style.setProperty('--i',d.ink);var t=el('div','t');t.appendChild(el('b','',d.title));if(d.detail)t.appendChild(el('span','',d.detail));c.appendChild(t);var a=el('div','a');var pc=window.matchMedia&&matchMedia('(hover:hover)').matches;var link=function(u,k,l,out){var x=el('a',k,l);x.href=u;if(d.preview||out&&pc){x.target='_blank';x.rel='noopener'}a.appendChild(x)};if(d.wa)link(d.wa,d.buy?'w':'p',d.buy?'WhatsApp':'Reservar por WhatsApp',true);if(d.buy)link(d.buy,'p','Comprar',false);c.appendChild(a);b.appendChild(c);r.appendChild(b);document.body.appendChild(h);var pad=function(){document.body.style.paddingBottom=(b.offsetHeight+8)+'px'};pad();window.addEventListener('resize',pad)};if(document.body)go();else document.addEventListener('DOMContentLoaded',go)}catch(_){}})()</script>`
+  return `<script>(function(){try{${FORWARD_FN}var d=${scriptJson(data)};var go=function(){if(document.getElementById('hub-compra'))return;var h=document.createElement('div');h.id='hub-compra';var r=h.attachShadow({mode:'open'});var el=function(n,c,t){var x=document.createElement(n);if(c)x.className=c;if(t)x.textContent=t;return x};var st=el('style');st.textContent=d.css;r.appendChild(st);var b=el('div','b'),c=el('div','c');c.setAttribute('role','region');c.setAttribute('aria-label','Reservar '+d.title);c.style.setProperty('--k',d.accent);c.style.setProperty('--i',d.ink);var t=el('div','t');t.appendChild(el('b','',d.title));if(d.detail)t.appendChild(el('span','',d.detail));c.appendChild(t);var a=el('div','a');var pc=window.matchMedia&&matchMedia('(hover:hover)').matches;var link=function(u,k,l,out){var x=el('a',k,l);x.href=u;if(d.preview||out&&pc){x.target='_blank';x.rel='noopener'}a.appendChild(x)};if(d.wa)link(d.wa,d.buy?'w':'p',d.buy?'WhatsApp':'Reservar por WhatsApp',true);if(d.buy)link(fw(d.buy),'p','Comprar',false);c.appendChild(a);b.appendChild(c);r.appendChild(b);document.body.appendChild(h);var pad=function(){document.body.style.paddingBottom=(b.offsetHeight+8)+'px'};pad();window.addEventListener('resize',pad)};if(document.body)go();else document.addEventListener('DOMContentLoaded',go)}catch(_){}})()</script>`
 }
 
 /** El índice de la primera aparición de una etiqueta que no esté adentro de un comentario ni de un `<script>`. */

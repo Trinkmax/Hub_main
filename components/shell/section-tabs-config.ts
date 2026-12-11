@@ -239,6 +239,15 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
       // que Páginas: el editor de cada película (/entradas/[id]) tiene su barra de guardado y su
       // «Volver» pregunta antes de perder cambios; las pestañas de arriba se lo saltearían.
       { value: 'entradas', label: 'Entradas', path: 'entradas', exact: true, need: 'owner' },
+      // El píxel de Meta y lo que mide (11/12/2026): visitas, pasos de la compra y de dónde vienen. Del dueño, como Entradas.
+      {
+        value: 'pixel',
+        label: 'Píxel',
+        path: 'pixel',
+        exact: true,
+        need: 'owner',
+        icon: 'Activity',
+      },
     ],
   },
   // De fábrica, de los dueños («estadísticas solamente dueños; si ellos quieren ver también, cómo nos fue»).

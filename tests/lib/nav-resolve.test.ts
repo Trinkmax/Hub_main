@@ -298,6 +298,7 @@ describe('resolveNavGroups — hrefs, íconos y rutas de cada sección', () => {
       '/hub/enlaces',
       '/hub/paginas',
       '/hub/entradas',
+      '/hub/pixel',
     ])
     expect(entry(groups, 'Estadísticas')?.activePaths).toEqual(['/hub/reviews'])
     // «Hoy en vivo» es el detalle del Resumen; Sucursales y el Plano se abren desde Configuración.

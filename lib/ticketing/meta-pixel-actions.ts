@@ -21,7 +21,7 @@ import { metaEventError, postMetaEvent } from './meta-conversions'
 import { type MetaPixelInput, metaPixelSchema } from './meta-pixel'
 
 /**
- * El píxel de Meta del bar (Marketing › Entradas). Es del dueño. El número es público (viaja en la página); el token de la API
+ * El píxel de Meta del bar (Marketing › Píxel). Es del dueño. El número es público (viaja en la página); el token de la API
  * de conversiones no sale nunca del server: se prueba contra Meta, se cifra y se guarda con service_role, igual que el de
  * Mercado Pago.
  */
@@ -49,6 +49,7 @@ async function authorizeOwner(slug: string) {
 }
 
 function revalidate(slug: string): void {
+  revalidatePath(`/${slug}/pixel`)
   revalidatePath(`/${slug}/entradas`)
   revalidatePath(`/${slug}/paginas`, 'layout')
   revalidatePath(`/entradas/${slug}`, 'layout')
