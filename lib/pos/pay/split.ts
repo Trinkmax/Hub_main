@@ -57,6 +57,8 @@ export type Portion = {
   amountCents: number
   /** Lo que vale lo elegido, antes de la seña: los productos, la parte, el monto. */
   valueCents: number
+  /** Por producto: lo que valen los que se marcaron, antes del descuento de la mesa y de la seña. `0` en las otras maneras. */
+  markedCents: number
   /**
    * El descuento fijo de la mesa que se lleva este cobro, ya restado de `valueCents`: el que se eligió, su parte pareja (partes
    * iguales) o el que quedaba (el último). Viaja (`p_discount_cents`) y cuenta para las promos atadas a un medio.
@@ -114,6 +116,7 @@ export function portionOf(
   const left = depositState(bill).leftCents
   const offLeft = tableOffState(bill).leftCents
   const base = {
+    markedCents: 0,
     tableOffCents: 0,
     tableOffShareCents: 0,
     tableOffAllCents: 0,
@@ -174,6 +177,7 @@ export function portionOf(
   let offShare = 0
   let offAll = 0
   let others = false
+  let marked = 0
   let title = 'una parte'
   let label: string | null = null
   let itemIds: string[] = []
@@ -186,15 +190,15 @@ export function portionOf(
     const { picked, unpaid } = pickedValue(bill.lines, picks, discounts)
     others = picked < unpaid
     value = byProductValue(bill.lines, picks, bill.bill, discounts, left)
+    const table = tableDiscountCents(bill.lines, bill.bill, discounts)
+    // Sin topear: con los vales que quedan puede ser más que la plata que falta.
+    marked = afterTablePercent(picked, table)
     // Quien se lleva todo lo que queda se lleva también el descuento: no hay nada que elegir.
-    if (others && offLeft > 0) {
-      const table = tableDiscountCents(bill.lines, bill.bill, discounts)
-      // Lo que valen esos productos, sin topear: con los vales que quedan puede ser más que la plata que falta.
-      const worth = afterTablePercent(picked, table)
+    if (others && offLeft > 0 && table.base > 0) {
       offShare = Math.min(offLeft, roundToPeso((picked * table.fixedCents) / table.base))
-      offAll = offLeft <= worth - MIN_CHARGE_CENTS ? offLeft : 0
+      offAll = offLeft <= marked - MIN_CHARGE_CENTS ? offLeft : 0
       off = tableOff === 'share' ? offShare : tableOff === 'all' ? offAll : 0
-      if (off > 0) value = Math.min(worth - off, remaining + left)
+      if (off > 0) value = Math.min(marked - off, remaining + left)
     }
     label = chosenLabel(groups, split.chosen)
     itemIds = picksToItemIds(picks)
@@ -215,6 +219,7 @@ export function portionOf(
       ...base,
       amountCents: 0,
       valueCents: value,
+      markedCents: marked,
       tableOffCents: off,
       tableOffShareCents: offShare,
       tableOffAllCents: offAll,
@@ -240,6 +245,7 @@ export function portionOf(
     ...base,
     amountCents: amount,
     valueCents: closes ? amount + deposit : value,
+    markedCents: marked,
     // El último cobro se lleva también el descuento que nadie usó (la base hace lo mismo).
     tableOffCents: closes ? offLeft : off,
     tableOffShareCents: offShare,

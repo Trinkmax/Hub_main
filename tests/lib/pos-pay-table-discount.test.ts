@@ -294,6 +294,56 @@ describe('con una promo solo en efectivo, cada uno paga lo suyo (revisión del 1
   })
 })
 
+describe('el que cierra la mesa pierde solo la promo de lo suyo (segunda revisión, 12/12/2026)', () => {
+  // 2 Bacon en 2x1 solo en efectivo (17.500), 3 Mojito (27.000) y 18.000 de descuento: faltan 26.500.
+  const table = (options: Options = {}) =>
+    tableOf(
+      [
+        { name: 'Bacon', units: 2, price: 17_500, promo: 8_750 },
+        { name: 'Mojito', units: 3, price: 9_000 },
+      ],
+      [],
+      { table: [discount('amount', pesos(18_000), { reason: 'Demora' })], ...options },
+    )
+  const prices = (now: Table, chosen: Record<string, number>) => {
+    const portion = pick(now, chosen)
+    return { portion, by: methodPrices(now.bill, portion.amountCents, shareOf(portion)) }
+  }
+
+  it('marcando los mojitos, con QR sale lo mismo que en efectivo: no son de la promo', () => {
+    const { portion, by } = prices(table(), { Mojito: 3 })
+    expect(portion).toMatchObject({
+      amountCents: pesos(26_500),
+      markedCents: pesos(27_000),
+      closes: true,
+      coversRest: true,
+    })
+    // Pedía 44.000: le sumaba los 17.500 de las hamburguesas que nadie marcó.
+    expect(by).toMatchObject({ cash: pesos(26_500), qr: pesos(26_500) })
+  })
+
+  it('marcando todo, con QR pierde la promo entera, igual que «todo junto»', () => {
+    const { by } = prices(table(), { Mojito: 3, Bacon: 2 })
+    expect(by).toMatchObject({ cash: pesos(26_500), qr: pesos(44_000) })
+    const now = table()
+    const all = portionOf({ kind: 'all' }, now.bill, now.groups)
+    expect(methodPrices(now.bill, all.amountCents, shareOf(all))).toEqual(by)
+  })
+
+  it('lo mismo cuando lo que sobra es seña', () => {
+    const { by } = prices(table({ table: [], deposit: 18_000 }), { Mojito: 3 })
+    expect(by).toMatchObject({ cash: pesos(26_500), qr: pesos(26_500) })
+  })
+
+  it('cuatro de las últimas seis pizzas con QR: las suyas a precio de carta, menos los vales que le tocan', () => {
+    const before = table40(allButSix())
+    const { portion, by } = prices(before, { [PIZZA]: 4 })
+    expect(portion).toMatchObject({ amountCents: pesos(14_000), markedCents: pesos(60_000) })
+    // 72.000 − 46.000: los otros 30.000 de vales cubren las dos pizzas que nadie marcó.
+    expect(by).toMatchObject({ cash: pesos(14_000), qr: pesos(26_000) })
+  })
+})
+
 describe('cuando lo que queda de vales cubre a los demás', () => {
   // Ana 30.000, Beto 12.000 y 15.000 de descuento: faltan 27.000.
   const table = () =>

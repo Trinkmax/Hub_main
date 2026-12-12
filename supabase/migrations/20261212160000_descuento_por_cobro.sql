@@ -10,6 +10,9 @@
 -- Es lo mismo que se hizo con la seña (`sena_por_cobro`): `pos_payments.discount_cents` dice qué parte del descuento usó cada
 -- cobro y las promos se miden sin él. Lo que falta cobrar no cambia: el descuento sigue bajando la cuenta entera (la caja, En
 -- vivo y Administración no cambian). El último cobro se lleva el que nadie usó. Un porcentaje a toda la mesa sigue igual.
+--
+-- Y un cobro por producto pierde solo la promo de lo que se marcó, también cuando cierra la mesa: si la seña y el descuento que
+-- quedan cubren a los demás, tres mojitos de $ 27.000 con QR pedían $ 44.000, con la promo de las hamburguesas que nadie marcó.
 
 set local lock_timeout = '4s';
 
@@ -53,6 +56,40 @@ as $$
 $$;
 revoke all on function private.pos_table_fixed_cents(uuid) from public, anon, authenticated;
 
+-- Lo que valen unos productos (cada renglón repetido una vez por unidad) con todas las promos puestas: su precio con sus propios
+-- descuentos y el porcentaje de la mesa (`p_net` de `p_base`). Todo en enteros, para dar lo mismo que la app (`itemsWorth`, en
+-- lib/promos/methods.ts): una unidad se mide en millonésimos de centavo.
+create function private.pos_items_worth_cents(p_session_id uuid, p_item_ids uuid[], p_base bigint, p_net bigint)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with cuts as (
+    select d.item_ids, private.pos_items_cents(p_session_id, d.item_ids) as scope,
+           private.pos_item_discount_cents(d)
+             + case when d.methods is null then 0
+                    else least(private.pos_promo_lost_cents(p_session_id, d.id), private.pos_discount_rule_cents(d)) end as cents
+      from public.pos_discounts d
+     where d.session_id = p_session_id and d.status = 'active' and d.item_ids is not null
+  ), units as (
+    select ti.id,
+           div(greatest(
+             ti.line_total_cents::numeric * 1000000 - coalesce((
+               select sum(div(c.cents::numeric * ti.line_total_cents * 1000000, c.scope))
+                 from cuts c
+                where c.scope > 0 and ti.id = any (c.item_ids)), 0),
+             0), ti.quantity) as worth
+      from public.ticket_items ti
+     where ti.id = any (p_item_ids) and ti.cancelled_at is null
+  )
+  select private.pos_peso(coalesce(sum(u.worth), 0) * p_net, p_base::numeric * 1000000)
+    from unnest(p_item_ids) as w(id)
+    join units u on u.id = w.id
+$$;
+revoke all on function private.pos_items_worth_cents(uuid, uuid[], bigint, bigint) from public, anon, authenticated;
+
 -- El cobro, en la cuenta: cuánto del descuento se llevó.
 select pg_temp.descuento_por_cobro_patch('private.pos_payment_json(uuid)'::regprocedure,
   $a$    'deposit_cents', p.deposit_cents, 'deposit_new_cents', p.deposit_new_cents,$a$,
@@ -66,7 +103,8 @@ select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, big
   $a$  v_sum bigint := 0;$a$,
   $b$  v_sum bigint := 0;
   v_table bigint := 0;      -- el descuento fijo de la mesa
-  v_used bigint := 0;       -- y lo que ya se llevaron los cobros$b$);
+  v_used bigint := 0;       -- y lo que ya se llevaron los cobros
+  v_worth bigint;           -- por producto: lo que valen los marcados$b$);
 select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, bigint, uuid[], boolean)'::regprocedure,
   $a$  v_due0 := v_due0 + v_bill.deposit_cents;$a$,
   $b$  v_due0 := v_due0 + v_bill.deposit_cents;
@@ -91,6 +129,26 @@ select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, big
 select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, bigint, uuid[], boolean)'::regprocedure,
   $a$      v_room := v_bill.due_cents + v_bill.deposit_cents;$a$,
   $b$      v_room := v_bill.due_cents + v_bill.deposit_cents + v_table;$b$);
+
+select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, bigint, uuid[], boolean)'::regprocedure,
+  $a$  if v_base0 <= 0 or v_due0 <= 0 then
+    return;
+  end if;$a$,
+  $b$  if v_base0 <= 0 or v_due0 <= 0 then
+    return;
+  end if;
+  -- Por producto, un cobro no cubre más que lo que valen sus productos (12/12/2026). Cuando cierra la mesa sin haber marcado
+  -- todo, lo que sobra de la seña y del descuento cubre lo que nadie marcó: eso no se paga con este medio. (Unos pesos de más
+  -- son el redondeo: ahí no se toca nada.)
+  if coalesce(cardinality(p_item_ids), 0) > 0 then
+    v_worth := private.pos_items_worth_cents(p_session_id, p_item_ids, v_base0, v_due0);
+    if p_cover_cents - v_worth > 1000 then
+      p_cover_cents := v_worth;
+    end if;
+    if p_cover_cents <= 0 then
+      return;
+    end if;
+  end if;$b$);
 
 -- El cobro, con el descuento. Cambian los parámetros: nace al lado de la de antes y la reemplaza.
 select pg_temp.descuento_por_cobro_patch(

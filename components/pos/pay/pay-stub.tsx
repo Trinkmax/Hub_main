@@ -535,8 +535,10 @@ function DetailStep({
   const deposit = portion.depositCents
   const tableOff = split.kind === 'items' ? portion.tableOffCents : 0
   const lowered = deposit > 0 || tableOff > 0
-  const showMath = method !== 'cash' || charge.tipCents > 0 || lost > 0 || lowered
-  const itemized = charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0 || lowered
+  const showMath =
+    method !== 'cash' || charge.tipCents > 0 || lost > 0 || lowered || portion.coversRest
+  const itemized =
+    charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0 || lowered || portion.coversRest
   // Con qué vale la promo que se pierde, para explicarlo sin ir a buscarlo.
   const lostPromos = restrictedDiscounts(bill.discounts).filter(
     (discount) => !discount.methods?.includes(method),
@@ -691,7 +693,23 @@ function DetailStep({
 
       {showMath ? (
         <div className="pay-math" data-testid="pay-math">
-          {itemized ? (
+          {itemized && portion.coversRest ? (
+            // Cierra la mesa sin marcar todo: lo suyo, y lo que le tocó de los vales que quedaban. El resto cubre lo sin marcar.
+            <>
+              <p>
+                <span>{capital(portion.title)}</span>
+                <i className="pay-dots" aria-hidden />
+                <b>{money(portion.markedCents)}</b>
+              </p>
+              {portion.markedCents > charge.amountCents - lost ? (
+                <p data-testid="pay-math-rest">
+                  <span>De lo que quedaba en vales</span>
+                  <i className="pay-dots" aria-hidden />
+                  <b>− {money(portion.markedCents - (charge.amountCents - lost))}</b>
+                </p>
+              ) : null}
+            </>
+          ) : itemized ? (
             <p>
               {/* El último cobro se lleva todo lo que queda, no solo lo que se marcó. */}
               <span>
@@ -703,14 +721,14 @@ function DetailStep({
               <b>{money(lowered ? portion.valueCents + tableOff : charge.amountCents - lost)}</b>
             </p>
           ) : null}
-          {tableOff > 0 ? (
+          {tableOff > 0 && !portion.coversRest ? (
             <p data-testid="pay-math-off">
               <span>Descuento de la mesa</span>
               <i className="pay-dots" aria-hidden />
               <b>− {money(tableOff)}</b>
             </p>
           ) : null}
-          {deposit > 0 ? (
+          {deposit > 0 && !portion.coversRest ? (
             <p data-testid="pay-math-sena">
               <span>
                 {portion.depositMethod

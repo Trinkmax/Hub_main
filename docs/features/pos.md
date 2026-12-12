@@ -422,6 +422,10 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
     la recibe en `p_discount_cents`, y las promos atadas a un medio se miden sin el descuento fijo (`private.pos_promo_loss`, espejo
     de `quoteMethod`). Hacerlo solo en la pantalla cobraba mal: con un 2x1 en efectivo y $ 10.000 de descuento, tres tragos de
     $ 30.000 con QR pedían $ 38.000 (revisión del 12/12/2026). Lo que falta, la caja, En vivo y Administración no cambian.
+  - **Quien cierra la mesa pierde solo la promo de lo que marcó.** Si la seña y el descuento que quedan cubren a los demás, lo que
+    sobra cubre lo que nadie marcó: tres mojitos de $ 27.000 con QR pedían $ 44.000, con la promo de las hamburguesas sin marcar
+    (`private.pos_items_worth_cents`, espejo de `itemsWorth`). Vale también para las mesas que solo tienen seña. Marcando todo, sale
+    igual que «todo junto».
   - Si achican o sacan el descuento después de que un cobro se llevó una parte, los demás pagan esa diferencia, como siempre.
   - Regla pura y pruebas: `lib/pos/pay/table-discount.ts`, `portionOf` (`lib/pos/pay/split.ts`), `byProductValue`
     (`lib/pos/cash/bill.ts`), `tests/lib/pos-pay-table-discount*.test.ts(x)`, `tests/lib/promo-methods.test.ts` (96 cuentas contra

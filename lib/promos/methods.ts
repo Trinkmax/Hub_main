@@ -75,6 +75,42 @@ function toPeso(num: bigint, den: bigint): number {
 
 const bitOf = (method: PayMethod): number => 1 << PAY_METHODS.indexOf(method)
 
+/** Una unidad se mide en millonésimos de centavo: enteros, para dar lo mismo que la base. */
+const FINE = 1_000_000n
+
+/**
+ * Lo que valen unos productos (el renglón repetido una vez por unidad) con todas las promos puestas: su precio con sus propios
+ * descuentos y el porcentaje de la mesa (`net` de `base`). Igual que `private.pos_items_worth_cents`.
+ */
+function itemsWorth(
+  bill: Pick<BillLike, 'lines' | 'discounts'>,
+  itemIds: ReadonlyArray<string>,
+  base: number,
+  net: number,
+): number {
+  const byId = new Map(bill.lines.map((line) => [line.id, line]))
+  const off = new Map<string, bigint>()
+  for (const discount of bill.discounts) {
+    const lines = (discount.item_ids ?? []).flatMap((id) => byId.get(id) ?? [])
+    const scope = lines.reduce((sum, line) => sum + line.line_total_cents, 0)
+    if (scope <= 0) continue
+    const lost = discount.methods ? Math.min(discount.lost_cents ?? 0, discount.rule_cents ?? 0) : 0
+    const cents = BigInt(discount.amount_cents + lost)
+    for (const line of lines) {
+      const part = (cents * BigInt(line.line_total_cents) * FINE) / BigInt(scope)
+      off.set(line.id, (off.get(line.id) ?? 0n) + part)
+    }
+  }
+  let worth = 0n
+  for (const id of itemIds) {
+    const line = byId.get(id)
+    if (!line || line.quantity < 1) continue
+    const fine = BigInt(line.line_total_cents) * FINE - (off.get(id) ?? 0n)
+    if (fine > 0n) worth += fine / BigInt(line.quantity)
+  }
+  return toPeso(worth * BigInt(net), BigInt(base) * FINE)
+}
+
 /** Las horas llegan de la base con microsegundos y el mismo formato: comparar el texto es exacto. */
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -133,10 +169,16 @@ export function quoteMethod(
   // Lo mismo con el descuento fijo de la mesa (12/12/2026): es otro vale, se lo lleva el cobro que se elija. Repartido, lo que
   // no es de la promo no alcanzaba para pagarse con cualquier medio: tres tragos de 30.000 con QR pedían 38.000.
   const table = Math.max(0, base - tableOff(base) - due - deposit)
-  const coverage =
-    coverCents + Math.max(0, share.depositCents ?? 0) + Math.max(0, share.discountCents ?? 0)
   const due0 = dueWithPromos + deposit + table
   if (base0 <= 0 || due0 <= 0) return NO_LOSS
+  const covered =
+    coverCents + Math.max(0, share.depositCents ?? 0) + Math.max(0, share.discountCents ?? 0)
+  // Por producto, un cobro no cubre más que lo que valen sus productos (12/12/2026). Cuando cierra la mesa sin haber marcado
+  // todo, lo que sobra de la seña y del descuento cubre lo que nadie marcó: eso no se paga con este medio. (Unos pesos de más
+  // son el redondeo: ahí no se toca nada.)
+  const worth = itemIds.length > 0 ? itemsWorth(bill, itemIds, base0, due0) : covered
+  const coverage = covered - worth > 1_000 ? worth : covered
+  if (coverage <= 0) return NO_LOSS
 
   const live = bill.payments.filter((payment) => payment.status === 'ok')
   const cutOf = (payment: (typeof live)[number]) => Math.max(0, payment.discount_cents ?? 0)
