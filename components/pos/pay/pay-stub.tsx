@@ -30,6 +30,7 @@ import type { DepositPick, DepositState } from '@/lib/pos/pay/deposit'
 import { freeUnits, type LineGroup } from '@/lib/pos/pay/lines'
 import { defaultParts, equalProgress, MAX_PARTS, minParts, nextPart } from '@/lib/pos/pay/plan'
 import { type Portion, type Split, shareOf } from '@/lib/pos/pay/split'
+import type { TableOffPick, TableOffState } from '@/lib/pos/pay/table-discount'
 import { amountWindow, tenderWindow, tipWindow } from '@/lib/pos/pay/typed'
 import { isCounterSale } from '@/lib/pos/place'
 import { methodPrices, restrictedDiscounts } from '@/lib/promos/methods'
@@ -39,6 +40,7 @@ import { DepositCoupon } from './deposit-bar'
 import { InvoiceToggle } from './invoice-bits'
 import { MoneyField, typedSettled } from './money-field'
 import { METHOD_ICON, money } from './pay-types'
+import { TableDiscountCoupon } from './table-discount-bar'
 
 /**
  * El talón de cobro: una pregunta por vez, y la respuesta es el toque.
@@ -119,6 +121,10 @@ type StubProps = {
   onDeposit: (pick: DepositPick) => void
   /** Puede cargar una seña que no figuraba (quien aprueba descuentos, en una mesa). */
   canAddDeposit: boolean
+  /** El descuento fijo de la mesa y si este cobro se lleva su parte (12/12/2026). */
+  tableOff: TableOffPick
+  tableOffState: TableOffState
+  onTableOff: (pick: TableOffPick) => void
   /** La sucursal factura sola con ARCA: el talón dice qué factura sale y a nombre de quién. */
   invoicing?: boolean
   receiver?: InvoiceReceiver
@@ -160,6 +166,9 @@ function MethodStep({
   depositState,
   onDeposit,
   canAddDeposit,
+  tableOff,
+  tableOffState,
+  onTableOff,
 }: StubProps) {
   const surcharge = bill.settings.credit_surcharge_bp
   // Con promos atadas a un medio, cada tecla dice cuánto sale así: el mozo lo lee, no lo calcula.
@@ -201,6 +210,20 @@ function MethodStep({
         </span>
       </button>
 
+      {portion.coversRest ? (
+        <p className="pay-note" role="status" data-testid="pay-covers-rest">
+          Con este cobro <b>la mesa queda paga</b>, aunque queden productos sin marcar: lo demás ya
+          está cubierto.
+        </p>
+      ) : null}
+      {split.kind === 'items' ? (
+        <TableDiscountCoupon
+          state={tableOffState}
+          portion={portion}
+          pick={tableOff}
+          onPick={onTableOff}
+        />
+      ) : null}
       <DepositCoupon
         state={depositState}
         portion={portion}
@@ -259,11 +282,12 @@ function SplitStep({
   onSplit,
   onStep,
   depositState,
+  tableOffState,
 }: StubProps) {
   const remaining = bill.bill.remaining_cents
   // Un monto suelto vale lo suyo: con la seña que queda puede ser más que la plata que falta.
   const owed = remaining + depositState.leftCents
-  // Con descuento de la mesa, cada producto lleva su parte.
+  // Un porcentaje a toda la mesa baja parejo lo de cada producto. Un monto fijo se elige en el paso siguiente.
   const share = split.kind === 'items' ? tableShareBp(bill.lines, bill.bill, bill.discounts) : 0
   const [kept, setKept] = useState<number | null>(null)
   const nothingToPick = freeUnits(groups) === 0
@@ -392,6 +416,12 @@ function SplitStep({
           Cada producto lleva su parte del descuento de la mesa: <b>− {bpLabel(share)}</b>.
         </p>
       ) : null}
+      {split.kind === 'items' && tableOffState.leftCents > 0 ? (
+        <p className="pay-note" data-testid="pay-items-off">
+          En el paso siguiente elegís si esta persona lleva el descuento de la mesa: quedan{' '}
+          <b>{money(tableOffState.leftCents)}</b>. Lo que nadie lleve va al último cobro.
+        </p>
+      ) : null}
       {split.kind === 'items' && depositState.leftCents > 0 ? (
         <p className="pay-note">
           La seña se descuenta en el paso siguiente, a quien señó: quedan{' '}
@@ -464,6 +494,7 @@ function StepHead({
 
 function DetailStep({
   bill,
+  split,
   portion,
   charge,
   tender,
@@ -499,10 +530,15 @@ function DetailStep({
   const needsShift = shifts.length > 1 && shiftId === null
   const ready = chargeReady(charge) && tenderOk && !needsShift
   const lost = charge.promoLostCents
-  // La seña de este cobro: lo elegido vale una cosa y se cobra menos.
+  // La seña y el descuento de la mesa de este cobro: lo elegido vale una cosa y se cobra menos. (Todo junto y partes iguales lo
+  // llevan solos, y lo que falta ya lo tiene restado: ahí no se nombra.)
   const deposit = portion.depositCents
-  const showMath = method !== 'cash' || charge.tipCents > 0 || lost > 0 || deposit > 0
-  const itemized = charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0 || deposit > 0
+  const tableOff = split.kind === 'items' ? portion.tableOffCents : 0
+  const lowered = deposit > 0 || tableOff > 0
+  const showMath =
+    method !== 'cash' || charge.tipCents > 0 || lost > 0 || lowered || portion.coversRest
+  const itemized =
+    charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0 || lowered || portion.coversRest
   // Con qué vale la promo que se pierde, para explicarlo sin ir a buscarlo.
   const lostPromos = restrictedDiscounts(bill.discounts).filter(
     (discount) => !discount.methods?.includes(method),
@@ -657,14 +693,42 @@ function DetailStep({
 
       {showMath ? (
         <div className="pay-math" data-testid="pay-math">
-          {itemized ? (
+          {itemized && portion.coversRest ? (
+            // Cierra la mesa sin marcar todo: lo suyo, y lo que le tocó de los vales que quedaban. El resto cubre lo sin marcar.
+            <>
+              <p>
+                <span>{capital(portion.title)}</span>
+                <i className="pay-dots" aria-hidden />
+                <b>{money(portion.markedCents)}</b>
+              </p>
+              {portion.markedCents > charge.amountCents - lost ? (
+                <p data-testid="pay-math-rest">
+                  <span>De lo que quedaba en vales</span>
+                  <i className="pay-dots" aria-hidden />
+                  <b>− {money(portion.markedCents - (charge.amountCents - lost))}</b>
+                </p>
+              ) : null}
+            </>
+          ) : itemized ? (
             <p>
-              <span>{capital(portion.title)}</span>
+              {/* El último cobro se lleva todo lo que queda, no solo lo que se marcó. */}
+              <span>
+                {lowered && portion.closes && split.kind === 'items'
+                  ? 'Todo lo que falta'
+                  : capital(portion.title)}
+              </span>
               <i className="pay-dots" aria-hidden />
-              <b>{money(deposit > 0 ? portion.valueCents : charge.amountCents - lost)}</b>
+              <b>{money(lowered ? portion.valueCents + tableOff : charge.amountCents - lost)}</b>
             </p>
           ) : null}
-          {deposit > 0 ? (
+          {tableOff > 0 && !portion.coversRest ? (
+            <p data-testid="pay-math-off">
+              <span>Descuento de la mesa</span>
+              <i className="pay-dots" aria-hidden />
+              <b>− {money(tableOff)}</b>
+            </p>
+          ) : null}
+          {deposit > 0 && !portion.coversRest ? (
             <p data-testid="pay-math-sena">
               <span>
                 {portion.depositMethod

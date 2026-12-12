@@ -588,8 +588,12 @@ describeIfRls('Promos del salón', () => {
     })
     expect((both.data as { returning_only: boolean }).returning_only).toBe(false)
     expect(
-      (await owner.client.rpc('archive_promo', { p_promo_id: (both.data as { id: string }).id }))
-        .error,
+      (
+        await owner.client.rpc('archive_promo', {
+          p_tenant_id: tenantId,
+          p_promo_id: (both.data as { id: string }).id,
+        })
+      ).error,
     ).toBeNull()
 
     const plan = await svc
