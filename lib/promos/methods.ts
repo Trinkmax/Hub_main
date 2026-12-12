@@ -33,10 +33,16 @@ export type MethodQuote = {
 export const NO_LOSS: MethodQuote = { extraCents: 0, lost: [] }
 
 /**
- * Qué parte de la cuenta es: unos productos (el renglón repetido una vez por unidad) o una de varias partes iguales, y la seña
- * que se le descuenta (05/12/2026): lo que el cobro cubre de la cuenta es la plata más su seña.
+ * Qué parte de la cuenta es: unos productos (el renglón repetido una vez por unidad) o una de varias partes iguales, la seña
+ * que se le descuenta (05/12/2026) y la parte del descuento fijo de la mesa que se lleva (12/12/2026): lo que el cobro cubre de
+ * la cuenta es la plata más su seña y su descuento.
  */
-export type Share = { itemIds?: ReadonlyArray<string>; even?: boolean; depositCents?: number }
+export type Share = {
+  itemIds?: ReadonlyArray<string>
+  even?: boolean
+  depositCents?: number
+  discountCents?: number
+}
 
 type Row = {
   id: string
@@ -56,7 +62,9 @@ type BillLike = {
   bill: BillNumbers
   lines: ReadonlyArray<Pick<BillLine, 'id' | 'quantity' | 'line_total_cents'>>
   discounts: ReadonlyArray<BillDiscount>
-  payments: ReadonlyArray<Pick<Payment, 'method' | 'amount_cents' | 'status' | 'deposit_cents'>>
+  payments: ReadonlyArray<
+    Pick<Payment, 'method' | 'amount_cents' | 'status' | 'deposit_cents' | 'discount_cents'>
+  >
 }
 
 /** `num / den` centavos, al peso, la mitad hacia arriba. Igual que `private.pos_peso`. */
@@ -110,12 +118,9 @@ export function quoteMethod(
   // La seña (05/12/2026) ya no se reparte entre los productos: se le descuenta a quien señó, en su cobro. Así que todo se mide
   // sin ella, y cada cobro cubre su plata más su seña, con su medio (la seña de cada uno es suya: no le salva la promo a nadie).
   const deposit = Math.max(0, bill.bill.deposit_cents ?? 0)
-  const coverage = coverCents + Math.max(0, share.depositCents ?? 0)
   // Lo que falta de cada promo se mide contra la cuenta con todas puestas, sin nada perdido. Con la de ahora, una seña (que es
   // fija) se repartía distinto apenas alguien pagaba con otro medio, y al siguiente se le cobraba de más.
   const { base: base0, due: dueWithPromos } = billWithPromos(bill.bill, itemOff, bill.discounts)
-  const due0 = dueWithPromos + deposit
-  if (base0 <= 0 || due0 <= 0) return NO_LOSS
   const percent = Math.min(
     bill.discounts.reduce(
       (sum, discount) =>
@@ -124,16 +129,29 @@ export function quoteMethod(
     ),
     10_000,
   )
+  const tableOff = (amount: number) => Math.floor((amount * percent + 500_000) / 1_000_000) * 100
+  // Lo mismo con el descuento fijo de la mesa (12/12/2026): es otro vale, se lo lleva el cobro que se elija. Repartido, lo que
+  // no es de la promo no alcanzaba para pagarse con cualquier medio: tres tragos de 30.000 con QR pedían 38.000.
+  const table = Math.max(0, base - tableOff(base) - due - deposit)
+  const coverage =
+    coverCents + Math.max(0, share.depositCents ?? 0) + Math.max(0, share.discountCents ?? 0)
+  const due0 = dueWithPromos + deposit + table
+  if (base0 <= 0 || due0 <= 0) return NO_LOSS
 
-  const paid = PAY_METHODS.map((each) =>
-    bill.payments.reduce(
-      (sum, payment) =>
-        payment.status === 'ok' && payment.method === each
-          ? sum + payment.amount_cents + Math.max(0, payment.deposit_cents ?? 0)
-          : sum,
-      0,
-    ),
-  )
+  const live = bill.payments.filter((payment) => payment.status === 'ok')
+  const cutOf = (payment: (typeof live)[number]) => Math.max(0, payment.discount_cents ?? 0)
+  const used = live.reduce((sum, payment) => sum + cutOf(payment), 0)
+  const paid = PAY_METHODS.map((each) => {
+    let cents = 0
+    let cut = 0
+    for (const payment of live) {
+      if (payment.method !== each) continue
+      cents += payment.amount_cents + Math.max(0, payment.deposit_cents ?? 0)
+      cut += cutOf(payment)
+    }
+    // Si al descuento lo achicaron o lo sacaron después de usado, de lo usado cuenta lo que queda de él.
+    return cents + (used > table ? Number((BigInt(cut) * BigInt(table)) / BigInt(used)) : cut)
+  })
   const byId = new Map(bill.lines.map((line) => [line.id, line]))
 
   const rows: Row[] = [...promos]
@@ -186,7 +204,7 @@ export function quoteMethod(
     let left = 1
     for (let candidate = 1; candidate < 64; candidate++) {
       if ((candidate & bit) === 0) continue
-      let room = due + deposit
+      let room = due + deposit + table
       for (let i = 0; i < paid.length; i++) if (candidate & (1 << i)) room -= paid[i] ?? 0
       let free = 0
       for (const row of rows) {
@@ -231,8 +249,7 @@ export function quoteMethod(
     lost.push({ d: row.id, c: cents })
     sum += cents
   }
-  // El descuento de la mesa va sobre lo que queda: si se pierde promo, crece con ella.
-  const tableOff = (amount: number) => Math.floor((amount * percent + 500_000) / 1_000_000) * 100
+  // El porcentaje de la mesa va sobre lo que queda: si se pierde promo, crece con ella.
   return { extraCents: sum - tableOff(base + sum) + tableOff(base), lost }
 }
 

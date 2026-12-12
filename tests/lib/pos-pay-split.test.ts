@@ -15,6 +15,7 @@ describe('cuánto es este cobro', () => {
       valueCents: pesos(85_000),
       tableOffCents: 0,
       tableOffShareCents: 0,
+      tableOffAllCents: 0,
       coversRest: false,
       depositCents: 0,
       depositNewCents: 0,

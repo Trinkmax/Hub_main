@@ -214,11 +214,11 @@ export function itemDiscountsCents(
  * Lo que valen esos productos para quien se hace cargo de ellos, ANTES de la seña.
  *
  * Sin descuentos es la suma de lo elegido: lo que el cajero ve en la cuenta. Un producto con su propio
- * descuento (el 2x1 de las hamburguesas) lo lleva con él. Un porcentaje a toda la mesa baja parejo lo de
- * cada uno. Un monto fijo a toda la mesa es un vale (`lib/pos/pay/table-discount.ts`): con `fixed: 'share'`
- * estos productos llevan su parte y con `'none'` valen lo que valen, y lo que nadie usó se lo lleva el último.
+ * descuento (el 2x1 de las hamburguesas) lo lleva con él, y un porcentaje a toda la mesa baja parejo lo de
+ * cada uno. Un monto fijo a toda la mesa NO se reparte (HUB, 12/12/2026: en la mesa 40 del Cerro, dos pizzas
+ * de $ 15.000 pedían $ 28.729): es un vale y se lo lleva el cobro que se elija (`lib/pos/pay/table-discount.ts`).
  *
- * La seña NO se reparte (HUB, 05/12/2026: en la mesa 57 del Cerro, 4 hamburguesas de $ 17.500 pedían
+ * La seña tampoco (HUB, 05/12/2026: en la mesa 57 del Cerro, 4 hamburguesas de $ 17.500 pedían
  * $ 57.701 y «está sumando mal»): se descuenta en el cobro de quien señó (`lib/pos/pay/deposit.ts`).
  *
  * Quien se lleva todo lo que quedaba sin cobrar se lleva lo que falta exacto, más la seña que queda (que se
@@ -231,8 +231,6 @@ export function byProductValue(
   discounts: ReadonlyArray<BillDiscountLike> = [],
   /** La seña que todavía no se descontó en ningún cobro (`depositState`). */
   depositLeftCents = 0,
-  /** El descuento de monto fijo a toda la mesa: su parte, o nada. */
-  fixed: 'share' | 'none' = 'share',
 ): number {
   // Lo que todavía se le debe a la cuenta: la plata que falta y la seña que nadie usó.
   const owed = Math.max(0, bill.remaining_cents) + Math.max(0, depositLeftCents)
@@ -240,13 +238,16 @@ export function byProductValue(
   if (picked <= 0 || bill.remaining_cents <= 0) return 0
   // Se lleva todo lo que quedaba sin cobrar: lo que falta, justo.
   if (picked >= unpaid) return owed
+  return Math.min(afterTablePercent(picked, tableDiscountCents(lines, bill, discounts)), owed)
+}
 
-  // La cuenta con todos los descuentos y sin la seña, contra el consumo después de los de producto.
-  const { base, due } = billWithPromos(bill, itemDiscountsCents(lines, discounts), discounts)
-  const apart = fixed === 'none' ? tableDiscountCents(lines, bill, discounts).fixedCents : 0
-  const net = due + Math.max(0, bill.deposit_cents) + apart
-  const share = base > 0 && net !== base ? (picked * Math.max(net, 0)) / base : picked
-  return Math.min(roundToPeso(share), owed)
+/** Lo que valen unos productos con el porcentaje de la mesa, al peso. */
+export function afterTablePercent(
+  pickedCents: number,
+  table: { base: number; percentCents: number },
+): number {
+  if (table.base <= 0) return 0
+  return roundToPeso((pickedCents * (table.base - table.percentCents)) / table.base)
 }
 
 /**
@@ -279,23 +280,32 @@ export function pickedValue(
 
 /**
  * El descuento de toda la mesa, en sus dos formas: el porcentaje, que baja parejo lo de cada uno, y el monto fijo, que
- * es un vale y se le descuenta a quien se elija. `base` es el consumo sobre el que se puso. Con todas las promos puestas,
- * como `billWithPromos`.
+ * es un vale y se lo lleva el cobro que se elija (lo que de verdad baja la cuenta, igual que `private.pos_table_fixed_cents`).
+ * `base` es el consumo sobre el que se puso, con todas las promos puestas, como `billWithPromos`.
  */
 export function tableDiscountCents(
   lines: ReadonlyArray<DiscountLine>,
   bill: Pick<BillNumbers, 'subtotal_cents' | 'due_cents' | 'deposit_cents'>,
   discounts: ReadonlyArray<BillDiscountLike>,
 ): { base: number; percentCents: number; fixedCents: number } {
-  const { base, due } = billWithPromos(bill, itemDiscountsCents(lines, discounts), discounts)
-  const total = Math.max(0, base - due - Math.max(0, bill.deposit_cents))
-  const fixed = discounts.reduce(
-    (sum, discount) =>
-      !isItemDiscount(discount) && discount.kind === 'amount' ? sum + discount.value : sum,
-    0,
-  )
-  const fixedCents = Math.min(fixed, total)
-  return { base, percentCents: total - fixedCents, fixedCents }
+  const itemOff = itemDiscountsCents(lines, discounts)
+  let percentBp = 0
+  let listed = 0
+  for (const discount of discounts) {
+    if (isItemDiscount(discount)) continue
+    if (discount.kind === 'percent') percentBp += discount.value
+    else listed += discount.value
+  }
+  const percentOf = (amount: number) =>
+    discountAmount(amount, 'percent', Math.min(percentBp, 10_000))
+  const now = Math.max(bill.subtotal_cents - itemOff, 0)
+  const fixed = now - percentOf(now) - bill.due_cents - Math.max(0, bill.deposit_cents)
+  const { base } = billWithPromos(bill, itemOff, discounts)
+  return {
+    base,
+    percentCents: percentOf(base),
+    fixedCents: Math.min(listed, Math.max(0, fixed)),
+  }
 }
 
 /**

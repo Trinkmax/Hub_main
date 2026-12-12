@@ -91,6 +91,11 @@ export type Payment = {
   deposit_cents?: number
   /** Una seña que no figuraba y se cargó con este cobro (si el cobro se anula, se va). */
   deposit_new_cents?: number
+  /**
+   * La parte del descuento fijo de la mesa que se llevó este cobro (12/12/2026). No es plata de este cobro: lo que falta ya lo
+   * tiene restado. Opcional: la cuenta lo trae recién con la migración `descuento_por_cobro`.
+   */
+  discount_cents?: number
   /** División por producto: renglones cubiertos; repetido = varias unidades. */
   item_ids: string[]
   reference: string | null

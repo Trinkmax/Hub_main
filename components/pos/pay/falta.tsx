@@ -5,6 +5,7 @@ import { depositState } from '@/lib/pos/pay/deposit'
 import type { BillMode } from '@/lib/pos/pay/mode'
 import { nextPart, partStubs } from '@/lib/pos/pay/plan'
 import type { Split } from '@/lib/pos/pay/split'
+import { vouchersLeft } from '@/lib/pos/pay/table-discount'
 import { billNotCharged } from '@/lib/pos/unsold/report'
 import { methodPrices } from '@/lib/promos/methods'
 import { priceGroups, priceGroupWords } from '@/lib/promos/prices'
@@ -45,7 +46,7 @@ export function Falta({
     mode.kind === 'charging'
       ? methodPrices(bill, numbers.remaining_cents, {
           even: split.kind === 'equal',
-          depositCents: depositState(bill).leftCents,
+          ...vouchersLeft(bill),
         })
       : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []

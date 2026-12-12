@@ -3,11 +3,6 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
-- **«Todo el descuento a este cobro» (12/12/2026).** Cobrando por producto ya se elige si un cobro lleva su parte del descuento
-  de monto fijo de la mesa (`lib/pos/pay/table-discount.ts`). Falta poder darle TODO a una persona (hoy: cobrarle última). Con una
-  promo atada a un medio, `private.pos_promo_loss` tiene que saber cuánto descuento usó cada cobro para no calcular de menos lo que
-  se pierde (4 pizzas libres con QR y $ 36.000 de descuento pedirían $ 29.012 en vez de $ 36.000): hace falta
-  `pos_payments.discount_cents`, igual que `deposit_cents`, y medir sin el descuento fijo (como se hace con la seña).
 - **Por producto, el segundo que paga no puede marcar dos cosas de corrido (12/12/2026).** Después de un cobro por producto la
   pantalla vuelve sola a elegir, pero con el primer toque salta a «¿Cómo paga?» (`resetStub` deja `step = 'method'`): para sumar
   otro producto hay que tocar «Cambiar». Con uno solo ahorra un toque; con varios molesta. Preguntar antes de cambiarlo.

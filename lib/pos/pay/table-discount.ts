@@ -5,23 +5,24 @@
  * Necesitamos que haya un botón que podamos elegir en dónde aplicar la seña y dónde no». No era la seña: era un descuento de
  * $ 36.000 puesto a toda la mesa, que se repartía entre todos los productos (dos pizzas de $ 15.000 pedían $ 28.729).
  *
- * Un monto fijo es un vale, como la seña (`lib/pos/pay/deposit.ts`): lo elegido vale lo que vale, a quien le toca se le
- * descuenta su parte, y lo que nadie usó se lo lleva el último cobro. Un porcentaje («10 % a toda la mesa») sigue bajando
+ * Un monto fijo es un vale, como la seña (`lib/pos/pay/deposit.ts`): lo elegido vale lo que vale, el descuento se lo lleva el
+ * cobro que se elija (su parte, o todo) y lo que nadie usó, el último. Un porcentaje («10 % a toda la mesa») sigue bajando
  * parejo lo de cada uno.
  *
- * La base no cambia: lo que falta cobrar ya tiene el descuento restado, y ella controla que ningún cobro se pase.
+ * Cada cobro dice cuánto se llevó (`pos_payments.discount_cents`, migración `descuento_por_cobro`). Lo que falta cobrar no
+ * cambia: ya tiene el descuento restado.
  */
-import { isItemDiscount, pickedValue, roundToPeso, tableDiscountCents } from '@/lib/pos/cash/bill'
+import { isItemDiscount, tableDiscountCents } from '@/lib/pos/cash/bill'
 import type { Bill } from '@/lib/pos/cash/types'
 import { depositState } from './deposit'
 
-/** Qué hace este cobro con el descuento fijo de la mesa: nada (de fábrica), o llevarse su parte. */
-export type TableOffPick = 'none' | 'share'
+/** Qué hace este cobro con el descuento fijo de la mesa: nada (de fábrica), llevarse su parte o llevarse todo el que queda. */
+export type TableOffPick = 'none' | 'share' | 'all'
 
 export type TableOffState = {
   /** El descuento fijo de toda la mesa. `0` = no hay (o es un porcentaje). */
   totalCents: number
-  /** Lo que todavía no se le descontó a nadie: se lo lleva el último cobro. */
+  /** Lo que todavía no se llevó ningún cobro: si nadie lo elige, se lo lleva el último. */
   leftCents: number
   /** «Promo», «Demora»: el motivo, si el descuento es uno solo. */
   reason: string | null
@@ -40,24 +41,24 @@ export function tableOffState(bill: TableOffBill): TableOffState {
     (discount) => discount.kind === 'amount' && !isItemDiscount(discount),
   )
   if (fixed.length === 0) return NOTHING
-  const { base, percentCents, fixedCents } = tableDiscountCents(bill.lines, bill.bill, discounts)
-  if (base <= 0 || fixedCents <= 0) return NOTHING
-
-  // Lo que sigue sin cobrar, a su precio, contra lo que la cuenta dice que falta: la diferencia es el descuento que nadie usó.
-  const keep = (base - percentCents) / base
-  const unpaid = roundToPeso(pickedValue(bill.lines, [], discounts).unpaid * keep)
-  // Lo que se pagó sin decir qué productos (un monto suelto) también cubrió consumo, aunque los renglones sigan sin marcar.
-  let loose = 0
-  for (const payment of bill.payments) {
-    if (payment.status !== 'ok' || payment.item_ids.length > 0) continue
-    const lost = (payment.promo_lost ?? []).reduce((sum, each) => sum + each.c, 0)
-    loose +=
-      payment.amount_cents - roundToPeso(lost * keep) + Math.max(0, payment.deposit_cents ?? 0)
-  }
-  const owed = Math.max(0, bill.bill.remaining_cents) + depositState(bill).leftCents
+  const totalCents = tableDiscountCents(bill.lines, bill.bill, discounts).fixedCents
+  if (totalCents <= 0) return NOTHING
+  const used = bill.payments.reduce(
+    (sum, payment) =>
+      payment.status === 'ok' ? sum + Math.max(0, payment.discount_cents ?? 0) : sum,
+    0,
+  )
   return {
-    totalCents: fixedCents,
-    leftCents: Math.min(fixedCents, Math.max(0, unpaid - loose - owed)),
+    totalCents,
+    leftCents: Math.max(0, totalCents - used),
     reason: fixed.length === 1 ? (fixed[0]?.reason ?? null) : null,
+  }
+}
+
+/** Los dos vales que quedan en la mesa, para saber cuánto sale todo lo que falta con cada medio (`methodPrices`). */
+export function vouchersLeft(bill: TableOffBill): { depositCents: number; discountCents: number } {
+  return {
+    depositCents: depositState(bill).leftCents,
+    discountCents: tableOffState(bill).leftCents,
   }
 }

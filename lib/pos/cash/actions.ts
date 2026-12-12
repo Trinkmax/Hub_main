@@ -288,6 +288,8 @@ const paySchema = z
      */
     depositNewCents: cents.default(0),
     depositMethod: method.nullish(),
+    /** La parte del descuento fijo de la mesa que se lleva este cobro (12/12/2026). */
+    discountCents: cents.default(0),
   })
   .refine((data) => data.depositNewCents > 0 === (data.depositMethod != null))
 export type PayInput = z.input<typeof paySchema>
@@ -321,6 +323,8 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
           p_deposit_method: data.depositMethod ?? null,
         }
       : {}),
+    // Igual con el descuento: solo cuando hay uno.
+    ...(data.discountCents > 0 ? { p_discount_cents: data.discountCents } : {}),
   })
   if (!result.ok) return result
 
@@ -340,6 +344,7 @@ export async function pay(slug: string, input: PayInput): Promise<ActionResult<P
         promo_lost_cents: data.promoLostCents,
         deposit_cents: payment.deposit_cents ?? 0,
         deposit_new: data.depositNewCents,
+        discount_cents: payment.discount_cents ?? 0,
         deposit_method: data.depositMethod ?? null,
         surcharge_cents: payment.surcharge_cents,
         tip_cents: payment.tip_cents,

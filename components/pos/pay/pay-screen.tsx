@@ -484,6 +484,19 @@ export function PayScreen({
     setReceiver(FINAL_CONSUMER)
   }
 
+  /** Un cobro ya entró: lo que sigue se vuelve a elegir (otros productos, otro monto, otra seña, otro descuento). */
+  const nextPerson = () => {
+    setDeposit(NO_DEPOSIT)
+    setTableOff('none')
+    setSplit((current) =>
+      current.kind === 'items'
+        ? { kind: 'items', chosen: {} }
+        : current.kind === 'amount'
+          ? { kind: 'all' }
+          : current,
+    )
+  }
+
   const chooseMethod = (next: PayMethod) => {
     buzz(8)
     setMethod(next)
@@ -557,16 +570,7 @@ export function PayScreen({
       setReceipt({ payment: data.payment, duplicate: data.duplicate })
     }
     resetStub()
-    setDeposit(NO_DEPOSIT)
-    setTableOff('none')
-    // Lo que sigue se vuelve a elegir: otros productos, u otro monto.
-    setSplit((current) =>
-      current.kind === 'items'
-        ? { kind: 'items', chosen: {} }
-        : current.kind === 'amount'
-          ? { kind: 'all' }
-          : current,
-    )
+    nextPerson()
     void reload()
   }
 
@@ -657,6 +661,7 @@ export function PayScreen({
     payKey.current = null
     setUnsent(null)
     resetStub()
+    if (landed) nextPerson()
     if (landed) toast.success('El cobro sí había entrado: quedó anotado una sola vez.')
     else toast('No se cobró nada.')
   }

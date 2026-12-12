@@ -33,6 +33,7 @@ import {
   shownSubtotalCents,
 } from '@/lib/pos/pay/lines'
 import { type BillMode, billName, billPeople, billTitle } from '@/lib/pos/pay/mode'
+import { vouchersLeft } from '@/lib/pos/pay/table-discount'
 import { dayAt } from '@/lib/pos/pay/when'
 import { placeNoun } from '@/lib/pos/place'
 import { formatMinutes } from '@/lib/pos/table-state'
@@ -68,6 +69,8 @@ function paymentFacts(payment: Payment, timeZone: string): string {
     payment.payer_label ? METHOD_LABEL[payment.method] : null,
     // La seña que se le descontó a este cobro (05/12/2026): no es plata de este cobro, ya había entrado.
     (payment.deposit_cents ?? 0) > 0 ? `seña ${money(payment.deposit_cents ?? 0)}` : null,
+    // Y la parte del descuento de la mesa que se llevó (12/12/2026).
+    (payment.discount_cents ?? 0) > 0 ? `descuento ${money(payment.discount_cents ?? 0)}` : null,
     (payment.promo_lost ?? []).length > 0 ? 'sin la promo' : null,
     clockAt(payment.created_at, timeZone),
     payment.created_by_name,
@@ -146,7 +149,7 @@ export function BillPaper({
   // (Con una parte ya cobrada, los precios de lo que falta van arriba, en «Falta».)
   const prices =
     open && numbers.remaining_cents > 0 && numbers.paid_cents === 0
-      ? methodPrices(bill, numbers.remaining_cents, { depositCents: depositState(bill).leftCents })
+      ? methodPrices(bill, numbers.remaining_cents, vouchersLeft(bill))
       : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []
   const voidsTotal = bill.voids.reduce((sum, item) => sum + item.amount_cents, 0)

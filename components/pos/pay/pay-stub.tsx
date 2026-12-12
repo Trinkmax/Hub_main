@@ -212,8 +212,8 @@ function MethodStep({
 
       {portion.coversRest ? (
         <p className="pay-note" role="status" data-testid="pay-covers-rest">
-          Con este cobro <b>la mesa queda paga</b>: lo que quedaba de seña o descuento cubre los
-          productos que no elegiste.
+          Con este cobro <b>la mesa queda paga</b>, aunque queden productos sin marcar: lo demás ya
+          está cubierto.
         </p>
       ) : null}
       {split.kind === 'items' ? (
@@ -416,10 +416,10 @@ function SplitStep({
           Cada producto lleva su parte del descuento de la mesa: <b>− {bpLabel(share)}</b>.
         </p>
       ) : null}
-      {split.kind === 'items' && tableOffState.totalCents > 0 ? (
+      {split.kind === 'items' && tableOffState.leftCents > 0 ? (
         <p className="pay-note" data-testid="pay-items-off">
-          En el paso siguiente elegís si esta persona lleva su parte del descuento de la mesa (
-          <b>{money(tableOffState.totalCents)}</b>). Lo que nadie lleve va al último cobro.
+          En el paso siguiente elegís si esta persona lleva el descuento de la mesa: quedan{' '}
+          <b>{money(tableOffState.leftCents)}</b>. Lo que nadie lleve va al último cobro.
         </p>
       ) : null}
       {split.kind === 'items' && depositState.leftCents > 0 ? (
@@ -494,6 +494,7 @@ function StepHead({
 
 function DetailStep({
   bill,
+  split,
   portion,
   charge,
   tender,
@@ -529,9 +530,10 @@ function DetailStep({
   const needsShift = shifts.length > 1 && shiftId === null
   const ready = chargeReady(charge) && tenderOk && !needsShift
   const lost = charge.promoLostCents
-  // La seña y el descuento de la mesa de este cobro: lo elegido vale una cosa y se cobra menos.
+  // La seña y el descuento de la mesa de este cobro: lo elegido vale una cosa y se cobra menos. (Todo junto y partes iguales lo
+  // llevan solos, y lo que falta ya lo tiene restado: ahí no se nombra.)
   const deposit = portion.depositCents
-  const tableOff = portion.tableOffCents
+  const tableOff = split.kind === 'items' ? portion.tableOffCents : 0
   const lowered = deposit > 0 || tableOff > 0
   const showMath = method !== 'cash' || charge.tipCents > 0 || lost > 0 || lowered
   const itemized = charge.surchargeCents > 0 || charge.tipCents > 0 || lost > 0 || lowered
@@ -691,7 +693,12 @@ function DetailStep({
         <div className="pay-math" data-testid="pay-math">
           {itemized ? (
             <p>
-              <span>{capital(portion.title)}</span>
+              {/* El último cobro se lleva todo lo que queda, no solo lo que se marcó. */}
+              <span>
+                {lowered && portion.closes && split.kind === 'items'
+                  ? 'Todo lo que falta'
+                  : capital(portion.title)}
+              </span>
               <i className="pay-dots" aria-hidden />
               <b>{money(lowered ? portion.valueCents + tableOff : charge.amountCents - lost)}</b>
             </p>
