@@ -13,6 +13,9 @@ describe('cuánto es este cobro', () => {
     expect(portion).toEqual({
       amountCents: pesos(85_000),
       valueCents: pesos(85_000),
+      tableOffCents: 0,
+      tableOffShareCents: 0,
+      coversRest: false,
       depositCents: 0,
       depositNewCents: 0,
       depositMethod: null,

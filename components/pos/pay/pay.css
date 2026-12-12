@@ -1638,6 +1638,29 @@ button.pay-sum:active {
   line-height: 1.25;
   color: var(--pos-ink-soft);
 }
+/*
+ * El descuento fijo de la mesa (12/12/2026): el mismo vale en un solo renglón. Es un sí o no, y abajo puede venir la seña: las
+ * teclas de cómo paga tienen que seguir a la vista en la pantalla de la caja (1190 × 660).
+ */
+.pay-sena.is-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.45rem 0.4rem 0.7rem;
+}
+.pay-sena.is-row .pay-sena-head span:not(.pay-sena-stub) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pay-sena.is-row .pay-sena-chips {
+  flex-wrap: nowrap;
+}
+.pay-sena.is-row .pay-sena-chips .pay-opt {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 0.7rem;
+}
 /* Todo junto o partes iguales: la cuenta la descuenta sola. Se dice, en una línea. */
 .pay-sena.is-auto {
   display: flex;

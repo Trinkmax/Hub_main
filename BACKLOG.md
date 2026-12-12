@@ -3,6 +3,22 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **«Todo el descuento a este cobro» (12/12/2026).** Cobrando por producto ya se elige si un cobro lleva su parte del descuento
+  de monto fijo de la mesa (`lib/pos/pay/table-discount.ts`). Falta poder darle TODO a una persona (hoy: cobrarle última). Con una
+  promo atada a un medio, `private.pos_promo_loss` tiene que saber cuánto descuento usó cada cobro para no calcular de menos lo que
+  se pierde (4 pizzas libres con QR y $ 36.000 de descuento pedirían $ 29.012 en vez de $ 36.000): hace falta
+  `pos_payments.discount_cents`, igual que `deposit_cents`, y medir sin el descuento fijo (como se hace con la seña).
+- **Por producto, el segundo que paga no puede marcar dos cosas de corrido (12/12/2026).** Después de un cobro por producto la
+  pantalla vuelve sola a elegir, pero con el primer toque salta a «¿Cómo paga?» (`resetStub` deja `step = 'method'`): para sumar
+  otro producto hay que tocar «Cambiar». Con uno solo ahorra un toque; con varios molesta. Preguntar antes de cambiarlo.
+- **Cerrar una mesa con seña de sobra (mesa 62 del Cerro, 11/12/2026).** La cerraron «sin cobrar» a las 21:50 porque la seña
+  ($ 258.000) cubría lo cargado ($ 205.700), la recargaron entera en otra cuenta y la seña quedó en la vieja. Tres cosas:
+  1. `SettledState` (`components/pos/pay/pay-states.tsx`) dice la seña usada y no que sobran $ 52.300; el botón grande es «Cerrar
+     la mesa sin cobrar». Debería avisar cuánta seña se pierde y ofrecer «La mesa sigue».
+  2. «Reabrir mesa» del Operativo reabre la reserva, no la cuenta. No hay forma de reabrir una cuenta cerrada por error.
+  3. `pos_floor_snapshot` solo ofrece reservas `pending` y `arrived`: una «Sentada» sin cuenta abierta no aparece al abrir la mesa,
+     y la cuenta nueva nace sin la seña.
+
 - **«¿Olvidaste tu contraseña?» manda a `localhost:3000` (01/12/2026).** Lo vio Malena (encargada de Alta
   Córdoba): el link del mail abre «No se puede acceder a este sitio». Pasa con todos (Tomás Burgos esa mañana
   también). Nacho: «no importa ahora, si alguno pierde la contraseña la regeneramos nosotros» (Equipo; con

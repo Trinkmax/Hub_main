@@ -9,10 +9,20 @@
  * señó. Todo junto y partes iguales la llevan solos (toda, o una parte pareja por cobro); por producto y otro
  * monto, la que se elija. El último cobro se lleva la que nadie usó.
  *
+ * El descuento fijo de la mesa (12/12/2026, `lib/pos/pay/table-discount.ts`): igual que la seña. Por producto, lo elegido vale
+ * lo que vale y se elige si este cobro se lleva su parte; lo que nadie usó, al último.
+ *
  * Lo elegido vive en el celular; la cuenta, en la base. Cuando llega una cuenta nueva (otro celular
  * cobró, se aprobó un descuento) lo elegido se pone al día acá, sin inventar plata.
  */
-import { byProductValue, picksToItemIds, splitEqual } from '@/lib/pos/cash/bill'
+import {
+  byProductValue,
+  pickedValue,
+  picksToItemIds,
+  roundToPeso,
+  splitEqual,
+  tableDiscountCents,
+} from '@/lib/pos/cash/bill'
 import type { Bill, PayMethod } from '@/lib/pos/cash/types'
 import { type DepositPick, depositState, NO_DEPOSIT } from './deposit'
 import {
@@ -25,6 +35,7 @@ import {
   pruneChosen,
 } from './lines'
 import { clampParts, nextPart, resumeParts } from './plan'
+import type { TableOffPick } from './table-discount'
 
 export type Split =
   | { kind: 'all' }
@@ -44,6 +55,13 @@ export type Portion = {
   amountCents: number
   /** Lo que vale lo elegido, antes de la seña: los productos, la parte, el monto. */
   valueCents: number
+  /**
+   * El descuento fijo de la mesa que se lleva este cobro, ya restado de `valueCents`: su parte si se eligió, o lo que
+   * quedaba si es el último. Solo por producto.
+   */
+  tableOffCents: number
+  /** Lo que le toca de ese descuento si se le aplica su parte. `0` = no hay nada para elegir. */
+  tableOffShareCents: number
   /**
    * La seña que se le descuenta en este cobro (en el último, también la que nadie usó). Viaja (`p_deposit_cents`) y cuenta con
    * el medio de este cobro para las promos atadas a un medio.
@@ -69,6 +87,11 @@ export type Portion = {
   even: boolean
   /** Con este cobro no queda nada por cobrar: la mesa se cierra sola. */
   closes: boolean
+  /**
+   * Cierra la mesa sin haber elegido todo: la seña y el descuento que quedaban cubren los otros productos. Se avisa, porque
+   * quien cobra espera que falten los demás.
+   */
+  coversRest: boolean
 }
 
 /** Lo mínimo que se puede cobrar: un peso. */
@@ -80,10 +103,14 @@ export function portionOf(
   bill: BillLike,
   groups: ReadonlyArray<LineGroup>,
   pick: DepositPick = NO_DEPOSIT,
+  /** El descuento fijo de la mesa en este cobro (solo por producto). De fábrica, no lo lleva. */
+  tableOff: TableOffPick = 'none',
 ): Portion {
   const remaining = Math.max(0, bill.bill.remaining_cents)
   const left = depositState(bill).leftCents
   const base = {
+    tableOffCents: 0,
+    tableOffShareCents: 0,
     depositNewCents: 0,
     depositMethod: null,
     blocked: null,
@@ -91,6 +118,7 @@ export function portionOf(
     label: null as string | null,
     itemIds: [] as string[],
     even: false,
+    coversRest: false,
   }
   const nothing = (title: string): Portion => ({
     ...base,
@@ -133,6 +161,10 @@ export function portionOf(
   }
 
   let value = 0
+  // Lo que valen los productos sin el descuento fijo de la mesa, y la parte de ese descuento que les toca.
+  let listed = 0
+  let offShare = 0
+  let others = false
   let title = 'una parte'
   let label: string | null = null
   let itemIds: string[] = []
@@ -141,7 +173,19 @@ export function portionOf(
     const units = chosenUnits(groups, split.chosen)
     title = units === 0 ? 'por producto' : units === 1 ? '1 producto' : `${units} productos`
     if (units === 0) return nothing(title)
-    value = byProductValue(bill.lines, picks, bill.bill, bill.discounts ?? [], left)
+    const discounts = bill.discounts ?? []
+    const full = byProductValue(bill.lines, picks, bill.bill, discounts, left, 'none')
+    offShare = Math.max(
+      0,
+      full - byProductValue(bill.lines, picks, bill.bill, discounts, left, 'share'),
+    )
+    value = tableOff === 'share' ? full - offShare : full
+    const { picked, unpaid } = pickedValue(bill.lines, picks, discounts)
+    others = picked < unpaid
+    const table = tableDiscountCents(bill.lines, bill.bill, discounts)
+    if (table.fixedCents > 0 && table.base > 0) {
+      listed = roundToPeso((picked * (table.base - table.percentCents)) / table.base)
+    }
     label = chosenLabel(groups, split.chosen)
     itemIds = picksToItemIds(picks)
   } else {
@@ -161,6 +205,8 @@ export function portionOf(
       ...base,
       amountCents: 0,
       valueCents: value,
+      tableOffCents: tableOff === 'share' ? offShare : 0,
+      tableOffShareCents: offShare,
       depositCents: 0,
       depositNewCents: fresh,
       depositMethod: pick.method,
@@ -183,6 +229,13 @@ export function portionOf(
     ...base,
     amountCents: amount,
     valueCents: closes ? amount + deposit : value,
+    // El último cobro se lleva también el descuento que nadie usó.
+    tableOffCents: closes
+      ? Math.max(0, listed - amount - deposit)
+      : tableOff === 'share'
+        ? offShare
+        : 0,
+    tableOffShareCents: offShare,
     depositCents: deposit,
     depositNewCents: fresh,
     depositMethod: pick.kind === 'new' && fresh > 0 ? pick.method : null,
@@ -191,6 +244,7 @@ export function portionOf(
     title,
     itemIds,
     closes,
+    coversRest: closes && others,
   }
 }
 
