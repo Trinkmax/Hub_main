@@ -11,7 +11,6 @@
 import { isItemDiscount } from '@/lib/pos/cash/bill'
 import type { Bill } from '@/lib/pos/cash/types'
 import { METHOD_LABEL } from '@/lib/pos/cash/types'
-import { depositState } from '@/lib/pos/pay/deposit'
 import { discountTitle } from '@/lib/pos/pay/item-discount'
 import {
   groupLines,
@@ -20,6 +19,7 @@ import {
   shownSubtotalCents,
 } from '@/lib/pos/pay/lines'
 import { resumeParts } from '@/lib/pos/pay/plan'
+import { vouchersLeft } from '@/lib/pos/pay/table-discount'
 import { placeTitle, placeWithName } from '@/lib/pos/place'
 import { methodPrices } from '@/lib/promos/methods'
 import { priceGroups, priceGroupWords } from '@/lib/promos/prices'
@@ -123,7 +123,7 @@ export function billDoc(bill: BillLike, context: BillPrintContext): PrintDoc {
     numbers.remaining_cents > 0
       ? methodPrices({ ...bill }, numbers.remaining_cents, {
           even,
-          depositCents: depositState(bill).leftCents,
+          ...vouchersLeft(bill),
         })
       : null
   const tiers = prices ? priceGroupWords(priceGroups(prices)) : []

@@ -8550,6 +8550,7 @@ export type Database = {
           created_by_name: string
           deposit_cents: number
           deposit_new_cents: number
+          discount_cents: number
           id: string
           idempotency_key: string | null
           invoice: boolean
@@ -8583,6 +8584,7 @@ export type Database = {
           created_by_name: string
           deposit_cents?: number
           deposit_new_cents?: number
+          discount_cents?: number
           id?: string
           idempotency_key?: string | null
           invoice: boolean
@@ -8615,6 +8617,7 @@ export type Database = {
           created_by_name?: string
           deposit_cents?: number
           deposit_new_cents?: number
+          discount_cents?: number
           id?: string
           idempotency_key?: string | null
           invoice?: boolean
@@ -14982,6 +14985,7 @@ export type Database = {
           p_deposit_cents?: number
           p_deposit_method?: string
           p_deposit_new_cents?: number
+          p_discount_cents?: number
           p_even?: boolean
           p_idempotency_key?: string
           p_invoice?: boolean

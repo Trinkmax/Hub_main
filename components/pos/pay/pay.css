@@ -1638,6 +1638,42 @@ button.pay-sum:active {
   line-height: 1.25;
   color: var(--pos-ink-soft);
 }
+/*
+ * El descuento fijo de la mesa (12/12/2026): el mismo vale en un solo renglón. Es un sí o no, y abajo puede venir la seña: las
+ * teclas de cómo paga tienen que seguir a la vista en la pantalla de la caja (1190 × 660).
+ */
+.pay-sena.is-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+  padding: 0.4rem 0.45rem 0.4rem 0.95rem;
+}
+/* Si de verdad no entra (un celular muy angosto), los botones bajan: nunca tapan el texto. */
+.pay-sena.is-row .pay-sena-head {
+  flex: 1 1 5.8rem;
+}
+.pay-sena.is-row .pay-sena-head span:not(.pay-sena-stub) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pay-sena.is-row .pay-sena-chips {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.pay-sena.is-row .pay-sena-chips .pay-opt {
+  flex: none;
+  flex-direction: column;
+  gap: 0;
+  min-height: 2.75rem;
+  padding: 0.15rem 0.6rem;
+  line-height: 1.15;
+}
+.pay-sena.is-row .pay-sena-chips .pay-opt small {
+  margin: 0;
+  font-size: 0.8rem;
+}
 /* Todo junto o partes iguales: la cuenta la descuenta sola. Se dice, en una línea. */
 .pay-sena.is-auto {
   display: flex;

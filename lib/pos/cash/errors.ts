@@ -47,6 +47,8 @@ const MESSAGES: Record<string, string> = {
   deposit_invalid: 'Revisá la seña.',
   deposit_exceeds_remaining: 'La seña es más que lo que falta cobrar.',
   deposit_exceeds_left: 'Ya no queda tanta seña: otro cobro usó una parte.',
+  discount_exceeds_left:
+    'Ya no queda tanto descuento de la mesa: otro cobro se llevó una parte. La cuenta ya está al día.',
   deposit_below_used: 'Esa seña ya se descontó en cobros: anulá el cobro antes de bajarla.',
   item_already_paid: 'Ese producto ya está cobrado: no se puede dar de baja.',
   approval_not_found: 'No encontré ese pedido.',

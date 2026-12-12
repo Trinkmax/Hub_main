@@ -126,6 +126,8 @@ export type ChargeInput = {
   /** Una seña que no figuraba y se carga con este cobro, entera, con el medio con que la dejaron. */
   depositNewCents: number
   depositMethod: PayMethod | null
+  /** La parte del descuento fijo de la mesa que se lleva este cobro (12/12/2026). El último, el que queda (la base). */
+  discountCents: number
 }
 
 export function toChargeInput(
@@ -134,7 +136,7 @@ export function toChargeInput(
   extra: {
     key: string
     portion: Pick<Portion, 'label' | 'itemIds' | 'even'> &
-      Partial<Pick<Portion, 'depositCents' | 'depositNewCents' | 'depositMethod'>>
+      Partial<Pick<Portion, 'depositCents' | 'depositNewCents' | 'depositMethod' | 'tableOffCents'>>
     reference?: string | null
     shiftId?: string | null
   },
@@ -155,6 +157,7 @@ export function toChargeInput(
     reference,
     shiftId: extra.shiftId ?? null,
     depositCents: Math.max(0, extra.portion.depositCents ?? 0),
+    discountCents: Math.max(0, extra.portion.tableOffCents ?? 0),
     // Una seña nueva viaja entera, con su medio: la base la suma a la de la mesa.
     ...(extra.portion.depositMethod && (extra.portion.depositNewCents ?? 0) > 0
       ? {
@@ -195,6 +198,8 @@ const REFRESH_CODES = new Set([
   // La seña cambió por debajo: otro cobro usó la que quedaba, o alguien la cambió.
   'deposit_exceeds_left',
   'deposit_exceeds_remaining',
+  // Lo mismo con el descuento de la mesa.
+  'discount_exceeds_left',
 ])
 const FIX_CODES = new Set([
   'tendered_too_low',

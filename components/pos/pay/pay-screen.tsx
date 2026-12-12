@@ -83,6 +83,7 @@ import {
   type Split,
   shareOf,
 } from '@/lib/pos/pay/split'
+import { type TableOffPick, tableOffState } from '@/lib/pos/pay/table-discount'
 import { isCounterSale, placeNoun } from '@/lib/pos/place'
 import { billDoc } from '@/lib/pos/print/bill'
 import { paymentDoc } from '@/lib/pos/print/payment'
@@ -206,6 +207,8 @@ export function PayScreen({
   const [split, setSplit] = useState<Split>(() => initialSplit(start))
   // La seña que se le descuenta al cobro que se está armando (05/12/2026). Se vuelve a elegir en cada cobro.
   const [deposit, setDeposit] = useState<DepositPick>(NO_DEPOSIT)
+  // El descuento fijo de la mesa, por producto: de fábrica nadie lo lleva y queda para el último cobro.
+  const [tableOff, setTableOff] = useState<TableOffPick>('none')
   const [step, setStep] = useState<StubStep>('method')
   const [method, setMethod] = useState<PayMethod | null>(null)
   const [tender, setTender] = useState<Tender>({ kind: 'exact' })
@@ -391,10 +394,11 @@ export function PayScreen({
   const groups = useMemo(() => groupLines(bill.lines, bill.discounts), [bill.lines, bill.discounts])
   const mode = useMemo(() => billMode(bill), [bill])
   const portion = useMemo(
-    () => portionOf(split, bill, groups, deposit),
-    [split, bill, groups, deposit],
+    () => portionOf(split, bill, groups, deposit, tableOff),
+    [split, bill, groups, deposit, tableOff],
   )
   const deposits = useMemo(() => depositState(bill), [bill])
+  const tableOffs = useMemo(() => tableOffState(bill), [bill])
   const people = billPeople(bill)
   const title = billTitle(bill.session)
   const name = billName(bill)
@@ -480,6 +484,19 @@ export function PayScreen({
     setReceiver(FINAL_CONSUMER)
   }
 
+  /** Un cobro ya entró: lo que sigue se vuelve a elegir (otros productos, otro monto, otra seña, otro descuento). */
+  const nextPerson = () => {
+    setDeposit(NO_DEPOSIT)
+    setTableOff('none')
+    setSplit((current) =>
+      current.kind === 'items'
+        ? { kind: 'items', chosen: {} }
+        : current.kind === 'amount'
+          ? { kind: 'all' }
+          : current,
+    )
+  }
+
   const chooseMethod = (next: PayMethod) => {
     buzz(8)
     setMethod(next)
@@ -490,8 +507,11 @@ export function PayScreen({
   }
 
   const changeSplit = (next: Split) => {
-    // Cambiar la manera de dividir es otro cobro: la seña se vuelve a elegir.
-    if (next.kind !== split.kind) setDeposit(NO_DEPOSIT)
+    // Cambiar la manera de dividir es otro cobro: la seña y el descuento se vuelven a elegir.
+    if (next.kind !== split.kind) {
+      setDeposit(NO_DEPOSIT)
+      setTableOff('none')
+    }
     setSplit(next)
     setTender({ kind: 'exact' })
   }
@@ -499,6 +519,12 @@ export function PayScreen({
   const changeDeposit = (next: DepositPick) => {
     setDeposit(next)
     // Con otra seña cambia lo que paga: los billetes sugeridos también.
+    setTender({ kind: 'exact' })
+  }
+
+  const changeTableOff = (next: TableOffPick) => {
+    buzz(6)
+    setTableOff(next)
     setTender({ kind: 'exact' })
   }
 
@@ -544,15 +570,7 @@ export function PayScreen({
       setReceipt({ payment: data.payment, duplicate: data.duplicate })
     }
     resetStub()
-    setDeposit(NO_DEPOSIT)
-    // Lo que sigue se vuelve a elegir: otros productos, u otro monto.
-    setSplit((current) =>
-      current.kind === 'items'
-        ? { kind: 'items', chosen: {} }
-        : current.kind === 'amount'
-          ? { kind: 'all' }
-          : current,
-    )
+    nextPerson()
     void reload()
   }
 
@@ -643,6 +661,7 @@ export function PayScreen({
     payKey.current = null
     setUnsent(null)
     resetStub()
+    if (landed) nextPerson()
     if (landed) toast.success('El cobro sí había entrado: quedó anotado una sola vez.')
     else toast('No se cobró nada.')
   }
@@ -1447,6 +1466,9 @@ export function PayScreen({
               depositState={deposits}
               onDeposit={changeDeposit}
               canAddDeposit={bill.can.approve && !onCounter}
+              tableOff={tableOff}
+              tableOffState={tableOffs}
+              onTableOff={changeTableOff}
             />
           ) : mode.kind === 'no_shift' ? (
             <NoShiftState canOpenShift={canOpenShift} cashHref={cashHref} />

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import type { BillDiscount, BillNumbers, PayMethod } from '@/lib/pos/cash/types'
+import type { BillDiscount, BillNumbers, PayMethod, Payment } from '@/lib/pos/cash/types'
 import { methodPrices, quoteMethod } from '@/lib/promos/methods'
 import parity from '../fixtures/promo-methods-parity.json'
 
 type Case = {
-  bill: { subtotal_cents: number; due_cents: number; remaining_cents: number }
+  bill: {
+    subtotal_cents: number
+    due_cents: number
+    remaining_cents: number
+    deposit_cents?: number
+  }
   lines: [string, number, number][]
   discounts: [
     string,
@@ -17,14 +22,19 @@ type Case = {
     number | null,
     number | null,
   ][]
-  payments: [PayMethod, number, 'ok' | 'voided'][]
+  /** El medio, la plata, si vive, y de los vales de la mesa: cuánta seña y cuánto descuento se llevó. */
+  payments: [PayMethod, number, 'ok' | 'voided', number?, number?][]
   method: PayMethod
   cover: number
+  deposit?: number
+  discount?: number
   items: string[]
   even: boolean
   extra: number
   lost: [string, number][]
 }
+
+type Paid = Pick<Payment, 'method' | 'amount_cents' | 'status' | 'deposit_cents' | 'discount_cents'>
 
 function billOf(input: Pick<Case, 'bill' | 'lines' | 'discounts' | 'payments'>) {
   return {
@@ -49,11 +59,15 @@ function billOf(input: Pick<Case, 'bill' | 'lines' | 'discounts' | 'payments'>) 
           promo_rule: rule_cents === null ? null : { kind: 'combo' },
         }) as BillDiscount,
     ),
-    payments: input.payments.map(([method, amount_cents, status]) => ({
-      method,
-      amount_cents,
-      status,
-    })),
+    payments: input.payments.map(
+      ([method, amount_cents, status, deposit_cents, discount_cents]): Paid => ({
+        method,
+        amount_cents,
+        status,
+        deposit_cents,
+        discount_cents,
+      }),
+    ),
   }
 }
 
@@ -207,12 +221,15 @@ describe('quoteMethod — con qué se paga una promo', () => {
   })
 
   it('da exactamente lo mismo que la base (`private.pos_promo_loss`)', () => {
-    // 48 cuentas sorteadas de las 140.000 con las que se ensayó la migración: cobros mezclados, divisiones por producto y en
-    // partes iguales, un porcentaje a la mesa y promos que ya se habían perdido en parte.
+    // 96 cuentas de las 28.800 con las que se ensayó `descuento_por_cobro` (12/12/2026) contra la función de la base: cobros
+    // mezclados con su seña y su descuento, por producto y en partes iguales, un porcentaje o un monto fijo a toda la mesa,
+    // descuentos que achicaron o sacaron después de usarlos, y promos que ya se habían perdido en parte.
     for (const item of parity as unknown as Case[]) {
       const quote = quoteMethod(billOf(item), item.method, item.cover, {
         itemIds: item.items,
         even: item.even,
+        depositCents: item.deposit,
+        discountCents: item.discount,
       })
       expect(quote).toEqual({
         extraCents: item.extra,

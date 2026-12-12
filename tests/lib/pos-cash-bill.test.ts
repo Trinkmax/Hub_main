@@ -120,7 +120,11 @@ describe('por producto', () => {
   it('con descuento cada producto carga su parte', () => {
     // 10 % a toda la mesa: el lomo de 30.000 paga 27.000, no 30.000.
     const discounted = { ...plain, due_cents: pesos(40_500), remaining_cents: pesos(40_500) }
-    expect(byProductValue(lines, [{ lineId: 'lomo', units: 1 }], discounted)).toBe(pesos(27_000))
+    expect(
+      byProductValue(lines, [{ lineId: 'lomo', units: 1 }], discounted, [
+        { kind: 'percent', value: 1000 },
+      ]),
+    ).toBe(pesos(27_000))
   })
 
   it('la seña no se reparte: lo elegido vale lo que vale (la mesa 57 del Cerro, 05/12/2026)', () => {

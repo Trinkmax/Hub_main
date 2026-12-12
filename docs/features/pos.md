@@ -408,6 +408,28 @@ Tres migraciones (`20261113113800_pos_cobro_tablas`, `20261113114128_pos_cobro_c
   reserva, si la hay; se cambia o se saca con el mismo botón; no puede pasarse de lo que falta, y al juntar dos mesas se juntan.
   La carga quien puede aprobar un descuento (dueño y encargado). No está en el mostrador. Desde el 05/12 el botón se llama
   **«Seña de la mesa»** y dice cuánta queda.
+- **El descuento de monto fijo a toda la mesa se elige en cada cobro por producto** (HUB, Cerro, noche del 11/12/2026, mesa 40:
+  «estamos cobrando por producto y le descuenta la seña % a cada uno de ellos. Necesitamos que haya un botón que podamos elegir
+  en dónde aplicar la seña y dónde no»). No era la seña: era un descuento «Promo» de $ 36.000 a toda la mesa, que se repartía entre
+  todo lo consumido, y dos pizzas de $ 15.000 pedían $ 28.729. Ahora es un vale, como la seña:
+  - Lo elegido vale lo que dice la cuenta. Debajo de «Cobrás…», en un renglón, **«¿Lleva el descuento?»** con cuánto queda y el
+    motivo: **No** (de fábrica), **Su parte** o **Todo** (si entra entero en lo que paga). Lo que nadie lleva se lo lleva el último
+    cobro. Cada cobro dice cuánto se llevó («descuento $ 1.256»).
+  - Todo junto y partes iguales lo llevan solos y piden lo mismo de siempre. Un monto suelto no lo toca, salvo que sea el último.
+    **Un porcentaje** a toda la mesa sigue bajando parejo lo de cada producto, sin preguntar.
+  - Si con lo elegido la mesa ya queda paga (los vales que quedan cubren a los demás), lo avisa y deja elegir otra cosa.
+  - **En la base** (migración `descuento_por_cobro`): `pos_payments.discount_cents` dice qué parte se llevó cada cobro, `pos_charge`
+    la recibe en `p_discount_cents`, y las promos atadas a un medio se miden sin el descuento fijo (`private.pos_promo_loss`, espejo
+    de `quoteMethod`). Hacerlo solo en la pantalla cobraba mal: con un 2x1 en efectivo y $ 10.000 de descuento, tres tragos de
+    $ 30.000 con QR pedían $ 38.000 (revisión del 12/12/2026). Lo que falta, la caja, En vivo y Administración no cambian.
+  - **Quien cierra la mesa pierde solo la promo de lo que marcó.** Si la seña y el descuento que quedan cubren a los demás, lo que
+    sobra cubre lo que nadie marcó: tres mojitos de $ 27.000 con QR pedían $ 44.000, con la promo de las hamburguesas sin marcar
+    (`private.pos_items_worth_cents`, espejo de `itemsWorth`). Vale también para las mesas que solo tienen seña. Marcando todo, sale
+    igual que «todo junto».
+  - Si achican o sacan el descuento después de que un cobro se llevó una parte, los demás pagan esa diferencia, como siempre.
+  - Regla pura y pruebas: `lib/pos/pay/table-discount.ts`, `portionOf` (`lib/pos/pay/split.ts`), `byProductValue`
+    (`lib/pos/cash/bill.ts`), `tests/lib/pos-pay-table-discount*.test.ts(x)`, `tests/lib/promo-methods.test.ts` (96 cuentas contra
+    la base) y `tests/rls/pos-table-discount.test.ts`.
 - **La seña se descuenta en cada cobro** (HUB, Cerro, 04–05/12/2026: «que para cobrar se pueda poner Seña y que nosotros
   escribamos manual cuánto señaron»; «que muestre el monto total de seña y que se vaya descontando a medida que se va
   aplicando»). Lo que falta ya tiene la seña restada, como siempre; lo nuevo es a quién se le descuenta:
