@@ -16,6 +16,21 @@
 
 set local lock_timeout = '4s';
 
+-- Con una mesa a medio cobrar, no: sus cobros de antes no dicen cuánto descuento usaron y «Todo» lo daría dos veces.
+do $$
+begin
+  if exists (
+    select 1
+      from public.table_sessions s
+     where s.status = 'open'
+       and exists (select 1 from public.pos_discounts d
+                    where d.session_id = s.id and d.status = 'active' and d.item_ids is null and d.kind = 'amount')
+       and exists (select 1 from public.pos_payments p where p.session_id = s.id and p.status = 'ok')
+  ) then
+    raise exception 'Hay una mesa con descuento fijo a medio cobrar: aplicar cuando cierre.';
+  end if;
+end $$;
+
 create function pg_temp.descuento_por_cobro_patch(p_fn regprocedure, p_from text, p_to text)
 returns void
 language plpgsql
@@ -129,7 +144,6 @@ select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, big
 select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, bigint, uuid[], boolean)'::regprocedure,
   $a$      v_room := v_bill.due_cents + v_bill.deposit_cents;$a$,
   $b$      v_room := v_bill.due_cents + v_bill.deposit_cents + v_table;$b$);
-
 select pg_temp.descuento_por_cobro_patch('private.pos_promo_loss(uuid, text, bigint, uuid[], boolean)'::regprocedure,
   $a$  if v_base0 <= 0 or v_due0 <= 0 then
     return;

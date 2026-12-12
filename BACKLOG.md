@@ -6,6 +6,10 @@ Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 - **Por producto, el segundo que paga no puede marcar dos cosas de corrido (12/12/2026).** Después de un cobro por producto la
   pantalla vuelve sola a elegir, pero con el primer toque salta a «¿Cómo paga?» (`resetStub` deja `step = 'method'`): para sumar
   otro producto hay que tocar «Cambiar». Con uno solo ahorra un toque; con varios molesta. Preguntar antes de cambiarlo.
+- **Un `pos_charge` armado a mano puede esquivar la regla de las promos por medio (12/12/2026, bajo).** Marcando un solo
+  producto y mandando toda la plata que falta, `private.pos_promo_loss` la recorta a lo que vale ese producto y no pide la promo
+  perdida. Desde la pantalla no se llega (la plata nunca supera lo marcado) y hace falta una sesión del bar. Arreglo: topear en
+  `greatest(plata del cobro, lo que valen los marcados)` ahí y en `lib/promos/methods.ts`.
 - **Cerrar una mesa con seña de sobra (mesa 62 del Cerro, 11/12/2026).** La cerraron «sin cobrar» a las 21:50 porque la seña
   ($ 258.000) cubría lo cargado ($ 205.700), la recargaron entera en otra cuenta y la seña quedó en la vieja. Tres cosas:
   1. `SettledState` (`components/pos/pay/pay-states.tsx`) dice la seña usada y no que sobran $ 52.300; el botón grande es «Cerrar
