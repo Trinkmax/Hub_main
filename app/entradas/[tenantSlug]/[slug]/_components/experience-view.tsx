@@ -80,6 +80,7 @@ export function ExperienceView({
           slug={experience.slug}
           title={experience.title}
           priceCents={experience.priceCents}
+          category={experience.series}
         />
 
         {preview ? (
@@ -203,6 +204,7 @@ export function ExperienceView({
                   id: experience.id,
                   slug: experience.slug,
                   title: experience.title,
+                  series: experience.series,
                   listed: experience.listed,
                   priceCents: experience.priceCents,
                   depositCents: experience.depositCents,

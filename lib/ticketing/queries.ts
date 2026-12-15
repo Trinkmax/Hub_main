@@ -879,7 +879,7 @@ export async function getPublicOrder(
     order.experience_id
       ? service
           .from('event_experiences')
-          .select('slug, poster_url, accent_hex, price_note')
+          .select('slug, series, poster_url, accent_hex, price_note')
           .eq('tenant_id', tenant.id)
           .eq('id', order.experience_id)
           .maybeSingle()
@@ -900,6 +900,7 @@ export async function getPublicOrder(
   ])
   const experience = exp as {
     slug: string
+    series: string | null
     poster_url: string | null
     accent_hex: string | null
     price_note: string | null
@@ -963,6 +964,7 @@ export async function getPublicOrder(
       paidCents: order.paid_cents === null ? null : Number(order.paid_cents),
       guestFirstName: order.guest_name.trim().split(/\s+/)[0] ?? order.guest_name,
       experienceSlug: experience?.slug ?? null,
+      experienceSeries: experience?.series ?? null,
       posterUrl: experience?.poster_url ?? null,
       accent: experience?.accent_hex ?? DEFAULT_ACCENT,
       priceNote: experience?.price_note ?? null,
@@ -1118,6 +1120,8 @@ export async function getSampleOrder(
       paidCents: total,
       guestFirstName: name,
       experienceSlug: experience.slug,
+      // La muestra no se le cuenta a Meta.
+      experienceSeries: null,
       posterUrl: experience.poster_url,
       accent: experience.accent_hex ?? DEFAULT_ACCENT,
       priceNote: experience.price_note,

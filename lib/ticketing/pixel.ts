@@ -72,18 +72,26 @@ export function installPixel(id: string): void {
 
 export type PixelEvent = 'PageView' | 'ViewContent' | 'InitiateCheckout'
 
-/** Una entrada, como la quiere Meta: qué es, cuánto vale y cuántas. */
+/**
+ * Una entrada, como la quiere Meta: qué es, de qué tipo, cuánto vale y cuántas. Es lo mismo desde el navegador y desde el
+ * servidor (lib/ticketing/meta-conversions.ts): con `content_name` y `content_ids` se arma en Meta una conversión por película,
+ * y con `content_category` (la serie: «Cine y degustación») una para todas las de esa serie.
+ */
 export function ticketContent(input: {
   slug: string
   title: string
   priceCents: number
   people?: number
+  /** La serie de la película (`event_experiences.series`). Vacía = no va. */
+  category?: string | null
 }): Record<string, unknown> {
   const people = input.people ?? 1
+  const category = input.category?.trim()
   return {
     content_ids: [input.slug],
     content_name: input.title,
     content_type: 'product',
+    ...(category ? { content_category: category } : {}),
     value: (input.priceCents * people) / 100,
     currency: 'ARS',
     ...(input.people ? { num_items: input.people } : {}),
