@@ -306,8 +306,9 @@ export function OvertimeBoard({
         )}
       </Planilla>
 
-      {loads ? (
-        // En el celular, el botón grande abajo (donde llega el pulgar), como «＋ Cargar» en el resto de la sección.
+      {loads && rows.length > 0 ? (
+        // En el celular, el botón grande abajo (donde llega el pulgar), como «＋ Cargar» en el resto de la sección. Con el
+        // mes vacío no hace falta: el botón está en el medio de la pantalla.
         <>
           <div aria-hidden="true" className="h-20 sm:hidden" />
           <Button
@@ -701,7 +702,11 @@ function PhoneCards({
                       level === 1 && 'h-2.5 bg-primary/40',
                       level === 2 && 'h-4 bg-primary/65',
                       level === 3 && 'h-5 bg-primary',
-                      day === today && 'outline outline-1 outline-offset-1 outline-foreground/60',
+                      // Hoy: la rayita vacía un poco más oscura; con horas, con su borde.
+                      day === today &&
+                        (cell
+                          ? 'outline outline-1 outline-offset-1 outline-foreground/60'
+                          : 'h-1.5 bg-foreground/35'),
                     )}
                   />
                 )
@@ -831,7 +836,7 @@ function PersonSheet({
               >
                 <div className="flex items-baseline justify-between gap-3">
                   <p className={cn('text-sm', voided && 'text-muted-foreground line-through')}>
-                    <b className="font-semibold capitalize">{longDay(event.day)}</b>
+                    <b className="font-semibold">{capitalize(longDay(event.day))}</b>
                   </p>
                   <p
                     className={cn(

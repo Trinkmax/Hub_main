@@ -351,8 +351,11 @@ function FormBody({
     setFieldErrors({})
     setError(null)
     keyRef.current = newKey()
-    // El foco vuelve a «¿Quién?»: al cerrar suele haber otra persona para cargar.
-    requestAnimationFrame(() => document.getElementById(whoId)?.focus({ preventScroll: true }))
+    // Lo recién cargado queda a la vista arriba, y el foco vuelve a «¿Quién?»: al cerrar suele haber otra persona.
+    requestAnimationFrame(() => {
+      document.getElementById(`${uid}-loaded`)?.scrollIntoView({ block: 'start' })
+      document.getElementById(whoId)?.focus({ preventScroll: true })
+    })
   }
 
   const submit = async (event: FormEvent) => {
@@ -443,7 +446,12 @@ function FormBody({
       <ActionSheetHeader title={title} description={description} />
       <ActionSheetBody className="grid content-start gap-6">
         {loaded.length > 0 ? (
-          <section aria-label="Recién cargadas" className="grid gap-1.5" aria-live="polite">
+          <section
+            id={`${uid}-loaded`}
+            aria-label="Recién cargadas"
+            className="grid scroll-mt-4 gap-1.5"
+            aria-live="polite"
+          >
             {loaded.map((item) => (
               <div
                 key={item.id}
