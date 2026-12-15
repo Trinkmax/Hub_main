@@ -43,6 +43,7 @@ export function AppShellSalon({
   printStation = null,
   waiterNotices = null,
   canBuy = false,
+  canOvertime = false,
   branchScope,
   children,
 }: {
@@ -69,6 +70,8 @@ export function AppShellSalon({
   waiterNotices?: { userId: string; branchIds: string[]; askOnEntry: boolean } | null
   /** Entra a Compras y pagos de Administración (el encargado, por su rol): la barra suma «Proveedores». */
   canBuy?: boolean
+  /** Carga horas extra (el encargado, por su rol): la barra suma «Horas extra». */
+  canOvertime?: boolean
   /** La sucursal en la que trabaja este dispositivo (`getBranchScope(slug, 'device')`). */
   branchScope: BranchScopeClient
   children: React.ReactNode
@@ -102,6 +105,7 @@ export function AppShellSalon({
             features={features}
             isPlatformAdmin={isPlatformAdmin}
             canBuy={canBuy}
+            canOvertime={canOvertime}
           />
 
           {printStation?.branchIds.map((branchId) => (

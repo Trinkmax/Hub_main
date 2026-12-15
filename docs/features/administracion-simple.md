@@ -457,6 +457,9 @@ partícipes (Waggon, Debelius, Vajilla y Duo Late en HUB; uno en el bar de ejemp
 - Pruebas: `tests/lib/accounting-statement-branch-note.test.ts` y la de Waggon en
   `tests/lib/administracion-proveedor-libreta.test.ts`.
 
+> **Desde el 15/12/2026 las horas extra tienen su pantalla** (Gastos y sueldos › Horas extra, `horas-extra.md`): las carga
+> el encargado al cerrar el turno y Sueldos las cuenta desde que se cargan (`pending_overtime`).
+
 ## Sueldos: en blanco y en negro, horas extra y la caja del salón (22/11/2026)
 
 Pedido de los socios (Piojo y Tomás): «en sueldos, opción en blanco y en negro», «una opción de hora extra […] se

@@ -352,10 +352,25 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         label: 'Gastos y sueldos',
         shortLabel: 'Gastos',
         path: 'administracion/gastos-fijos',
-        alsoPaths: ['administracion/compras/gastos-fijos', 'administracion/sueldos'],
+        alsoPaths: [
+          'administracion/compras/gastos-fijos',
+          'administracion/sueldos',
+          'administracion/horas-extra',
+        ],
         when: readsBooks,
         feature: 'accounting',
         accounting: 'read',
+      },
+      // Las horas extra (audios de un socio, 14/12/2026), sueltas: las del encargado, que las carga al cerrar, al lado de
+      // «Compras y pagos». Nunca los sueldos. Los socios y la contadora las ven como solapa de «Gastos y sueldos»
+      // (`ADM_SECTIONS`), así que esta pestaña no les llega.
+      {
+        value: 'horas-extra',
+        label: 'Horas extra',
+        shortLabel: 'Horas',
+        path: 'administracion/horas-extra',
+        feature: 'accounting',
+        accounting: 'overtime',
       },
       {
         value: 'ventas',

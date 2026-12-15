@@ -28,6 +28,7 @@ import {
 } from '@/lib/tenant'
 import type { AccFailureState } from './action-state'
 import { ACC_ERRORS, ACC_GENERIC_ERROR, type AccErrorKey, accErrorMessage } from './errors'
+import { loadsOvertime, type OvertimeAccess, overtimeAccess } from './overtime-access'
 
 /**
  * Qué necesita la pantalla o la acción: ver, cargar, o dar accesos. `buy_read` y `buy_write` son las
@@ -217,6 +218,10 @@ export type AccountingState = {
   buyWrite: boolean
   /** El nivel de esta persona es «solo compras y pagos»: la sección le muestra Compras y nada más. */
   purchasesOnly: boolean
+  /** Qué puede con las horas extra (`overtimeAccess`): `staff` es el encargado, que las carga al cerrar. */
+  overtime: OvertimeAccess
+  /** Entra a Administración solo por las horas extra (un rol con «Horas extra» y sin «Compras y pagos»). */
+  overtimeOnly: boolean
   /** Da y quita accesos (y suma a la contadora). */
   admin: boolean
   /**
@@ -261,7 +266,9 @@ export const getAccountingState = cache(async (slug: string): Promise<Accounting
   const acc = access.accounting
   const isOwner = access.role === 'owner'
   const isAccountant = access.role === 'accountant'
-  const eligible = accountingRoleAllows(access, 'buy_read')
+  // Las horas extra (14/12/2026): el encargado entra también por ellas, aunque su rol no tenga «Compras y pagos».
+  const overtime = overtimeAccess(access)
+  const eligible = accountingRoleAllows(access, 'buy_read') || overtime === 'staff'
   const read = accountingCan(access, 'read')
   const write = accountingCan(access, 'write')
   const buyRead = accountingCan(access, 'buy_read')
@@ -280,6 +287,8 @@ export const getAccountingState = cache(async (slug: string): Promise<Accounting
     buyRead,
     buyWrite,
     purchasesOnly: eligible && isPurchasesOnly(acc),
+    overtime,
+    overtimeOnly: !buyRead && loadsOvertime(overtime),
     admin: isOwner && acc.admin,
     adminNames: needsNames ? await loadAdminNames(access.tenant.id) : [],
   }

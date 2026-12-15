@@ -911,9 +911,29 @@ const cashMovementSchema = z.object({
   periodTo: isoDay.nullish(),
   /** Ruta de la foto del comprobante dentro del bucket, bajo la carpeta del bar. */
   photoPath: z.string().trim().max(300).nullish(),
+  /**
+   * Horas extra: cuántas horas fueron (audios de un socio, 14/12/2026). Con ellas, el retiro queda también en Horas
+   * extra (`acc_overtime_save` con el turno), que es lo que los socios controlan cada mes.
+   */
+  hours: z.number().positive().max(24).nullish(),
   idempotencyKey,
 })
 export type CashMovementInput = z.input<typeof cashMovementSchema>
+
+/**
+ * ¿El retiro con horas no pudo ir por Horas extra y se anota como siempre (sin horas)? Cuando quien saca plata no carga
+ * horas extra (su rol no lo tiene), cuando la base todavía no tiene la función (la app sale antes que la migración), o
+ * en el carril de práctica (sus retiros no llegan a Administración).
+ */
+function overtimeFallsBack(error: {
+  code?: string | null
+  message?: string | null
+  details?: string | null
+}): boolean {
+  const code = error.code ?? ''
+  if (code === '42501' || code === 'PGRST202' || code === '42883') return true
+  return /invalid_payload/.test(error.message ?? '') && /shift_id/.test(error.details ?? '')
+}
 
 /**
  * Plata que entra o sale del cajón sin ser un cobro (sacar para pagar el hielo, sumar cambio). Al
@@ -936,19 +956,57 @@ export async function cashMovement(
   if (problem)
     return { ok: false, message: toCashError({ message: problem }).message, code: problem }
 
-  const result = await call<CashMovementResult>(access, 'pos_cash_move', {
-    p_shift_id: data.shiftId,
-    p_kind: data.kind,
-    p_amount_cents: data.amountCents,
-    p_reason: text,
-    p_purpose: purpose,
-    p_party_id: data.partyId ?? null,
-    p_employee_id: data.employeeId ?? null,
-    p_period_from: data.periodFrom ?? null,
-    p_period_to: data.periodTo ?? null,
-    p_photo_path: data.photoPath || null,
-    p_idempotency_key: data.idempotencyKey,
-  })
+  // Horas extra con sus horas: el retiro y el renglón de Horas extra juntos, en una sola vuelta a la base.
+  let overtime: CashMovementResult | null = null
+  const hours = purpose === 'overtime' && data.kind === 'out' ? (data.hours ?? null) : null
+  if (hours !== null && data.employeeId) {
+    const { data: saved, error } = await access.supabase.rpc('acc_overtime_save', {
+      p_tenant_id: access.tenantId,
+      p_entry: {
+        employee_id: data.employeeId,
+        hours,
+        amount_cents: data.amountCents,
+        note: text,
+        shift_id: data.shiftId,
+        idempotency_key: data.idempotencyKey,
+      },
+    })
+    if (!error) {
+      const row = (saved ?? {}) as { movement_id?: unknown; duplicate?: unknown }
+      // Con el turno, la base siempre anota el retiro: si no vino, no se sigue por otro lado (sacaría dos veces).
+      if (typeof row.movement_id !== 'string') {
+        console.error('[pos.acc_overtime_save]', 'sin retiro')
+        return {
+          ok: false,
+          message:
+            'No pude confirmar el retiro. Mirá la cinta de la caja antes de volver a anotarlo.',
+          code: 'unknown',
+        }
+      }
+      overtime = { movement_id: row.movement_id, duplicate: row.duplicate === true, overtime: true }
+    } else if (!overtimeFallsBack(error)) {
+      const parsed = toCashError(error)
+      if (parsed.code === 'unknown')
+        console.error('[pos.acc_overtime_save]', error.code, error.message)
+      return { ok: false, message: parsed.message, code: parsed.code }
+    }
+  }
+
+  const result: { ok: true; data: CashMovementResult } | Denied = overtime
+    ? { ok: true, data: overtime }
+    : await call<CashMovementResult>(access, 'pos_cash_move', {
+        p_shift_id: data.shiftId,
+        p_kind: data.kind,
+        p_amount_cents: data.amountCents,
+        p_reason: text,
+        p_purpose: purpose,
+        p_party_id: data.partyId ?? null,
+        p_employee_id: data.employeeId ?? null,
+        p_period_from: data.periodFrom ?? null,
+        p_period_to: data.periodTo ?? null,
+        p_photo_path: data.photoPath || null,
+        p_idempotency_key: data.idempotencyKey,
+      })
   if (!result.ok) return result
   if (!result.data.duplicate) {
     await logAudit({
@@ -971,6 +1029,7 @@ export async function cashMovement(
               period_from: data.periodFrom ?? null,
               period_to: data.periodTo ?? null,
               has_note: text !== null,
+              ...(overtime && hours !== null ? { hours } : {}),
             }),
         has_photo: Boolean(data.photoPath),
       },

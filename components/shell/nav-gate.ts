@@ -1,3 +1,4 @@
+import { overtimeAccess } from '@/lib/accounting/overtime-access'
 import type { FeatureKey, TenantFeatures } from '@/lib/platform/features'
 import { type AccessNeed, meetsNeed, type PermissionViewer } from '@/lib/tenant/permissions'
 import type { AccountingAccess } from '@/lib/tenant/types'
@@ -17,12 +18,14 @@ export type NavGate = {
   /**
    * Administración (H.0): además, el acceso que da la base.
    * `read` = la ve quien tiene acceso de lectura (contadora o dueño habilitado); `read_or_setup` = también el dueño que
-   * puede hacer la puesta en marcha; `buy` = también quien entra solo a Compras y pagos. El superadmin no saltea esto.
+   * puede hacer la puesta en marcha; `buy` = también quien entra solo a Compras y pagos; `overtime` = el equipo que carga
+   * las horas extra (el encargado: `overtimeAccess` = `staff`). Los socios y la contadora las tienen adentro de «Gastos y
+   * sueldos». El superadmin no saltea esto.
    */
   accounting?: AccountingGate
 }
 
-export type AccountingGate = 'read' | 'read_or_setup' | 'buy'
+export type AccountingGate = 'read' | 'read_or_setup' | 'buy' | 'overtime'
 
 /** Quién mira, tal como sale de `requireTenantAccess`. */
 export type NavViewer = PermissionViewer & {
@@ -49,11 +52,15 @@ export function gateAllows(gate: NavGate, viewer: NavViewer): boolean {
     !gate.feature ||
     (gate.feature !== 'accounting' && viewer.isPlatformAdmin) ||
     viewer.features[gate.feature]
-  return canOk && whenOk && featureOk && accountingOk(gate.accounting, viewer.accounting)
+  return canOk && whenOk && featureOk && accountingOk(gate.accounting, viewer)
 }
 
-function accountingOk(gate: AccountingGate | undefined, accounting: AccountingAccess): boolean {
+function accountingOk(gate: AccountingGate | undefined, viewer: NavViewer): boolean {
   if (!gate) return true
+  const { accounting } = viewer
+  // Las horas extra sueltas: el equipo que las carga (su rol, no un acceso por persona). Quien lee Administración entera
+  // las tiene como solapa de «Gastos y sueldos».
+  if (gate === 'overtime') return overtimeAccess(viewer) === 'staff'
   // `read` y `canSetUp` ya traen el flag del bar adentro (parseAccountingAccess),
   // pero se pide `enabled` igual: fail-closed si alguien arma el objeto a mano.
   if (!accounting.enabled) return false

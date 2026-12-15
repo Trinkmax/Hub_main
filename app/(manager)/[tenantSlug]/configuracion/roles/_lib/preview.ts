@@ -85,6 +85,7 @@ export function previewRole(
         features: bar.features,
         isPlatformAdmin: false,
         canBuy: buys,
+        canOvertime: bar.accounting && permissions.includes('overtime'),
       })
     : []
   return {

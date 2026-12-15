@@ -8,6 +8,7 @@ import { RefreshOnReturn } from '@/components/shell/refresh-on-return'
 import { AppShellSalon } from '@/components/shell/salon/app-shell-salon'
 import { signOutAction } from '@/components/shell/sign-out-action'
 import { viewAsState } from '@/components/shell/view-as-state'
+import { overtimeAccess } from '@/lib/accounting/overtime-access'
 import { currentDeploymentId } from '@/lib/app-version/deployment'
 import { getBranchPulses } from '@/lib/branches/pulse'
 import { getBranchScope } from '@/lib/branches/scope'
@@ -133,6 +134,7 @@ export default async function SalonLayout({
       isPlatformAdmin={access.isPlatformAdmin}
       email={access.user.email ?? ''}
       canBuy={access.accounting.enabled && access.accounting.buyRead === true}
+      canOvertime={overtimeAccess(access) === 'staff'}
       viewAs={viewAsState(tenantSlug, access)}
       printStation={
         printBranches.length > 0

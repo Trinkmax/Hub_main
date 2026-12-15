@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useId, useMemo, useRef, useState } from 'react'
 import { useAccounting } from '@/components/administracion/accounting-provider'
@@ -45,10 +46,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { postPayrollAccrual, postPayrollMovement } from '@/lib/accounting/actions/payroll'
 import { pickTreasury } from '@/lib/accounting/defaults'
+import { hoursInput, overtimeHref } from '@/lib/accounting/overtime'
 import {
   type AccrualBranch,
   employeeBalanceCents,
   employeeParts,
+  hoursWords,
   monthWord,
   owedSentence,
   PAYROLL_KIND_LABELS,
@@ -67,6 +70,7 @@ import {
   payrollBranchId,
   payrollMovementValues,
   pendingCashSums,
+  pendingOvertimeSums,
   periodOfShortcut,
   periodWords,
   personalPartyId,
@@ -128,9 +132,14 @@ const SAVED_WORDS: Readonly<Record<PayrollKind, string>> = {
   overtime: 'Horas extra cargadas',
 }
 
-/** De dónde viene lo que se está cargando: un retiro de la caja del salón que espera su comprobante. */
+/**
+ * De dónde viene lo que se está cargando: un retiro de la caja del salón que espera su comprobante, o una hora extra
+ * que cargó el equipo (Horas extra, 15/12/2026), que llega con la misma forma.
+ */
 export type MovementSource = {
   posCash: PosCashPending
+  /** Es una hora extra que cargó el equipo: al guardar se ata ella (y su retiro, si salió del cajón). */
+  overtime?: { id: string; fromRegister: boolean } | null
   /** «2 de 3»: cuando se pasan varios seguidos. */
   step?: { index: number; total: number } | null
 }
@@ -143,12 +152,16 @@ function balanceBefore(employee: PayrollEmployee, source: MovementSource | null)
   return counted && counted.purpose !== 'overtime' ? balance + counted.amountCents : balance
 }
 
-/** «Salió de la caja del salón el 22/11 · Cerro · lo anotó Luz.» */
-function sourceSentence(posCash: PosCashPending): string {
+/** «Salió de la caja del salón el 22/11 · Cerro · lo anotó Luz.» o «La cargó Malena el 14/12 · Alta Córdoba.» */
+function sourceSentence(source: MovementSource): string {
+  const { posCash } = source
+  const loaded = source.overtime && !source.overtime.fromRegister
   const parts = [
-    `Salió de la caja del salón el ${formatDayMonth(posCash.date)}`,
+    loaded
+      ? `${posCash.byName ? `La cargó ${posCash.byName}` : 'La cargó el equipo'} el ${formatDayMonth(posCash.date)}`
+      : `Salió de la caja del salón el ${formatDayMonth(posCash.date)}`,
     posCash.branchName,
-    posCash.byName ? `lo anotó ${posCash.byName}` : null,
+    !loaded && posCash.byName ? `lo anotó ${posCash.byName}` : null,
   ].filter((part): part is string => Boolean(part))
   return `${parts.join(' · ')}.`
 }
@@ -230,7 +243,7 @@ export function MovementDialog({
                     {source.step.index} de {source.step.total} ·{' '}
                   </span>
                 ) : null}
-                {sourceSentence(source.posCash)}
+                {sourceSentence(source)}
               </span>
             ) : null}
           </DialogDescription>
@@ -376,8 +389,9 @@ function MovementForm({
     () => (period.from !== null || period.to !== null) && shortcut === null,
   )
   const [attempted, setAttempted] = useState(false)
-  // Horas extra: cuántas horas fueron (06/12/2026). Un retiro de la caja del salón puede no saberlo.
-  const [hoursText, setHoursText] = useState('')
+  // Horas extra: cuántas horas fueron (06/12/2026). Un retiro de la caja del salón puede no saberlo; desde el 15/12 lo
+  // que cargó el equipo llega con sus horas.
+  const [hoursText, setHoursText] = useState(() => hoursInput(posCash?.hours))
   const hours = kind === 'overtime' ? parseHours(hoursText) : null
   const hoursMissing =
     kind === 'overtime' && hours === null && (hoursText.trim() !== '' || !posCash)
@@ -393,6 +407,9 @@ function MovementForm({
           (item) => PAYROLL_KIND_OF_PURPOSE[item.purpose] === kind,
         ),
       ).total
+  // Lo mismo con las horas extra que ya cargó el equipo (Horas extra, 15/12/2026): la planilla ya las cuenta.
+  const alreadyLoaded =
+    source || kind !== 'overtime' ? null : pendingOvertimeSums(employee.pendingOvertime)
 
   const changeKind = (next: PayrollKind) => {
     onKindChange(next)
@@ -490,7 +507,9 @@ function MovementForm({
         offBooks,
         periodFrom: period.from,
         periodTo: period.to,
-        posCashId: posCash?.id ?? null,
+        // Lo que cargó el equipo se ata por su renglón de Horas extra (que ata el retiro, si salió del cajón).
+        posCashId: source?.overtime ? null : (posCash?.id ?? null),
+        overtimeId: source?.overtime?.id ?? null,
         hours: kind === 'overtime' ? hours : null,
       },
       preview.state,
@@ -500,13 +519,31 @@ function MovementForm({
 
   return (
     <form ref={formRef} noValidate onSubmit={onSubmit} className="grid gap-4">
-      <ChoiceChips<PayrollKind>
-        size="sm"
-        label="Qué es"
-        value={kind}
-        onChange={changeKind}
-        options={PAYROLL_KINDS.map((value) => ({ value, label: PAYROLL_KIND_LABELS[value] }))}
-      />
+      {/* Una hora extra que cargó el equipo se pasa como hora extra: «Qué es» no cambia. */}
+      {source?.overtime ? null : (
+        <ChoiceChips<PayrollKind>
+          size="sm"
+          label="Qué es"
+          value={kind}
+          onChange={changeKind}
+          options={PAYROLL_KINDS.map((value) => ({ value, label: PAYROLL_KIND_LABELS[value] }))}
+        />
+      )}
+      {alreadyLoaded && alreadyLoaded.count > 0 ? (
+        <p className="rounded-lg border border-warning/40 bg-warning/[0.07] px-3 py-2 text-xs text-pretty">
+          El equipo ya cargó {formatCentsShort(alreadyLoaded.cents)} de horas extra de{' '}
+          {employee.name}
+          {alreadyLoaded.hours > 0 ? ` (${hoursWords(alreadyLoaded.hours)})` : ''} y la planilla las
+          cuenta. Si es eso, pasalas desde{' '}
+          <Link
+            href={overtimeHref(tenantSlug, { month })}
+            className="font-medium text-foreground underline underline-offset-2"
+          >
+            Horas extra
+          </Link>{' '}
+          para no cargarlas dos veces.
+        </p>
+      ) : null}
       {alreadyOut > 0 ? (
         <p className="rounded-lg border border-warning/40 bg-warning/[0.07] px-3 py-2 text-xs text-pretty">
           Ya salieron {formatCentsShort(alreadyOut)} de la caja del salón para {employee.name} y la

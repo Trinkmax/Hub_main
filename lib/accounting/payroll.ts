@@ -87,6 +87,22 @@ export type PayrollPendingCash = {
   byName: string | null
   periodFrom: string | null
   periodTo: string | null
+  /** Horas extra: cuántas, si se cargaron con sus horas (desde el 15/12/2026, `acc_overtime`). */
+  hours?: number | null
+}
+
+/**
+ * Horas extra que cargó el equipo sin sacar plata del cajón (el encargado, al cerrar; desde el 15/12/2026) y que un
+ * socio todavía no pasó a los libros. Como un retiro de la caja: cuentan desde que se cargan.
+ */
+export type PayrollPendingOvertime = {
+  id: string
+  amountCents: number
+  hours: number
+  /** El día de servicio. */
+  date: string
+  branchId: string | null
+  byName: string | null
 }
 
 export type PayrollEmployee = {
@@ -119,6 +135,8 @@ export type PayrollEmployee = {
   settledOffBooksCents?: number
   /** Lo que salió de la caja del salón para esta persona en el mes y falta pasar a los libros. */
   pendingCash?: PayrollPendingCash[]
+  /** Las horas extra que cargó el equipo (sin retiro de la caja) y falta pasar a los libros. */
+  pendingOvertime?: PayrollPendingOvertime[]
 }
 
 export type PayrollAccrual = {
@@ -194,6 +212,16 @@ const rawPendingCashSchema = z.object({
   by_name: z.string().nullish(),
   period_from: dayOrNull,
   period_to: dayOrNull,
+  hours: z.coerce.number().positive().finite().nullish(),
+})
+
+const rawPendingOvertimeSchema = z.object({
+  id: z.string(),
+  amount_cents: centsField,
+  hours: z.coerce.number().positive().finite(),
+  date: z.string(),
+  branch_id: z.string().nullish(),
+  by_name: z.string().nullish(),
 })
 
 const rawEmployeeSchema = z.object({
@@ -212,6 +240,7 @@ const rawEmployeeSchema = z.object({
   overtime_hours: z.coerce.number().nonnegative().finite().nullish(),
   settled_off_books_cents: centsField.nullish(),
   pending_cash: z.array(rawPendingCashSchema).nullish(),
+  pending_overtime: z.array(rawPendingOvertimeSchema).nullish(),
   pay_day: z.unknown().optional(),
 })
 
@@ -269,8 +298,22 @@ export function parsePayrollReport(raw: unknown, month: string): PayrollReport |
         byName: (p.by_name ?? '').trim() || null,
         periodFrom: p.period_from,
         periodTo: p.period_to,
+        ...(p.hours ? { hours: p.hours } : {}),
+      }))
+      const pendingOvertime: PayrollPendingOvertime[] = (e.pending_overtime ?? []).map((o) => ({
+        id: o.id,
+        amountCents: o.amount_cents,
+        hours: o.hours,
+        date: o.date,
+        branchId: o.branch_id ?? null,
+        byName: (o.by_name ?? '').trim() || null,
       }))
       const pending = pendingCashSums(pendingCash)
+      const loaded = pendingOvertimeSums(pendingOvertime)
+      // Las horas de lo que espera: las de los retiros que las dijeron y las que cargó el equipo.
+      const pendingHours =
+        pendingCash.reduce((sum, p) => sum + (p.purpose === 'overtime' ? (p.hours ?? 0) : 0), 0) +
+        loaded.hours
       const employee: PayrollEmployee = {
         id: e.id,
         name: e.name,
@@ -298,13 +341,15 @@ export function parsePayrollReport(raw: unknown, month: string): PayrollReport |
       // Solo cuando hay algo que decir: una planilla sin partes ni horas extra queda como siempre.
       const offBooks = Math.min(e.salary_off_books_cents ?? 0, e.salary_cents)
       if (offBooks > 0) employee.salaryOffBooksCents = offBooks
-      const overtime = (e.overtime_cents ?? 0) + pending.overtime
+      const overtime = (e.overtime_cents ?? 0) + pending.overtime + loaded.cents
       if (overtime > 0) employee.overtimeCents = overtime
-      if ((e.overtime_hours ?? 0) > 0) employee.overtimeHours = e.overtime_hours ?? 0
+      const overtimeHours = Math.round(((e.overtime_hours ?? 0) + pendingHours) * 100) / 100
+      if (overtimeHours > 0) employee.overtimeHours = overtimeHours
       if ((e.settled_off_books_cents ?? 0) > 0) {
         employee.settledOffBooksCents = e.settled_off_books_cents ?? 0
       }
       if (pendingCash.length > 0) employee.pendingCash = pendingCash
+      if (pendingOvertime.length > 0) employee.pendingOvertime = pendingOvertime
       const payDay = dayOfMonthOrNull(e.pay_day)
       if (payDay !== null) employee.payDay = payDay
       return employee
@@ -468,6 +513,19 @@ export function pendingCashSums(
   return sums
 }
 
+/** Cuánto suman las horas extra que cargó el equipo y falta pasar a los libros. */
+export function pendingOvertimeSums(
+  pending: readonly Pick<PayrollPendingOvertime, 'amountCents' | 'hours'>[] | undefined,
+): { cents: number; hours: number; count: number } {
+  let cents = 0
+  let hours = 0
+  for (const item of pending ?? []) {
+    cents += item.amountCents
+    hours += item.hours
+  }
+  return { cents, hours: Math.round(hours * 100) / 100, count: pending?.length ?? 0 }
+}
+
 /**
  * El mes de sueldos al que más probablemente corresponde un retiro de la caja: el de las fechas que
  * cubre, si la caja las anotó; un pago de sueldo de los primeros diez días, el mes anterior (los
@@ -574,6 +632,9 @@ export type PayrollExtras = {
   pendingCashCount: number
   pendingAdvancesCents: number
   pendingPaidCents: number
+  /** Las horas extra que cargó el equipo y falta pasar a los libros (en Horas extra). */
+  pendingOvertimeCents: number
+  pendingOvertimeCount: number
 }
 
 export function payrollExtras(employees: readonly PayrollEmployee[]): PayrollExtras {
@@ -585,9 +646,14 @@ export function payrollExtras(employees: readonly PayrollEmployee[]): PayrollExt
     pendingCashCount: 0,
     pendingAdvancesCents: 0,
     pendingPaidCents: 0,
+    pendingOvertimeCents: 0,
+    pendingOvertimeCount: 0,
   }
   for (const employee of employees) {
     const pending = pendingCashSums(employee.pendingCash)
+    const loaded = pendingOvertimeSums(employee.pendingOvertime)
+    extras.pendingOvertimeCents += loaded.cents
+    extras.pendingOvertimeCount += loaded.count
     extras.overtimeCents += employee.overtimeCents ?? 0
     extras.overtimeHours += employee.overtimeHours ?? 0
     extras.salaryOffBooksCents += Math.min(employee.salaryOffBooksCents ?? 0, employee.salaryCents)
@@ -596,6 +662,7 @@ export function payrollExtras(employees: readonly PayrollEmployee[]): PayrollExt
     extras.pendingAdvancesCents += pending.advance
     extras.pendingPaidCents += pending.salary
   }
+  extras.overtimeHours = Math.round(extras.overtimeHours * 100) / 100
   return extras
 }
 
@@ -1166,6 +1233,11 @@ export const payrollMovementTargetSchema = z
     periodFrom: periodDay,
     periodTo: periodDay,
     posCashId: z.uuid({ message: 'Ese retiro no existe.' }).nullable().default(null),
+    /**
+     * Una hora extra que cargó el equipo (Horas extra, 15/12/2026): al guardar se ata ella (y su retiro de la caja, si
+     * salió del cajón). Va sola: nunca junto con `posCashId`.
+     */
+    overtimeId: z.uuid({ message: 'Esa hora extra no existe.' }).nullable().default(null),
     clientRef: z.uuid({ message: 'Falta la referencia del formulario. Recargá la página.' }),
     direction: z.literal('out', { message: BAD_DATA }),
     /** Horas extra: cuántas horas fueron (06/12/2026). Solo en las horas extra. */
@@ -1183,6 +1255,10 @@ export const payrollMovementTargetSchema = z
   .refine((v) => v.hours === null || v.kind === 'overtime', {
     path: ['hours'],
     message: 'Las horas van solo en las horas extra.',
+  })
+  .refine((v) => v.overtimeId === null || (v.kind === 'overtime' && v.posCashId === null), {
+    path: ['overtimeId'],
+    message: BAD_DATA,
   })
 
 /** De qué mes es el asiento. El resto lo valida `manualEntrySchema`, en el camino de siempre. */

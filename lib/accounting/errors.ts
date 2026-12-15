@@ -361,6 +361,21 @@ export const ACC_ERRORS = {
     code: 'conflict',
     message: 'Ese retiro ya tiene su comprobante. Actualizá la página.',
   },
+  // Las horas extra que carga el equipo (14/12/2026).
+  overtime_in_books: {
+    code: 'conflict',
+    message:
+      'Esa hora extra ya está en los libros: para corregirla, un socio anula su comprobante en Sueldos.',
+  },
+  overtime_voided: {
+    code: 'conflict',
+    message: 'Esa hora extra está anulada. Actualizá la página.',
+  },
+  overtime_from_register: {
+    code: 'invalid',
+    message:
+      'Salió del cajón: el monto, la persona y el día ya quedaron en la caja. Para cambiarlos, anulala y cargala de nuevo.',
+  },
   document_branch_general: {
     code: 'conflict',
     message: 'Este comprobante es de todo el bar: no se cambia de sucursal.',

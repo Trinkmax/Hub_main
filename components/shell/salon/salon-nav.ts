@@ -3,6 +3,7 @@ import {
   Boxes,
   CalendarCheck,
   ChefHat,
+  ClockPlus,
   DoorOpen,
   LayoutGrid,
   type LucideIcon,
@@ -53,6 +54,8 @@ export type SalonTab = {
   feature?: FeatureKey
   /** Solo si entra a Compras y pagos de Administración (`buyRead`, que ya pide el módulo prendido y configurado). */
   needsBuy?: boolean
+  /** Solo si carga horas extra (Administración prendida y en marcha: el equipo sale de Sueldos). */
+  needsOvertime?: boolean
 }
 
 /**
@@ -156,10 +159,25 @@ export const SALON_TABS: ReadonlyArray<SalonTab> = [
     title: 'Compras y pagos',
     icon: Truck,
     href: (s) => `/${s}/administracion/compras`,
-    match: (p, s) => p.startsWith(`/${s}/administracion`),
+    match: (p, s) =>
+      p.startsWith(`/${s}/administracion`) && !p.startsWith(`/${s}/administracion/horas-extra`),
     need: 'accounting_purchases',
     when: (viewer) => viewer.role !== 'owner',
     needsBuy: true,
+  },
+  {
+    // Las horas extra del equipo (audios de un socio, 14/12/2026): el encargado las carga al cerrar el turno, quién,
+    // cuántas y cuánto se le pagó. Abre el panel (Administración › Horas extra); la vuelta es «Salón». Lo que se paga
+    // del cajón también se puede cargar desde la caja (Sacar plata › Hora extra).
+    key: 'horas',
+    label: 'Horas extra',
+    title: 'Horas extra',
+    icon: ClockPlus,
+    href: (s) => `/${s}/administracion/horas-extra`,
+    match: (p, s) => p.startsWith(`/${s}/administracion/horas-extra`),
+    need: 'overtime',
+    when: (viewer) => viewer.role !== 'owner',
+    needsOvertime: true,
   },
   {
     // La carta para prender y apagar productos (02/12/2026, pedido de los socios: «que pueda subir o bajar cosas de la
@@ -210,6 +228,8 @@ const POS_ORDER: ReadonlyArray<string> = [
   'compras',
   // Sacar de la carta lo que se terminó: la primera de «Más».
   'carta',
+  // Las horas extra, al cerrar el turno.
+  'horas',
   'tele',
   'escanear',
   'qr-club',
@@ -223,12 +243,15 @@ export function visibleSalonTabs(opts: {
   isPlatformAdmin: boolean
   /** Entra a Compras y pagos de Administración (`accounting.buyRead`). Falta = no. */
   canBuy?: boolean
+  /** Carga horas extra (`overtimeAccess` = `staff`). Falta = no. */
+  canOvertime?: boolean
 }): SalonTab[] {
   const tabs = SALON_TABS.filter((tab) => {
     const roleOk = meetsNeed(opts.viewer, tab.need) && (!tab.when || tab.when(opts.viewer))
     const featureOk = !tab.feature || opts.isPlatformAdmin || opts.features[tab.feature]
     const buyOk = !tab.needsBuy || opts.canBuy === true
-    return roleOk && featureOk && buyOk
+    const overtimeOk = !tab.needsOvertime || opts.canOvertime === true
+    return roleOk && featureOk && buyOk && overtimeOk
   })
   if (!tabs.some((tab) => tab.feature === 'pos')) return tabs
   const rank = (key: string) => {

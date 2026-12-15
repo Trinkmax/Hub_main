@@ -40,6 +40,8 @@ const PER_BRANCH: ReadonlyArray<string> = [
   'administracion/comprobantes',
   'administracion/ventas',
   'administracion/sueldos',
+  // Las horas extra se cargan y se controlan por sucursal (audios de un socio, 14/12/2026).
+  'administracion/horas-extra',
   'administracion/configurar',
 ]
 

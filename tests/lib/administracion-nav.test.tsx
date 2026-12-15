@@ -95,12 +95,25 @@ const buyer: SectionViewer = {
   },
 }
 
+/**
+ * Un rol con «Compras y pagos» y sin «Horas extra» (uno que armó el bar): entra a Compras y a nada más. El Encargado de
+ * fábrica y el dueño de ese nivel también cargan las horas extra (14/12/2026): les llegan las dos.
+ */
+const purchasesOnly: SectionViewer = {
+  ...viewerAs('cashier', ['accounting_purchases']),
+  features,
+  isPlatformAdmin: false,
+  accounting: buyer.accounting,
+}
+
 const ownerTabs = resolveSection('administracion', 'hub', owner).tabs
 const accountantTabs = resolveSection('administracion', 'hub', accountant).tabs
 const buyerTabs = resolveSection('administracion', 'hub', buyer).tabs
+const purchasesOnlyTabs = resolveSection('administracion', 'hub', purchasesOnly).tabs
 const ownerNav = buildAdmNav(ownerTabs, { base: BASE })
 const accountantNav = buildAdmNav(accountantTabs, { base: BASE, audience: 'accountant' })
 const buyerNav = buildAdmNav(buyerTabs, { base: BASE, audience: 'buyer' })
+const purchasesOnlyNav = buildAdmNav(purchasesOnlyTabs, { base: BASE, audience: 'buyer' })
 
 const labels = (items: readonly { label: string }[]) => items.map((item) => item.label)
 
@@ -149,7 +162,7 @@ describe('buildAdmNav: seis palabras', () => {
       labels(ownerNav.sections.find((section) => section.value === value)?.sub ?? [])
     expect(sub('resumen')).toEqual([])
     expect(sub('compras')).toEqual(['Proveedores', 'Plan de la semana', 'Comprobantes'])
-    expect(sub('gastos')).toEqual(['Gastos fijos', 'Sueldos'])
+    expect(sub('gastos')).toEqual(['Gastos fijos', 'Sueldos', 'Horas extra'])
     expect(sub('ventas')).toEqual(['Proyección', 'Por cobrar', 'Lo que llegó'])
     expect(sub('caja')).toEqual([])
     expect(sub('contabilidad')).toEqual([
@@ -203,12 +216,20 @@ describe('buildAdmNav: seis palabras', () => {
 
 describe('el nivel «solo compras y pagos»', () => {
   it('le llega una sola pestaña: la de Compras', () => {
-    expect(buyerTabs.map((tab) => tab.value)).toEqual(['compras'])
+    expect(purchasesOnlyTabs.map((tab) => tab.value)).toEqual(['compras'])
+  })
+
+  it('el encargado de fábrica (o un dueño de ese nivel) también tiene las horas extra', () => {
+    expect(buyerTabs.map((tab) => tab.value)).toEqual(['compras', 'horas-extra'])
+    expect(labels(buyerNav.sections)).toEqual(['Compras y pagos', 'Horas extra'])
+    expect(buyerNav.sections[1]?.href).toBe(`${BASE}/horas-extra`)
+    expect(activeAdmSection(buyerNav, `${BASE}/horas-extra`)?.value).toBe('horas')
   })
 
   it('la barra trae una sola palabra, sin el Plan de la semana y sin engranaje', () => {
-    expect(labels(buyerNav.sections)).toEqual(['Compras y pagos'])
-    expect(labels(buyerNav.sections[0]?.sub ?? [])).toEqual(['Proveedores', 'Comprobantes'])
+    expect(labels(purchasesOnlyNav.sections)).toEqual(['Compras y pagos'])
+    expect(labels(purchasesOnlyNav.sections[0]?.sub ?? [])).toEqual(['Proveedores', 'Comprobantes'])
+    expect(purchasesOnlyNav.settings).toBeNull()
     expect(buyerNav.settings).toBeNull()
   })
 
@@ -216,6 +237,15 @@ describe('el nivel «solo compras y pagos»', () => {
     const model = buildAdmNav(ownerTabs, { base: BASE, audience: 'buyer' })
     expect(labels(model.sections)).toEqual(['Compras y pagos'])
     expect(model.settings).toBeNull()
+  })
+
+  it('a los socios las horas extra les llegan como solapa de «Gastos y sueldos», nunca sueltas', () => {
+    expect(ownerTabs.map((tab) => tab.value)).not.toContain('horas-extra')
+    expect(accountantTabs.map((tab) => tab.value)).not.toContain('horas-extra')
+    expect(activeAdmSection(ownerNav, `${BASE}/horas-extra`)?.value).toBe('gastos')
+    expect(
+      activeAdmSub(activeAdmSection(ownerNav, `${BASE}/horas-extra`), `${BASE}/horas-extra`, ''),
+    ).toBe('horas')
   })
 
   it('un comprobante es de Compras; Ajustes, la Guía e Importar no marcan nada', () => {
@@ -236,6 +266,19 @@ describe('el nivel «solo compras y pagos»', () => {
     // Sin ese nivel, las de siempre.
     expect(launcherItemsFor()).toBe(LAUNCHER_ITEMS)
     expect(launcherItemsFor({ purchasesOnly: false })).toBe(LAUNCHER_ITEMS)
+  })
+
+  it('el encargado también carga las horas extra (14/12/2026), sin las de la caja ni los sueldos', () => {
+    const items = launcherItemsFor({ purchasesOnly: true, overtime: true })
+    expect(items.map((item) => item.title)).toEqual([
+      'Compra',
+      'Compra y pago',
+      'Pago',
+      'Horas extra',
+    ])
+    expect(launcherHref(BASE, items[3]?.target ?? { kind: 'route', path: '' })).toBe(
+      `${BASE}/horas-extra?cargar=1`,
+    )
   })
 
   it('quien no tiene ni ese nivel no ve ninguna pestaña', () => {
@@ -376,6 +419,7 @@ describe('el lanzador «¿Qué cargás?»: con las palabras del bar', () => {
     ])
     expect(sometimes.map((item) => item.title)).toEqual([
       'Adelanto o sueldo',
+      'Horas extra',
       'Entró plata',
       'Socio puso o sacó',
       'Gasto del banco',
@@ -399,6 +443,7 @@ describe('el lanzador «¿Qué cargás?»: con las palabras del bar', () => {
       'hoja:pagar',
       `${BASE}/ventas/cierre`,
       `${BASE}/sueldos`,
+      `${BASE}/horas-extra?cargar=1`,
       'hoja:cobrar',
       'hoja:movimiento',
       `${BASE}/cajas/gasto-bancario`,
@@ -437,6 +482,7 @@ describe('LauncherDoors: las puertas en el primer paint', () => {
       `${BASE}/compras/nueva?modo=pago`,
       `${BASE}/ventas/cierre`,
       `${BASE}/sueldos`,
+      `${BASE}/horas-extra?cargar=1`,
       `${BASE}/cajas/gasto-bancario`,
     ])
     for (const tag of all) {
@@ -464,14 +510,17 @@ function anchors(html: string): string[] {
 }
 
 describe('AdmNav en el primer paint', () => {
-  async function render(audience: 'owner' | 'accountant' | 'buyer' = 'owner') {
+  async function render(
+    audience: 'owner' | 'accountant' | 'buyer' = 'owner',
+    tabs = audience === 'owner'
+      ? ownerTabs
+      : audience === 'buyer'
+        ? purchasesOnlyTabs
+        : accountantTabs,
+  ) {
     const { AdmNav } = await import('@/components/administracion/nav/adm-nav')
     return renderToString(
-      createElement(AdmNav, {
-        label: 'Secciones de Administración',
-        tabs: audience === 'owner' ? ownerTabs : audience === 'buyer' ? buyerTabs : accountantTabs,
-        audience,
-      }),
+      createElement(AdmNav, { label: 'Secciones de Administración', tabs, audience }),
     )
   }
   const current = (html: string) => anchors(html).filter((a) => a.includes('aria-current="page"'))

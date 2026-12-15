@@ -2226,6 +2226,111 @@ export type Database = {
           },
         ]
       }
+      acc_overtime: {
+        Row: {
+          acc_client_ref: string | null
+          acc_dismissed_at: string | null
+          acc_dismissed_by: string | null
+          amount_cents: number
+          branch_id: string
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          day: string
+          employee_id: string
+          hours: number
+          id: string
+          idempotency_key: string | null
+          note: string | null
+          pos_cash_movement_id: string | null
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+          voided_by_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          acc_client_ref?: string | null
+          acc_dismissed_at?: string | null
+          acc_dismissed_by?: string | null
+          amount_cents: number
+          branch_id: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          day: string
+          employee_id: string
+          hours: number
+          id?: string
+          idempotency_key?: string | null
+          note?: string | null
+          pos_cash_movement_id?: string | null
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+          voided_by_name?: string | null
+        }
+        Update: {
+          acc_client_ref?: string | null
+          acc_dismissed_at?: string | null
+          acc_dismissed_by?: string | null
+          amount_cents?: number
+          branch_id?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          day?: string
+          employee_id?: string
+          hours?: number
+          id?: string
+          idempotency_key?: string | null
+          note?: string | null
+          pos_cash_movement_id?: string | null
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+          voided_by_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acc_overtime_branch_fk"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "acc_overtime_employee_fk"
+            columns: ["employee_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "acc_employees"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "acc_overtime_pos_cash_movement_id_fkey"
+            columns: ["pos_cash_movement_id"]
+            isOneToOne: true
+            referencedRelation: "pos_cash_movements"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acc_overtime_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       acc_parties: {
         Row: {
           active: boolean
@@ -13533,6 +13638,31 @@ export type Database = {
       acc_open_amount: {
         Args: { p_as_of?: string; p_line_id: string }
         Returns: number
+      }
+      acc_overtime_dismiss: {
+        Args: { p_id: string; p_tenant_id: string }
+        Returns: undefined
+      }
+      acc_overtime_link: {
+        Args: { p_client_ref: string; p_id: string; p_tenant_id: string }
+        Returns: undefined
+      }
+      acc_overtime_people: { Args: { p_tenant_id: string }; Returns: Json }
+      acc_overtime_report: {
+        Args: { p_branch_id?: string; p_month: string; p_tenant_id: string }
+        Returns: Json
+      }
+      acc_overtime_save: {
+        Args: { p_entry: Json; p_tenant_id: string }
+        Returns: Json
+      }
+      acc_overtime_staff_tenant_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
+      acc_overtime_void: {
+        Args: { p_id: string; p_reason: string; p_tenant_id: string }
+        Returns: Json
       }
       acc_payroll_prepare: {
         Args: {

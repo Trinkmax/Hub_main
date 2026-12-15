@@ -249,7 +249,7 @@ describe('cómo se cuentan', () => {
       'Salón: mesas, caja, el plano, stock, puntos y puerta',
       'Reservas: la lista, el operativo, el calendario y la planilla para bajar',
       'Carta: prende y apaga productos',
-      'Administración: solo compras y pagos a proveedores',
+      'Administración: solo compras y pagos a proveedores y las horas extra',
     ])
   })
 

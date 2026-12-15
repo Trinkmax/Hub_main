@@ -24,7 +24,7 @@
 
 | Rol | Qué ve |
 |---|---|
-| **Encargado** (`cashier`) | Salón: mesas, caja, plano, stock, puntos y puerta. Reservas completas y la planilla para bajar. **Carta: prende y apaga productos**. Administración: solo compras y pagos a proveedores. |
+| **Encargado** (`cashier`) | Salón: mesas, caja, plano, stock, puntos y puerta. Reservas completas y la planilla para bajar. **Carta: prende y apaga productos**. Administración: solo compras y pagos a proveedores, y **las horas extra** (las carga al cerrar el turno; `horas-extra.md`). |
 | **Mozo** (`waiter`) | Salón: mesas, puntos y puerta. Reservas completas. |
 | **Cocina** (`kitchen`) | Salón: las comandas y el stock. |
 | **Reservista** (`host`) | Salón: mesas y puerta. Reservas completas, la planilla, los formatos, las ventas online y sus comisiones. Marketing: las tareas. |
@@ -35,13 +35,17 @@
 Lo nuevo del 02/12: el Encargado prende y apaga la carta, y Contenido ve el link de Instagram y las páginas. Todo lo demás
 quedó como estaba: aplicar la migración no le cambió nada a nadie.
 
+Lo nuevo del 15/12: **Horas extra** (`overtime`), de fábrica en el Encargado (audios de un socio, 14/12: «ellos van a
+ser los que lo van a cargar al final del turno»). Le suma a Administración la pantalla de las horas extra de su sucursal,
+sin sueldos ni libros. A diferencia de «Compras y pagos», lo prende o apaga cualquier dueño.
+
 **Solo de los dueños, siempre:** el Resumen y las ventas en vivo, el equipo y los roles, la configuración, los canales de
 Mensajería, las entradas con Mercado Pago, los resultados de los exámenes, los grupos y las rutinas de las tareas, y el
 resto de Administración.
 
 ## Cómo está hecho
 
-- **El permiso es la unidad.** Son 25 (el último, `promos`, del 03/12), con su texto, en `lib/tenant/permissions.ts`: `floor`, `cash`, `reservations`,
+- **El permiso es la unidad.** Son 26 (el último, `overtime`, del 15/12), con su texto, en `lib/tenant/permissions.ts`: `floor`, `cash`, `reservations`,
   `menu_availability`… Cada pantalla, cada pestaña, cada botón y cada action preguntan por un permiso (`can`, `meetsNeed`,
   `requirePermission`, `requireNeed`), no por un rol.
 - **`memberships.role` sigue siendo el de siempre** (el enum `tenant_role`): es la *identidad*, de quién se trata. Dice a

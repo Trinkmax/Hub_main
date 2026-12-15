@@ -58,6 +58,8 @@ export type PosCashPending = {
   /** Quién lo anotó. */
   byName: string | null
   hasPhoto: boolean
+  /** Horas extra: cuántas horas, si se cargaron con el retiro (desde el 15/12/2026). */
+  hours?: number | null
 }
 
 const dayOrNull = z
@@ -90,6 +92,7 @@ const rawPendingSchema = z.object({
   period_to: dayOrNull,
   by_name: textOrNull,
   has_photo: z.boolean().nullish(),
+  hours: z.coerce.number().positive().finite().nullish(),
 })
 
 /**
@@ -121,6 +124,7 @@ export function parsePosCashPending(raw: unknown): PosCashPending[] {
       periodTo: row.period_to,
       byName: row.by_name,
       hasPhoto: row.has_photo === true,
+      ...(row.hours ? { hours: row.hours } : {}),
     })
   }
   return out

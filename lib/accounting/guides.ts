@@ -1232,8 +1232,8 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     key: 'gastos',
     title: 'Gastos y sueldos',
-    what: 'Lo que pagás todos los meses y lo de cada empleado: sueldo, adelantos y saldo.',
-    tabs: ['Gastos fijos', 'Sueldos'],
+    what: 'Lo que pagás todos los meses, lo de cada empleado (sueldo, adelantos y saldo) y las horas extra del mes.',
+    tabs: ['Gastos fijos', 'Sueldos', 'Horas extra'],
     path: '/gastos-fijos',
   },
   {
