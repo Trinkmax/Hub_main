@@ -114,6 +114,30 @@ describe('la compra', () => {
     })
   })
 
+  it('con la serie, Meta puede juntar todas las de «Cine y degustación»; sin serie no va', async () => {
+    const { ticketContent } = await load()
+    expect(
+      ticketContent({
+        slug: 'coraline',
+        title: 'Coraline',
+        priceCents: 4_500_000,
+        people: 2,
+        category: ' Cine y degustación ',
+      }),
+    ).toEqual({
+      content_ids: ['coraline'],
+      content_name: 'Coraline',
+      content_type: 'product',
+      content_category: 'Cine y degustación',
+      value: 90_000,
+      currency: 'ARS',
+      num_items: 2,
+    })
+    expect(
+      ticketContent({ slug: 'coraline', title: 'Coraline', priceCents: 1, category: '  ' }),
+    ).not.toHaveProperty('content_category')
+  })
+
   it('el id del pedido, que abre la entrada, no sale de acá', async () => {
     expect(measure.eventId).toMatch(/^[0-9a-f]{32}$/)
     expect(measure.eventId).not.toContain(ORDER.slice(0, 8))

@@ -47,6 +47,8 @@ type ExperienceInfo = {
   id: string
   slug: string
   title: string
+  /** La serie («Cine y degustación»): va en lo que se le cuenta a Meta. */
+  series: string | null
   /** Está en la cartelera: es una película. En false, un evento que se vende con su link. */
   listed: boolean
   priceCents: number
@@ -197,7 +199,10 @@ export function TicketCheckout({
     if (next === 'details' && !checkoutCounted.current) {
       checkoutCounted.current = true
       markStep('checkout', experience.id)
-      trackPixel('InitiateCheckout', ticketContent({ ...experience, people }))
+      trackPixel(
+        'InitiateCheckout',
+        ticketContent({ ...experience, people, category: experience.series }),
+      )
     }
     setDir(next === 'details' ? 'fwd' : 'back')
     setStep(next)

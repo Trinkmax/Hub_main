@@ -308,6 +308,8 @@ export type PublicOrder = {
   paidCents: number | null
   guestFirstName: string
   experienceSlug: string | null
+  /** La serie de la película («Cine y degustación»): va en la compra que se le cuenta a Meta. */
+  experienceSeries: string | null
   posterUrl: string | null
   accent: string
   /** La aclaración del precio de la película, o null. */

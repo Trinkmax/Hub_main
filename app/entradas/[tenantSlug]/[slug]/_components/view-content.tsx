@@ -10,15 +10,18 @@ export function ViewContent({
   slug,
   title,
   priceCents,
+  category = null,
 }: {
   experienceId: string
   slug: string
   title: string
   priceCents: number
+  /** La serie («Cine y degustación»). */
+  category?: string | null
 }) {
   useEffect(() => {
     markStep('content', experienceId)
-    trackPixel('ViewContent', ticketContent({ slug, title, priceCents }))
-  }, [experienceId, slug, title, priceCents])
+    trackPixel('ViewContent', ticketContent({ slug, title, priceCents, category }))
+  }, [experienceId, slug, title, priceCents, category])
   return null
 }

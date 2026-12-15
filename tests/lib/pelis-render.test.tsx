@@ -28,6 +28,7 @@ vi.mock('@/lib/ticketing/checkout-actions', () => ({ startCheckout: vi.fn() }))
 vi.mock('@/lib/ticketing/meta-pixel-actions', () => ({
   saveMetaPixel: vi.fn(),
   removeMetaPixel: vi.fn(),
+  sendMetaTestPurchase: vi.fn(),
 }))
 vi.mock('@/lib/commissions/event-extra-actions', () => ({ setEventAdvertised: vi.fn() }))
 vi.mock('@/lib/landings/actions', () => ({ saveLandingSelling: vi.fn() }))
@@ -39,6 +40,7 @@ const { SellingPanel } = await import(
 const { MetaPixelCard } = await import(
   '@/app/(manager)/[tenantSlug]/pixel/_components/meta-pixel-card'
 )
+const { MetaMovies } = await import('@/app/(manager)/[tenantSlug]/pixel/_components/meta-movies')
 const { CapacityList } = await import(
   '@/app/(manager)/[tenantSlug]/ventas-online/funciones/_components/capacity-list'
 )
@@ -229,7 +231,10 @@ describe('Páginas › Vender', () => {
 })
 
 describe('Píxel de Meta', () => {
-  const render = (pixel: Partial<Parameters<typeof MetaPixelCard>[0]['pixel']>) =>
+  const render = (
+    pixel: Partial<Parameters<typeof MetaPixelCard>[0]['pixel']>,
+    sales?: { orders: number; words: string },
+  ) =>
     text(
       renderToString(
         createElement(MetaPixelCard, {
@@ -241,6 +246,7 @@ describe('Píxel de Meta', () => {
             meta_capi_error: null,
             ...pixel,
           },
+          sales,
         }),
       ),
     )
@@ -258,7 +264,14 @@ describe('Píxel de Meta', () => {
     expect(render({ ...id, meta_capi_connected_at: '2026-12-04T10:00:00Z' })).toContain(
       'Cuenta cada compra',
     )
-    expect(render(id)).toContain('sumale el token')
+    // Sin token, Meta no ve las compras: lo dice con el número y pide el token ahí mismo.
+    const missing = render(id, { orders: 42, words: 'los últimos 7 días' })
+    expect(missing).toContain('A Meta le faltan las compras')
+    expect(missing).toContain('42 compras online en los últimos 7 días')
+    expect(missing).toContain('Si paga en la app de Mercado Pago')
+    expect(missing).toContain('Generar token de acceso')
+    expect(missing).toContain('Conectar')
+    expect(render(id)).not.toContain('compras online')
     expect(
       render({
         ...id,
@@ -266,6 +279,87 @@ describe('Píxel de Meta', () => {
         meta_capi_error: 'El token venció o no es válido. Generá uno nuevo.',
       }),
     ).toContain('Meta rechazó el último aviso de compra: El token venció')
+  })
+})
+
+describe('Cada película, su conversión', () => {
+  const view = {
+    rows: [
+      {
+        id: 'e1',
+        slug: 'coraline',
+        title: 'Coraline',
+        posterUrl: null,
+        accent: '#2f4f7f',
+        rule: '/entradas/hub/coraline',
+        orders: 2,
+        sent: 2,
+        early: 0,
+        waiting: 0,
+        missed: 0,
+        clashes: [],
+      },
+      {
+        id: 'e2',
+        slug: 'los-simpsons-la-pelicula',
+        title: 'Los Simpsons La pelicula',
+        posterUrl: null,
+        accent: null,
+        rule: '/entradas/hub/los-simpsons-la-pelicula',
+        orders: 0,
+        sent: 0,
+        early: 0,
+        waiting: 0,
+        missed: 0,
+        clashes: [
+          { title: 'Los Simpsons La pelicula 2', rule: '/entradas/hub/los-simpsons-la-pelicula-2' },
+        ],
+      },
+    ],
+    orders: 2,
+    sent: 2,
+    early: 0,
+    waiting: 0,
+    missed: 0,
+    truncated: false,
+  }
+  const render = (server: 'off' | 'on' | 'error') =>
+    text(
+      renderToString(
+        createElement(MetaMovies, {
+          tenantSlug: 'hub',
+          view,
+          testValues: { coraline: { people: 2, priceCents: 4_500_000 } },
+          periodWords: 'los últimos 7 días',
+          server,
+        }),
+      ),
+    )
+
+  it('cada película con la dirección de su conversión, también la que todavía no vendió', () => {
+    const t = render('on')
+    expect(t).toContain('Cada película, su conversión')
+    // La dirección va en pedazos (para partir el renglón en el celular): se lee sin espacios.
+    const compact = t.replace(/\s+/g, '')
+    expect(compact).toContain('/entradas/hub/coraline')
+    expect(compact).toContain('/entradas/hub/los-simpsons-la-pelicula')
+    expect(t).toContain('2 compras en los últimos 7 días · Meta recibió las 2')
+    expect(t).toContain('Todavía sin compras')
+    expect(t).toContain('Conversiones personalizadas')
+    expect(t).toContain('Probar')
+    // Una regla que también agarra otra película lo avisa, con qué sumarle.
+    expect(t).toContain('También agarra «Los Simpsons La pelicula 2»')
+    expect(t.replace(/\s+/g, '')).toContain(
+      '«URLnocontiene»/entradas/hub/los-simpsons-la-pelicula-2',
+    )
+  })
+
+  it('sin token no se puede probar, y dice que falta', () => {
+    const t = render('off')
+    expect(t).toContain('falta el token')
+    expect(t).toContain('2 compras en los últimos 7 días')
+    expect(t).not.toContain('Meta recibió')
+    expect(t).not.toContain('Probar')
   })
 })
 
