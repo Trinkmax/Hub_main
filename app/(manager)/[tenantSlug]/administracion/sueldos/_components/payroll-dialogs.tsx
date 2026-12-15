@@ -45,6 +45,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { postPayrollAccrual, postPayrollMovement } from '@/lib/accounting/actions/payroll'
 import { pickTreasury } from '@/lib/accounting/defaults'
+import { hoursInput } from '@/lib/accounting/overtime'
 import {
   type AccrualBranch,
   employeeBalanceCents,
@@ -128,9 +129,14 @@ const SAVED_WORDS: Readonly<Record<PayrollKind, string>> = {
   overtime: 'Horas extra cargadas',
 }
 
-/** De dónde viene lo que se está cargando: un retiro de la caja del salón que espera su comprobante. */
+/**
+ * De dónde viene lo que se está cargando: un retiro de la caja del salón que espera su comprobante, o una hora extra
+ * que cargó el equipo (Horas extra, 15/12/2026), que llega con la misma forma.
+ */
 export type MovementSource = {
   posCash: PosCashPending
+  /** Es una hora extra que cargó el equipo: al guardar se ata ella (y su retiro, si salió del cajón). */
+  overtime?: { id: string; fromRegister: boolean } | null
   /** «2 de 3»: cuando se pasan varios seguidos. */
   step?: { index: number; total: number } | null
 }
@@ -143,12 +149,16 @@ function balanceBefore(employee: PayrollEmployee, source: MovementSource | null)
   return counted && counted.purpose !== 'overtime' ? balance + counted.amountCents : balance
 }
 
-/** «Salió de la caja del salón el 22/11 · Cerro · lo anotó Luz.» */
-function sourceSentence(posCash: PosCashPending): string {
+/** «Salió de la caja del salón el 22/11 · Cerro · lo anotó Luz.» o «La cargó Malena el 14/12 · Alta Córdoba.» */
+function sourceSentence(source: MovementSource): string {
+  const { posCash } = source
+  const loaded = source.overtime && !source.overtime.fromRegister
   const parts = [
-    `Salió de la caja del salón el ${formatDayMonth(posCash.date)}`,
+    loaded
+      ? `${posCash.byName ? `La cargó ${posCash.byName}` : 'La cargó el equipo'} el ${formatDayMonth(posCash.date)}`
+      : `Salió de la caja del salón el ${formatDayMonth(posCash.date)}`,
     posCash.branchName,
-    posCash.byName ? `lo anotó ${posCash.byName}` : null,
+    !loaded && posCash.byName ? `lo anotó ${posCash.byName}` : null,
   ].filter((part): part is string => Boolean(part))
   return `${parts.join(' · ')}.`
 }
@@ -230,7 +240,7 @@ export function MovementDialog({
                     {source.step.index} de {source.step.total} ·{' '}
                   </span>
                 ) : null}
-                {sourceSentence(source.posCash)}
+                {sourceSentence(source)}
               </span>
             ) : null}
           </DialogDescription>
@@ -376,8 +386,9 @@ function MovementForm({
     () => (period.from !== null || period.to !== null) && shortcut === null,
   )
   const [attempted, setAttempted] = useState(false)
-  // Horas extra: cuántas horas fueron (06/12/2026). Un retiro de la caja del salón puede no saberlo.
-  const [hoursText, setHoursText] = useState('')
+  // Horas extra: cuántas horas fueron (06/12/2026). Un retiro de la caja del salón puede no saberlo; desde el 15/12 lo
+  // que cargó el equipo llega con sus horas.
+  const [hoursText, setHoursText] = useState(() => hoursInput(posCash?.hours))
   const hours = kind === 'overtime' ? parseHours(hoursText) : null
   const hoursMissing =
     kind === 'overtime' && hours === null && (hoursText.trim() !== '' || !posCash)
@@ -490,7 +501,9 @@ function MovementForm({
         offBooks,
         periodFrom: period.from,
         periodTo: period.to,
-        posCashId: posCash?.id ?? null,
+        // Lo que cargó el equipo se ata por su renglón de Horas extra (que ata el retiro, si salió del cajón).
+        posCashId: source?.overtime ? null : (posCash?.id ?? null),
+        overtimeId: source?.overtime?.id ?? null,
         hours: kind === 'overtime' ? hours : null,
       },
       preview.state,

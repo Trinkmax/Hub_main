@@ -47,6 +47,8 @@ export const PERMISSIONS = [
   // La gestión
   'purchasing',
   'accounting_purchases',
+  // Las horas extra del equipo (audios de un socio, 14/12/2026): las carga el encargado al cerrar el turno.
+  'overtime',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -91,6 +93,7 @@ export const DEFAULT_PERMISSIONS: Readonly<Record<TenantRole, ReadonlyArray<Perm
     'reservations_export',
     'menu_availability',
     'accounting_purchases',
+    'overtime',
   ],
   waiter: ['floor', 'loyalty', 'door', 'reservations'],
   kitchen: ['kitchen', 'stock'],
@@ -240,8 +243,9 @@ const PANEL_ROUTES: ReadonlyArray<Route> = [
   { path: 'estadisticas/como-nos-fue', anyOf: ['event_results'] },
   { path: 'reviews', anyOf: ['reviews'] },
   { path: 'compras', anyOf: ['purchasing'] },
-  // Adentro, la sección lo deja solo en Compras y pagos (la página y la base deciden el resto).
-  { path: 'administracion', anyOf: ['accounting_purchases'] },
+  // Adentro, la sección lo deja solo en Compras y pagos o en las Horas extra (la página y la base deciden el resto).
+  { path: 'administracion', anyOf: ['accounting_purchases', 'overtime'] },
+  { path: 'administracion/horas-extra', anyOf: ['overtime'] },
   // Los videos de cómo se usa: cada uno ve los de su rol (docs/features/tutoriales.md).
   { path: 'tutoriales', anyOf: [], team: true },
 ]
@@ -349,6 +353,7 @@ const PANEL_HOMES: ReadonlyArray<readonly [Permission, string]> = [
   ['menu_availability', 'menu'],
   ['promos', 'menu/promos'],
   ['accounting_purchases', 'administracion/compras'],
+  ['overtime', 'administracion/horas-extra'],
 ]
 
 /**
@@ -486,6 +491,11 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     what: 'La cuenta corriente de cada proveedor y cargar compras y pagos. Nada más de Administración: ni ventas, ni sueldos, ni cajas.',
     feature: 'accounting',
   },
+  overtime: {
+    label: 'Horas extra',
+    what: 'Cargar al cerrar el turno quién hizo horas extra, cuántas y cuánto se le pagó, y ver las del mes de su sucursal. No ve los sueldos.',
+    feature: 'accounting',
+  },
 }
 
 export type PermissionGroup = {
@@ -544,7 +554,7 @@ export const PERMISSION_GROUPS: ReadonlyArray<PermissionGroup> = [
     key: 'gestion',
     label: 'Compras y Administración',
     where: 'panel',
-    permissions: ['purchasing', 'accounting_purchases'],
+    permissions: ['purchasing', 'accounting_purchases', 'overtime'],
   },
 ]
 
@@ -640,7 +650,10 @@ const SUMMARY: ReadonlyArray<{
   {
     key: 'administracion',
     label: 'Administración',
-    parts: [['accounting_purchases', 'solo compras y pagos a proveedores']],
+    parts: [
+      ['accounting_purchases', 'solo compras y pagos a proveedores'],
+      ['overtime', 'las horas extra'],
+    ],
   },
 ]
 

@@ -227,12 +227,17 @@ export function Launcher({
   /** La hoja que se abrió desde acá se cerró: para devolverle el foco a quien abrió el lanzador. */
   onSheetClosed?: () => void
 }) {
-  const { tenantSlug, readOnly, purchasesOnly, openAction } = useAccounting()
+  const { tenantSlug, readOnly, purchasesOnly, openAction, access } = useAccounting()
   const pathname = usePathname()
   const base = `/${tenantSlug}/administracion`
   // Con «solo compras y pagos»: Compra, Compra y pago y Pago. Sin Tex (no tiene Administración ahí).
   const buyer = purchasesOnly === true
-  const items = useMemo(() => launcherItemsFor({ purchasesOnly: buyer }), [buyer])
+  // El encargado carga también las horas extra (14/12/2026).
+  const overtime = access.overtime === 'staff' || access.overtime === 'full'
+  const items = useMemo(
+    () => launcherItemsFor({ purchasesOnly: buyer, overtime }),
+    [buyer, overtime],
+  )
   const [pending, setPending] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   /** El lanzador se cerró porque la hoja ya tomó la pantalla (y el foco). */

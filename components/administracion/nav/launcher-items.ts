@@ -62,6 +62,8 @@ export const LAUNCHER_ITEMS: readonly LauncherItem[] = [
     shortcut: '4',
   },
   { key: 'sueldo', title: 'Adelanto o sueldo', target: { kind: 'route', path: '/sueldos' } },
+  // Las horas extra del equipo (14/12/2026): abre la hoja de carga en su pantalla.
+  { key: 'horas', title: 'Horas extra', target: { kind: 'route', path: '/horas-extra?cargar=1' } },
   { key: 'cobrar', title: 'Entró plata', target: { kind: 'sheet', action: 'cobrar' } },
   {
     key: 'movimiento',
@@ -81,13 +83,17 @@ const PURCHASE_LAUNCHER_KEYS: ReadonlySet<string> = new Set(['compra', 'compra-y
 
 /**
  * Las puertas de «Cargar» para quien mira. Con «solo compras y pagos»: Compra, Compra y pago y Pago
- * (a un proveedor: los gastos fijos son del nivel completo). Las teclas quedan iguales.
+ * (a un proveedor: los gastos fijos son del nivel completo), y Horas extra si su rol las carga (el
+ * encargado, de fábrica). Las teclas quedan iguales.
  */
-export function launcherItemsFor(opts: { purchasesOnly?: boolean } = {}): readonly LauncherItem[] {
+export function launcherItemsFor(
+  opts: { purchasesOnly?: boolean; overtime?: boolean } = {},
+): readonly LauncherItem[] {
   if (!opts.purchasesOnly) return LAUNCHER_ITEMS
-  return LAUNCHER_ITEMS.filter((item) => PURCHASE_LAUNCHER_KEYS.has(item.key)).map((item) =>
-    item.key === 'pago' ? { ...item, hint: 'A un proveedor' } : item,
-  )
+  return LAUNCHER_ITEMS.filter(
+    (item) =>
+      PURCHASE_LAUNCHER_KEYS.has(item.key) || (opts.overtime === true && item.key === 'horas'),
+  ).map((item) => (item.key === 'pago' ? { ...item, hint: 'A un proveedor' } : item))
 }
 
 /** Las principales y las demás, cada grupo en el orden de `LAUNCHER_ITEMS`. */

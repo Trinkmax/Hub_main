@@ -150,7 +150,11 @@ export function whoIsTalking(
       const accounting = permissions.includes('accounting_purchases')
         ? 'Las compras y los pagos a proveedores los carga en la pantalla Compras y pagos: vos no ves ni cargás nada de Administración'
         : 'De Administración no ve nada'
-      return `alguien del equipo, con el rol «${person.roleLabel ?? ROLE_LABELS[role]}». Lo que puede en el sistema: ${can}. ${accounting}. Si pide algo que no está en esa lista, decile que no es de su rol y que lo vea con un dueño`
+      // Las horas extra del equipo (14/12/2026): las carga en su pantalla, al cerrar el turno; Tex no las carga.
+      const overtime = permissions.includes('overtime')
+        ? '. Las horas extra del equipo (quién, cuántas horas y cuánto se le pagó) las carga en Administración › Horas extra, o al sacar la plata de la caja (Sacar plata › Hora extra): vos no las cargás, mandalo ahí'
+        : ''
+      return `alguien del equipo, con el rol «${person.roleLabel ?? ROLE_LABELS[role]}». Lo que puede en el sistema: ${can}. ${accounting}${overtime}. Si pide algo que no está en esa lista, decile que no es de su rol y que lo vea con un dueño`
     }
     case 'owner':
       if (canWriteAccounting) return 'un dueño, con acceso de carga en Administración'

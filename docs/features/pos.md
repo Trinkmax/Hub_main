@@ -633,7 +633,8 @@ igual que "adelanto personal" o "proveedores" […] cargar el monto sin dar más
    «1.ª quincena», «2.ª quincena» y «Todo noviembre» (del mes que se está pagando: hasta el día 10, el
    anterior), «Esta semana» u «Otras fechas»; al elegir se lee el rango entero («Del 1 al 15 de
    noviembre»), que va en sus columnas y también en el motivo, para que se lea en la cinta y en el
-   cierre. Un adelanto o unas horas extra no piden nada más.
+   cierre. Un adelanto no pide nada más; unas horas extra piden cuántas horas fueron (1, 1½, 2, 3, 4 u otra)
+   y quedan también en Horas extra, donde los socios las controlan cada mes (`horas-extra.md`, 15/12).
 4. **Anotado.** El sello, el monto y qué pasa ahora: los del equipo, «los socios lo ven en Sueldos»; el
    de un proveedor, «quedó anotado para Administración» y, si quien está puede cargar compras
    (`access.accounting.buyWrite`), el botón **«Cargar la compra ahora»**, que lleva a

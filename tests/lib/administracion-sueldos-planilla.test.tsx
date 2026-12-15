@@ -1267,6 +1267,8 @@ describe('en blanco y en negro', () => {
       pendingCashCount: 0,
       pendingAdvancesCents: 0,
       pendingPaidCents: 0,
+      pendingOvertimeCents: 0,
+      pendingOvertimeCount: 0,
     })
     expect(
       payrollExtras([
@@ -1297,6 +1299,8 @@ describe('en blanco y en negro', () => {
       pendingCashCount: 1,
       pendingAdvancesCents: 0,
       pendingPaidCents: 2_000_000,
+      pendingOvertimeCents: 0,
+      pendingOvertimeCount: 0,
     })
   })
 

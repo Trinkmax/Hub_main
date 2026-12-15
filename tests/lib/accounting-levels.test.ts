@@ -167,7 +167,8 @@ describe('el menú, las pestañas y ⌘K', () => {
   it('las pestañas de la sección: a ese nivel le llega solo «Compras y pagos»', () => {
     const tabs = (accounting: AccountingAccess) =>
       resolveSection('administracion', 'hub', viewer(accounting)).tabs.map((tab) => tab.value)
-    expect(tabs(BUYER)).toEqual(['compras'])
+    // Más las horas extra (14/12/2026): un dueño de ese nivel las carga como el encargado.
+    expect(tabs(BUYER)).toEqual(['compras', 'horas-extra'])
     expect(tabs(NONE)).toEqual([])
     // A quien ve todo no le cambia nada: Compras sigue en su lugar, entre las demás.
     expect(tabs(FULL)).toContain('compras')

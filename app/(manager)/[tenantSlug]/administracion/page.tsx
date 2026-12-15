@@ -6,6 +6,7 @@ import {
   AccountingDisabledError,
   AccountingForbiddenError,
   accountingAllows,
+  getAccountingState,
   isPurchasesOnly,
   projectionUsesPos,
   requireAccountingAccess,
@@ -63,6 +64,11 @@ export default async function AdministracionResumenPage({
 }) {
   const { tenantSlug } = await params
   const base = `/${tenantSlug}/administracion`
+
+  // Quien entra a Administración solo por las horas extra (un rol con «Horas extra» y sin «Compras y pagos») va a lo suyo.
+  // Los errores de sesión o de bar los resuelve la puerta de abajo, como siempre.
+  const state = await getAccountingState(tenantSlug).catch(() => null)
+  if (state?.overtimeOnly) redirect(`${base}/horas-extra`)
 
   let access: TenantAccess
   try {

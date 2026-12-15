@@ -14,7 +14,7 @@
  *   `clientRef` no duplica nada.
  * - Un movimiento que registra un retiro de la caja del salón (`posCashId`) lo ata a ese mismo
  *   `clientRef` antes de guardar (`acc_pos_cash_link`): el retiro deja de esperar recién cuando el
- *   comprobante existe.
+ *   comprobante existe. Lo mismo una hora extra que cargó el equipo (`overtimeId`, `acc_overtime_link`).
  *
  * **La app puede salir un rato antes que la base.** Mientras no estén las funciones nuevas
  * (`function_unavailable`), lo de siempre sigue andando por las de antes: un sueldo sin parte en
@@ -205,6 +205,7 @@ export async function postPayrollMovement(
       periodFrom,
       periodTo,
       posCashId,
+      overtimeId,
       hours,
       ...movement
     } = parsed.data
@@ -243,6 +244,16 @@ export async function postPayrollMovement(
       const linkFailure = await prepareFailure('payroll.pos_cash', 'acc_pos_cash_link', {
         p_tenant_id: auth.tenantId,
         p_movement_id: posCashId,
+        p_client_ref: movement.clientRef,
+      })
+      if (linkFailure) return linkFailure
+    }
+    // Una hora extra que cargó el equipo: queda atada (y su retiro, si salió del cajón) antes del comprobante; deja de
+    // esperar recién cuando el comprobante existe.
+    if (overtimeId) {
+      const linkFailure = await prepareFailure('payroll.overtime', 'acc_overtime_link', {
+        p_tenant_id: auth.tenantId,
+        p_id: overtimeId,
         p_client_ref: movement.clientRef,
       })
       if (linkFailure) return linkFailure

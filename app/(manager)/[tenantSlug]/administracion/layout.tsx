@@ -42,6 +42,7 @@ export const maxDuration = 60
  * | Configurada, sin acceso                | dueño          | «Administración es privada»|
  * | Configurada, con acceso                | dueño/contadora| la sección (+ hojas rápidas)|
  * | Configurada, «solo compras y pagos»    | dueño          | solo Compras y pagos       |
+ * | Configurada, con «Horas extra»         | el encargado   | Compras y pagos y Horas extra |
  *
  * Con «solo compras y pagos» (`state.purchasesOnly`) la barra trae una sola palabra, sin el engranaje;
  * «Cargar» ofrece solo lo de compras, y cualquier otra pantalla de la sección le da el 404 (cada
@@ -101,7 +102,10 @@ export default async function AdministracionLayout({
     )
   }
 
-  if (!state.buyRead) return <AdministracionSinAcceso adminNames={state.adminNames} />
+  // Las horas extra (14/12/2026): quien entra solo por ellas (un rol con «Horas extra» sin «Compras y pagos») también pasa.
+  if (!state.buyRead && !state.overtimeOnly) {
+    return <AdministracionSinAcceso adminNames={state.adminNames} />
+  }
 
   // La misma resolución cacheada que ya usó `getAccountingState`: sin otro viaje a la base.
   const section = resolveSection('administracion', tenantSlug, await loadSectionViewer(tenantSlug))
@@ -116,12 +120,19 @@ export default async function AdministracionLayout({
         admin: state.admin,
         buyWrite: state.buyWrite,
         purchasesOnly: state.purchasesOnly,
+        overtime: state.overtime,
       }}
     >
       <AdmNav
         label={section.label}
         tabs={section.tabs}
-        audience={state.isAccountant ? 'accountant' : state.purchasesOnly ? 'buyer' : 'owner'}
+        audience={
+          state.isAccountant
+            ? 'accountant'
+            : state.purchasesOnly || state.overtimeOnly
+              ? 'buyer'
+              : 'owner'
+        }
       />
       {children}
       <AdmFab />

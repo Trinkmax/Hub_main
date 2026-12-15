@@ -69,7 +69,7 @@ export const CHOICE_COPY: Readonly<Record<MoveChoice, ChoiceCopy>> = {
     hint: 'Se paga aparte del sueldo',
     who: '¿De quién son las horas extra?',
     search: 'Buscá a la persona',
-    done: 'Quedó anotado: los socios lo ven en Sueldos.',
+    done: 'Quedó anotado en Horas extra, con sus horas.',
   },
   salary: {
     label: 'Pago de sueldo',

@@ -29,7 +29,7 @@ export type AdmSubItem = {
 }
 
 export type AdmSectionDef = {
-  value: 'resumen' | 'compras' | 'gastos' | 'ventas' | 'caja' | 'contabilidad'
+  value: 'resumen' | 'compras' | 'gastos' | 'ventas' | 'caja' | 'contabilidad' | 'horas'
   /** La pestaña de `SECTION_TABS.administracion` que la habilita. */
   tab: string
   label: string
@@ -64,7 +64,7 @@ export const ADM_SECTIONS: readonly AdmSectionDef[] = [
     label: 'Gastos y sueldos',
     shortLabel: 'Gastos',
     path: '/gastos-fijos',
-    also: ['/compras/gastos-fijos', '/sueldos'],
+    also: ['/compras/gastos-fijos', '/sueldos', '/horas-extra'],
     sub: [
       {
         value: 'fijos',
@@ -73,6 +73,8 @@ export const ADM_SECTIONS: readonly AdmSectionDef[] = [
         also: ['/compras/gastos-fijos'],
       },
       { value: 'sueldos', label: 'Sueldos', path: '/sueldos' },
+      // El control del mes de las horas extra, al lado de Sueldos (audios de un socio, 14/12/2026).
+      { value: 'horas', label: 'Horas extra', path: '/horas-extra' },
     ],
   },
   {
@@ -109,6 +111,18 @@ export const ADM_SECTIONS: readonly AdmSectionDef[] = [
     action: { label: 'Asiento manual', path: '/libros/asiento-manual' },
   },
 ]
+
+/**
+ * Las horas extra como sección suelta: la del encargado, que las carga al cerrar el turno y no ve «Gastos y sueldos».
+ * Para los socios y la contadora son una solapa de «Gastos y sueldos».
+ */
+export const ADM_OVERTIME_SECTION: AdmSectionDef = {
+  value: 'horas',
+  tab: 'horas-extra',
+  label: 'Horas extra',
+  shortLabel: 'Horas',
+  path: '/horas-extra',
+}
 
 export const ADM_SETTINGS = {
   value: 'ajustes',
@@ -181,7 +195,7 @@ function forBuyer(section: AdmSectionDef): AdmSectionDef {
 /**
  * Arma la barra con las pestañas que ve quien mira. La contadora no tiene Resumen (entra directo a
  * Sumas y saldos): su barra arranca por Contabilidad, que es donde trabaja. Quien tiene «solo compras
- * y pagos» ve una sola sección (la única pestaña que le resolvió el layout) y no tiene engranaje.
+ * y pagos» ve Compras y pagos (y, el encargado, Horas extra) y no tiene engranaje.
  */
 export function buildAdmNav(
   tabs: readonly Pick<ResolvedSectionTab, 'value'>[],
@@ -196,7 +210,11 @@ export function buildAdmNav(
           ...visible.filter((s) => s.value !== 'contabilidad' && s.value !== 'resumen'),
         ].map(forAccountant)
       : audience === 'buyer'
-        ? visible.filter((s) => s.value === 'compras').map(forBuyer)
+        ? [
+            ...visible.filter((s) => s.value === 'compras').map(forBuyer),
+            // El encargado: también las horas extra, si su rol las tiene (sin «Gastos y sueldos»).
+            ...(allowed.has(ADM_OVERTIME_SECTION.tab) ? [ADM_OVERTIME_SECTION] : []),
+          ]
         : visible
   return {
     sections: ordered.map((s) => toSection(s, base)),

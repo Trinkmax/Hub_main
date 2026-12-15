@@ -1,8 +1,10 @@
+import Link from 'next/link'
 import { MoneyBranchSplit } from '@/components/administracion/branch-bits'
 import { PanelError } from '@/components/administracion/kit'
 import { PlanillaBar, SimplePage } from '@/components/administracion/planilla'
 import { Totalizer, type TotalizerItem } from '@/components/administracion/planilla/totalizer'
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
+import { overtimeHref } from '@/lib/accounting/overtime'
 import {
   END_OF_MONTH_SCHEDULE,
   hoursWords,
@@ -166,13 +168,24 @@ export default async function SueldosPage({
       below: split && !blank ? <MoneyBranchSplit values={split.owedCents} /> : undefined,
     },
   ]
-  // Las horas extra van aparte: no son parte de lo que se le debe.
+  // Las horas extra van aparte: no son parte de lo que se le debe. El control del mes (quién, cuándo, cuánto) está en
+  // Horas extra, al lado (14/12/2026): el número lleva ahí.
   if (extras.overtimeCents > 0) {
     items.push({
       label: 'Horas extra',
       cents: extras.overtimeCents,
       // Cuántas horas fueron, de las que lo dijeron (06/12/2026).
       hint: extras.overtimeHours > 0 ? hoursWords(extras.overtimeHours) : undefined,
+      below: (
+        <Link
+          href={overtimeHref(tenantSlug, { month })}
+          className="mt-0.5 inline-flex min-h-6 items-center text-xs font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+        >
+          {extras.pendingOvertimeCount > 0
+            ? `${extras.pendingOvertimeCount} sin pasar · ver el mes`
+            : 'Ver el mes'}
+        </Link>
+      ),
     })
   }
 

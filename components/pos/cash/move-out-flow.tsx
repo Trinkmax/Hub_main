@@ -17,6 +17,7 @@ import {
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { hoursInput, hoursLabel, parseOvertimeHours } from '@/lib/accounting/overtime'
 import { formatCentsShort } from '@/lib/money/format'
 import {
   type CashPurpose,
@@ -473,6 +474,9 @@ export function WhoStep({
 
 // ─── 3. Cuánto ───────────────────────────────────────────────────────────────
 
+/** Las horas extra de un toque, como en Horas extra. */
+const OVERTIME_HOUR_CHIPS = [1, 1.5, 2, 3, 4] as const
+
 type PeriodPick = { pick: PeriodShortcut['id'] | 'custom' | null; from: string; to: string }
 
 export function AmountStep({
@@ -499,6 +503,8 @@ export function AmountStep({
   const amount = useTypedAmount()
   const [note, setNote] = useState('')
   const [period, setPeriod] = useState<PeriodPick>({ pick: null, from: '', to: '' })
+  // Horas extra (14/12/2026): cuántas horas fueron. Quedan en Horas extra, que los socios controlan cada mes.
+  const [hoursText, setHoursText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -511,8 +517,11 @@ export function AmountStep({
   const Icon = CHOICE_ICON[target.purpose]
   const supplier = target.purpose === 'supplier'
   const typedSupplier = target.purpose === 'supplier' && target.partyId === null
-  // Solo el pago de un sueldo dice qué fechas cubre: un adelanto o unas horas extra son el monto y listo.
+  // Solo el pago de un sueldo dice qué fechas cubre: un adelanto es el monto y listo; unas horas extra, el monto y las horas.
   const dated = target.purpose === 'salary'
+  const overtime = target.purpose === 'overtime'
+  const hours = overtime ? parseOvertimeHours(hoursText) : null
+  const hoursBad = overtime && hoursText.trim() !== '' && hours === null
   const expected = live.expected_cash_cents
   // A ciegas no hay con qué comparar: «es más de lo que hay» sería decir cuánto hay.
   const check = amount.check(blind ? {} : { capCents: expected })
@@ -527,7 +536,8 @@ export function AmountStep({
         : (shortcuts.find((shortcut) => shortcut.id === period.pick) ?? null)
   const badRange =
     period.pick === 'custom' && (period.from !== '' || period.to !== '') && range === null
-  const ready = cents !== null && cents > 0 && check.kind === 'ok' && !badRange
+  const ready =
+    cents !== null && cents > 0 && check.kind === 'ok' && !badRange && (!overtime || hours !== null)
 
   const submit = async () => {
     if (!ready || busy || cents === null) return
@@ -539,6 +549,7 @@ export function AmountStep({
         kind: 'out',
         amountCents: cents,
         ...targetFields(target, note, range),
+        ...(overtime ? { hours } : {}),
         idempotencyKey,
       }),
     )
@@ -558,13 +569,15 @@ export function AmountStep({
   }
 
   const label =
-    cents === null || cents <= 0
-      ? 'Escribí el monto'
-      : check.kind === 'ask'
-        ? 'Elegí cuál es el monto'
-        : badRange
-          ? 'Revisá las fechas'
-          : `Anotar retiro de ${formatCentsShort(cents)}`
+    overtime && hours === null
+      ? '¿Cuántas horas fueron?'
+      : cents === null || cents <= 0
+        ? 'Escribí el monto'
+        : check.kind === 'ask'
+          ? 'Elegí cuál es el monto'
+          : badRange
+            ? 'Revisá las fechas'
+            : `Anotar retiro de ${formatCentsShort(cents)}`
 
   return (
     <>
@@ -593,6 +606,48 @@ export function AmountStep({
           <p className="caja-error" role="alert">
             {error}
           </p>
+        ) : null}
+
+        {overtime ? (
+          <fieldset className="caja-group" disabled={busy}>
+            <legend>
+              <span className="pos-sheet-q">¿Cuántas horas?</span>
+            </legend>
+            <div className="caja-opts">
+              {OVERTIME_HOUR_CHIPS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="caja-opt"
+                  aria-pressed={hours === value}
+                  onClick={() => setHoursText(hoursInput(value))}
+                  data-testid="retiro-horas"
+                >
+                  {hoursLabel(value)}
+                </button>
+              ))}
+              <input
+                className="caja-input caja-hours-other"
+                type="text"
+                inputMode="decimal"
+                value={
+                  OVERTIME_HOUR_CHIPS.some((value) => hoursInput(value) === hoursText)
+                    ? ''
+                    : hoursText
+                }
+                onChange={(event) => setHoursText(event.target.value)}
+                placeholder="Otra: 2,5"
+                aria-label="Otra cantidad de horas"
+                aria-invalid={hoursBad || undefined}
+                autoComplete="off"
+              />
+            </div>
+            {hoursBad ? (
+              <p className="caja-error" role="alert">
+                Escribí cuántas horas: 2, 1,5 o 1:30.
+              </p>
+            ) : null}
+          </fieldset>
         ) : null}
 
         <div className="caja-field">

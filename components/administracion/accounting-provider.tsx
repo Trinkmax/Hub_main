@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Sheet, SheetClose, SheetContent } from '@/components/ui/sheet'
+import type { OvertimeAccess } from '@/lib/accounting/overtime-access'
 import { cn } from '@/lib/utils'
 import { ACTION_SHEETS } from './acciones/registry'
 import {
@@ -51,6 +52,8 @@ export type AccountingUiAccess = {
    * que no puede usar (anular, exportar, gastos fijos, la semana). Falta = no.
    */
   purchasesOnly?: boolean
+  /** Qué puede con las horas extra (`overtimeAccess`). Falta = nada. */
+  overtime?: OvertimeAccess
 }
 
 export type AccountingContextValue = {

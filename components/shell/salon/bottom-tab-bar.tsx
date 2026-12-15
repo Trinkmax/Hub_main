@@ -31,6 +31,7 @@ export function BottomTabBar({
   features,
   isPlatformAdmin,
   canBuy = false,
+  canOvertime = false,
 }: {
   tenantSlug: string
   /** Quién mira y qué puede: decide las pestañas. */
@@ -39,12 +40,14 @@ export function BottomTabBar({
   isPlatformAdmin: boolean
   /** Entra a Compras y pagos de Administración (el encargado): suma la pestaña «Proveedores». */
   canBuy?: boolean
+  /** Carga horas extra (el encargado): suma «Horas extra». */
+  canOvertime?: boolean
 }) {
   const pathname = usePathname()
   const [moreOpen, setMoreOpen] = useState(false)
   const tabs = useMemo(
-    () => visibleSalonTabs({ viewer, features, isPlatformAdmin, canBuy }),
-    [viewer, features, isPlatformAdmin, canBuy],
+    () => visibleSalonTabs({ viewer, features, isPlatformAdmin, canBuy, canOvertime }),
+    [viewer, features, isPlatformAdmin, canBuy, canOvertime],
   )
   const { bar, more } = useMemo(() => splitSalonTabs(tabs), [tabs])
 
