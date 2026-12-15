@@ -49,6 +49,44 @@ function newKey(): string {
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+/**
+ * La última carga que salió y no se supo si llegó (se cortó la señal, salió una versión nueva en el medio). Vive en el
+ * navegador hasta que la base contesta: si se vuelve a cargar LO MISMO (aunque se haya cerrado la hoja o recargado la
+ * página), va con la misma clave y la base no la carga dos veces, ni saca dos veces la plata del cajón.
+ */
+const PENDING_KEY = 'hub_horas_extra_pendiente:'
+type PendingLoad = { key: string; sig: string }
+
+function readPending(slug: string): PendingLoad | null {
+  try {
+    const raw = window.sessionStorage.getItem(`${PENDING_KEY}${slug}`)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'key' in parsed &&
+      'sig' in parsed &&
+      typeof parsed.key === 'string' &&
+      typeof parsed.sig === 'string'
+    ) {
+      return { key: parsed.key, sig: parsed.sig }
+    }
+  } catch {
+    // Sin almacenamiento (modo privado): queda la clave de la hoja.
+  }
+  return null
+}
+
+function writePending(slug: string, pending: PendingLoad | null): void {
+  try {
+    if (pending) window.sessionStorage.setItem(`${PENDING_KEY}${slug}`, JSON.stringify(pending))
+    else window.sessionStorage.removeItem(`${PENDING_KEY}${slug}`)
+  } catch {
+    // Sin almacenamiento: no pasa nada más que perder esta ayuda.
+  }
+}
+
 export type BranchOption = { id: string; name: string }
 
 /** Lo que se cargó recién en esta hoja (para poder deshacerlo sin salir). */
@@ -230,7 +268,11 @@ function FormBody({
   const [amount, setAmount] = useState<number | null>(() => editing?.amountCents ?? null)
   const [note, setNote] = useState(() => editing?.note ?? '')
   const [showNote, setShowNote] = useState(() => Boolean(editing?.note))
-  const [fromRegister, setFromRegister] = useState(true)
+  // Del cajón, prendido de entrada para el equipo (cierra el turno y le paga de ahí). Un socio que carga desde otro lado
+  // lo prende si fue así: si no, anotaría un retiro que no pasó y el arqueo del encargado daría sobrante.
+  const [fromRegister, setFromRegister] = useState(form.level === 'staff')
+  // La sucursal elegida a mano no la pisa elegir a la persona.
+  const branchTouched = useRef(false)
   const [attempted, setAttempted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -238,7 +280,7 @@ function FormBody({
   const [loaded, setLoaded] = useState<Loaded[]>([])
   // La misma clave mientras no se guarde: reintentar sin señal no carga dos veces.
   const keyRef = useRef(newKey())
-  const whoRef = useRef<HTMLButtonElement>(null)
+  const whoId = `${uid}-who-combo`
 
   const hours = parseOvertimeHours(hoursText)
   const hoursError =
@@ -292,8 +334,8 @@ function FormBody({
   const pickPerson = (id: string) => {
     setEmployeeId(id)
     setFieldErrors(({ employeeId: _drop, ...rest }) => rest)
-    // En «Todas», la sucursal sigue a la persona (donde trabaja), si quien carga la tiene.
-    if (!defaultBranchId) {
+    // En «Todas», la sucursal sigue a la persona (donde trabaja), si quien carga la tiene y nadie la eligió a mano.
+    if (!defaultBranchId && !branchTouched.current) {
       const next = peopleById.get(id)
       if (next?.branchId && usable.some((b) => b.id === next.branchId)) setBranchId(next.branchId)
     }
@@ -309,7 +351,8 @@ function FormBody({
     setFieldErrors({})
     setError(null)
     keyRef.current = newKey()
-    requestAnimationFrame(() => whoRef.current?.focus({ preventScroll: true }))
+    // El foco vuelve a «¿Quién?»: al cerrar suele haber otra persona para cargar.
+    requestAnimationFrame(() => document.getElementById(whoId)?.focus({ preventScroll: true }))
   }
 
   const submit = async (event: FormEvent) => {
@@ -321,8 +364,7 @@ function FormBody({
       if (!branchId && !willUseRegister) setError('Elegí en qué sucursal.')
       return
     }
-    setBusy(true)
-    const result = await saveOvertime(tenantSlug, {
+    const input = {
       id: editing?.id ?? null,
       branchId: willUseRegister ? null : branchId,
       employeeId,
@@ -330,10 +372,29 @@ function FormBody({
       hours,
       amountCents: amount,
       note: note.trim() || null,
-      shiftId: willUseRegister ? shift?.id : null,
-      idempotencyKey: editing ? null : keyRef.current,
-    })
-    setBusy(false)
+      shiftId: willUseRegister ? (shift?.id ?? null) : null,
+    }
+    // Lo mismo que quedó sin respuesta la otra vez va con la misma clave: la base no lo carga dos veces.
+    const sig = JSON.stringify(input)
+    const pending = editing ? null : readPending(tenantSlug)
+    const key = editing ? null : pending?.sig === sig ? pending.key : keyRef.current
+    if (key) writePending(tenantSlug, { key, sig })
+    setBusy(true)
+    let result: Awaited<ReturnType<typeof saveOvertime>>
+    try {
+      result = await saveOvertime(tenantSlug, { ...input, idempotencyKey: key })
+    } catch {
+      // Sin respuesta: no se sabe si llegó. La clave queda guardada para el reintento.
+      setError(
+        'Se cortó antes de saber si se guardó. Mirá la planilla: si no está, tocá «Cargar» de nuevo (no se carga dos veces).',
+      )
+      onSaved()
+      return
+    } finally {
+      setBusy(false)
+    }
+    // La base contestó: lo que quedó pendiente ya se sabe.
+    if (key) writePending(tenantSlug, null)
     if (!result.ok) {
       setError(result.message)
       setFieldErrors(result.fieldErrors ?? {})
@@ -354,10 +415,13 @@ function FormBody({
   }
 
   const undo = async (item: Loaded) => {
-    const result = await voidOvertime(tenantSlug, {
-      id: item.id,
-      reason: 'Me equivoqué al cargarla',
-    })
+    let result: Awaited<ReturnType<typeof voidOvertime>>
+    try {
+      result = await voidOvertime(tenantSlug, { id: item.id, reason: 'Me equivoqué al cargarla' })
+    } catch {
+      toast.error('Se cortó: no sé si se deshizo. Mirá la planilla.')
+      return
+    }
     if (!result.ok) {
       toast.error(result.message)
       return
@@ -438,6 +502,7 @@ function FormBody({
             />
           ) : null}
           <EntityCombobox
+            id={whoId}
             aria-labelledby={`${uid}-who`}
             value={employeeId}
             selectedLabel={person?.name ?? editing?.employeeName}
@@ -590,7 +655,10 @@ function FormBody({
             <ChoiceChips<string>
               labelledBy={`${uid}-branch`}
               value={branchId}
-              onChange={setBranchId}
+              onChange={(next) => {
+                branchTouched.current = true
+                setBranchId(next)
+              }}
               options={usable.map((b) => ({ value: b.id, label: b.name }))}
             />
           </div>

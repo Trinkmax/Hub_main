@@ -127,6 +127,8 @@ export type Saved = {
   movementId: string
   /** Lo que tiene que quedar en el cajón después de este retiro. */
   expectedAfterCents: number
+  /** Unas horas extra que quedaron también en Horas extra, con sus horas. */
+  overtimeSaved?: boolean
 }
 
 type Step =
@@ -565,6 +567,7 @@ export function AmountStep({
       period: dated ? range : null,
       movementId: result.data.movement_id,
       expectedAfterCents: expected - cents,
+      overtimeSaved: result.data.overtime === true,
     })
   }
 
@@ -819,7 +822,10 @@ export function DoneStep({
       ? 'Quedó anotado para Administración. Podés cargar la compra ahora o más tarde.'
       : supplier
         ? 'Quedó anotado para Administración: quien carga las compras lo ve ahí.'
-        : CHOICE_COPY[target.purpose].done
+        : target.purpose === 'overtime' && !saved.overtimeSaved
+          ? // No pudo ir por Horas extra (el rol no las carga, o la base todavía no está): el retiro, como siempre.
+            'Quedó anotado el retiro, sin las horas: los socios lo ven en Sueldos.'
+          : CHOICE_COPY[target.purpose].done
 
   return (
     <>

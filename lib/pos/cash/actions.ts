@@ -973,9 +973,17 @@ export async function cashMovement(
     })
     if (!error) {
       const row = (saved ?? {}) as { movement_id?: unknown; duplicate?: unknown }
-      if (typeof row.movement_id === 'string') {
-        overtime = { movement_id: row.movement_id, duplicate: row.duplicate === true }
+      // Con el turno, la base siempre anota el retiro: si no vino, no se sigue por otro lado (sacaría dos veces).
+      if (typeof row.movement_id !== 'string') {
+        console.error('[pos.acc_overtime_save]', 'sin retiro')
+        return {
+          ok: false,
+          message:
+            'No pude confirmar el retiro. Mirá la cinta de la caja antes de volver a anotarlo.',
+          code: 'unknown',
+        }
       }
+      overtime = { movement_id: row.movement_id, duplicate: row.duplicate === true, overtime: true }
     } else if (!overtimeFallsBack(error)) {
       const parsed = toCashError(error)
       if (parsed.code === 'unknown')

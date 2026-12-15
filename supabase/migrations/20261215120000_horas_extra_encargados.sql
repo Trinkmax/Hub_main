@@ -207,7 +207,8 @@ begin
 
   return (
     with paid as (
-      -- Lo cargado acá y lo que un socio cargó directo en Sueldos, con sus horas.
+      -- Lo cargado acá y, para un socio, también lo que se cargó directo en Sueldos (con sus horas). El equipo no ve
+      -- los comprobantes de Sueldos: su tarifa sale solo de lo que cargó el equipo.
       select o.employee_id, o.day, o.created_at, o.amount_cents::numeric / o.hours as rate
         from public.acc_overtime o
         left join public.pos_cash_movements pm on pm.id = o.pos_cash_movement_id
@@ -219,7 +220,7 @@ begin
         join public.acc_bundles b on b.client_ref = m.client_ref and b.tenant_id = m.tenant_id
         join public.acc_documents d on d.bundle_id = b.id and d.tenant_id = b.tenant_id and d.status = 'posted'
                                    and d.kind = 'cash_movement'
-       where m.tenant_id = p_tenant_id and m.overtime and m.hours > 0
+       where v_level = 'full' and m.tenant_id = p_tenant_id and m.overtime and m.hours > 0
          and d.accounting_date >= current_date - 120
     ), last_rate as (
       select distinct on (p.employee_id) p.employee_id, round(p.rate)::bigint as rate_cents, p.day
@@ -336,6 +337,10 @@ begin
        or exists (select 1 from public.pos_cash_movements pm
                    where pm.id = v_row.pos_cash_movement_id and pm.voided_at is not null) then
       perform private.acc_raise('overtime_voided', null);
+    end if;
+    -- El equipo corrige lo de los últimos 45 días; lo de antes, un socio.
+    if v_level = 'staff' and v_row.day < v_today - 45 then
+      perform private.acc_raise('invalid_payload', '{"field":"day"}');
     end if;
     v_ref := coalesce((select pm.acc_client_ref from public.pos_cash_movements pm
                         where pm.id = v_row.pos_cash_movement_id), v_row.acc_client_ref);
@@ -461,6 +466,10 @@ begin
   if v_reason is null then
     perform private.acc_raise('invalid_payload', '{"field":"reason"}');
   end if;
+  -- El equipo anula lo de los últimos 45 días; lo de antes, un socio.
+  if v_level = 'staff' and v_row.day < private.pos_service_day(p_tenant_id) - 45 then
+    perform private.acc_raise('invalid_payload', '{"field":"day"}');
+  end if;
   v_ref := coalesce((select pm.acc_client_ref from public.pos_cash_movements pm
                       where pm.id = v_row.pos_cash_movement_id), v_row.acc_client_ref);
   if private.acc_ref_posted(p_tenant_id, v_ref) then
@@ -549,7 +558,8 @@ $$;
 
 -- Todas las horas extra del mes de una sucursal (o de las que la persona ve), una por renglón:
 --   · `entry`: las cargadas acá (por el encargado o un socio), salgan o no del cajón.
---   · `doc`: las que un socio cargó directo en Sueldos (o un retiro de la caja ya pasado), sin renglón acá.
+--   · `doc`: las que un socio cargó directo en Sueldos (o un retiro de la caja ya pasado), sin renglón acá. Solo para
+--     quien lee los libros (los socios y la contadora): el equipo ve lo que cargó el equipo.
 --   · `cash`: los retiros «horas extra» de la caja que no pasaron por acá (una app vieja) y no están en los libros.
 -- `state`: waiting (falta pasarla a los libros), books, dismissed (no va a los libros) o voided (anulada).
 -- La sucursal de cada una es donde se hizo; la de un comprobante de Sueldos, la del comprobante o la de la persona.
@@ -638,6 +648,8 @@ begin
        where m.tenant_id = p_tenant_id and m.overtime and m.month = v_month
          and m.client_ref not in (select t.ref from taken t)
          and (v_ids is null or coalesce(d.branch_id, e.branch_id) = any (v_ids))
+         -- Lo que un socio cargó directo en Sueldos es de los libros: el equipo no lo ve.
+         and v_books
     ), cash as (
       select pm.id, 'cash'::text as source, pm.employee_id, coalesce(e.name, pm.employee_name) as employee_name,
              pm.branch_id, sh.service_day as day, null::numeric as hours, pm.amount_cents, null::text as note,
@@ -675,7 +687,8 @@ begin
                  'can_edit', r.source = 'entry' and r.state in ('waiting', 'dismissed') and v_level in ('full', 'staff')
                              and (v_level = 'full' or r.day >= v_today - 45),
                  'can_void', r.source = 'entry' and r.state in ('waiting', 'dismissed') and v_level in ('full', 'staff')
-                             and (v_level = 'full' or not r.from_register or coalesce(r.shift_open, false)),
+                             and (v_level = 'full' or (r.day >= v_today - 45
+                                                       and (not r.from_register or coalesce(r.shift_open, false)))),
                  'can_pass', r.source in ('entry', 'cash') and r.state in ('waiting', 'dismissed') and v_level = 'full',
                  'document_id', case when v_books and r.source = 'doc' then r.id end)
                order by r.day desc, r.at desc)

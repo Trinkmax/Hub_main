@@ -35,8 +35,14 @@ suele pagar en el bar) y la noche (hoy o ayer; otra, hasta 45 días atrás para 
 limpia para la persona que sigue (al cerrar suelen ser dos o tres) y lo cargado queda arriba con «Deshacer».
 
 **Del cajón.** Si la caja de esa sucursal tiene el turno abierto y la noche es la del turno, la hoja ofrece «Se le pagó
-del cajón» (prendido de entrada): se anota también el retiro de la caja, así el arqueo cierra. Desde la caja del salón
-es lo mismo: «Sacar plata › Hora extra» pide ahora cuántas horas, y queda en las dos.
+del cajón» (prendido de entrada para el encargado; apagado para un socio, que puede estar cargando desde otro lado): se
+anota también el retiro de la caja, así el arqueo cierra. Desde la caja del salón es lo mismo: «Sacar plata › Hora
+extra» pide ahora cuántas horas, y queda en las dos. Si la base no la deja ir por Horas extra (un rol sin el permiso, el
+carril de práctica), queda el retiro de siempre y la caja dice «sin las horas».
+
+**Sin señal.** Si se corta antes de saber si se guardó, la hoja lo dice y guarda la clave en el navegador hasta que la
+base contesta: volver a cargar lo mismo (aunque se cierre la hoja o se recargue la página) no la carga dos veces ni saca
+dos veces la plata del cajón.
 
 ### Pasar a los libros
 
@@ -44,7 +50,9 @@ Una hora extra cargada no es un comprobante: espera, como un retiro de la caja d
 espera, **Sueldos ya la cuenta** (columna y total de horas extra), igual que los retiros. Los socios la pasan desde la
 banda «N sin pasar a los libros» o desde la ficha: abre el formulario de siempre de Sueldos (horas extra, en blanco o en
 negro) con la caja en efectivo de su sucursal, el día, las horas y el monto ya puestos; al guardar queda atada (y su
-retiro, si salió del cajón). En Sueldos, el total de horas extra lleva a esta pantalla.
+retiro, si salió del cajón). En Sueldos, el total de horas extra lleva a esta pantalla, y cargar «Horas extra» a mano en
+Sueldos avisa si el equipo ya cargó horas extra de esa persona (para no cargarlas dos veces). «No va a los libros»
+pregunta antes; una que se dijo que no iba se puede pasar igual desde su ficha.
 
 ## Cómo está hecho
 
@@ -70,8 +78,10 @@ dice que todavía no está.
 
 ## Decisiones (cambiables)
 
-- El encargado ve las horas extra del mes de su sucursal, con lo pagado: son las que él paga al cerrar.
-- El equipo carga hasta 45 días atrás; un socio, cualquier día pasado. Nunca un día que no llegó.
+- El encargado ve las horas extra del mes de su sucursal que cargó el equipo (y los retiros «horas extra» de la caja),
+  con lo pagado: son las que él paga al cerrar. Lo que un socio cargó directo en Sueldos es de los libros: no lo ve, y
+  lo que se propone pagar la hora sale solo de lo que cargó el equipo (revisión independiente del 15/12).
+- El equipo carga, corrige y anula hasta 45 días atrás; un socio, cualquier día pasado. Nunca un día que no llegó.
 - Se carga lo que se pagó (el monto es obligatorio). Una hora extra que se compensa con un franco no va acá.
 - Lo anulado y lo que «no va a los libros» se ve pero no suma.
 - «Horas extra» lo da cualquier dueño (a diferencia de «Compras y pagos», que da quien da accesos): no abre los libros.

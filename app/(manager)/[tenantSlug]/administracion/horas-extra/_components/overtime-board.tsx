@@ -210,6 +210,11 @@ export function OvertimeBoard({
 
   const startPassing = (fromId?: string) => {
     const ids = waiting.map((e) => e.id)
+    // Una que no espera (una que se había dicho que no iba a los libros): esa sola.
+    if (fromId && !ids.includes(fromId)) {
+      setPassing({ ids: [fromId], position: 0 })
+      return
+    }
     const start = fromId ? Math.max(0, ids.indexOf(fromId)) : 0
     const ordered = [...ids.slice(start), ...ids.slice(0, start)]
     if (ordered.length > 0) setPassing({ ids: ordered, position: 0 })
@@ -482,9 +487,10 @@ function TimeCard({
   const totals = days.map((day) => rows.reduce((sum, row) => sum + (row.days[day]?.hours ?? 0), 0))
   const hours = rows.reduce((sum, row) => sum + row.hours, 0)
   const cents = rows.reduce((sum, row) => sum + row.cents, 0)
+  // La hora, de lo que dice cuántas horas fueron: un retiro sin horas no la infla (igual que en el totalizador).
   const rate = rateCents(
-    rows.reduce((sum, row) => sum + (row.rateCents ? row.cents : 0), 0),
-    rows.reduce((sum, row) => sum + (row.rateCents ? row.hours : 0), 0),
+    rows.reduce((sum, row) => sum + row.hoursCents, 0),
+    rows.reduce((sum, row) => sum + row.hours, 0),
   )
   return (
     <div className="relative overflow-x-auto max-sm:hidden">
@@ -766,17 +772,25 @@ function PersonSheet({
     return () => cancelAnimationFrame(frame)
   }, [])
   const [busy, setBusy] = useState<string | null>(null)
+  // «No va a los libros» pregunta antes (deja de esperar y Sueldos deja de contarla).
+  const [dismissing, setDismissing] = useState<OvertimeEvent | null>(null)
 
   const dismiss = async (event: OvertimeEvent) => {
     setBusy(event.id)
-    const result = await dismissOvertime(tenantSlug, { id: event.id })
-    setBusy(null)
-    if (!result.ok) {
-      toast.error(result.message)
-      return
+    try {
+      const result = await dismissOvertime(tenantSlug, { id: event.id })
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      toast.success('Listo: esa no va a los libros.')
+      setDismissing(null)
+      onDismissed()
+    } catch {
+      toast.error('Se cortó: no sé si se guardó. Mirá la ficha de nuevo.')
+    } finally {
+      setBusy(null)
     }
-    toast.success('Listo: esa no va a los libros.')
-    onDismissed()
   }
 
   const monthWord = monthName(Number(month.slice(5, 7)))
@@ -865,7 +879,7 @@ function PersonSheet({
                 ) : null}
                 {!voided && (event.canEdit || event.canVoid || event.canPass) ? (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    {event.canPass && event.state === 'waiting' && level === 'full' ? (
+                    {event.canPass && level === 'full' ? (
                       <Button
                         type="button"
                         size="sm"
@@ -891,7 +905,7 @@ function PersonSheet({
                         type="button"
                         className={QUIET}
                         disabled={busy === event.id}
-                        onClick={() => void dismiss(event)}
+                        onClick={() => setDismissing(event)}
                       >
                         No va a los libros
                       </button>
@@ -911,6 +925,35 @@ function PersonSheet({
           })}
         </ol>
       </ActionSheetBody>
+      <AlertDialog
+        open={dismissing !== null}
+        onOpenChange={(open) => {
+          if (!open) setDismissing(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Esta no va a los libros?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {dismissing
+                ? `${capitalize(longDay(dismissing.day))} · ${formatCentsShort(dismissing.amountCents)}. Deja de esperar y Sueldos deja de contarla. Si fue un error, se puede pasar igual desde acá.`
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy !== null}>Volver</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy !== null}
+              onClick={(e) => {
+                e.preventDefault()
+                if (dismissing) void dismiss(dismissing)
+              }}
+            >
+              No va a los libros
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {loads ? (
         <ActionSheetFooter>
           <Button type="submit" onClick={onLoad}>
@@ -944,6 +987,7 @@ function VoidDialog({
     setReason(OVERTIME_VOID_REASONS[0])
     setOther('')
     setError(null)
+    setBusy(false)
   }, [event?.id])
 
   const text = reason === 'otro' ? other.trim() : reason
@@ -954,14 +998,19 @@ function VoidDialog({
       return
     }
     setBusy(true)
-    const result = await voidOvertime(tenantSlug, { id: event.id, reason: text })
-    setBusy(false)
-    if (!result.ok) {
-      setError(result.message)
-      return
+    try {
+      const result = await voidOvertime(tenantSlug, { id: event.id, reason: text })
+      if (!result.ok) {
+        setError(result.message)
+        return
+      }
+      toast.success('Anulada.')
+      onVoided()
+    } catch {
+      setError('Se cortó antes de saber si se anuló. Mirá la ficha y probá de nuevo.')
+    } finally {
+      setBusy(false)
     }
-    toast.success('Anulada.')
-    onVoided()
   }
 
   return (
@@ -988,14 +1037,14 @@ function VoidDialog({
               : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <div className="grid gap-2" role="radiogroup" aria-label="Por qué">
+        {/* Botones que se prenden (uno a la vez): grandes para el celular y de a uno con Tab. */}
+        <fieldset className="grid gap-2">
+          <legend className="sr-only">Por qué</legend>
           {[...OVERTIME_VOID_REASONS, 'otro'].map((option) => (
-            // biome-ignore lint/a11y/useSemanticElements: radiogroup simple con botones grandes para el celular
             <button
               key={option}
               type="button"
-              role="radio"
-              aria-checked={reason === option}
+              aria-pressed={reason === option}
               onClick={() => setReason(option)}
               className={cn(
                 'flex min-h-11 items-center rounded-xl border px-3.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:min-h-10',
@@ -1023,7 +1072,7 @@ function VoidDialog({
               {error}
             </p>
           ) : null}
-        </div>
+        </fieldset>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Volver</AlertDialogCancel>
           <AlertDialogAction

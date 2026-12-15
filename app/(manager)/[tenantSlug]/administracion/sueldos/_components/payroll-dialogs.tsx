@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useId, useMemo, useRef, useState } from 'react'
 import { useAccounting } from '@/components/administracion/accounting-provider'
@@ -45,11 +46,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { postPayrollAccrual, postPayrollMovement } from '@/lib/accounting/actions/payroll'
 import { pickTreasury } from '@/lib/accounting/defaults'
-import { hoursInput } from '@/lib/accounting/overtime'
+import { hoursInput, overtimeHref } from '@/lib/accounting/overtime'
 import {
   type AccrualBranch,
   employeeBalanceCents,
   employeeParts,
+  hoursWords,
   monthWord,
   owedSentence,
   PAYROLL_KIND_LABELS,
@@ -68,6 +70,7 @@ import {
   payrollBranchId,
   payrollMovementValues,
   pendingCashSums,
+  pendingOvertimeSums,
   periodOfShortcut,
   periodWords,
   personalPartyId,
@@ -404,6 +407,9 @@ function MovementForm({
           (item) => PAYROLL_KIND_OF_PURPOSE[item.purpose] === kind,
         ),
       ).total
+  // Lo mismo con las horas extra que ya cargó el equipo (Horas extra, 15/12/2026): la planilla ya las cuenta.
+  const alreadyLoaded =
+    source || kind !== 'overtime' ? null : pendingOvertimeSums(employee.pendingOvertime)
 
   const changeKind = (next: PayrollKind) => {
     onKindChange(next)
@@ -513,13 +519,31 @@ function MovementForm({
 
   return (
     <form ref={formRef} noValidate onSubmit={onSubmit} className="grid gap-4">
-      <ChoiceChips<PayrollKind>
-        size="sm"
-        label="Qué es"
-        value={kind}
-        onChange={changeKind}
-        options={PAYROLL_KINDS.map((value) => ({ value, label: PAYROLL_KIND_LABELS[value] }))}
-      />
+      {/* Una hora extra que cargó el equipo se pasa como hora extra: «Qué es» no cambia. */}
+      {source?.overtime ? null : (
+        <ChoiceChips<PayrollKind>
+          size="sm"
+          label="Qué es"
+          value={kind}
+          onChange={changeKind}
+          options={PAYROLL_KINDS.map((value) => ({ value, label: PAYROLL_KIND_LABELS[value] }))}
+        />
+      )}
+      {alreadyLoaded && alreadyLoaded.count > 0 ? (
+        <p className="rounded-lg border border-warning/40 bg-warning/[0.07] px-3 py-2 text-xs text-pretty">
+          El equipo ya cargó {formatCentsShort(alreadyLoaded.cents)} de horas extra de{' '}
+          {employee.name}
+          {alreadyLoaded.hours > 0 ? ` (${hoursWords(alreadyLoaded.hours)})` : ''} y la planilla las
+          cuenta. Si es eso, pasalas desde{' '}
+          <Link
+            href={overtimeHref(tenantSlug, { month })}
+            className="font-medium text-foreground underline underline-offset-2"
+          >
+            Horas extra
+          </Link>{' '}
+          para no cargarlas dos veces.
+        </p>
+      ) : null}
       {alreadyOut > 0 ? (
         <p className="rounded-lg border border-warning/40 bg-warning/[0.07] px-3 py-2 text-xs text-pretty">
           Ya salieron {formatCentsShort(alreadyOut)} de la caja del salón para {employee.name} y la

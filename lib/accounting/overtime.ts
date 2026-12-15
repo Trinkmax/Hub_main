@@ -317,6 +317,8 @@ export type OvertimeRow = {
   name: string
   hours: number
   cents: number
+  /** La plata de lo que dice cuántas horas fueron (para la hora: un retiro sin horas no la infla). */
+  hoursCents: number
   rateCents: number | null
   /** Lo que suma, día por día (`yyyy-MM-dd`). */
   days: Record<string, OvertimeDay>
@@ -347,6 +349,7 @@ export function overtimeRows(events: readonly OvertimeEvent[]): OvertimeRow[] {
         name: event.employeeName,
         hours: 0,
         cents: 0,
+        hoursCents: 0,
         rateCents: null,
         days: {},
         events: [],
@@ -359,6 +362,7 @@ export function overtimeRows(events: readonly OvertimeEvent[]): OvertimeRow[] {
     if (!overtimeCounts(event)) continue
     row.hours = roundHours(row.hours + (event.hours ?? 0))
     row.cents += event.amountCents
+    if (event.hours) row.hoursCents += event.amountCents
     if (event.state === 'waiting') row.waiting += 1
     if (!row.lastDay || event.day > row.lastDay) row.lastDay = event.day
     const day = row.days[event.day] ?? { hours: 0, cents: 0, count: 0, waiting: false }
@@ -368,13 +372,7 @@ export function overtimeRows(events: readonly OvertimeEvent[]): OvertimeRow[] {
     day.waiting = day.waiting || event.state === 'waiting'
     row.days[event.day] = day
   }
-  for (const row of rows.values()) {
-    const withHours = row.events.filter((e) => overtimeCounts(e) && e.hours)
-    row.rateCents = rateCents(
-      withHours.reduce((sum, e) => sum + e.amountCents, 0),
-      withHours.reduce((sum, e) => sum + (e.hours ?? 0), 0),
-    )
-  }
+  for (const row of rows.values()) row.rateCents = rateCents(row.hoursCents, row.hours)
   return [...rows.values()].sort((a, b) => {
     const aCounts = a.cents > 0 ? 1 : 0
     const bCounts = b.cents > 0 ? 1 : 0

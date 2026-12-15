@@ -187,7 +187,11 @@ describe('la caja del salón: «Sacar plata › Hora extra» con sus horas', () 
     as('cashier')
     rpc.mockResolvedValue({ data: { id: ENTRY, duplicate: false, movement_id: MOVE }, error: null })
     const result = await cashMovement(SLUG, MOVE_INPUT)
-    expect(result).toEqual({ ok: true, data: { movement_id: MOVE, duplicate: false } })
+    // Dice que quedó en Horas extra: la caja muestra «con sus horas» solo entonces.
+    expect(result).toEqual({
+      ok: true,
+      data: { movement_id: MOVE, duplicate: false, overtime: true },
+    })
     expect(rpc).toHaveBeenCalledTimes(1)
     expect(rpc).toHaveBeenCalledWith('acc_overtime_save', {
       p_tenant_id: TENANT,
@@ -238,6 +242,14 @@ describe('la caja del salón: «Sacar plata › Hora extra» con sus horas', () 
       .mockResolvedValueOnce({ data: { movement_id: MOVE, duplicate: false }, error: null })
     expect((await cashMovement(SLUG, MOVE_INPUT)).ok).toBe(true)
     expect(rpc.mock.calls.filter(([fn]) => fn === 'pos_cash_move')).toHaveLength(2)
+  })
+
+  it('si la base dice que sí pero sin retiro, no se sigue por otro lado (sacaría dos veces)', async () => {
+    as('cashier')
+    rpc.mockResolvedValue({ data: { id: ENTRY, duplicate: false, movement_id: null }, error: null })
+    const result = await cashMovement(SLUG, MOVE_INPUT)
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining('cinta') })
+    expect(rpc).toHaveBeenCalledTimes(1)
   })
 
   it('un error de verdad (el turno ya cerró) no se tapa: no saca la plata por otro lado', async () => {

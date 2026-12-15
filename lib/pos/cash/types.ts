@@ -606,7 +606,12 @@ export type OpenShiftResult = {
   opening_expected_cents: number | null
 }
 
-export type CashMovementResult = { movement_id: string; duplicate: boolean }
+export type CashMovementResult = {
+  movement_id: string
+  duplicate: boolean
+  /** Unas horas extra que quedaron también en Horas extra, con sus horas (14/12/2026). Falta = no. */
+  overtime?: boolean
+}
 
 export type CloseShiftResult = {
   shift_id: string
