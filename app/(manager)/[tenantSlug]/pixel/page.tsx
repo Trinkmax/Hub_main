@@ -13,12 +13,14 @@ import {
   TenantNotFoundError,
 } from '@/lib/tenant'
 import { DEFAULT_TZ } from '@/lib/ticketing/dates'
+import { loadMetaMovies } from '@/lib/ticketing/meta-movies'
 import { getTicketingSettings } from '@/lib/ticketing/queries'
 import type { TicketingSettingsView } from '@/lib/ticketing/types'
 import { loadVisitReport } from '@/lib/ticketing/visit-report'
 import {
   buildPixelView,
   PERIOD_PILL,
+  PERIOD_WORDS,
   PIXEL_PERIODS,
   type PixelView,
   parsePeriod,
@@ -27,6 +29,7 @@ import {
 import { ChannelList } from './_components/channel-list'
 import { ExperienceList } from './_components/experience-list'
 import { FunnelSteps } from './_components/funnel-steps'
+import { MetaMovies, type MetaServer } from './_components/meta-movies'
 import { MetaPixelCard } from './_components/meta-pixel-card'
 import { PixelHero } from './_components/pixel-hero'
 
@@ -39,6 +42,10 @@ export const dynamic = 'force-dynamic'
  * Marketing › Píxel (11/12/2026): el píxel de Meta del bar y lo que mide. Meta no le devuelve al bar lo que recibe, así que
  * la cartelera cuenta cada paso también acá (lib/ticketing/visit.ts): cuántos entran, miran una función, empiezan a comprar
  * y compran, de dónde vienen y qué miran. `?periodo=hoy|semana|mes`. Es del dueño, como Entradas.
+ *
+ * Desde el 15/12/2026, «Cada película, su conversión»: la dirección de cada película para armar su conversión en Meta,
+ * cuántas de sus compras le llegaron y «Probar». Sin el token, la tarjeta del píxel va arriba de todo: sin él Meta no ve las
+ * compras.
  */
 export default async function PixelPage({
   params,
@@ -65,11 +72,28 @@ export default async function PixelPage({
   const now = new Date()
   const range = periodRange(period, now, tz)
 
-  const [settings, report] = await Promise.all([
-    getTicketingSettings(tenantId),
+  const [report, [settings, movies]] = await Promise.all([
     loadVisitReport({ tenantId, range, tz }).then(
       (data) => ({ ok: true as const, data }),
       () => ({ ok: false as const }),
+    ),
+    // Las películas, apenas se sabe si hay píxel (sin píxel no hay nada que armar en Meta) y desde cuándo hay token.
+    getTicketingSettings(tenantId).then(
+      async (found) =>
+        [
+          found,
+          found.meta_pixel_id
+            ? await loadMetaMovies({
+                tenantId,
+                tenantSlug,
+                range,
+                connectedAt: found.meta_capi_connected_at,
+              }).then(
+                (data) => ({ ok: true as const, data }),
+                () => ({ ok: false as const }),
+              )
+            : null,
+        ] as const,
     ),
   ])
   const view: PixelView | null = report.ok
@@ -81,7 +105,21 @@ export default async function PixelPage({
     meta_capi_ok_at: settings.meta_capi_ok_at,
     meta_capi_error: settings.meta_capi_error,
   }
-  const card = <MetaPixelCard tenantSlug={tenantSlug} pixel={pixel} />
+  const server: MetaServer = !settings.meta_capi_connected_at
+    ? 'off'
+    : settings.meta_capi_error
+      ? 'error'
+      : 'on'
+  const periodWords = PERIOD_WORDS[period]
+  const card = (
+    <MetaPixelCard
+      tenantSlug={tenantSlug}
+      pixel={pixel}
+      sales={movies?.ok ? { orders: movies.data.orders, words: periodWords } : undefined}
+    />
+  )
+  // Sin píxel, sin token o con Meta rechazando: arreglarlo es lo primero. Lo de abajo se cuenta igual.
+  const cardOnTop = !settings.meta_pixel_id || server !== 'on'
 
   return (
     <AdmPage width="comfortable">
@@ -111,8 +149,7 @@ export default async function PixelPage({
         }
       />
 
-      {/* Sin píxel, ponerlo es lo primero: lo de abajo se cuenta igual. */}
-      {settings.meta_pixel_id ? null : card}
+      {cardOnTop ? card : null}
 
       {!view ? (
         <PanelError
@@ -146,7 +183,22 @@ export default async function PixelPage({
         </>
       )}
 
-      {settings.meta_pixel_id ? card : null}
+      {!movies ? null : !movies.ok ? (
+        <PanelError
+          title="Cada película, su conversión"
+          message="No pudimos leer las compras por película. El píxel y los avisos a Meta siguen andando: es solo esta parte. Reintentá en un momento."
+        />
+      ) : movies.data.rows.length > 0 ? (
+        <MetaMovies
+          tenantSlug={tenantSlug}
+          view={movies.data}
+          testValues={movies.data.testValues}
+          periodWords={periodWords}
+          server={server}
+        />
+      ) : null}
+
+      {cardOnTop ? null : card}
     </AdmPage>
   )
 }
@@ -161,12 +213,8 @@ function PixelStatus({
   >
 }) {
   if (!settings.meta_pixel_id) return <StatusPill tone="warn">Sin píxel</StatusPill>
-  if (settings.meta_capi_connected_at && settings.meta_capi_error) {
-    return <StatusPill tone="warn">Meta rechazó un aviso</StatusPill>
-  }
-  return (
-    <StatusPill tone="ok">
-      {settings.meta_capi_connected_at ? 'Píxel y servidor' : 'Píxel puesto'}
-    </StatusPill>
-  )
+  // Sin token Meta no ve las compras: es lo que falta, no un «todo bien».
+  if (!settings.meta_capi_connected_at) return <StatusPill tone="warn">Falta el token</StatusPill>
+  if (settings.meta_capi_error) return <StatusPill tone="warn">Meta rechazó un aviso</StatusPill>
+  return <StatusPill tone="ok">Píxel y servidor</StatusPill>
 }

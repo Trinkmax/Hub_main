@@ -232,6 +232,11 @@ guardarlo). HUB tiene el suyo desde el 11/12 (`1860087098360890`). Lo que mide s
   (`retryMetaPurchases`, dos días). El navegador la manda una vez, solo desde donde se compró y hasta 40 horas después: Meta
   junta los dos avisos si llegan con menos de 48.
 - El valor es el de la compra entera (precio por persona × personas), no la seña de ese día.
+- Desde el 15/12/2026 la compra lleva lo mismo desde los dos lados (`ticketContent`): la película (`content_ids`, `content_name`),
+  su serie (`content_category`), el valor y cuántas. La dirección es la de la película, sin parámetros (`pageOf`): con eso se arma
+  en Meta una conversión por película («URL contiene /entradas/hub/coraline»). Una compra con el navegador solo (sin IP ni
+  cookies) no se manda: Meta la da por inválida. Al conectar el token salen ya las de las últimas 48 horas. «Probar» manda una
+  compra de prueba de una película a «Eventos de prueba». Todo en `pixel.md` › «Una conversión por película».
 - A Meta le llega qué se compró, cuánto vale, la IP, el navegador y las dos cookies del propio píxel. Ni el nombre ni el
   teléfono. Esos datos se guardan en el pedido solo si el bar tiene píxel.
 - El píxel va sin la configuración automática (no manda qué botones se tocan ni lo que dice la página). En Meta conviene dejar
