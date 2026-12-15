@@ -109,14 +109,72 @@ Lo ve solo el dueño (RLS `user_role_in_tenant = 'owner'`); lo escribe solo el s
 - `lib/ticketing/visit-steps.ts` + `app/api/entradas/paso/route.ts` — lo que recibe los pasos.
 - `lib/ticketing/visit-report.ts` (lee) y `visit-report-view.ts` (la cuenta y las oraciones, puro).
 - `lib/public-links/bio-params.ts` — los botones del link de la bio.
-- `app/(manager)/[tenantSlug]/pixel/` — la pantalla.
+- `lib/ticketing/meta-movies.ts` (lee) y `meta-movies-view.ts` (la cuenta por película, puro) — «Cada película, su conversión».
+- `lib/ticketing/meta-conversions.ts` — la compra desde el servidor, la de prueba y el reintento.
+- `app/(manager)/[tenantSlug]/pixel/` — la pantalla (`meta-movies.tsx`, `test-purchase.tsx`, `meta-pixel-card.tsx`).
 - Pruebas: `tests/lib/ticketing-visit*.test.ts`, `ticketing-checkout-visit.test.ts`, `pixel-render.test.tsx`,
-  `public-links-bio-params.test.ts`, `tests/rls/ticketing-visit-steps.test.ts`.
+  `public-links-bio-params.test.ts`, `tests/rls/ticketing-visit-steps.test.ts`, `ticketing-meta-movies.test.ts`,
+  `ticketing-meta-conversions.test.ts`, `meta-pixel-action.test.ts`, `pelis-render.test.tsx`.
+
+## Una conversión por película (15/12/2026)
+
+Pedido de Nacho Badra por audio (14/12): «me toma el evento de iniciar el pago, pero no el de la compra»; «el evento de compra de
+Coraline, el de los Simpsons, el de Ratatouille: le digo a Meta, hacemos una campaña de compra de Ratatouille, y que me tome la
+conversión cuando alguien efectivamente compre»; «si se puede con la API, mejor: lo más preciso posible»; «avisame, así lo
+controlo y hago testeo». Primero había pensado en una página de «gracias» por película; la API de conversiones la reemplaza.
+
+**Por qué no le llegaban las compras.** El aviso desde el servidor estaba programado desde el 04/12, pero HUB nunca cargó el token:
+de las 56 compras aprobadas del 11 al 14/12, ninguna salió por el servidor. Desde el navegador la compra solo se avisa si la
+persona vuelve a su entrada por el mismo camino por el que compró (`takeBuying`): quien paga en la app de Mercado Pago vuelve por
+otro navegador, y quien cierra antes, no vuelve. Su propia prueba del 14/12 a las 11:13 (Los Simpsons) quedó sin pagar.
+
+**Qué cambió:**
+- **La compra lleva lo mismo desde los dos lados** (`ticketContent`, `lib/ticketing/pixel.ts`): `content_ids` (la película),
+  `content_name`, `content_type`, `content_category` (la serie: «Cine y degustación»), `value` (la entrada entera), `currency` y
+  `num_items`. La serie también va en `ViewContent` e `InitiateCheckout`.
+- **La dirección de la compra es la de la película, sin parámetros** (`pageOf`): `https://www.hubbar.com.ar/entradas/hub/coraline`
+  (la del navegador ya era así). La fecha, el anuncio y el clic viajan aparte (`fbc`). Así una regla «URL contiene
+  /entradas/hub/coraline» agarra todas las compras de Coraline, desde el navegador o el servidor, y se puede armar antes de la
+  primera venta. La compra directa de un evento sigue con `/comprar` al final: la regla también la agarra.
+- **Al conectar el token salen ya las compras de las últimas 48 horas** (`retryMetaPurchases` del bar, con `after()`), y el
+  aviso dice cuántas se le están mandando. Más atrás no se mandan: si el navegador ya había avisado alguna, Meta la contaría dos
+  veces (junta los dos avisos solo dentro de 48 horas).
+- **Cada compra se reserva antes de mandarla** (`meta_purchase_at` se escribe con `is null` antes del envío, y se suelta si Meta
+  no la acepta): el cobro, la conciliación de cada 15 minutos y el envío al conectar el token pueden agarrar la misma a la vez,
+  y Meta solo junta dos avisos iguales si uno es del navegador. Si el proceso se cae justo en el medio, esa compra queda como
+  avisada sin haber salido: es preferible a contarla dos veces.
+- **Una compra sin con qué reconocerla (el navegador solo, sin IP ni cookies) no se manda** (`canSendPurchase`): Meta la da por
+  inválida, y el reintento rebotaría dos días.
+
+**La pantalla.** Sin token, la tarjeta del píxel va arriba de todo (como sin píxel) con las compras del período («77 compras
+online en los últimos 7 días»), por qué Meta no las ve y el token ahí mismo, en tres pasos. El encabezado dice «Falta el token».
+Abajo de «Qué miran», **«Cada película, su conversión»**: los cuatro pasos para armarla en Meta y cada película publicada (o que
+vendió en el período) con su dirección para la regla, lista para copiar; en la compu, una grilla con las direcciones en columna.
+Con el token, cada una dice cuántas compras del período le llegaron a Meta y por qué faltan las que faltan («de antes del
+token», «salen en minutos», «esperan que se arregle el token», «no le llegaron»: pasaron las 48 horas o no hay con qué
+reconocerlas), y lleva **«Probar»**. Si la dirección de una película es el principio de la de otra («/entradas/hub/shrek» y
+«/entradas/hub/shrek-2»), la regla de la primera agarraría las dos: la fila lo avisa y dice qué sumarle («URL no contiene …»).
+Lee hasta 1.000 compras (el tope de la API de Supabase; HUB vendió 344 en 30 días): si llega, lo dice.
+
+**«Probar»** (`sendMetaTestPurchase`, del dueño): se pega el código de «Eventos de prueba» de Meta (empieza con TEST; se recuerda
+en la pestaña) y sale una compra de esa película, por el servidor, con `test_event_code`: aparece en esa pestaña en segundos.
+Va como una de verdad (el mínimo de personas de la película a su precio), porque **Meta no descarta los eventos de prueba: los
+suma a sus totales**. Por eso no lleva nada de nadie: ni IP ni cookies, y un `external_id` inventado para la prueba (con el
+navegador solo, Meta la daría por inválida). No se le puede atribuir a ningún anuncio. Hasta 10 por hora por bar. Queda en
+`audit_log` (`ticketing.meta_test_sent`).
+
+**En Meta (lo hace quien maneja los anuncios):** Administrador de eventos › Conversiones personalizadas › Crear; origen el píxel,
+evento «Compra», regla «URL» «contiene» la dirección de la película; un nombre («Compra Ratatouille»); y en el conjunto de
+anuncios, esa conversión como evento. Meta permite 100 por cuenta publicitaria. Para todas las de la serie: regla por
+`content_category`. La conversión no se puede crear desde acá: el token de la API de conversiones no tiene acceso a la cuenta
+publicitaria.
 
 ## Lo que falta del lado del bar
 
 - **El token de la API de conversiones** (Administrador de eventos › el píxel › Configuración › «Generar token de acceso»),
-  pegado en Marketing › Píxel. Sin él, Meta cuenta la compra solo si la persona vuelve a su entrada después de pagar.
+  pegado en Marketing › Píxel. Sin él, Meta cuenta la compra solo si la persona vuelve a su entrada después de pagar, por el
+  mismo camino por el que compró. Al 15/12/2026, HUB no lo tiene.
+- **Una conversión personalizada por película** (ver «Una conversión por película»), y «Probar» para verla llegar.
 - En Meta, **dejar apagadas las coincidencias avanzadas automáticas**: prendidas, el píxel lee el nombre y el teléfono de lo que
   la gente escribe al comprar.
 - **Los parámetros en cada anuncio** (los da la pantalla), para que «Anuncios de Meta» aparezca separado.

@@ -38,6 +38,7 @@ const order = {
   paidCents: null,
   guestFirstName: 'Juan',
   experienceSlug: 'shrek-2',
+  experienceSeries: 'Cine y degustación',
   posterUrl: null,
   accent: '#c0573e',
   priceNote: null,

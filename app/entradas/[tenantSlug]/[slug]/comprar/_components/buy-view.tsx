@@ -85,6 +85,7 @@ export function BuyView({
           slug={experience.slug}
           title={experience.title}
           priceCents={experience.priceCents}
+          category={experience.series}
         />
 
         <main className="relative -mt-2 pb-16">
@@ -147,6 +148,7 @@ export function BuyView({
                   id: experience.id,
                   slug: experience.slug,
                   title: experience.title,
+                  series: experience.series,
                   listed: experience.listed,
                   priceCents: experience.priceCents,
                   depositCents: experience.depositCents,

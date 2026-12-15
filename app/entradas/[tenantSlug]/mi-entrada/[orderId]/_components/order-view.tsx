@@ -239,6 +239,7 @@ export function OrderView({
         title: order.title,
         priceCents: order.fullPriceCents,
         people: order.partySize,
+        category: order.experienceSeries,
       }),
     )
   }, [
@@ -247,6 +248,7 @@ export function OrderView({
     order.sample,
     order.id,
     order.experienceSlug,
+    order.experienceSeries,
     order.title,
     order.fullPriceCents,
     order.partySize,

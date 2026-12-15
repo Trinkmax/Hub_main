@@ -69,7 +69,10 @@ vi.mock('@/lib/supabase/service', () => ({
               db.updates.push({ table, values: update, id: row.id ?? row.tenant_id })
             }
           }
-          return Promise.resolve({ data: found, error: null }).then(resolve, reject)
+          return Promise.resolve({ data: found, count: found.length, error: null }).then(
+            resolve,
+            reject,
+          )
         },
       }
       return chain
@@ -77,7 +80,12 @@ vi.mock('@/lib/supabase/service', () => ({
   }),
 }))
 
-import { retryMetaPurchases, sendMetaPurchase } from '@/lib/ticketing/meta-conversions'
+import {
+  countPendingMetaPurchases,
+  pageOf,
+  retryMetaPurchases,
+  sendMetaPurchase,
+} from '@/lib/ticketing/meta-conversions'
 import { purchaseEventId } from '@/lib/ticketing/purchase-id'
 
 const order = (extra: Row = {}): Row => ({
@@ -151,6 +159,36 @@ describe('sendMetaPurchase', () => {
     expect(db.settings[0]).toMatchObject({ meta_capi_error: null })
   })
 
+  it('con la dirección de la película sin parámetros y su serie: así Meta arma una conversión por película', async () => {
+    db.orders = [
+      order({
+        title: 'Coraline',
+        source_url:
+          'https://www.hubbar.com.ar/entradas/hub/coraline?fecha=2026-12-14&utm_source=meta&fbclid=IwAR0x#entrada',
+        experience: { slug: 'coraline', series: 'Cine y degustación' },
+      }),
+    ]
+    expect(await sendMetaPurchase(TENANT, ORDER, NOW)).toBe('sent')
+    expect(sent().data[0]).toMatchObject({
+      event_source_url: 'https://www.hubbar.com.ar/entradas/hub/coraline',
+      custom_data: {
+        content_ids: ['coraline'],
+        content_name: 'Coraline',
+        content_category: 'Cine y degustación',
+        value: 90_000,
+      },
+    })
+  })
+
+  it('dos envíos a la vez de la misma compra (el cobro y la conciliación): sale uno solo', async () => {
+    const outcomes = await Promise.all([
+      sendMetaPurchase(TENANT, ORDER, NOW),
+      sendMetaPurchase(TENANT, ORDER, NOW + 1_000),
+    ])
+    expect(outcomes.sort()).toEqual(['sent', 'skipped'])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('ni el nombre ni el teléfono de nadie', async () => {
     await sendMetaPurchase(TENANT, ORDER, NOW)
     const body = String(fetchMock.mock.calls[0]?.[1]?.body)
@@ -179,6 +217,14 @@ describe('sendMetaPurchase', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('con el navegador solo (sin IP ni cookies) Meta la da por inválida: no se manda', async () => {
+    db.orders = [order({ client_ip: 'unknown', meta_fbp: null, meta_fbc: null })]
+    expect(await sendMetaPurchase(TENANT, ORDER, NOW)).toBe('skipped')
+    expect(fetchMock).not.toHaveBeenCalled()
+    db.orders = [order({ client_ip: null, meta_fbp: null, meta_fbc: 'fb.1.1796300000000.IwAR0x' })]
+    expect(await sendMetaPurchase(TENANT, ORDER, NOW)).toBe('sent')
+  })
+
   it('una IP que no se supo no se manda, y la hora nunca queda en el futuro', async () => {
     db.orders = [order({ client_ip: 'unknown', paid_at: '2026-12-06T15:03:00.000Z' })]
     await sendMetaPurchase(TENANT, ORDER, NOW)
@@ -199,6 +245,16 @@ describe('sendMetaPurchase', () => {
     fetchMock.mockRejectedValue(new Error('ECONNRESET'))
     expect(await sendMetaPurchase(TENANT, ORDER, NOW)).toBe('failed')
     expect(db.settings[0]?.meta_capi_error).toBe('Meta no contestó.')
+  })
+})
+
+describe('pageOf', () => {
+  it('la página sin parámetros ni ancla; lo que no es una dirección web, nada', () => {
+    expect(pageOf('https://www.hubbar.com.ar/entradas/hub/shrek-2/comprar?desde=cine#pagar')).toBe(
+      'https://www.hubbar.com.ar/entradas/hub/shrek-2/comprar',
+    )
+    expect(pageOf('javascript:alert(1)')).toBeNull()
+    expect(pageOf('no es una dirección')).toBeNull()
   })
 })
 
@@ -223,6 +279,32 @@ describe('retryMetaPurchases', () => {
     answer(400, { error: { message: 'x', code: 190 } })
     expect(await retryMetaPurchases(30, NOW)).toEqual({ checked: 2, sent: 0 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('al conectar el token, las de ese bar solo, sin preguntar qué bares tienen token', async () => {
+    const OTHER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    db.settings = [
+      { tenant_id: TENANT, meta_pixel_id: '1234567890123456', meta_capi_token_enc: 'enc:x' },
+      { tenant_id: OTHER, meta_pixel_id: '6543210987654321', meta_capi_token_enc: 'enc:y' },
+    ]
+    db.orders = [
+      order({ id: 'mia', paid_at: '2026-12-06T10:00:00.000Z' }),
+      order({ id: 'ajena', tenant_id: OTHER, paid_at: '2026-12-06T10:00:00.000Z' }),
+    ]
+    expect(await retryMetaPurchases(60, NOW, TENANT)).toEqual({ checked: 1, sent: 1 })
+    expect(sent().data[0]?.event_id).toBe(purchaseEventId('mia'))
+  })
+
+  it('cuántas le faltan a Meta de las últimas 48 horas: sin las viejas, las avisadas ni las que no se pueden mandar', async () => {
+    db.orders = [
+      order({ id: 'vieja', paid_at: '2026-12-01T10:00:00.000Z' }),
+      order({ id: 'falta', paid_at: '2026-12-06T10:00:00.000Z' }),
+      order({ id: 'recien', paid_at: '2026-12-06T14:59:30.000Z' }),
+      order({ id: 'ya', meta_purchase_at: '2026-12-06T10:01:00Z' }),
+      order({ id: 'sin-pagina', source_url: null }),
+      order({ id: 'pendiente', status: 'pending' }),
+    ]
+    expect(await countPendingMetaPurchases(TENANT, NOW)).toBe(2)
   })
 
   it('sin ningún bar con token no mira los pedidos', async () => {

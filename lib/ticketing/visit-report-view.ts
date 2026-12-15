@@ -25,7 +25,7 @@ export const PERIOD_PILL: Record<PixelPeriod, string> = {
   mes: '30 días',
 }
 
-const PERIOD_WORDS: Record<PixelPeriod, string> = {
+export const PERIOD_WORDS: Record<PixelPeriod, string> = {
   hoy: 'hoy',
   semana: 'los últimos 7 días',
   mes: 'los últimos 30 días',

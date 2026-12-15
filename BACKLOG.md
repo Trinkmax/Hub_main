@@ -2137,13 +2137,32 @@ que tenían un marco transparente (el de antes está en el historial de cada pel
 - **Meta, ventas viejas.** La API de conversiones cuenta desde que se carga el token; lo anterior no se puede reconstruir (no se
   guardaba el navegador).
 
+## Una conversión por película — lo que queda (15/12/2026)
+
+Hecho: la compra lleva la película y su serie desde el navegador y el servidor, con la dirección de la película sin parámetros;
+«Cada película, su conversión» y «Probar» en Marketing › Píxel; sin token, la tarjeta va arriba con el número
+(`docs/features/pixel.md`). Falta:
+
+- **El token de HUB.** Sigue sin estar (al 15/12/2026): sin él no sale nada por el servidor ni se puede probar. Lo genera quien
+  administra el píxel en Meta (Nacho Badra) y lo pega él mismo en Marketing › Píxel: es dueño.
+- **Más precisión con el teléfono.** Meta empareja mucho mejor una compra con el teléfono cifrado (`ph`, SHA-256) o un
+  `external_id` estable del cliente. Hoy no se manda nada de la persona (decisión del 04/12). Es una decisión de los dueños (dato
+  personal a un tercero, aunque vaya cifrado): si la toman, avisarlo en las condiciones de la compra.
+- **Las conversiones, solas.** Crear la conversión de cada película desde acá pide acceso a la cuenta publicitaria
+  (`ads_management`), que el token de la API de conversiones no tiene. Va junto con el `ads_read` de abajo.
+- **Las devoluciones no se le cuentan a Meta.** Una compra devuelta sigue sumando allá. Meta no tiene un evento de devolución
+  estándar; si molesta, restarla con un evento propio o ajustar el valor en el reporte.
+- **El aviso del navegador solo sale si vuelve por el mismo camino** (`takeBuying`). Con el token no importa (el servidor manda
+  todas); sin token, quien paga en la app de Mercado Pago no cuenta. Abrirlo a cualquier navegador arriesga contar dos veces la
+  misma compra: Meta documenta que junta el aviso del navegador con el del servidor, no dos del navegador entre sí.
+
 ## Píxel de Meta y Marketing › Píxel — lo que queda (11/12/2026)
 
 Hecho: el número del píxel de HUB cargado, apagado en las 13 páginas internas, cada pantalla llega a Meta, y Marketing › Píxel
 con lo que mide la cartelera (`docs/features/pixel.md`). Falta:
 
 - **El token de la API de conversiones de HUB.** Sin él, Meta cuenta la compra solo de quien vuelve a su entrada después de pagar.
-  Lo genera quien administra el píxel en Meta y se pega en Marketing › Píxel.
+  Lo genera quien administra el píxel en Meta y se pega en Marketing › Píxel. Sigue en «Una conversión por película», arriba.
 - **El gasto de cada anuncio, solo.** Con el permiso `ads_read` sobre la cuenta publicitaria se puede traer el gasto por campaña y
   anuncio y poner el costo por compra al lado de cada fila de «De dónde vienen» (los nombres ya llegan por `utm_campaign` y
   `utm_content`). Hoy el costo por compra se ve en el Administrador de anuncios.
