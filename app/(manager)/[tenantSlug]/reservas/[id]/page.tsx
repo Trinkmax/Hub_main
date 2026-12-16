@@ -35,6 +35,7 @@ import {
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
+import { can } from '@/lib/tenant/permissions'
 import {
   ReservationDetailSidebar,
   ReservationStatusBlock,
@@ -231,6 +232,12 @@ export default async function ReservaDetailPage({
               (c) => c.active || c.id === reservation?.cake_option_id,
             )}
             canManageCakes={access.role === 'owner'}
+            // Lo que ya eligió del menú de su evento (Navidad, Año Nuevo), y si puede armar ese menú.
+            initialMenuChoices={reservation.menu_choices ?? null}
+            canManageMenus={can(
+              { role: access.role, permissions: access.permissions },
+              'event_formats',
+            )}
             rateTiers={tiers}
             bonusPerGuestCents={bonus?.bonus_per_guest_cents ?? 0}
             linkedManagerId={linkedManager?.id ?? null}

@@ -15,8 +15,11 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { upsertScheduledTemplate } from '@/lib/salon/actions'
+import { menuHasChoices, parseEventMenu } from '@/lib/salon/event-menu'
 import { TEMPLATE_PRIVATE_SWITCH } from '@/lib/salon/private-groups'
 import { MEAL_TYPE_LABELS, type MealType, type ScheduledEventTemplateRow } from '@/lib/salon/types'
+import { cn } from '@/lib/utils'
+import { EventMenuEditButton } from './event-menu-edit-button'
 
 const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'tea_time', 'dinner', 'hub_event']
 
@@ -209,6 +212,28 @@ export function TemplatesEditor({
             </div>
           </div>
           <div className="flex items-center justify-end gap-1">
+            {/* El menú a elegir (Navidad, Año Nuevo): al reservar se pide qué come cada uno. Resaltado si ya tiene. */}
+            {d.id && !d._isNew ? (
+              <EventMenuEditButton
+                tenantSlug={tenantSlug}
+                templateId={d.id}
+                templateName={d.name || 'Formato'}
+                menu={parseEventMenu(d.menu ?? null)}
+                label={
+                  menuHasChoices(parseEventMenu(d.menu ?? null))
+                    ? 'Editar el menú a elegir'
+                    : 'Armar un menú a elegir'
+                }
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  'size-8',
+                  menuHasChoices(parseEventMenu(d.menu ?? null))
+                    ? 'text-primary'
+                    : 'text-muted-foreground',
+                )}
+              />
+            ) : null}
             <Button
               size="sm"
               variant="ghost"

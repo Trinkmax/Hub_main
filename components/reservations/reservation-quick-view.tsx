@@ -9,6 +9,7 @@ import { ContactButton } from '@/components/messaging/contact-button'
 import { CakeChip } from '@/components/reservations/cake-chip'
 import { ChampagneChip } from '@/components/reservations/celebration-chip'
 import { InstagramButton } from '@/components/reservations/instagram-link'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import { Button } from '@/components/ui/button'
 import {
@@ -315,6 +316,12 @@ export function ReservationQuickView({
                 />
                 <ChampagneChip count={r.champagne_count} />
               </span>
+            </Field>
+          ) : null}
+          {readMenuOf(r).has ? (
+            // Qué come la mesa: el menú a elegir de su evento (Navidad, Año Nuevo). Se cambia desde la edición completa.
+            <Field label="Menú" wide>
+              <MenuChip reading={readMenuOf(r)} wrap />
             </Field>
           ) : null}
         </dl>

@@ -20,6 +20,12 @@ import { DEPOSIT_METHOD_LABELS, depositMethodLabel } from '@/lib/salon/deposit-m
 import type { DepositBasis, DepositsReport } from '@/lib/salon/deposits'
 import { DEPOSIT_BASIS_LABELS } from '@/lib/salon/deposits'
 import { zoneBreakdown } from '@/lib/salon/event-floor'
+import {
+  describeMenuReading,
+  parseEventMenu,
+  parseMenuChoices,
+  readReservationMenu,
+} from '@/lib/salon/event-menu'
 import { hhmm } from '@/lib/salon/format'
 import {
   BOARD_FILTER_LABELS,
@@ -187,6 +193,16 @@ function noteOf(text: string | null | undefined, max: number): string | null {
   return shortText(redactContacts(text), max) ?? null
 }
 
+/** Qué come la mesa si su evento tiene menú a elegir (Navidad, Año Nuevo): «Entrada: 3 Vitel toné · Principal: …». */
+function menuText(r: ReservationWithJoins): string | null {
+  const reading = readReservationMenu({
+    menu: parseEventMenu(r.scheduled_event?.template?.menu ?? null),
+    picks: parseMenuChoices(r.menu_choices),
+    guests: r.estimated_guests,
+  })
+  return reading.has ? describeMenuReading(reading) : null
+}
+
 function cakeText(r: ReservationWithJoins): string | null {
   if (r.cake_count <= 0) return null
   const which = r.cake_option ? describeCake(r.cake_option) : 'falta elegir cuál'
@@ -219,6 +235,7 @@ export function reservationRow(
     sena: moneyIf(Number(r.deposit_cents)),
     sena_medio: Number(r.deposit_cents) > 0 ? depositMethodLabel(r.deposit_method) : null,
     torta: cakeText(r),
+    menu: menuText(r),
     champagne: r.champagne_count > 0 ? r.champagne_count : null,
     avisos: alertsOf(r),
     nota: noteOf(r.comments, 120),

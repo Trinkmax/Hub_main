@@ -5,6 +5,7 @@ import { ContactButton } from '@/components/messaging/contact-button'
 import { CakeChip } from '@/components/reservations/cake-chip'
 import { CelebrationChip } from '@/components/reservations/celebration-chip'
 import { InstagramButton } from '@/components/reservations/instagram-link'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import { resolveReservationAlerts } from '@/lib/salon/alerts'
 import { timeRangeLabel } from '@/lib/salon/format'
@@ -55,6 +56,8 @@ export function EventReservationsList({
                   className="mt-1 self-start"
                 />
               ) : null}
+              {/* Qué come la mesa, si el evento tiene menú a elegir (Navidad, Año Nuevo). */}
+              <MenuChip reading={readMenuOf(r)} className="mt-1 self-start" />
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {/* Pastilla con ícono: el número suelto no decía de qué era, y

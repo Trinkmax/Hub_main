@@ -16,6 +16,7 @@ import {
   Ticket,
   User as UserIcon,
   Users,
+  UtensilsCrossed,
   X,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -28,6 +29,7 @@ import { toast } from 'sonner'
 import { BranchField, useDefaultBranchId } from '@/components/branches/branch-field'
 import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { CakeOptionPicker } from '@/components/reservations/cake-option-picker'
+import { MenuChoicePicker } from '@/components/reservations/menu-choice-picker'
 import { SEGMENT_TONE_CLASSES, SegmentBar } from '@/components/reservations/segment-meter'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -74,6 +76,16 @@ import {
   placeSelection,
   zoneForBranch,
 } from '@/lib/salon/event-floor'
+import {
+  countsFromPicks,
+  type MenuCounts,
+  menuHasChoices,
+  menuProgress,
+  parseEventMenu,
+  parseMenuChoices,
+  picksForSave,
+  progressSentence,
+} from '@/lib/salon/event-menu'
 import { durationLabel, endsNextDay, isImplausibleSpan, tableSpanMinutes } from '@/lib/salon/format'
 import { guestPriceChoices, guestPriceToSave } from '@/lib/salon/guest-price'
 import { parseInstagramHandle } from '@/lib/salon/instagram'
@@ -182,6 +194,13 @@ type Props = {
   cakeOptions: CakeOptionRow[]
   /** ¿Este rol puede editar el catálogo de tortas? (owner) — muestra el link. */
   canManageCakes?: boolean
+  /**
+   * Lo que la reserva editada ya eligió del menú de su evento (`salon_reservations.menu_choices`, crudo). Va aparte de
+   * `initialValues` a propósito: el reparto vive en su propio estado (cuántos de cada plato por paso) y no en el form.
+   */
+  initialMenuChoices?: unknown
+  /** ¿Puede armar el menú de los formatos? (permiso `event_formats`) — muestra «Editar el menú». */
+  canManageMenus?: boolean
   rateTiers: RateTier[]
   bonusPerGuestCents: number
   /**
@@ -307,6 +326,8 @@ export function ReservationForm({
   sectorsByBranch,
   cakeOptions,
   canManageCakes = false,
+  initialMenuChoices,
+  canManageMenus = false,
   rateTiers,
   bonusPerGuestCents,
   linkedManagerId,
@@ -686,6 +707,37 @@ export function ReservationForm({
   )
   const returnChosen =
     guestPriceToSave(values.guest_price_cents, priceChoices) !== null && priceChoices !== null
+
+  // ── Qué come cada uno (docs/reservas.md › «El menú de cada comensal») ─────────
+  // Solo si el evento elegido tiene menú a elegir (Navidad, Año Nuevo). El reparto es del FORMATO: pasar a la misma
+  // noche de la otra sucursal lo conserva; a un evento de otro formato, arranca de cero. En la edición arranca con lo
+  // que la reserva ya tenía y, si estaba a medias, con «Lo eligen más adelante» prendido (así editar otra cosa no obliga
+  // a completarlo).
+  const chosenMenuRaw = chosenEvent?.template?.menu ?? null
+  const chosenMenu = useMemo(() => parseEventMenu(chosenMenuRaw), [chosenMenuRaw])
+  const menuOn = menuHasChoices(chosenMenu)
+  const chosenTemplateId = menuOn ? (chosenEvent?.template?.id ?? null) : null
+  const initialPicks = useMemo(() => parseMenuChoices(initialMenuChoices), [initialMenuChoices])
+  const initialTemplateId =
+    initialEventsForDate.find((e) => e.id === initialValues?.scheduled_event_id)?.template?.id ??
+    null
+  const [menuDraft, setMenuDraft] = useState<{
+    templateId: string | null
+    counts: MenuCounts
+    later: boolean
+  }>({ templateId: null, counts: {}, later: false })
+  const [menuError, setMenuError] = useState<string | null>(null)
+  if (menuOn && chosenMenu && chosenTemplateId !== menuDraft.templateId) {
+    const isInitial = mode === 'edit' && chosenTemplateId === initialTemplateId
+    const counts = isInitial ? countsFromPicks(chosenMenu, initialPicks) : {}
+    setMenuDraft({
+      templateId: chosenTemplateId,
+      counts,
+      later:
+        isInitial &&
+        menuProgress(chosenMenu, counts, initialValues?.estimated_guests ?? 0).state !== 'complete',
+    })
+  }
   const lockedSegment: SegmentKey | null = hasEvent
     ? chosenEvent
       ? segmentOfEventStart(chosenEvent.starts_at_local)
@@ -927,7 +979,9 @@ export function ReservationForm({
       router.refresh()
     } else {
       toast.error(result.message)
-      if (result.field) {
+      if (result.field === 'menu_choices') {
+        setMenuError(result.message)
+      } else if (result.field) {
         form.setError(result.field as keyof ReservationFormInput, { message: result.message })
       }
     }
@@ -995,16 +1049,42 @@ export function ReservationForm({
         toast.error('La fecha de la reserva no coincide con la del evento elegido.')
         return
       }
+      // El menú: que no sobren platos y que, si falta alguno, lo hayan dicho («Lo eligen más adelante»).
+      if (menuOn && chosenMenu) {
+        const progress = menuProgress(chosenMenu, menuDraft.counts, data.estimated_guests)
+        const sentence = progressSentence(progress)
+        if (progress.state === 'over' || (progress.state !== 'complete' && !menuDraft.later)) {
+          const message =
+            progress.state === 'over'
+              ? `${sentence} Bajá los que sobran.`
+              : `${sentence} Elegilos o marcá «Lo eligen más adelante».`
+          setMenuError(message)
+          toast.error(`Menú: ${message}`)
+          document
+            .getElementById('reserva-menu')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          return
+        }
+      }
+      const withMenu = {
+        ...data,
+        menu_choices:
+          menuOn && chosenMenu
+            ? picksForSave(chosenMenu, menuDraft.counts)
+            : mode === 'edit' && initialPicks.length > 0
+              ? null
+              : undefined,
+      }
       if (confirming) return
       startSubmit(async () => {
-        const checked = await freshProjection(data)
+        const checked = await freshProjection(withMenu)
         // Se pregunta solo si el servicio queda pasado Y esta reserva lo
         // empeora: editar el comentario de una cena ya llena no molesta.
         if (checked?.needsConfirm) {
-          setConfirming({ data, projection: checked })
+          setConfirming({ data: withMenu, projection: checked })
           return
         }
-        await persist(data, checked)
+        await persist(withMenu, checked)
       })
     },
     (errors) => {
@@ -1031,6 +1111,7 @@ export function ReservationForm({
         deposit_cents: 'Seña',
         deposit_method: 'Medio de la seña',
         guest_price_cents: 'Precio por persona',
+        menu_choices: 'Menú',
         primary_manager_id: 'Gestor',
         assistant_manager_id: 'Asistente',
         comments: 'Comentarios',
@@ -1661,6 +1742,46 @@ export function ReservationForm({
           />
         </div>
       </FieldGroup>
+
+      {/* Qué come cada uno: el menú a elegir del evento (Navidad, Año Nuevo). Va pegado a la cantidad de personas porque
+          es la cantidad que se reparte: «ponés 5 y tenés que elegir 5 entradas, 5 principales». */}
+      <AnimatePresence initial={false}>
+        {menuOn && chosenMenu ? (
+          <motion.div
+            key="menu"
+            id="reserva-menu"
+            className="scroll-mt-24"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.18 }}
+          >
+            <FieldGroup title="Qué come cada uno" icon={UtensilsCrossed}>
+              <MenuChoicePicker
+                menu={chosenMenu}
+                eventName={chosenEvent?.name_override ?? chosenEvent?.template?.name ?? 'El evento'}
+                guests={values.estimated_guests}
+                counts={menuDraft.counts}
+                onChange={(counts) => {
+                  setMenuDraft((d) => ({ ...d, counts }))
+                  setMenuError(null)
+                }}
+                later={menuDraft.later}
+                onLaterChange={(later) => {
+                  setMenuDraft((d) => ({ ...d, later }))
+                  setMenuError(null)
+                }}
+                manageHref={
+                  canManageMenus && chosenEvent
+                    ? `/${tenantSlug}/eventos/programados/${chosenEvent.id}#menu`
+                    : undefined
+                }
+                error={menuError}
+              />
+            </FieldGroup>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {/* Cumpleaños extras (condicional).
           Se abre también cuando la reserva YA tiene torta o champagne aunque el
@@ -2686,12 +2807,18 @@ function EventZoneTile({
         {event.starts_at_local.slice(0, 5)} · {used !== null ? `${used}/${cap}` : `cap ${cap}`}
         {full ? ' · lleno' : ''}
       </span>
-      <span className="max-w-full truncate text-[10px] uppercase tracking-wide text-muted-foreground">
-        {placeName
-          ? `Evento · ${placeName}`
-          : floor && floor !== 'event_floating'
-            ? `Evento · ${floorLabel(floor)}`
-            : 'Evento'}
+      <span className="flex max-w-full items-center gap-1 truncate text-[10px] uppercase tracking-wide text-muted-foreground">
+        {/* Con menú a elegir, al tocarlo aparece «Qué come cada uno» más abajo: el cubierto lo anticipa. */}
+        {menuHasChoices(parseEventMenu(event.template?.menu ?? null)) ? (
+          <UtensilsCrossed className="size-3 shrink-0" aria-label="Con menú a elegir" />
+        ) : null}
+        <span className="truncate">
+          {placeName
+            ? `Evento · ${placeName}`
+            : floor && floor !== 'event_floating'
+              ? `Evento · ${floorLabel(floor)}`
+              : 'Evento'}
+        </span>
       </span>
     </button>
   )

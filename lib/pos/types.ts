@@ -271,6 +271,11 @@ export type SessionDetail = {
      * `null` = el de siempre. Llega desde la migración `cine_precio_en_la_reserva`; antes no viene.
      */
     guest_price_cents?: number | null
+    /**
+     * Qué come la mesa, paso por paso, si su evento tiene menú a elegir (Navidad, Año Nuevo): se lee con
+     * `parseMenuChoices` (lib/salon/event-menu.ts). Llega desde la migración `reservas_menu_a_elegir`; antes no viene.
+     */
+    menu_choices?: unknown
   } | null
   customer: {
     id: string

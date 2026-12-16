@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { canonicalPhone } from '@/lib/phone'
 import { SERVICE_ALERTS, type ServiceAlert } from './alerts'
 import { DEPOSIT_METHODS } from './deposit-method'
+import { menuChoicesField } from './event-menu'
 import { parseInstagramHandle } from './instagram'
 import { TABLE_LABEL_MAX } from './types'
 
@@ -261,6 +262,8 @@ export const createSalonReservationSchema = z
     deposit_cents: z.coerce.number().int().min(0).default(0),
     deposit_method: depositMethodField,
     guest_price_cents: guestPriceField,
+    // Qué come cada uno, paso por paso (el menú a elegir del evento: Navidad, Año Nuevo). Ausente = no se toca.
+    menu_choices: menuChoicesField,
 
     origin: reservationOriginEnum.default('whatsapp'),
     primary_manager_id: z.string().uuid({ message: 'Asignar gestor' }),
@@ -325,6 +328,7 @@ export const updateSalonReservationSchema = z
     deposit_cents: z.coerce.number().int().min(0).default(0),
     deposit_method: depositMethodField,
     guest_price_cents: guestPriceField,
+    menu_choices: menuChoicesField,
 
     origin: reservationOriginEnum,
     primary_manager_id: z.string().uuid(),

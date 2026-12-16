@@ -36,6 +36,15 @@ import {
 import { branchHasFloors } from './branch-scope'
 import { isRealIsoDay, todayInCordoba } from './date-presets'
 import { depositMethodForSave } from './deposit-method'
+import {
+  eventMenuSchema,
+  menuHasChoices,
+  parseEventMenu,
+  removedInUse,
+  resolveMenuChoices,
+  usageByMenuId,
+} from './event-menu'
+import { getEventMenus, listTemplateMenuChoices } from './event-menu-queries'
 import { resolveGuestPrice } from './guest-price'
 import { getEventPriceOption } from './guest-price-queries'
 import { eventDateMismatchCode, humanizeSalonError } from './humanize'
@@ -636,6 +645,26 @@ export async function createSalonReservation(
   })
   if (!guestPrice.ok) return badInput(guestPrice.message, 'guest_price_cents')
 
+  // Qué come cada uno (docs/reservas.md › «El menú de cada comensal»): cada plato tiene que ser del menú del formato de
+  // ESTE evento, y los nombres los pone el servidor. Solo se lee el menú si mandaron algo.
+  let menuChoices: Awaited<ReturnType<typeof resolveMenuChoices>>
+  try {
+    menuChoices = resolveMenuChoices({
+      requested: parsed.data.menu_choices,
+      menu:
+        parsed.data.menu_choices?.length && scheduledEventIdFinal
+          ? ((await getEventMenus(supabase, access.tenant.id, [scheduledEventIdFinal])).get(
+              scheduledEventIdFinal,
+            )?.menu ?? null)
+          : null,
+      guests: parsed.data.estimated_guests,
+      mode: 'create',
+    })
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : 'No pudimos leer el menú.' }
+  }
+  if (!menuChoices.ok) return badInput(menuChoices.message, 'menu_choices')
+
   const depositMethod = depositMethodForSave(parsed.data.deposit_cents, parsed.data.deposit_method)
   const { data, error } = await supabase
     .from('salon_reservations')
@@ -667,6 +696,8 @@ export async function createSalonReservation(
       ...(depositMethod ? { deposit_method: depositMethod } : {}),
       // El precio de quien vuelve. El de siempre no viaja (la columna queda vacía).
       ...(guestPrice.value != null ? { guest_price_cents: guestPrice.value } : {}),
+      // Sin nada elegido no viaja (la columna queda vacía: «a definir»).
+      ...(menuChoices.value ? { menu_choices: menuChoices.value } : {}),
       origin: parsed.data.origin,
       primary_manager_id: parsed.data.primary_manager_id,
       assistant_manager_id: parsed.data.assistant_manager_id ?? null,
@@ -713,6 +744,7 @@ export async function createSalonReservation(
       branch_id: branchId,
       area_id: area.areaId,
       ...(guestPrice.value != null ? { guest_price_cents: guestPrice.value } : {}),
+      ...(menuChoices.value ? { menu_choices: menuChoices.value } : {}),
     },
   })
 
@@ -778,7 +810,7 @@ export async function updateSalonReservation(
   // Cómo está hoy la reserva: su sucursal, su evento, su sector y el precio pactado del cine.
   const { data: currentRow } = await supabase
     .from('salon_reservations')
-    .select('branch_id, area_id, scheduled_event_id, guest_price_cents')
+    .select('branch_id, area_id, scheduled_event_id, guest_price_cents, menu_choices')
     .eq('tenant_id', access.tenant.id)
     .eq('id', id)
     .maybeSingle()
@@ -787,6 +819,7 @@ export async function updateSalonReservation(
     area_id: string | null
     scheduled_event_id: string | null
     guest_price_cents: number | null
+    menu_choices: unknown
   } | null
 
   // El precio del cine: el de quien vuelve de ESTA función, o el que ya tenía si sigue en la misma. Si la reserva se va
@@ -802,6 +835,40 @@ export async function updateSalonReservation(
     sameEvent: (patch.scheduled_event_id ?? null) === (current?.scheduled_event_id ?? null),
   })
   if (!guestPrice.ok) return badInput(guestPrice.message, 'guest_price_cents')
+
+  // Qué come cada uno: lo que mandan tiene que ser del menú del evento con el que queda. Si no lo mandan (la edición
+  // rápida, Tex) no se toca, salvo que la reserva se vaya a un evento de otro formato (o a ninguno): lo elegido era de
+  // otro menú y se vacía. Un evento del mismo formato (la otra sucursal) tiene el mismo menú.
+  const nextEventId = patch.scheduled_event_id ?? null
+  const currentEventId = current?.scheduled_event_id ?? null
+  const hadChoices = current?.menu_choices != null
+  const needsMenu =
+    (patch.menu_choices?.length ?? 0) > 0 || (hadChoices && nextEventId !== currentEventId)
+  let menuChoices: Awaited<ReturnType<typeof resolveMenuChoices>>
+  try {
+    const menus = needsMenu
+      ? await getEventMenus(
+          supabase,
+          access.tenant.id,
+          [nextEventId, currentEventId].filter((e): e is string => Boolean(e)),
+        )
+      : null
+    const nextInfo = nextEventId ? (menus?.get(nextEventId) ?? null) : null
+    const currentInfo = currentEventId ? (menus?.get(currentEventId) ?? null) : null
+    menuChoices = resolveMenuChoices({
+      requested: patch.menu_choices,
+      menu: nextInfo?.menu ?? null,
+      guests: patch.estimated_guests,
+      mode: 'update',
+      sameMenu:
+        nextEventId === currentEventId ||
+        Boolean(nextInfo?.templateId && nextInfo.templateId === currentInfo?.templateId),
+      hadChoices,
+    })
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : 'No pudimos leer el menú.' }
+  }
+  if (!menuChoices.ok) return badInput(menuChoices.message, 'menu_choices')
 
   // La planta se acomoda a la sucursal de la reserva (sin plantas, ninguna):
   // la elegida en el pedido o, si no vino (la edición rápida, Tex), la que ya
@@ -919,6 +986,8 @@ export async function updateSalonReservation(
         : {}),
       // Ausente ≠ el de siempre: lo decide `resolveGuestPrice` (undefined = no se toca).
       ...(guestPrice.value !== undefined ? { guest_price_cents: guestPrice.value } : {}),
+      // Ausente ≠ sin elegir: lo decide `resolveMenuChoices` (undefined = no se toca).
+      ...(menuChoices.value !== undefined ? { menu_choices: menuChoices.value } : {}),
       origin: patch.origin,
       primary_manager_id: patch.primary_manager_id,
       assistant_manager_id: patch.assistant_manager_id ?? null,
@@ -967,6 +1036,10 @@ export async function updateSalonReservation(
     ...(guestPrice.value !== undefined && guestPrice.value !== (current?.guest_price_cents ?? null)
       ? { guest_price_cents: guestPrice.value }
       : {}),
+    ...(menuChoices.value !== undefined &&
+    JSON.stringify(menuChoices.value) !== JSON.stringify(current?.menu_choices ?? null)
+      ? { menu_choices: menuChoices.value }
+      : {}),
   }
 
   await logAudit({
@@ -975,7 +1048,7 @@ export async function updateSalonReservation(
     action: 'salon_reservation.updated',
     entity: 'salon_reservation',
     entityId: id,
-    // El sector que quedó y el precio del cine, si este cambio los tocó (quién y a cuál).
+    // El sector que quedó, el precio del cine y el menú, si este cambio los tocó (quién y a cuál).
     ...(Object.keys(auditPayload).length > 0 ? { payload: auditPayload } : {}),
   })
 
@@ -1987,6 +2060,96 @@ export async function quickCreateScheduledTemplate(
     message: 'Formato creado.',
     data: { template: data as Record<string, unknown> },
   }
+}
+
+/**
+ * El menú a elegir de un formato (docs/reservas.md › «El menú de cada comensal»). Lo arma quien edita formatos
+ * (`event_formats`), igual que el resto del formato. `menu: null` lo saca.
+ *
+ * Renombrar platos y pasos se puede siempre (las reservas guardan el id). Sacar un plato o un paso que alguien ya eligió
+ * en una fecha que viene, no: la cocina se quedaría sin saber qué hacer con esa gente.
+ */
+export async function saveTemplateMenu(
+  slug: string,
+  input: { template_id: unknown; menu: unknown },
+): Promise<ActionState> {
+  const access = await authorize(slug, TEMPLATE_EDITORS)
+  if (!access) return noAccess()
+
+  const templateId = idOnlySchema.shape.id.safeParse(input?.template_id)
+  if (!templateId.success) return badInput('Formato inválido.')
+  let menu: ReturnType<typeof parseEventMenu> = null
+  if (input?.menu !== null) {
+    const parsed = eventMenuSchema.safeParse(input?.menu)
+    if (!parsed.success) {
+      const first = parsed.error.issues[0]
+      return badInput(first?.message ?? 'Revisá el menú.', 'menu')
+    }
+    menu = parsed.data
+  }
+
+  const supabase = (await createClient()) as SBAny
+  const { data: row, error: readError } = await supabase
+    .from('scheduled_event_templates')
+    .select('id, name, menu')
+    .eq('tenant_id', access.tenant.id)
+    .eq('id', templateId.data)
+    .maybeSingle()
+  if (readError) return { ok: false, message: humanizeSalonError(readError.message) }
+  if (!row) return { ok: false, message: 'No encontramos ese formato.' }
+  const before = parseEventMenu((row as { menu: unknown }).menu)
+
+  let usage: Map<string, number>
+  try {
+    usage = usageByMenuId(
+      await listTemplateMenuChoices(supabase, access.tenant.id, templateId.data),
+    )
+  } catch (e) {
+    return {
+      ok: false,
+      message: e instanceof Error ? e.message : 'No pudimos revisar las reservas.',
+    }
+  }
+  const blocked = removedInUse(before, menuHasChoices(menu) ? menu : null, usage)
+  if (blocked.length > 0) {
+    const list = blocked
+      .map((b) => `«${b.name}» (${b.qty} ${b.qty === 1 ? 'persona' : 'personas'})`)
+      .join(', ')
+    return {
+      ok: false,
+      message: `Ya lo eligieron en reservas que vienen: ${list}. Podés cambiarle el nombre, pero para sacarlo primero pasá esas reservas a otro plato.`,
+    }
+  }
+
+  const { data: updated, error } = await supabase
+    .from('scheduled_event_templates')
+    .update({ menu })
+    .eq('tenant_id', access.tenant.id)
+    .eq('id', templateId.data)
+    .select('id')
+  if (error) return { ok: false, message: humanizeSalonError(error.message) }
+  if (!Array.isArray(updated) || updated.length === 0) {
+    return { ok: false, message: 'No tenés permiso para cambiar este formato.' }
+  }
+
+  await logAudit({
+    tenantId: access.tenant.id,
+    userId: access.user.id,
+    action: 'scheduled_event_template.menu_updated',
+    entity: 'scheduled_event_template',
+    entityId: templateId.data,
+    payload: {
+      name: (row as { name: string }).name,
+      role: access.role,
+      courses: menu?.courses.map((c) => ({ name: c.name, options: c.options.length })) ?? null,
+      included: menu?.included.length ?? 0,
+    },
+  })
+
+  revalidatePath(`/${slug}/eventos/programados`, 'layout')
+  revalidatePath(`/${slug}/reservas`, 'layout')
+  revalidatePath(`/${slug}/operativo`)
+  return { ok: true, message: menu ? 'Menú guardado.' : 'Menú sacado.' }
 }
 
 // ──────────────────────────────────────────────────────────

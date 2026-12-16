@@ -4,6 +4,7 @@ import { ArrowUpRight, CalendarPlus, Info, Loader2, Pencil } from 'lucide-react'
 import Link from 'next/link'
 import { BranchTag } from '@/components/branches/branch-tag'
 import { CakeChip } from '@/components/reservations/cake-chip'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ReservationQuickView } from '@/components/reservations/reservation-quick-view'
 import {
   SEGMENT_TONE_CLASSES,
@@ -472,6 +473,8 @@ function reservationRow(r: ReservationWithJoins, where: string, focused: boolean
             className="mt-1 self-start"
           />
         ) : null}
+        {/* El menú de la mesa (Navidad, Año Nuevo): en el día, una pastilla; el detalle, al abrirla. */}
+        <MenuChip reading={readMenuOf(r)} variant="pill" className="mt-1 self-start" />
       </span>
       <span className="hidden max-w-[40%] truncate text-[11px] text-muted-foreground sm:inline">
         {where}

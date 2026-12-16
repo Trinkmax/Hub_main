@@ -22,6 +22,7 @@ import { CakeChip } from '@/components/reservations/cake-chip'
 import { CelebrationChip } from '@/components/reservations/celebration-chip'
 import { GuestCountStepper } from '@/components/reservations/guest-count-stepper'
 import { InstagramLink } from '@/components/reservations/instagram-link'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import {
   AlertDialog,
@@ -494,7 +495,8 @@ export function ReservationPanel({
             {alerts.length > 0 ||
             r.cake_count > 0 ||
             r.champagne_count > 0 ||
-            r.kind !== 'normal' ? (
+            r.kind !== 'normal' ||
+            readMenuOf(r).has ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <ServiceAlertChips alerts={alerts} />
                 {r.kind !== 'normal' ? <CelebrationChip kind={r.kind} /> : null}
@@ -513,6 +515,8 @@ export function ReservationPanel({
                     {r.champagne_count} {r.champagne_count === 1 ? 'champagne' : 'champagnes'}
                   </span>
                 ) : null}
+                {/* Qué come cada uno (el menú a elegir de su evento). */}
+                <MenuChip reading={readMenuOf(r)} wrap className="basis-full text-[12px]" />
               </div>
             ) : null}
 

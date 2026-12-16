@@ -13,6 +13,12 @@ import { rowsToCsv } from '@/lib/stats/csv'
 import { resolveReservationAlerts, SERVICE_ALERT_META } from './alerts'
 import { depositMethodLabel } from './deposit-method'
 import { floorLabel } from './event-floor'
+import {
+  describeMenuReading,
+  parseEventMenu,
+  parseMenuChoices,
+  readReservationMenu,
+} from './event-menu'
 import { formatInstagramHandle } from './instagram'
 import { serviceMinutes } from './operativo'
 import { NO_SECTOR_LABEL } from './sectors'
@@ -40,6 +46,8 @@ export const EXPORT_HEADERS = [
   'Mesa',
   'Tipo',
   'Torta',
+  // Qué come la mesa, si su evento tiene menú a elegir (Navidad, Año Nuevo).
+  'Menú',
   'Champagne',
   'Seña ($)',
   'Seña: medio',
@@ -108,6 +116,11 @@ export function reservationToExportRow(r: ReservationWithJoins): string[] {
           r.cake_option ? describeCake(r.cake_option) : 'sin elegir'
         }`
       : ''
+  const menu = readReservationMenu({
+    menu: parseEventMenu(r.scheduled_event?.template?.menu ?? null),
+    picks: parseMenuChoices(r.menu_choices),
+    guests: r.estimated_guests,
+  })
   return [
     fmtDate(r.reservation_date),
     fmtTime(r.reservation_time_local),
@@ -123,6 +136,7 @@ export function reservationToExportRow(r: ReservationWithJoins): string[] {
     r.table_label ?? '',
     r.kind === 'normal' ? '' : RESERVATION_KIND_LABELS[r.kind],
     cake,
+    describeMenuReading(menu),
     r.champagne_count > 0 ? String(r.champagne_count) : '',
     // Pesos, no centavos: es lo que el dueño suma en la planilla.
     r.deposit_cents > 0 ? String(Math.round(r.deposit_cents / 100)) : '',
