@@ -3,6 +3,16 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **El menú de cada comensal: lo que quedó afuera (15/12/2026; docs/reservas.md › «El menú de cada comensal»).**
+  1. Tex lee qué come la mesa (`menu` en la fila) pero no lo carga: una reserva de Navidad que arme Tex queda «Falta elegir el
+     menú» hasta que alguien la complete en el formulario. Sumar `menu` a los borradores de `lib/tex/tools/agenda/_drafts.ts`.
+  2. La venta online (Entradas) no pregunta el menú. Hoy Navidad y Año Nuevo se reservan por WhatsApp; si algún día se venden
+     online, el paso de «¿cuántos van?» tendría que repartir los platos como el formulario.
+  3. El punto de venta muestra el reparto en la mesa (renglones de la reserva), pero no lo marcha solo a la cocina: la cocina
+     trabaja con la hoja «Imprimir para la cocina». Si quieren que «Llegó» mande las entradas a la comandera, es otra tanda.
+  4. El menú es del formato (vale para las dos sucursales). Si una sucursal tuviera otro menú la misma noche, hoy hay que hacer
+     otro formato (p. ej. «Cena de Navidad Cerro»).
+
 - **Por producto, el segundo que paga no puede marcar dos cosas de corrido (12/12/2026).** Después de un cobro por producto la
   pantalla vuelve sola a elegir, pero con el primer toque salta a «¿Cómo paga?» (`resetStub` deja `step = 'method'`): para sumar
   otro producto hay que tocar «Cambiar». Con uno solo ahorra un toque; con varios molesta. Preguntar antes de cambiarlo.

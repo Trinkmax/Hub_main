@@ -17,6 +17,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { CakeChip } from '@/components/reservations/cake-chip'
 import { GuestPriceChip } from '@/components/reservations/guest-price-chip'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import { Button } from '@/components/ui/button'
 import {
@@ -263,6 +264,8 @@ export function ReservationCard({
             ) : null}
             {/* El precio del cine pactado (quien ya vino a una función): en la mesa se cobra eso. */}
             <GuestPriceChip cents={reservation.guest_price_cents} className="mt-1" />
+            {/* Qué come cada uno (Navidad, Año Nuevo): el mozo lo lee en la mesa. */}
+            <MenuChip reading={readMenuOf(reservation)} wrap className="mt-1 w-full" />
             {reservation.highlight_comment && reservation.comments ? (
               <p className="mt-1 line-clamp-2 text-[11px] font-medium leading-snug text-foreground">
                 {reservation.comments}

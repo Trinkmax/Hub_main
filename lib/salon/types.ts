@@ -62,6 +62,11 @@ export type ScheduledEventTemplateRow = {
   active: boolean
   /** «Se usa para grupos privados»: las fechas NUEVAS nacen privadas. No toca las existentes. */
   default_private_group: boolean
+  /**
+   * El menú a elegir del formato (Navidad, Año Nuevo): se lee con `parseEventMenu` (lib/salon/event-menu.ts). `null` =
+   * no tiene. Opcional en el tipo porque una fila leída antes de que la base tuviera la columna no lo trae.
+   */
+  menu?: unknown
   created_at: string
   updated_at: string
 }
@@ -190,6 +195,11 @@ export type SalonReservationRow = {
    * base tuviera la columna no lo trae.
    */
   guest_price_cents?: number | null
+  /**
+   * Qué come la mesa, paso por paso, cuando su evento tiene menú a elegir (Navidad, Año Nuevo): se lee con
+   * `parseMenuChoices` (lib/salon/event-menu.ts). `null` = sin elegir. Opcional en el tipo por las filas de antes.
+   */
+  menu_choices?: unknown
   origin: ReservationOrigin
   primary_manager_id: string
   assistant_manager_id: string | null
@@ -303,7 +313,7 @@ export type ReservationWithJoins = SalonReservationRow & {
     | (Pick<ScheduledEventRow, 'id' | 'capacity' | 'starts_at_local' | 'meal_type'> & {
         template: Pick<
           ScheduledEventTemplateRow,
-          'id' | 'name' | 'slug' | 'color_hex' | 'consume_special_reservations'
+          'id' | 'name' | 'slug' | 'color_hex' | 'consume_special_reservations' | 'menu'
         > | null
       })
     | null

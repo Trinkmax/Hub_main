@@ -73,7 +73,7 @@ const RESERVATION_JOIN_SELECT = `
   assistant_manager:reservation_managers!salon_reservations_assistant_manager_id_fkey(id, display_name),
   scheduled_event:scheduled_events!salon_reservations_scheduled_event_id_fkey(
     id, capacity, starts_at_local, meal_type,
-    template:scheduled_event_templates(id, name, slug, color_hex, consume_special_reservations)
+    template:scheduled_event_templates(id, name, slug, color_hex, consume_special_reservations, menu)
   ),
   customer:customers(id, first_name, last_name, phone, service_alerts, points_balance, tier:loyalty_tiers!customers_current_tier_id_fkey(name, color)),
   cake_option:cake_options(id, name, base, fillings),
@@ -660,7 +660,13 @@ export async function getDayCapacitySnapshot(opts: {
 export type ScheduledEventWithTemplate = ScheduledEventRow & {
   template: Pick<
     ScheduledEventTemplateRow,
-    'id' | 'name' | 'slug' | 'color_hex' | 'default_capacity' | 'consume_special_reservations'
+    | 'id'
+    | 'name'
+    | 'slug'
+    | 'color_hex'
+    | 'default_capacity'
+    | 'consume_special_reservations'
+    | 'menu'
   > | null
   /** Cómo viene el extra por función llena. Solo lo trae `withEventExtras`, para el formulario de reserva. */
   extra?: EventExtra | null
@@ -683,7 +689,7 @@ export async function listScheduledEventsForDateRange(opts: {
     supabase
       .from('scheduled_events')
       .select(
-        'id, tenant_id, branch_id, template_id, name_override, event_date, starts_at_local, ends_at_local, capacity, meal_type, full_bonus_active, attendance_points, notes, private_group, created_at, updated_at, template:scheduled_event_templates(id, name, slug, color_hex, default_capacity, consume_special_reservations)',
+        'id, tenant_id, branch_id, template_id, name_override, event_date, starts_at_local, ends_at_local, capacity, meal_type, full_bonus_active, attendance_points, notes, private_group, created_at, updated_at, template:scheduled_event_templates(id, name, slug, color_hex, default_capacity, consume_special_reservations, menu)',
       )
       .eq('tenant_id', opts.tenantId)
       .gte('event_date', opts.from)
@@ -725,7 +731,7 @@ export async function getScheduledEvent(opts: {
     supabase
       .from('scheduled_events')
       .select(
-        '*, template:scheduled_event_templates(id, name, slug, color_hex, default_capacity, consume_special_reservations)',
+        '*, template:scheduled_event_templates(id, name, slug, color_hex, default_capacity, consume_special_reservations, menu)',
       )
       .eq('tenant_id', opts.tenantId)
       .eq('id', opts.id),

@@ -40,6 +40,7 @@ import {
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
+import { can } from '@/lib/tenant/permissions'
 import { ReservationForm } from '../_components/reservation-form'
 
 export const metadata = { title: 'Nueva reserva' }
@@ -240,6 +241,10 @@ export default async function NuevaReservaPage({
         sectorsByBranch={sectorsByBranch}
         cakeOptions={cakeOptions}
         canManageCakes={access.role === 'owner'}
+        canManageMenus={can(
+          { role: access.role, permissions: access.permissions },
+          'event_formats',
+        )}
         rateTiers={tiers}
         bonusPerGuestCents={bonus?.bonus_per_guest_cents ?? 0}
         linkedManagerId={linkedManager?.id ?? null}

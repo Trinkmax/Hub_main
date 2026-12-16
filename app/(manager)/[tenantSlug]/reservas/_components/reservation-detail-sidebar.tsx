@@ -1,10 +1,19 @@
 'use client'
 
-import { AlertTriangle, Cake, CheckCircle2, Circle, Clock4, Wallet } from 'lucide-react'
+import {
+  AlertTriangle,
+  Cake,
+  CheckCircle2,
+  Circle,
+  Clock4,
+  UtensilsCrossed,
+  Wallet,
+} from 'lucide-react'
 import { ContactButton } from '@/components/messaging/contact-button'
 import { CakeChip } from '@/components/reservations/cake-chip'
 import { ChampagneChip } from '@/components/reservations/celebration-chip'
 import { InstagramButton } from '@/components/reservations/instagram-link'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ReservationStatusControls } from '@/components/reservations/reservation-status-controls'
 import { depositMethodLabel } from '@/lib/salon/deposit-method'
 import { ARSFormat } from '@/lib/salon/format'
@@ -100,6 +109,19 @@ export function ReservationDetailSidebar({
               Falta definir qué torta va. La elegís abajo, en el bloque de la torta.
             </p>
           ) : null}
+        </section>
+      ) : null}
+
+      {/* Qué come la mesa (el menú a elegir de su evento): lo que la cocina lee de esta reserva. */}
+      {readMenuOf(reservation).has ? (
+        <section className="space-y-2 rounded-xl border border-border/70 bg-card p-4">
+          <header className="flex items-center gap-2">
+            <UtensilsCrossed className="size-4 text-muted-foreground" />
+            <span className="text-xs uppercase tracking-wide text-muted-foreground">
+              Qué come cada uno
+            </span>
+          </header>
+          <MenuChip reading={readMenuOf(reservation)} wrap className="w-full text-[12px]" />
         </section>
       ) : null}
 

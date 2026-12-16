@@ -6,6 +6,7 @@ import { AttendanceCell } from '@/components/reservations/attendance-cell'
 import { CakeChip } from '@/components/reservations/cake-chip'
 import { ReservationCommentPopover } from '@/components/reservations/comment-popover'
 import { InstagramLink } from '@/components/reservations/instagram-link'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ReservationQuickView } from '@/components/reservations/reservation-quick-view'
 import { alertRowTint, ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import { ServiceSummary } from '@/components/reservations/service-summary'
@@ -279,6 +280,8 @@ export function ReservationsTable({
                                 className="mt-1 self-start"
                               />
                             ) : null}
+                            {/* Qué come la mesa (Navidad, Año Nuevo): en ámbar si falta elegir. */}
+                            <MenuChip reading={readMenuOf(r)} className="mt-1 self-start" />
                             {/* Comentario destacado: se lee entero, sin abrir el
                                 popover. Es la válvula para lo que no entra en
                                 ningún chip ("silla de ruedas eléctrica"). */}

@@ -10794,6 +10794,7 @@ export type Database = {
           id: string
           kind: Database["public"]["Enums"]["reservation_kind"]
           meal_type: Database["public"]["Enums"]["meal_type"]
+          menu_choices: Json | null
           origin: Database["public"]["Enums"]["reservation_origin"]
           primary_manager_id: string
           reservation_date: string
@@ -10840,6 +10841,7 @@ export type Database = {
           id?: string
           kind?: Database["public"]["Enums"]["reservation_kind"]
           meal_type: Database["public"]["Enums"]["meal_type"]
+          menu_choices?: Json | null
           origin?: Database["public"]["Enums"]["reservation_origin"]
           primary_manager_id: string
           reservation_date: string
@@ -10885,6 +10887,7 @@ export type Database = {
           id?: string
           kind?: Database["public"]["Enums"]["reservation_kind"]
           meal_type?: Database["public"]["Enums"]["meal_type"]
+          menu_choices?: Json | null
           origin?: Database["public"]["Enums"]["reservation_origin"]
           primary_manager_id?: string
           reservation_date?: string
@@ -11267,6 +11270,7 @@ export type Database = {
           default_meal_type: Database["public"]["Enums"]["meal_type"]
           default_private_group: boolean
           id: string
+          menu: Json | null
           name: string
           slug: string
           tenant_id: string
@@ -11282,6 +11286,7 @@ export type Database = {
           default_meal_type?: Database["public"]["Enums"]["meal_type"]
           default_private_group?: boolean
           id?: string
+          menu?: Json | null
           name: string
           slug: string
           tenant_id: string
@@ -11296,6 +11301,7 @@ export type Database = {
           default_meal_type?: Database["public"]["Enums"]["meal_type"]
           default_private_group?: boolean
           id?: string
+          menu?: Json | null
           name?: string
           slug?: string
           tenant_id?: string
@@ -15842,6 +15848,7 @@ export type Database = {
           id: string
           kind: Database["public"]["Enums"]["reservation_kind"]
           meal_type: Database["public"]["Enums"]["meal_type"]
+          menu_choices: Json | null
           origin: Database["public"]["Enums"]["reservation_origin"]
           primary_manager_id: string
           reservation_date: string
@@ -15906,6 +15913,7 @@ export type Database = {
           id: string
           kind: Database["public"]["Enums"]["reservation_kind"]
           meal_type: Database["public"]["Enums"]["meal_type"]
+          menu_choices: Json | null
           origin: Database["public"]["Enums"]["reservation_origin"]
           primary_manager_id: string
           reservation_date: string

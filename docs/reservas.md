@@ -2846,3 +2846,76 @@ va a registrar que, porque es la mesa de 35, ya le corresponde?». Ahora le corr
 5. Cobrar con débito → la pantalla pide $ 90.000 (la carta).
 6. Con un cobro ya hecho en la mesa, cambiar la marca de la reserva → la cuenta no cambia.
 
+
+## Addendum 2026-12-15 — El menú de cada comensal (Navidad y Año Nuevo)
+
+Pedido de Nacho (14/12/2026): «Para Navidad y Año Nuevo vamos a tener menús que incluyen entrada y plato principal; postre y
+mesa dulce son iguales para todos. Cuando se toma la reserva, que pida el menú que va a consumir cada comensal. El tema es que
+un comensal puede elegir la entrada del menú 1 y el principal del menú 2». Y un socio, por audio: «elegís el menú de Navidad,
+ponés 5 y tenés que elegir 5 entradas, 5 platos principales… así queda todo ahí y podés sacar el total».
+
+**Qué cambió**
+
+- **El menú es del formato** (Calendario › el evento, o la pestaña Formatos): «Armar menú a elegir» abre una hoja con los pasos
+  que se eligen (Entrada, Principal: cada uno con sus platos numerados, nombre y «qué lleva») y lo que va «Para todos» (Postre,
+  Mesa dulce). Vale para todas las fechas de ese formato, en todas las sucursales: «Cena de Navidad» sirve para Alta Córdoba y el
+  Cerro. Lo arma quien edita formatos (permiso `event_formats`: dueño y reservista de fábrica).
+- **Al reservar** dentro de un evento con menú aparece «Qué come cada uno», pegado a «Cantidad de personas». Cada paso reparte a
+  la gente de la reserva entre sus platos: tocar un plato suma una persona, «−» la saca y «Los 5» pone a todos. Con el paso
+  completo, tocar otro plato le saca el lugar al grueso (el que hace más que nadie tocaron): «Los 5» en Vitel y dos toques en
+  tofu = 3 y 2. Arriba de cada paso, un punto por comensal, del color de su plato. Así se mezcla la entrada de un menú con el
+  principal de otro sin cargar a cada uno por separado. La tarjeta del evento lleva un cubierto: tiene menú a elegir.
+- **No se guarda a medias sin decirlo:** si falta alguno hay que elegirlo o prender «Lo eligen más adelante» (queda en ámbar
+  hasta que lo completen). Más platos que personas (la mesa bajó de gente) no se guarda. Editar otra cosa de una reserva que
+  quedó a medias no obliga a completarla (el interruptor arranca prendido).
+- **Dónde se lee:** lista de reservas, popup, ficha («Qué come cada uno»), Operativo (tarjeta y panel), salón de los mozos,
+  calendario (vista del día y reservas del evento), la planilla exportada (columna «Menú»), Tex (`menu`) y la mesa del punto de
+  venta (un renglón por paso). Lo que falta, en ámbar; lo que sobra, en rojo.
+- **«Lo que hay que preparar»** (ficha del evento): el total de la noche plato por plato, lo que falta saber, lo que va para todos
+  (una vez por persona) y las reservas para completar, con «Completar». «Imprimir para la cocina» abre la hoja A4
+  (`/print/menu-evento/[slug]/[evento]`): totales arriba y mesa por mesa (hora, nombre, personas, mesa, qué come cada paso).
+
+**Decisiones (mías, cambiables)**
+
+- Se reparte paso por paso (cuántos de cada plato), no persona por persona: es lo que dicta el cliente («tres Vitel y dos
+  tofu»), lo que cocina la cocina y lo que pidió el audio. El reparto de cada paso tiene que sumar la gente de la reserva.
+- El menú es del formato y no de cada fecha: una sola carga para las dos sucursales. Renombrar un plato se puede siempre;
+  sacar uno (o un paso) que alguien ya eligió en una fecha que viene, no (la cocina se quedaría sin saber qué hacer con esa gente).
+- La reserva guarda el nombre del paso y del plato de cuando se guardó: las pantallas la leen sin el menú (el Realtime del salón
+  no trae los joins) y lo viejo se sigue leyendo aunque el menú cambie.
+- La cuenta de la cocina usa la gente reservada (`estimated_guests`): el menú se pidió para esa cantidad.
+- Postre y mesa dulce no se eligen: la cocina los cuenta una vez por persona.
+
+**HUB:** el 15/12 se cargaron por soporte (con auditoría) los menús de las páginas de Marketing (`/p/navidad2026`,
+`/p/new-year-2027`). Navidad: Entrada (Vitel toné / Pincho de tofu y vegetales), Principal (Arrollado de pollo / Bife de chorizo /
+Zucchini relleno); Año Nuevo: Entrada (Brochette de langostinos / Hongos y vegetales marinados al limón), Principal (Matambre
+arrollado / Berenjena crispy); en los dos, Postre y «Mesa dulce y brindis» para todos. Las 10 reservas que ya estaban cargadas
+quedan «Falta elegir el menú» (las reservistas lo venían anotando en el comentario: «Clásicas», «Un menú veggie»).
+
+**Base de datos**: `reservas_menu_a_elegir` — `scheduled_event_templates.menu jsonb` (null = sin menú) y
+`salon_reservations.menu_choices jsonb` (`[{course_id, option_id, qty, course, dish}]`, null = sin elegir), con checks de forma y
+tamaño; `pos_session_detail` devuelve `menu_choices` (parche de un fragmento). Sin políticas ni GRANTs nuevos. La valida la Server
+Action contra el menú del evento (`resolveMenuChoices`): ausente ≠ vacío, como el precio del cine; si la reserva pasa a un evento
+de otro formato (o a ninguno), lo elegido se vacía.
+
+**Piezas**: `lib/salon/event-menu.ts` (puro: esquemas, reparto, lo que falta, lo que valida el servidor, la lectura y el total de
+la cocina), `lib/salon/event-menu-queries.ts`, `saveTemplateMenu` y el menú en el alta y la edición (`lib/salon/actions.ts`),
+`components/reservations/{menu-choice-picker,menu-chip,event-menu-editor,dish-tone}`,
+`eventos/programados/_components/{event-menu-section,event-menu-edit-button}.tsx`, `app/print/menu-evento/…`. Pruebas:
+`tests/lib/salon-event-menu.test.ts` (29) y la columna nueva en `tests/lib/salon-export.test.ts`.
+
+**Smoke manual** (recorrido el 15/12/2026 en el bar de ejemplo, compu 1190 × 660 y celular 390 × 844)
+
+1. Calendario › Cena de Navidad › «Armar menú a elegir»: Entrada (2 platos), Principal (3), Postre y Mesa dulce → «Menú guardado»
+   y aparece «Lo que hay que preparar» en 0.
+2. «Nueva reserva» desde el evento, 5 personas: «Qué come cada uno» con «Los 5» en cada plato. «Crear reserva» sin elegir →
+   «Menú: Faltan 5 entradas y 5 principales. Elegilos o marcá «Lo eligen más adelante»».
+3. «Los 5» en Vitel + 2 toques en tofu → 3 y 2 («5 de 5»); «Los 5» en Arrollado + 2 en Bife + 1 en Zucchini → 2, 2 y 1. «Listo: 5
+   entradas y 5 principales». Guardar → la base guarda los cinco renglones con sus nombres.
+4. Otra de 4 con 2 Vitel y 1 Bife + «Lo eligen más adelante» → guarda; en ámbar «Faltan 2 entradas y 3 principales».
+5. Ficha del evento: Vitel 5, tofu 2, sin elegir 2; Arrollado 2, Bife 3, Zucchini 1, sin elegir 3; Postre 9, Mesa dulce 9; la
+   reserva a medias con «Completar». «Imprimir para la cocina» → la hoja con los mismos números y mesa por mesa.
+6. Lista de reservas del 24/12 y Operativo: el chip con los dos pasos (la de 4 en ámbar con «faltan 2 / faltan 3»).
+7. Edición en el celular: el reparto vuelve como se guardó y la pantalla no se ensancha.
+8. Sin probar en la pantalla: el salón de los mozos (el mozo de prueba es del Cerro), la mesa del punto de venta y el botón de la
+   pestaña Formatos (mismo componente que la ficha del evento).

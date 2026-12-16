@@ -8,6 +8,7 @@ import {
   Star,
   Ticket,
   TriangleAlert,
+  UtensilsCrossed,
   Wine,
 } from 'lucide-react'
 import { formatCentsShort } from '@/lib/money/format'
@@ -15,6 +16,7 @@ import { formatMinutes } from '@/lib/pos/table-state'
 import type { SessionDetail } from '@/lib/pos/types'
 import type { LiveStatus } from '@/lib/pos/use-poke'
 import { resolveReservationAlerts, SERVICE_ALERT_META } from '@/lib/salon/alerts'
+import { parseMenuChoices, readReservationMenu } from '@/lib/salon/event-menu'
 import { cn } from '@/lib/utils'
 
 /**
@@ -153,6 +155,19 @@ export function InfoStrip({
               Seña {formatCentsShort(reservation.deposit_cents)}
             </li>
           ) : null}
+          {/* Qué come la mesa (Navidad, Año Nuevo): un renglón por paso, con lo que eligió al reservar. */}
+          {reservation
+            ? readReservationMenu({
+                menu: null,
+                picks: parseMenuChoices(reservation.menu_choices),
+                guests: reservation.guests,
+              }).courses.map((course) => (
+                <li key={course.id} className="cmd-tag" data-testid="order-menu-course">
+                  <UtensilsCrossed aria-hidden strokeWidth={2.4} />
+                  {course.name}: {course.dishes.map((d) => `${d.qty} ${d.name}`).join(', ')}
+                </li>
+              ))
+            : null}
           {reservation && reservation.cake_count > 0 ? (
             <li className="cmd-tag">
               <CakeSlice aria-hidden strokeWidth={2.4} />

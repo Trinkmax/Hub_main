@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { clampBranchFilter } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
 import { calendarHref, newReservationHref } from '@/lib/salon/calendar-links'
+import { kitchenTotals, menuHasChoices, parseEventMenu } from '@/lib/salon/event-menu'
 import {
   getScheduledEvent,
   listSalonReservations,
@@ -19,6 +20,9 @@ import {
   requireTenantAccess,
   TenantNotFoundError,
 } from '@/lib/tenant'
+import { can } from '@/lib/tenant/permissions'
+import { EventMenuEditButton } from '../_components/event-menu-edit-button'
+import { EventMenuSection } from '../_components/event-menu-section'
 import { EventReservationsList } from '../_components/event-reservations-list'
 import { ScheduledEventForm } from '../_components/scheduled-event-form'
 
@@ -67,6 +71,12 @@ export default async function ScheduledEventPage({
   if (!event) notFound()
 
   const eventReservations = reservations.filter((r) => r.scheduled_event_id === event.id)
+  // El menú a elegir de su formato (Navidad, Año Nuevo): lo que hay que preparar, sumando lo que eligió cada reserva.
+  const menu = parseEventMenu(event.template?.menu ?? null)
+  const hasMenu = menuHasChoices(menu)
+  const canEditMenu =
+    Boolean(event.template) &&
+    can({ role: access.role, permissions: access.permissions }, 'event_formats')
   const totalGuests = eventReservations
     .filter((r) => r.status !== 'cancelled' && r.status !== 'no_show')
     .reduce((acc, r) => acc + (r.actual_guests ?? r.estimated_guests), 0)
@@ -94,23 +104,48 @@ export default async function ScheduledEventPage({
         }
         description={`${event.event_date} · ${event.starts_at_local.slice(0, 5)} · ${totalGuests}/${event.capacity} personas reservadas`}
         actions={
-          // Reservar desde el evento: llega al form con el evento, la fecha y
-          // la hora ya elegidos (antes había que volver a buscarlo en un combo).
-          // El evento es parte del calendario: al guardar se vuelve al día.
-          <Button asChild className="gap-2">
-            <Link
-              href={newReservationHref(tenantSlug, {
-                date: event.event_date,
-                eventId: event.id,
-                from: 'calendario',
-              })}
-            >
-              <CalendarPlus className="size-4" />
-              Nueva reserva
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Sin menú todavía: el atajo para armarlo (quien edita formatos). Con menú, se edita desde su bloque. */}
+            {canEditMenu && !hasMenu && event.template ? (
+              <EventMenuEditButton
+                tenantSlug={tenantSlug}
+                templateId={event.template.id}
+                templateName={event.template.name}
+                menu={null}
+                label="Armar menú a elegir"
+                variant="ghost"
+              />
+            ) : null}
+            {/* Reservar desde el evento: llega al form con el evento, la fecha y
+                la hora ya elegidos (antes había que volver a buscarlo en un combo).
+                El evento es parte del calendario: al guardar se vuelve al día. */}
+            <Button asChild className="gap-2">
+              <Link
+                href={newReservationHref(tenantSlug, {
+                  date: event.event_date,
+                  eventId: event.id,
+                  from: 'calendario',
+                })}
+              >
+                <CalendarPlus className="size-4" />
+                Nueva reserva
+              </Link>
+            </Button>
+          </div>
         }
       />
+
+      {hasMenu && menu && event.template ? (
+        <EventMenuSection
+          tenantSlug={tenantSlug}
+          eventId={event.id}
+          templateId={event.template.id}
+          templateName={event.template.name}
+          menu={menu}
+          totals={kitchenTotals(menu, eventReservations)}
+          canEdit={canEditMenu}
+        />
+      ) : null}
 
       <ScheduledEventForm
         tenantSlug={tenantSlug}

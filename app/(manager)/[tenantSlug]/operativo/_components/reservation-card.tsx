@@ -6,6 +6,7 @@ import { BranchTag } from '@/components/branches/branch-tag'
 import { CakeChip } from '@/components/reservations/cake-chip'
 import { CelebrationChip } from '@/components/reservations/celebration-chip'
 import { GuestPriceChip } from '@/components/reservations/guest-price-chip'
+import { MenuChip, readMenuOf } from '@/components/reservations/menu-chip'
 import { ServiceAlertChips } from '@/components/reservations/service-alert-chips'
 import type { RecentQrAward } from '@/lib/points/queries'
 import { highestSeverity, resolveReservationAlerts, SERVICE_ALERT_META } from '@/lib/salon/alerts'
@@ -91,6 +92,8 @@ export function ReservationCard({
 }) {
   const reduced = useReducedMotion()
   const alerts = resolveReservationAlerts(r.service_alerts, r.customer?.service_alerts)
+  // Qué come la mesa, si su evento tiene menú a elegir (Navidad, Año Nuevo).
+  const menu = readMenuOf(r)
   const tone = highestSeverity(alerts)
   const guests = r.actual_guests ?? r.estimated_guests
   const inside = r.status === 'arrived' || r.status === 'seated'
@@ -268,7 +271,8 @@ export function ReservationCard({
         {alerts.length > 0 ||
         r.cake_count > 0 ||
         r.kind !== 'normal' ||
-        r.guest_price_cents != null ? (
+        r.guest_price_cents != null ||
+        menu.has ? (
           <div className="mt-1 flex flex-wrap items-center gap-1">
             <ServiceAlertChips alerts={alerts} size="xs" />
             {r.cake_count > 0 ? (
@@ -278,6 +282,8 @@ export function ReservationCard({
             ) : null}
             {/* El precio del cine pactado: en la puerta se cobra eso. */}
             <GuestPriceChip cents={r.guest_price_cents} />
+            {/* Qué come la mesa (Navidad, Año Nuevo): un renglón por paso. */}
+            <MenuChip reading={menu} className="basis-full self-start" />
           </div>
         ) : null}
 
