@@ -389,7 +389,10 @@ export function ShiftsPanel({
                 shift={shift}
                 branchName={many && branch ? branchLabel(branch) : null}
                 timeZone={report.timeZone}
-                href={`/${tenantSlug}/salon/caja?sucursal=${encodeURIComponent(branch?.slug ?? '')}`}
+                // Un turno cerrado abre directo su cierre (el ticket entero); el abierto, la caja.
+                href={`/${tenantSlug}/salon/caja?sucursal=${encodeURIComponent(branch?.slug ?? '')}${
+                  shift.status === 'closed' ? `&turno=${shift.id}` : ''
+                }`}
               />
             )
           })}
@@ -441,7 +444,7 @@ function ShiftRow({
           href={href}
           className="rounded-md text-sm font-medium underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Ver en Caja
+          {shift.status === 'closed' ? 'Ver el cierre' : 'Ver en Caja'}
         </Link>
       </div>
     </li>

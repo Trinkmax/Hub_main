@@ -8,13 +8,15 @@ import { comandaDoc } from '@/lib/pos/print/comanda'
 import {
   type PrintDoc,
   type PrintLine,
+  parsePrintDoc,
   ticketDateTime,
   ticketMoney,
   ticketTime,
 } from '@/lib/pos/print/doc'
+import { escposJob } from '@/lib/pos/print/escpos'
 import { escapeHtml, renderPrintJob } from '@/lib/pos/print/html'
 import { paidItems, paymentDoc } from '@/lib/pos/print/payment'
-import { shiftDoc } from '@/lib/pos/print/shift'
+import { closeSlipDoc, shiftDoc } from '@/lib/pos/print/shift'
 import {
   comandaDocs,
   DEFAULT_PRINTER,
@@ -715,5 +717,76 @@ describe('el cierre de caja en papel', () => {
     expect(text).toContain('Contó: ____')
     expect(text).toContain('Controló: ____')
     expect(text).toContain('Impreso 17/11/2026 02:10 por Caro')
+  })
+
+  /** Lo que sabe quien cierra a ciegas: lo que contó. Nada de lo que entró ni de cómo dio el arqueo. */
+  const slip = (over: { practice?: boolean } = {}) =>
+    closeSlipDoc(
+      {
+        place: 'Cerro, mañana y mediodía',
+        day: 'Jueves 3/12',
+        closedBy: 'Simón Delucchi',
+        closedAt: '2026-12-03T19:51:53.000Z',
+        countedCents: pesos(64500),
+        leaveFloatCents: pesos(40000),
+      },
+      {
+        barName: 'HUB!',
+        timeZone: TIME_ZONE,
+        printedAt: '2026-12-03T19:53:00.000Z',
+        practice: over.practice,
+      },
+    )
+
+  it('a ciegas: cuánto se contó, cuánto queda, cuánto se retira y lugar para firmar', () => {
+    const text = textOf(slip())
+    expect(text).toContain('Se contó | $ 64.500')
+    expect(text).toContain('Queda de cambio | $ 40.000')
+    expect(text).toContain('Se retira | $ 24.500')
+    expect(text).toContain('Jueves 3/12 · cerrado 03/12/2026 16:51')
+    expect(text).toContain('Cerró Simón Delucchi')
+    expect(text).toContain('Contó: ____')
+    expect(text).toContain('Recibió: ____')
+  })
+
+  it('los renglones de la cabecera entran en el ancho del rollo (no se parten al medio)', () => {
+    for (const entry of slip().lines) {
+      if (entry.kind === 'text') expect(entry.text.length).toBeLessThanOrEqual(48)
+    }
+  })
+
+  // 03/12/2026: el cierre sale por la comandera de la red, así que viaja y se vuelve a leer del otro lado.
+  it('llega entero a la comandera de la red, el comprobante y el resumen', () => {
+    const summary = shiftDoc(reportOf(sampleNightClosed()), {
+      barName: 'HUB!',
+      timeZone: TIME_ZONE,
+      printedAt: '2026-11-17T05:10:00.000Z',
+    })
+    for (const doc of [slip(), summary]) {
+      const arrived = parsePrintDoc(JSON.parse(JSON.stringify(doc)))
+      expect(arrived).not.toBeNull()
+      expect(textOf(arrived as PrintDoc)).toBe(textOf(doc))
+      for (const paper of [80, 58] as const) {
+        const bytes = escposJob(
+          { paper, docs: [arrived as PrintDoc] },
+          { codepage: 'cp850', logo: null },
+        )
+        expect(bytes.length).toBeGreaterThan(300)
+      }
+    }
+  })
+
+  it('un turno de práctica lo dice en una franja: sale por la misma comandera que lo de verdad', () => {
+    const banners = (doc: PrintDoc) =>
+      doc.lines.filter((entry) => entry.kind === 'banner').map((entry) => entry.text)
+    expect(banners(slip())).toEqual([])
+    expect(banners(slip({ practice: true }))).toEqual(['Práctica · no es un cierre de verdad'])
+    const summary = shiftDoc(reportOf(sampleNightClosed()), {
+      barName: 'HUB!',
+      timeZone: TIME_ZONE,
+      printedAt: '2026-11-17T05:10:00.000Z',
+      practice: true,
+    })
+    expect(banners(summary)).toContain('Práctica · no es un cierre de verdad')
   })
 })

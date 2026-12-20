@@ -7,7 +7,9 @@
  *
  * El formato definitivo lo van a pasar los dueños (16/11): cuando llegue, se cambia acá y solo acá.
  */
-import type { ShiftReport } from '@/lib/pos/cash/report'
+import { type ShiftReport, shiftPlace } from '@/lib/pos/cash/report'
+import { dayLabel } from '@/lib/pos/cash/screen'
+import type { Shift } from '@/lib/pos/cash/types'
 import { type PrintDoc, type PrintLine, p, ticketDateTime, ticketMoney } from './doc'
 
 export type ShiftPrintContext = {
@@ -17,7 +19,11 @@ export type ShiftPrintContext = {
   printedAt: string | number | Date
   /** Quién la imprime. */
   printedBy?: string | null
+  /** Un turno de práctica: lo dice en una franja (sale por la misma comandera que lo de verdad). */
+  practice?: boolean
 }
+
+const PRACTICE = 'Práctica · no es un cierre de verdad'
 
 export function shiftDoc(report: ShiftReport, context: ShiftPrintContext): PrintDoc {
   const lines: PrintLine[] = []
@@ -29,6 +35,7 @@ export function shiftDoc(report: ShiftReport, context: ShiftPrintContext): Print
     }),
   )
   lines.push(p.center(report.meta, { size: 'sm' }))
+  if (context.practice) lines.push(p.banner(PRACTICE))
   lines.push(p.rule('double'))
 
   lines.push(p.center(ticketMoney(report.hero.cents), { size: 'xl' }))
@@ -90,7 +97,6 @@ export function closeSlipDoc(
     closedAt: string | null
     countedCents: number
     leaveFloatCents: number
-    note?: string | null
   },
   context: ShiftPrintContext,
 ): PrintDoc {
@@ -103,13 +109,15 @@ export function closeSlipDoc(
       [
         input.day,
         input.closedAt ? `cerrado ${ticketDateTime(input.closedAt, context.timeZone)}` : null,
-        input.closedBy ? `por ${input.closedBy}` : null,
       ]
         .filter(Boolean)
         .join(' · '),
       { size: 'sm' },
     ),
   )
+  // El nombre va en su renglón: junto con la fecha no entra en el ancho del rollo y se partía.
+  if (input.closedBy) lines.push(p.center(`Cerró ${input.closedBy}`, { size: 'sm' }))
+  if (context.practice) lines.push(p.banner(PRACTICE))
   lines.push(p.rule('double'))
   lines.push(p.row('Se contó', ticketMoney(input.countedCents), { bold: true, dots: true }))
   lines.push(p.row('Queda de cambio', ticketMoney(input.leaveFloatCents), { dots: true }))
@@ -119,18 +127,43 @@ export function closeSlipDoc(
       dots: true,
     }),
   )
-  if (input.note?.trim()) {
-    lines.push(p.rule('solid'))
-    lines.push(p.text('Nota', { bold: true, upper: true, size: 'sm' }))
-    lines.push(p.text(`«${input.note.trim()}»`))
-  }
   lines.push(p.rule('double'))
   lines.push(p.blank('Contó'))
   lines.push(p.blank('Recibió'))
   lines.push(p.space())
   lines.push(
-    p.center('El resumen del turno lo reciben los socios.', { size: 'sm' }),
+    p.center('El resumen del turno lo ven los socios.', { size: 'sm' }),
     p.center(`Impreso ${ticketDateTime(context.printedAt, context.timeZone)}`, { size: 'sm' }),
   )
   return { title: 'Cierre de caja', lines }
+}
+
+/** Lo que hace falta de un turno cerrado para su comprobante. */
+export type ClosedShift = Pick<
+  Shift,
+  'register' | 'label' | 'service_day' | 'closed_by_name' | 'closed_at'
+> & { countedCents: number; leaveFloatCents: number }
+
+/**
+ * El comprobante de ese turno (`closeSlipDoc`). Es el ÚNICO papel del cierre que viaja por el canal de las comanderas:
+ * ese canal lo tienen abierto todos los del salón, así que por ahí no va nunca lo vendido, lo esperado ni la
+ * diferencia. La nota del cierre tampoco: es para los socios, y con una diferencia grande dice cuánto faltó. Lo arma
+ * igual la pantalla (para el cuadro de imprimir) que el servidor (para la comandera).
+ */
+export function closedShiftSlip(
+  shift: ClosedShift,
+  context: ShiftPrintContext & { branchName: string; registersCount: number },
+): PrintDoc {
+  const day = dayLabel(shift.service_day, 'long')
+  return closeSlipDoc(
+    {
+      place: shiftPlace(context.branchName, shift, context.registersCount),
+      day: day.charAt(0).toUpperCase() + day.slice(1),
+      closedBy: shift.closed_by_name,
+      closedAt: shift.closed_at,
+      countedCents: shift.countedCents,
+      leaveFloatCents: shift.leaveFloatCents,
+    },
+    context,
+  )
 }

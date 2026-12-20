@@ -50,9 +50,10 @@ export function ShiftReportSlip({
           <h3>{section.title}</h3>
           {section.lines.length > 0 ? (
             <dl>
-              {section.lines.map((line) => (
+              {section.lines.map((line, index) => (
                 <div
-                  key={`${line.label}:${line.value ?? ''}:${line.detail ?? ''}`}
+                  // biome-ignore lint/suspicious/noArrayIndexKey: dos renglones pueden ser idénticos (dos anulaciones iguales)
+                  key={index}
                   className={cn(
                     'caja-report-line',
                     line.tone && `is-${line.tone}`,

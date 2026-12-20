@@ -43,6 +43,8 @@ export type CashApi = {
   }) => Promise<ActionResult<{ matches: boolean }>>
   edit: (input: EditPaymentInput) => Promise<ActionResult<EditPaymentResult>>
   voidPay: (paymentId: string, why: string) => Promise<ActionResult<VoidPaymentResult>>
+  /** El cierre en papel, por la comandera de la red (la de las cuentas). */
+  print: (shiftId: string) => Promise<ActionResult>
   /** Pasar a trabajar en otra sucursal (queda guardado en el dispositivo). */
   setBranch: (branchId: string) => Promise<ActionResult>
 }
