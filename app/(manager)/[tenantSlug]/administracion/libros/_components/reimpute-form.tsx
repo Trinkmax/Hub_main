@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useId, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { AccountCombobox, type AccountOption } from '@/components/administracion/account-combobox'
+import { categoryShortName } from '@/components/administracion/kit/category'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -20,7 +21,7 @@ import { formatDate } from '@/lib/dates'
 import { formatCents } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
-const OFFLINE = 'Sin conexión: no se reimputó. Probá de nuevo.'
+const OFFLINE = 'Sin conexión: no se cambió. Probá de nuevo.'
 
 const LINK =
   'rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -37,6 +38,7 @@ export function ReimputeForm({
   accounts,
   onDone,
   autoFocus = false,
+  plain = false,
   className,
 }: {
   tenantSlug: string
@@ -46,6 +48,8 @@ export function ReimputeForm({
   onDone?: () => void
   /** Se abrió recién: el foco va a la cuenta, que es lo que se viene a cambiar. */
   autoFocus?: boolean
+  /** Un bar sin contabilidad en el sistema: es «cambiar la categoría», sin códigos ni «reimputar». */
+  plain?: boolean
   className?: string
 }) {
   const router = useRouter()
@@ -83,7 +87,7 @@ export function ReimputeForm({
           setError(result.message)
           return
         }
-        toast.success(result.message)
+        toast.success(plain ? 'Listo: cambió de categoría.' : result.message)
         // Si el formulario sigue a la vista, no puede seguir proponiendo la cuenta que ya tiene.
         setAccountId(null)
         setReason('')
@@ -131,13 +135,16 @@ export function ReimputeForm({
 
       <div className="grid gap-1.5">
         <Label htmlFor={`${ids}-cuenta`}>
-          Reimputar{targets.length === 1 ? ` ${target.accountName}` : ''} a
+          {plain
+            ? 'Pasarlo a'
+            : `Reimputar${targets.length === 1 ? ` ${target.accountName}` : ''} a`}
         </Label>
         <AccountCombobox
           id={`${ids}-cuenta`}
           accounts={accounts}
           value={accountId}
           disabled={pending}
+          hideCodes={plain}
           filter={(account) => account.id !== target.accountId}
           onValueChange={(id) => {
             setAccountId(id)
@@ -169,10 +176,17 @@ export function ReimputeForm({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button type="submit" disabled={pending || !accountId} className="h-11 gap-2 md:h-9">
           {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-          {pending ? 'Reimputando…' : 'Reimputar'}
+          {plain
+            ? pending
+              ? 'Guardando…'
+              : 'Cambiar la categoría'
+            : pending
+              ? 'Reimputando…'
+              : 'Reimputar'}
         </Button>
         <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground text-pretty">
-          Cambia la cuenta, no el importe ni el proveedor. Queda quién lo cambió y cuándo.
+          Cambia la {plain ? 'categoría' : 'cuenta'}, no el importe ni el proveedor. Queda quién lo
+          cambió y cuándo.
         </p>
       </div>
     </form>
@@ -219,16 +233,22 @@ export function ReimputeClosedNotice({
 /** La historia de un comprobante: de qué cuenta a qué cuenta pasó cada renglón. */
 export function ReimputationList({
   items,
+  plain = false,
   className,
 }: {
   items: readonly LineReimputation[]
+  /** Un bar sin contabilidad: «Cambios de categoría». */
+  plain?: boolean
   className?: string
 }) {
   if (items.length === 0) return null
   return (
-    <section aria-label="Reimputaciones" className={cn('grid gap-1 text-sm', className)}>
+    <section
+      aria-label={plain ? 'Cambios de categoría' : 'Reimputaciones'}
+      className={cn('grid gap-1 text-sm', className)}
+    >
       <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        Reimputaciones
+        {plain ? 'Cambios de categoría' : 'Reimputaciones'}
       </h3>
       <ul className="grid gap-1">
         {items.map((item) => (
@@ -259,6 +279,7 @@ export function ReimputeBlock({
   month,
   documentId,
   canWrite,
+  plain = false,
 }: {
   tenantSlug: string
   base: string
@@ -268,19 +289,32 @@ export function ReimputeBlock({
   month: string
   documentId: string
   canWrite: boolean
+  /** Un bar sin contabilidad: en qué se gastó, con un botón para cambiarlo. */
+  plain?: boolean
 }) {
   const [open, setOpen] = useState(false)
   if (targets.length === 0) return null
+  // Con el mes cerrado solo se corrige con un asiento: sin contabilidad no hay nada para ofrecer.
+  if (plain && !periodOpen) return null
   // Con la marca, el formulario ya está: al entrar a la pantalla no se le roba el foco a nadie.
-  const flagged = targets.find((t) => t.usual)?.usual ?? null
+  const flagged = plain ? null : (targets.find((t) => t.usual)?.usual ?? null)
   const showForm = open || flagged !== null
   return (
     <section
-      aria-label="Reimputar"
+      aria-label={plain ? 'En qué se gastó' : 'Reimputar'}
       className="grid gap-3 rounded-xl border border-border/70 bg-card p-3 shadow-xs sm:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Reimputar</h2>
+        {plain ? (
+          <p className="min-w-0 text-sm text-pretty">
+            <span className="text-muted-foreground">En qué: </span>
+            <span className="font-medium">
+              {[...new Set(targets.map((t) => categoryShortName(t.accountName)))].join(', ')}
+            </span>
+          </p>
+        ) : (
+          <h2 className="text-sm font-semibold">Reimputar</h2>
+        )}
         {periodOpen && !showForm ? (
           <Button
             type="button"
@@ -289,7 +323,7 @@ export function ReimputeBlock({
             className="h-11 md:pointer-fine:h-8"
             onClick={() => setOpen(true)}
           >
-            Cambiar la cuenta
+            {plain ? 'Cambiar la categoría' : 'Cambiar la cuenta'}
           </Button>
         ) : null}
       </div>
@@ -314,6 +348,7 @@ export function ReimputeBlock({
           targets={targets}
           accounts={accounts}
           autoFocus={open}
+          plain={plain}
           onDone={() => setOpen(false)}
         />
       ) : null}

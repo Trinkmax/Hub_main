@@ -415,7 +415,7 @@ export function posNote(input: { days: number; depositCents: number }): string |
     input.depositCents > 0
       ? ` Incluye ${formatCentsShort(input.depositCents)} de señas cobradas antes: cuentan como venta de esa noche, pero no en «ventas contra caja».`
       : ''
-  return `${head} Sirve para seguir el mes; a los libros va el cierre, y cuando lo cargás manda él.${deposits}`
+  return `${head} Sirve para seguir el mes: lo que queda es el cierre, y cuando lo cargás manda él.${deposits}`
 }
 
 // ─── Las comisiones ──────────────────────────────────────────────────────────

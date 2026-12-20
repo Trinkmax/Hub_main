@@ -4,6 +4,7 @@ import {
   AccountingForbiddenError,
   requireAccountingAccess,
 } from '@/lib/accounting/access'
+import { keepsBooks } from '@/lib/accounting/books'
 import {
   RoleRequiredError,
   type TenantAccess,
@@ -23,11 +24,22 @@ export async function requireGuideAccess(
   tenantSlug: string,
   /** La página, después de `/administracion` (`/guias/dia-a-dia`). */
   path: string,
-): Promise<{ access: TenantAccess; base: string; canWrite: boolean }> {
+): Promise<{
+  access: TenantAccess
+  base: string
+  canWrite: boolean
+  /** El bar lleva la contabilidad en el sistema: sin ella, la guía no muestra lo contable. */
+  books: boolean
+}> {
   const base = `/${tenantSlug}/administracion`
   try {
     const access = await requireAccountingAccess(tenantSlug, 'read')
-    return { access, base, canWrite: access.role === 'owner' && access.accounting.write }
+    return {
+      access,
+      base,
+      canWrite: access.role === 'owner' && access.accounting.write,
+      books: keepsBooks(access.tenant),
+    }
   } catch (error) {
     if (error instanceof UnauthenticatedError) {
       redirect(`/login?reason=session&redirectTo=${encodeURIComponent(`${base}${path}`)}`)

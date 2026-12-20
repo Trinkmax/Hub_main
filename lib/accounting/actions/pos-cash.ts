@@ -90,7 +90,7 @@ export async function dismissPosCash(
     })
     if (failure) return failure
     afterCommit('pos_cash.dismiss', () => revalidateAdministracion(slug))
-    return { ok: true, data: undefined, message: 'Listo, no va a los libros.' }
+    return { ok: true, data: undefined, message: 'Listo, no va a gastos.' }
   } catch (error) {
     console.error('[accounting.pos_cash.dismiss] inesperado', errorName(error))
     return GENERIC

@@ -1,5 +1,6 @@
 import { actionHrefFrom } from '@/components/administracion/acciones/types'
 import type { NavViewer } from '@/components/shell/nav-gate'
+import { STRICT_FEATURES } from '@/lib/platform/features'
 import { canOpenPanelPath, meetsNeed } from '@/lib/tenant/permissions'
 import type { AccountingAccess } from '@/lib/tenant/types'
 import { type CommandEntry, commandEntries } from './command-config'
@@ -43,10 +44,10 @@ function canOpenEntry(entry: CommandEntry, viewer: NavViewer): boolean {
 
 export function visibleCommandEntries(viewer: NavViewer): CommandEntry[] {
   return commandEntries.filter((entry) => {
-    // El flag de Administración no se saltea por ser superadmin (lo decide la base).
+    // Administración y Contabilidad no se saltean por ser superadmin.
     const featureOk =
       !entry.feature ||
-      (entry.feature !== 'accounting' && viewer.isPlatformAdmin) ||
+      (!STRICT_FEATURES.has(entry.feature) && viewer.isPlatformAdmin) ||
       viewer.features[entry.feature]
     return canOpenEntry(entry, viewer) && featureOk && accountingOk(entry, viewer.accounting)
   })

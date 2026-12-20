@@ -81,9 +81,7 @@ export function PosCloseNote({
                 {note}
               </li>
             ))}
-            <li className="text-pretty">
-              Revisá los importes y guardá: recién ahí va a los libros.
-            </li>
+            <li className="text-pretty">Revisá los importes y guardá: recién ahí queda cargado.</li>
           </ul>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5">

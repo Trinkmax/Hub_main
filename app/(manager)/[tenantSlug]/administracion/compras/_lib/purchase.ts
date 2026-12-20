@@ -24,6 +24,11 @@ export type PurchaseParty =
       /** Como lo tipeó la persona (el esquema lo normaliza). */
       taxId: string
       paymentTermDays: number
+      /**
+       * La categoría que queda en su ficha. Sin esto, la de la compra (como siempre); `null`: ninguna, porque nadie
+       * la eligió («Gastos varios» de la carga corta no es una respuesta).
+       */
+      defaultAccountId?: string | null
     }
 
 export type PurchaseFormState = {
@@ -73,6 +78,18 @@ export type PurchaseFormState = {
 }
 
 export type PurchaseFormValues = Omit<PurchaseValues, 'clientRef' | 'previewHash' | 'warningsAck'>
+
+/** La categoría que queda en la ficha de un proveedor nuevo: la de la compra, la que eligió la persona o ninguna. */
+export function newPartyAccount(
+  chosen: string | null | undefined,
+  accountId: string | null,
+): { defaultAccountId: string | null; rememberAccount?: false } {
+  if (chosen === undefined) return { defaultAccountId: accountId }
+  // Sin decirlo, el motor le guardaría la de la compra.
+  return chosen === null
+    ? { defaultAccountId: null, rememberAccount: false }
+    : { defaultAccountId: chosen }
+}
 
 function positive(cents: number | null | undefined): cents is number {
   return typeof cents === 'number' && Number.isSafeInteger(cents) && cents > 0
@@ -279,7 +296,7 @@ export function buildPurchaseValues(state: PurchaseFormState): {
             ivaCondition: party.ivaCondition,
             taxId: party.taxId.trim() === '' ? null : party.taxId.trim(),
             paymentTermDays: party.paymentTermDays,
-            defaultAccountId: state.accountId,
+            ...newPartyAccount(party.defaultAccountId, state.accountId),
           }
         : null,
     voucherType: type,

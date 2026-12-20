@@ -197,7 +197,7 @@ describe('pestañas de sección: qué ve cada uno', () => {
       'Contabilidad',
       'Plan de cuentas',
     ]
-    const accountingOn: TenantFeatures = { ...allOff, accounting: true }
+    const accountingOn: TenantFeatures = { ...allOff, accounting: true, books: true }
 
     it('dueño con acceso: las ocho, con sus rutas; Resumen exacta', () => {
       const section = resolveSection(
@@ -232,6 +232,40 @@ describe('pestañas de sección: qué ve cada uno', () => {
         viewer({ role: 'accountant', features: accountingOn, accounting: ACCOUNTANT_ACCESS }),
       )
       expect(labels(section)).toEqual(ALL)
+    })
+
+    it('sin contabilidad en el bar (18/12/2026): las mismas, menos los libros y el plan', () => {
+      const noBooks: TenantFeatures = { ...accountingOn, books: false }
+      const plain = ALL.filter((label) => label !== 'Contabilidad' && label !== 'Plan de cuentas')
+      const owner = resolveSection(
+        'administracion',
+        SLUG,
+        viewer({ features: noBooks, accounting: OWNER_WITH_ACCESS }),
+      )
+      expect(labels(owner)).toEqual(plain)
+      expect(hrefs(owner).join(' ')).not.toMatch(/libros|plan-de-cuentas/)
+      expect(
+        labels(
+          resolveSection(
+            'administracion',
+            SLUG,
+            viewer({ role: 'accountant', features: noBooks, accounting: ACCOUNTANT_ACCESS }),
+          ),
+        ),
+      ).toEqual(plain)
+    })
+
+    it('el superadmin tampoco ve Contabilidad si el bar la tiene apagada: mira lo mismo que sus dueños', () => {
+      const section = resolveSection(
+        'administracion',
+        SLUG,
+        viewer({
+          features: { ...accountingOn, books: false },
+          accounting: OWNER_WITH_ACCESS,
+          isPlatformAdmin: true,
+        }),
+      )
+      expect(labels(section)).not.toContain('Contabilidad')
     })
 
     it('antes de configurar, quien puede hacerlo solo tiene «Resumen» (la barra no se muestra)', () => {

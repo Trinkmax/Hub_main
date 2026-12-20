@@ -58,8 +58,8 @@ export type FotoPanelProps = {
   tenantSlug: string
   files: readonly File[]
   onFiles: (files: File[]) => void
-  /** Se leyeron datos del comprobante (del QR de ARCA o con IA). Sin esto no se busca. */
-  onRead?: (data: InvoiceRead) => void
+  /** Se leyeron datos del comprobante (del QR de ARCA o con IA), y de qué archivo. Sin esto no se busca. */
+  onRead?: (data: InvoiceRead, file: File) => void
   /** Más chico y en una sola fila: una hoja, un diálogo. */
   compact?: boolean
   /** Toma el archivo que se soltó en otra pantalla (`?desde=archivo`). */
@@ -158,11 +158,13 @@ function useFotoIntake({
       const key = fileKey(file)
       const settle = (next: Omit<Reading, 'key'>) =>
         setReading((prev) => (prev?.key === key ? { key, ...next } : prev))
+      // Si la quitaron mientras se leía, lo suyo ya no completa nada.
+      const here = () => mounted.current && current.current.includes(file)
       setReading({ key, status: 'scanning' })
       const started = Date.now()
       const { readComprobante, comprobanteForAi } = await import('./read-qr')
       const result = await readComprobante(file)
-      if (!mounted.current) {
+      if (!here()) {
         if (result.previewUrl) URL.revokeObjectURL(result.previewUrl)
         return
       }
@@ -172,10 +174,10 @@ function useFotoIntake({
       }
       // Que se vea el escaneo también cuando el QR se lee al toque.
       if (!prefersReducedMotion()) await wait(Math.max(0, SCAN_MS - (Date.now() - started)))
-      if (!mounted.current) return
+      if (!here()) return
       if (result.qr) {
         settle({ status: 'read' })
-        handlers.current.onRead?.(readFromQr(result.qr))
+        handlers.current.onRead?.(readFromQr(result.qr), file)
         return
       }
       // Sin QR: la lee la IA. Es una propuesta: quien carga la revisa antes de guardar.
@@ -185,7 +187,7 @@ function useFotoIntake({
       }
       settle({ status: 'ai' })
       const payload = await comprobanteForAi(file)
-      if (!mounted.current) return
+      if (!here()) return
       if (!payload) {
         settle({ status: 'none' })
         return
@@ -197,7 +199,7 @@ function useFotoIntake({
         // Sin red, o el servidor no contestó: la foto queda adjunta igual.
         answer = { ok: false, code: 'error', message: 'No pudimos leerla: revisá la conexión.' }
       }
-      if (!mounted.current) return
+      if (!here()) return
       if (!answer.ok) {
         if (answer.code === 'disabled') {
           aiReadingOff = true
@@ -216,7 +218,7 @@ function useFotoIntake({
         return
       }
       settle({ status: 'read-ai', summary: readSummary(found), doubts: found.doubts })
-      handlers.current.onRead?.(found)
+      handlers.current.onRead?.(found, file)
     },
     [tenantSlug],
   )

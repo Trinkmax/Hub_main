@@ -33,6 +33,7 @@ import {
   actionHref,
   canOpenAction,
   clearActionHref,
+  quickExpenseHref,
   readAction,
 } from './acciones/types'
 
@@ -54,6 +55,8 @@ export type AccountingUiAccess = {
   purchasesOnly?: boolean
   /** Qué puede con las horas extra (`overtimeAccess`). Falta = nada. */
   overtime?: OvertimeAccess
+  /** El bar lleva la contabilidad en el sistema (interruptor `books`). Falta = no. */
+  books?: boolean
 }
 
 export type AccountingContextValue = {
@@ -68,6 +71,11 @@ export type AccountingContextValue = {
   readOnly: boolean
   /** El nivel «solo compras y pagos»: sin saldos de cajas ni lo que no puede usar. */
   purchasesOnly: boolean
+  /**
+   * Con Contabilidad prendida en el bar: se ve el asiento de cada carga y se piden los datos que solo usa la
+   * contadora (IVA, percepciones, renglones). Apagada, cargar pide lo justo (`lib/accounting/books.ts`).
+   */
+  books: boolean
   /** ¿Puede abrir esa hoja? (`canOpenAction`: todas con carga completa; gasto y pagar con compras). */
   canOpen: (action: AccountingAction) => boolean
   /** Abre una hoja de acción rápida sobre la pantalla actual (`?accion=`). */
@@ -89,6 +97,14 @@ export function useAccounting(): AccountingContextValue {
 /** Igual, pero `null` fuera de `/administracion` (piezas que también se usan afuera). */
 export function useAccountingOptional(): AccountingContextValue | null {
   return useContext(AccountingContext)
+}
+
+/**
+ * ¿El bar lleva la contabilidad en el sistema? Para las piezas que muestran el asiento, los libros o el IVA: sin ella
+ * no se dibujan. Fuera de `/administracion`, no.
+ */
+export function useBooks(): boolean {
+  return useContext(AccountingContext)?.books === true
 }
 
 /**
@@ -120,6 +136,7 @@ export function AccountingProvider({
   const canWrite = access.write
   const canBuy = access.write || access.buyWrite === true
   const purchasesOnly = access.purchasesOnly === true
+  const books = access.books === true
 
   const canOpen = useCallback(
     (action: AccountingAction) => canOpenAction(action, { write: canWrite, buyWrite: canBuy }),
@@ -130,6 +147,11 @@ export function AccountingProvider({
     (action: AccountingAction, params: ActionParams = {}) => {
       if (!canOpen(action)) return
       const search = typeof window === 'undefined' ? '' : window.location.search
+      // Sin contabilidad, un gasto se carga en la misma pantalla que una compra.
+      if (action === 'gasto' && !books) {
+        router.push(quickExpenseHref(tenantSlug, params, { pathname, search }))
+        return
+      }
       const href = actionHref(pathname, search, action, params)
       // Con una hoja ya abierta (de una hoja a otra), se reemplaza: cerrar
       // tiene que volver a la pantalla, no a la hoja anterior.
@@ -140,7 +162,7 @@ export function AccountingProvider({
       pushedRef.current = true
       router.push(href, { scroll: false })
     },
-    [canOpen, pathname, router],
+    [books, canOpen, pathname, router, tenantSlug],
   )
 
   const closeAction = useCallback(() => {
@@ -160,11 +182,12 @@ export function AccountingProvider({
       access,
       readOnly: !canBuy,
       purchasesOnly,
+      books,
       canOpen,
       openAction,
       closeAction,
     }),
-    [tenantSlug, today, access, canBuy, purchasesOnly, canOpen, openAction, closeAction],
+    [tenantSlug, today, access, canBuy, purchasesOnly, books, canOpen, openAction, closeAction],
   )
 
   return (
@@ -177,6 +200,7 @@ export function AccountingProvider({
           <ActionSheetHost
             tenantSlug={tenantSlug}
             today={today}
+            books={books}
             canOpen={canOpen}
             onClose={closeAction}
             onUrlCleared={() => {
@@ -198,12 +222,14 @@ function keepOpenOnToast(event: Event): void {
 function ActionSheetHost({
   tenantSlug,
   today,
+  books,
   canOpen,
   onClose,
   onUrlCleared,
 }: {
   tenantSlug: string
   today: string
+  books: boolean
   canOpen: (action: AccountingAction) => boolean
   onClose: () => void
   onUrlCleared: () => void
@@ -212,7 +238,18 @@ function ActionSheetHost({
   const requested = readAction(searchParams)
   // Un link a una hoja que esta persona no abre (`?accion=cobrar` con «solo compras y pagos») no
   // abre nada: la pantalla queda como si el parámetro no estuviera.
-  const current = requested && canOpen(requested.action) ? requested : null
+  const opened = requested && canOpen(requested.action) ? requested : null
+  // `?accion=gasto` de un link (⌘K, la caja del salón, el Resumen): sin contabilidad va a cargar la compra.
+  const expense = opened?.action === 'gasto' && !books ? opened : null
+  const current = expense ? null : opened
+  const router = useRouter()
+  const pathname = usePathname()
+  const expenseHref = expense
+    ? quickExpenseHref(tenantSlug, expense.params, { pathname, search: searchParams.toString() })
+    : null
+  useEffect(() => {
+    if (expenseHref) router.replace(expenseHref)
+  }, [expenseHref, router])
   const [dirty, setDirty] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const action = current?.action ?? null

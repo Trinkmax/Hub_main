@@ -2,6 +2,7 @@
 
 import { ChevronRight } from 'lucide-react'
 import { type Dispatch, type SetStateAction, useState } from 'react'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { type ChoiceChip, ChoiceChips } from '@/components/administracion/cajas-ventas/choice-chips'
 import { DateField } from '@/components/administracion/date-input'
 import { Input } from '@/components/ui/input'
@@ -79,6 +80,7 @@ export function StepSas({
   setErrors: Dispatch<SetStateAction<Record<string, string>>>
   clearError: (...fields: string[]) => void
 }) {
+  const books = useBooks()
   const err = (field: string) => errors[field] ?? null
   const earliest = addDays(today, -BOOKS_START_MAX_DAYS_BACK)
   const firstOfMonth = startOfMonth(today)
@@ -311,14 +313,16 @@ export function StepSas({
             ) : null}
           </div>
 
-          <SwitchRow
-            id="wz-iva-close"
-            label="Liquidar el IVA al cerrar cada mes"
-            description="Arma el asiento que deja el IVA del mes listo para pagar. Si la contadora prefiere hacerlo ella, apagalo."
-            checked={state.ivaOnClose}
-            onCheckedChange={(checked) => update({ ivaOnClose: checked })}
-            className="bg-card"
-          />
+          {books ? (
+            <SwitchRow
+              id="wz-iva-close"
+              label="Liquidar el IVA al cerrar cada mes"
+              description="Arma el asiento que deja el IVA del mes listo para pagar. Si la contadora prefiere hacerlo ella, apagalo."
+              checked={state.ivaOnClose}
+              onCheckedChange={(checked) => update({ ivaOnClose: checked })}
+              className="bg-card"
+            />
+          ) : null}
         </div>
       </details>
     </div>

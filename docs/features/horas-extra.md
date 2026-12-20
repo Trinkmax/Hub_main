@@ -15,16 +15,16 @@ Una pantalla, **Administración › Horas extra**, con el mes de una sucursal (e
   desde el «Más» del salón y al lado de «Compras y pagos» en Administración. Ve las horas extra del mes de su sucursal y
   nada más: ni sueldos, ni saldos, ni libros.
 - **Los socios** la tienen como solapa de «Gastos y sueldos», al lado de Sueldos: es el control del mes. Ven todo el bar,
-  lo raro marcado, y pasan a los libros lo que cargó el equipo. La contadora mira.
+  lo raro marcado, y pasan a gastos lo que cargó el equipo. La contadora mira.
 
-Arriba, el totalizador (horas, lo que se pagó y lo que se suele pagar la hora; para los socios, lo que falta pasar a los
-libros). Abajo, **la planilla del mes**: una fila por persona y un casillero por noche, pintado según las horas (una,
+Arriba, el totalizador (horas, lo que se pagó y lo que se suele pagar la hora; para los socios, lo que falta pasar a
+gastos). Abajo, **la planilla del mes**: una fila por persona y un casillero por noche, pintado según las horas (una,
 dos, tres o más); al final de cada fila, las horas, lo pagado y lo que se le pagó la hora. Una hora pagada a más de una
 vez y media (o a menos de la mitad) de lo del mes sale marcada: es para mirar dos veces, no frena nada. En el celular,
 una tarjeta por persona con su mes en una tira.
 
 Tocar a alguien (o una noche suya) abre su ficha: cada renglón con quién lo cargó, si salió del cajón, su estado, y lo
-que se puede hacer (corregir, anular con un motivo, y para los socios, pasar a los libros o «no va a los libros»). Lo
+que se puede hacer (corregir, anular con un motivo, y para los socios, pasar a gastos o «no va a gastos»). Lo
 anulado se ve tachado, con quién y por qué.
 
 ### Cargar
@@ -44,14 +44,14 @@ carril de práctica), queda el retiro de siempre y la caja dice «sin las horas�
 base contesta: volver a cargar lo mismo (aunque se cierre la hoja o se recargue la página) no la carga dos veces ni saca
 dos veces la plata del cajón.
 
-### Pasar a los libros
+### Pasar a gastos
 
 Una hora extra cargada no es un comprobante: espera, como un retiro de la caja del salón, a que un socio la pase. Mientras
 espera, **Sueldos ya la cuenta** (columna y total de horas extra), igual que los retiros. Los socios la pasan desde la
-banda «N sin pasar a los libros» o desde la ficha: abre el formulario de siempre de Sueldos (horas extra, en blanco o en
+banda «N sin pasar a gastos» o desde la ficha: abre el formulario de siempre de Sueldos (horas extra, en blanco o en
 negro) con la caja en efectivo de su sucursal, el día, las horas y el monto ya puestos; al guardar queda atada (y su
 retiro, si salió del cajón). En Sueldos, el total de horas extra lleva a esta pantalla, y cargar «Horas extra» a mano en
-Sueldos avisa si el equipo ya cargó horas extra de esa persona (para no cargarlas dos veces). «No va a los libros»
+Sueldos avisa si el equipo ya cargó horas extra de esa persona (para no cargarlas dos veces). «No va a gastos»
 pregunta antes; una que se dijo que no iba se puede pasar igual desde su ficha.
 
 ## Cómo está hecho
@@ -64,7 +64,7 @@ pregunta antes; una que se dijo que no iba se puede pasar igual desde su ficha.
 | `acc_overtime_people` | El equipo (solo nombres), lo que se le pagó la hora la última vez a cada uno, la mediana del bar, las sucursales donde puede cargar y los turnos abiertos (si puede sacar del cajón). |
 | `acc_overtime_save` | Cargar o corregir. Con `shift_id` llama a `pos_cash_move` (las reglas de la caja) y ata el retiro. La misma `idempotency_key` no carga dos veces. Lo que salió del cajón solo cambia horas y nota. |
 | `acc_overtime_void` | Anular (con motivo). Si salió del cajón, anula el retiro con `pos_void_cash_movement` (con el turno cerrado, solo un dueño). |
-| `acc_overtime_link` / `acc_overtime_dismiss` | Los socios: atar el comprobante (o el retiro) antes de guardarlo; «no va a los libros». |
+| `acc_overtime_link` / `acc_overtime_dismiss` | Los socios: atar el comprobante (o el retiro) antes de guardarlo; «no va a gastos». |
 | `acc_overtime_report` | El control del mes: lo cargado acá (`entry`), lo que un socio cargó directo en Sueldos (`doc`) y los retiros «horas extra» de la caja que no pasaron por acá (`cash`). Con `state` y lo que se puede hacer con cada una. |
 | `acc_report_payroll` | Suma `pending_overtime` por persona (lo cargado sin retiro que espera) y las horas de los retiros (`pending_cash.hours`). |
 | `acc_pos_cash_pending` | Los retiros dicen sus horas: la bandeja de Sueldos las trae puestas. |
@@ -83,7 +83,7 @@ dice que todavía no está.
   lo que se propone pagar la hora sale solo de lo que cargó el equipo (revisión independiente del 15/12).
 - El equipo carga, corrige y anula hasta 45 días atrás; un socio, cualquier día pasado. Nunca un día que no llegó.
 - Se carga lo que se pagó (el monto es obligatorio). Una hora extra que se compensa con un franco no va acá.
-- Lo anulado y lo que «no va a los libros» se ve pero no suma.
+- Lo anulado y lo que «no va a gastos» se ve pero no suma.
 - «Horas extra» lo da cualquier dueño (a diferencia de «Compras y pagos», que da quien da accesos): no abre los libros.
 
 ## Pruebas

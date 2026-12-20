@@ -50,7 +50,7 @@ import { eachIsoDay } from '@/lib/dates'
  * lo que no se dice.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 /** Lo que «devuelve la base» en las vistas que leen por su cuenta (cada test lo arma). */
 const db = vi.hoisted(() => ({
   canWrite: true,
@@ -103,8 +103,10 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   }),
   useAccountingOptional: () => ({ readOnly: ui.readOnly }),
+  useBooks: () => ui.books,
 }))
 // Las acciones son del servidor: para dibujar no hacen falta.
 vi.mock('@/lib/accounting/actions/projection', () => ({
@@ -966,6 +968,7 @@ describe('la contadora no escribe: las vistas que leen por su cuenta', () => {
     today: TODAY,
     sp: {},
     canWrite,
+    books: ui.books,
   })
 
   it('«Por cobrar» con deuda: «Me entró plata» solo para quien carga', async () => {
@@ -1318,7 +1321,7 @@ describe('la contadora no escribe: las vistas que leen por su cuenta', () => {
 
   it('la ficha › Datos: el link a Ajustes solo para quien carga', () => {
     const data = (canWrite: boolean) =>
-      html(<PartyData party={PARTY} isCustomer={false} base={BASE} canWrite={canWrite} />)
+      html(<PartyData party={PARTY} isCustomer={false} base={BASE} canWrite={canWrite} books />)
     expect(data(true)).toContain(`href="${BASE}/ajustes?tab=participes"`)
     expect(text(data(true))).toContain('Ajustes › Medios de cobro')
     const reader = data(false)

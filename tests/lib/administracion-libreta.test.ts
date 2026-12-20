@@ -57,7 +57,7 @@ import {
  * que la contadora no reciba ningún botón de carga.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 // La lectura de Comprobantes y Pagos: acá se contesta a mano (sin base).
 const reads = vi.hoisted(() => ({ listDocuments: vi.fn() }))
 vi.mock('@/lib/accounting/queries', async (importOriginal) => ({
@@ -80,6 +80,7 @@ const accounting = () => ({
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccounting: () => accounting(),
   useAccountingOptional: () => accounting(),
+  useBooks: () => ui.books,
 }))
 // Las acciones del servidor no hacen falta para dibujar.
 vi.mock('@/lib/accounting/actions/master', () => ({
@@ -994,7 +995,7 @@ describe('los comprobantes como planilla', () => {
     const read = text(out)
     expect(read).not.toContain('Pagarle')
     expect(out).not.toContain('<button')
-    for (const head of ['Imputación', 'Falta', 'Vence']) expect(read).toContain(head)
+    for (const head of ['Categoría', 'Falta', 'Vence']) expect(read).toContain(head)
     expect(read).toContain('Compras: bebidas con alcohol')
     expect(read).toContain('#12')
   })
@@ -1388,10 +1389,10 @@ describe('Comprobantes y Pagos: el botón del paso siguiente es solo de quien ca
     const out = await tab('comprobantes', false)
     const read = text(out)
     expect(out).toContain('<table')
-    expect(read).toContain('Imputación')
+    expect(read).toContain('Categoría')
     expect(read).not.toContain('Pagarle')
-    expect(read).not.toContain('Ver imputación y vencimientos')
-    expect(read).not.toContain('Ocultar imputación')
+    expect(read).not.toContain('Ver categoría y vencimientos')
+    expect(read).not.toContain('Ocultar categoría')
   })
 
   it('con comprobantes: quien carga ve [Pagarle] y puede pedir la imputación', async () => {
@@ -1406,8 +1407,8 @@ describe('Comprobantes y Pagos: el botón del paso siguiente es solo de quien ca
     const read = text(out)
     expect(read).toContain('Barracuda Bebidas')
     expect(read).toContain('Pagarle')
-    expect(read).not.toContain('Imputación')
-    expect(read).toContain('Ver imputación y vencimientos')
+    expect(read).not.toContain('Categoría')
+    expect(read).toContain('Ver categoría y vencimientos')
     expect(out).toContain('vista=tabla')
   })
 

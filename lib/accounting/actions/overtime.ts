@@ -238,7 +238,7 @@ export async function dismissOvertime(
     })
     if (!result.ok) return result
     refresh(slug)
-    return { ok: true, data: { id: parsed.data.id }, message: 'Listo: no va a los libros.' }
+    return { ok: true, data: { id: parsed.data.id }, message: 'Listo: no va a gastos.' }
   } catch (error) {
     console.error(
       '[accounting.overtime.dismiss] inesperado',

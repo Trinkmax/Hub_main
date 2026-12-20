@@ -9,6 +9,7 @@ import {
   useMemo,
   useState,
 } from 'react'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { cn } from '@/lib/utils'
 import {
   type CategoryGroup,
@@ -189,6 +190,7 @@ export function CategoryPicker({
   /** El id de la pregunta visible. */
   'aria-labelledby'?: string
 }) {
+  const books = useBooks()
   const trayId = useId()
   const view = useMemo(() => {
     const byId = new Map(options.map((o) => [o.id, o]))
@@ -414,9 +416,9 @@ export function CategoryPicker({
           </ChipRow>
         ) : null}
 
-        {hasChosen || onOpenFullPlan ? (
+        {(hasChosen && books) || onOpenFullPlan ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {hasChosen ? (
+            {hasChosen && books ? (
               <p className="min-w-0 text-xs text-muted-foreground text-pretty">
                 En los libros va a «{chosen?.name ?? chosenOutside?.name}».
               </p>

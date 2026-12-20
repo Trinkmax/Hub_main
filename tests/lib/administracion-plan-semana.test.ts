@@ -42,7 +42,7 @@ import {
  * guarda en la base, y lo que ve cada uno ya dibujado.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 const db = vi.hoisted(() => ({
   rpc: vi.fn(),
   from: vi.fn(),
@@ -89,6 +89,7 @@ const accounting = () => ({
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccounting: () => accounting(),
   useAccountingOptional: () => accounting(),
+  useBooks: () => ui.books,
 }))
 
 const TODAY = '2026-11-04' // miércoles

@@ -100,7 +100,7 @@ export function OpeningBranches({
                 {loaded && doc ? (
                   <Button asChild variant="outline" className="h-11 md:h-9">
                     <Link href={`/${tenantSlug}/administracion/comprobantes/${doc.id}`}>
-                      Ver el asiento
+                      Ver lo cargado
                       {doc.seq ? <span className="text-muted-foreground">#{doc.seq}</span> : null}
                     </Link>
                   </Button>
@@ -147,13 +147,13 @@ export function OpeningBranchDone({
       </h2>
       <p className="max-w-prose text-sm leading-relaxed text-muted-foreground text-pretty">
         Se guardaron el {savedDay(doc.createdAt)}
-        {doc.createdByName ? ` (los cargó ${doc.createdByName})` : ''}. Para cambiarlos, anulá el
-        asiento y cargalos de nuevo: se guardan una vez por sucursal.{' '}
+        {doc.createdByName ? ` (los cargó ${doc.createdByName})` : ''}. Para cambiarlos, anulalos y
+        cargalos de nuevo: se guardan una vez por sucursal.{' '}
         <Link
           href={`/${tenantSlug}/administracion/comprobantes/${doc.id}`}
           className="font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Ver el asiento{doc.seq ? ` #${doc.seq}` : ''}
+          Ver lo cargado{doc.seq ? ` #${doc.seq}` : ''}
         </Link>
       </p>
     </div>

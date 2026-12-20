@@ -38,6 +38,9 @@ export const TEX_AJUSTES_TABS = [
   'integridad',
 ] as const
 
+/** Las de los libros: sin contabilidad en el sistema, esas dos abren la portada. */
+const BOOKS_TABS: ReadonlySet<string> = new Set(['ejercicio', 'integridad'])
+
 export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
   {
     id: 'resumen',
@@ -211,6 +214,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'El balance de sumas y saldos.',
     path: '/libros/sumas-y-saldos',
     params: ['mes', 'desde', 'hasta'],
+    feature: 'books',
   },
   {
     id: 'libros.mayor',
@@ -218,6 +222,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'Los movimientos de una cuenta; de acá se reimputa.',
     path: '/libros/mayor',
     params: ['cuenta', 'mes', 'desde', 'hasta'],
+    feature: 'books',
   },
   {
     id: 'libros.diario',
@@ -225,6 +230,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'Los asientos en orden.',
     path: '/libros/diario',
     params: ['mes', 'desde', 'hasta'],
+    feature: 'books',
   },
   {
     id: 'libros.iva',
@@ -232,6 +238,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'La posición de IVA del mes.',
     path: '/libros/posicion-iva',
     params: ['mes'],
+    feature: 'books',
   },
   {
     id: 'libros.iva_compras',
@@ -239,6 +246,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'El libro IVA compras del mes.',
     path: '/libros/iva-compras',
     params: ['mes'],
+    feature: 'books',
   },
   {
     id: 'libros.iva_ventas',
@@ -246,6 +254,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'El libro IVA ventas del mes.',
     path: '/libros/iva-ventas',
     params: ['mes'],
+    feature: 'books',
   },
   {
     id: 'libros.subdiarios',
@@ -253,6 +262,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'Los subdiarios de compras, ventas, caja y bancos.',
     path: '/libros/subdiarios',
     params: ['mes', 'desde', 'hasta'],
+    feature: 'books',
   },
   {
     id: 'libros.cierres',
@@ -260,6 +270,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'Cerrar y reabrir meses, y lo que falta para cerrar.',
     path: '/libros/cierres',
     params: ['mes'],
+    feature: 'books',
   },
   {
     id: 'libros.historia',
@@ -267,12 +278,14 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'Quién hizo qué y cuándo.',
     path: '/libros/historia',
     params: ['mes', 'desde', 'hasta'],
+    feature: 'books',
   },
   {
     id: 'libros.asiento_manual',
     label: 'Asiento manual',
     what: 'El formulario del asiento, con Debe y Haber.',
     path: '/libros/asiento-manual',
+    feature: 'books',
   },
   {
     id: 'asiento',
@@ -280,6 +293,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'Un asiento del libro con su comprobante.',
     path: '/asientos/:id',
     params: ['id'],
+    feature: 'books',
   },
   {
     id: 'plan_de_cuentas',
@@ -287,11 +301,12 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     what: 'Las cuentas del bar.',
     path: '/plan-de-cuentas',
     params: ['cuenta'],
+    feature: 'books',
   },
   {
     id: 'ajustes',
     label: 'Ajustes',
-    what: `Datos del bar, impuestos, cajas, medios de cobro y accesos. Solapas: ${TEX_AJUSTES_TABS.join(', ')}.`,
+    what: `Datos del bar, impuestos, cajas, medios de cobro y accesos. Solapas: ${TEX_AJUSTES_TABS.filter((tab) => !BOOKS_TABS.has(tab)).join(', ')}; con contabilidad, también ${[...BOOKS_TABS].join(' y ')}.`,
     path: '/ajustes',
     params: ['tab'],
     tabs: TEX_AJUSTES_TABS,
@@ -331,6 +346,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     label: 'Guía › Con y sin factura',
     what: 'Qué cambia con cada papel.',
     path: '/guias/con-y-sin-factura',
+    feature: 'books',
   },
   {
     id: 'puesta_en_marcha',

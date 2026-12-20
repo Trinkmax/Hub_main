@@ -26,6 +26,7 @@ import { ActionButton, QuickActionsBar } from '@/components/administracion/quick
 import { ReadOnlyBadge } from '@/components/administracion/read-only'
 import { type StatementRow, StatementTable } from '@/components/administracion/statement-table'
 import { Button } from '@/components/ui/button'
+import { keepsBooks } from '@/lib/accounting/books'
 import { exportHref, PARTY_KIND_LABELS } from '@/lib/accounting/queries/labels'
 import {
   getParty,
@@ -308,7 +309,13 @@ export default async function ClientePage({
       ) : null}
 
       {view === 'datos' ? (
-        <PartyData party={party} isCustomer={isCustomer} base={base} canWrite={canWrite} />
+        <PartyData
+          party={party}
+          isCustomer={isCustomer}
+          base={base}
+          canWrite={canWrite}
+          books={keepsBooks(access.tenant)}
+        />
       ) : null}
 
       <QuickActionsBar />

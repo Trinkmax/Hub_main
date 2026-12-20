@@ -398,12 +398,13 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         feature: 'accounting',
         accounting: 'read',
       },
+      // Los libros y el plan de cuentas, solo con Contabilidad prendida en el bar (18/12/2026).
       {
         value: 'libros',
         label: 'Contabilidad',
         path: 'administracion/libros',
         when: readsBooks,
-        feature: 'accounting',
+        feature: 'books',
         accounting: 'read',
       },
       {
@@ -411,7 +412,7 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         label: 'Plan de cuentas',
         path: 'administracion/plan-de-cuentas',
         when: readsBooks,
-        feature: 'accounting',
+        feature: 'books',
         accounting: 'read',
       },
     ],

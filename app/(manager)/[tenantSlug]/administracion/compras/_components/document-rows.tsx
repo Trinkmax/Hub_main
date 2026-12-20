@@ -113,7 +113,7 @@ export function DocumentRows({
           <PTh>Fecha</PTh>
           <PTh>Comprobante</PTh>
           <PTh>Proveedor</PTh>
-          {detail ? <PTh>Imputación</PTh> : null}
+          {detail ? <PTh>Categoría</PTh> : null}
           <PTh align="right">Importe</PTh>
           {detail ? <PTh align="right">Falta</PTh> : null}
           {detail ? <PTh>Vence</PTh> : null}

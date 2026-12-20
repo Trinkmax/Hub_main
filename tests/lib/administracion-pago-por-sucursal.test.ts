@@ -190,6 +190,20 @@ describe('defaultDebtSelection con la sucursal del pago', () => {
     ])
   })
 
+  it('si se le debe una sola cosa, viene tildada aunque venza más adelante', () => {
+    const lejos = { lineId: 'lejos-cerro', dueDate: '2026-12-30', branchId: CERRO }
+    const ajena = { lineId: 'vencida-alta', dueDate: '2026-12-05', branchId: ALTA }
+    expect(defaultDebtSelection([ajena, lejos], today, { branchId: CERRO })).toEqual([
+      'lejos-cerro',
+    ])
+    expect(defaultDebtSelection([{ ...lejos, dueDate: null }], today)).toEqual(['lejos-cerro'])
+    // Con dos para elegir y ninguna por vencer, elige la persona.
+    const otra = { ...lejos, lineId: 'otra-cerro' }
+    expect(defaultDebtSelection([lejos, otra], today, { branchId: CERRO })).toEqual([])
+    // Lo de la otra sucursal no se tilda solo, aunque sea lo único.
+    expect(defaultDebtSelection([ajena], today, { branchId: CERRO })).toEqual([])
+  })
+
   it('la de `?partida=` va igual, sea de donde sea', () => {
     expect(defaultDebtSelection(debts, today, { branchId: CERRO, extra: 'vencida-alta' })).toEqual([
       'vencida-alta',

@@ -2,7 +2,9 @@
 
 import { ChevronRight, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { plainPaperWords } from '@/components/administracion/acciones/gasto-papel'
 import { PaperChoices } from '@/components/administracion/acciones/gasto-piezas'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { Pill } from '@/components/administracion/kit'
 import { vatRateLabel } from '@/lib/accounting/queries/labels'
 import { cn } from '@/lib/utils'
@@ -109,6 +111,7 @@ export function PaperField({
   hasParty: boolean
   error?: string
 }) {
+  const books = useBooks()
   const paper = quickVoucherFromType(voucherType)
   const isOther = voucherType !== null && paper === null
   const [otherOpen, setOtherOpen] = useState(isOther)
@@ -126,7 +129,7 @@ export function PaperField({
         labelledBy={questionId}
         value={paper}
         onPick={(next) => onVoucherTypeChange(voucherTypeForPaper(next, voucherType))}
-        consequenceFor={(option) => option.consequence}
+        consequenceFor={books ? (option) => option.consequence : plainPaperWords}
       />
 
       {paper === 'bc' ? (
@@ -158,7 +161,7 @@ export function PaperField({
         </div>
       ) : null}
 
-      {paperShowsVat(voucherType) ? (
+      {books && paperShowsVat(voucherType) ? (
         <div className="grid gap-2 rounded-xl bg-secondary/50 p-3">
           <span id={vatId} className="text-sm">
             IVA de siempre

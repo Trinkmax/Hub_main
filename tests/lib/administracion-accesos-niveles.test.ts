@@ -278,7 +278,7 @@ describe('las palabras', () => {
       expect(`${sees} ${forWhom}`).not.toMatch(/permiso|rol\b|scope|admin/i)
     }
     // Lo que el nivel acotado NO ve tiene que estar dicho.
-    expect(LEVEL_COPY.purchases.sees).toContain('No ve ventas, sueldos, cajas ni libros.')
+    expect(LEVEL_COPY.purchases.sees).toContain('No ve ventas, sueldos ni cajas.')
   })
 
   it('el titular habla de personas, no de socios: también entran empleados', () => {
@@ -301,15 +301,7 @@ describe('las palabras', () => {
   it('bajar de nivel avisa qué deja de ver', () => {
     const other = downgradeCopy({ name: 'Eze', self: false, isAdmin: false })
     expect(other.title).toBe('¿Eze pasa a ver solo compras y pagos?')
-    for (const word of [
-      'ventas',
-      'cierres',
-      'sueldos',
-      'gastos fijos',
-      'cajas',
-      'resumen',
-      'libros',
-    ]) {
+    for (const word of ['ventas', 'cierres', 'sueldos', 'gastos fijos', 'cajas', 'resumen']) {
       expect(other.description).toContain(word)
     }
     expect(other.description).toContain('ya no puede anular comprobantes')

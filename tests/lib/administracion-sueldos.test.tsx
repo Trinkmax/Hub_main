@@ -53,8 +53,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: false,
     openAction: () => {},
     closeAction: () => {},
+    books: true,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => true }
 })
 
 const TODAY = '2026-10-31'

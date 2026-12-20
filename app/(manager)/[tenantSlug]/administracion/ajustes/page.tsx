@@ -7,6 +7,7 @@ import {
   AccountingForbiddenError,
   requireAccountingAccess,
 } from '@/lib/accounting/access'
+import { keepsBooks } from '@/lib/accounting/books'
 import { todayInCordoba } from '@/lib/dates'
 import {
   RoleRequiredError,
@@ -29,7 +30,7 @@ import {
   type RoomContext,
   SasRoom,
 } from './_components/rooms'
-import { ROOMS, type RoomKey, readTab, roomOfTab } from './_lib/rooms'
+import { BOOKS_ROOMS, ROOMS, type RoomKey, readTab, roomOfTab } from './_lib/rooms'
 
 export const metadata = { title: 'Ajustes · Administración' }
 
@@ -81,10 +82,13 @@ export default async function AjustesPage({
     canWrite,
     isOwner: access.role === 'owner',
     isAdmin: canWrite && access.accounting.admin,
+    books: keepsBooks(access.tenant),
     today: todayInCordoba(),
   }
 
   const room = roomOfTab(sp.tab)
+  // Ejercicio e Integridad son de los libros: sin contabilidad, la portada.
+  if (room !== null && !ctx.books && BOOKS_ROOMS.has(room)) redirect(`${base}/ajustes`)
 
   if (room === null) {
     return (
@@ -114,6 +118,7 @@ export default async function AjustesPage({
     <RoomFrame
       base={base}
       room={room}
+      books={ctx.books}
       description={
         room === 'cajas' ? (
           <>

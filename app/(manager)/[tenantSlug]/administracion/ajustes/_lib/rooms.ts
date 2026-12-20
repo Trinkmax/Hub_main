@@ -146,7 +146,15 @@ export function roomHref(
   return `${base}/ajustes?tab=${tab}${opts.hash ? `#${opts.hash}` : ''}`
 }
 
+/** Las que solo le sirven a quien lleva la contabilidad en el sistema (interruptor `books`). */
+export const BOOKS_ROOMS: ReadonlySet<RoomKey> = new Set<RoomKey>(['ejercicio', 'integridad'])
+
+/** Las habitaciones de este bar, en el orden de la portada. */
+export function roomKeys(books: boolean): RoomKey[] {
+  return ROOM_KEYS.filter((key) => books || !BOOKS_ROOMS.has(key))
+}
+
 /** «Otros ajustes»: todas menos la que se está viendo, en el orden de la portada. */
-export function otherRooms(current: RoomKey): RoomKey[] {
-  return ROOM_KEYS.filter((key) => key !== current)
+export function otherRooms(current: RoomKey, books = true): RoomKey[] {
+  return roomKeys(books).filter((key) => key !== current)
 }

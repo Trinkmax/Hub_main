@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * falta no salga como «$ 0»; y que cada estado tenga su forma.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 vi.mock('next/navigation', () => ({
   usePathname: () => '/bar/administracion/importar',
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -25,8 +25,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => ui.books }
 })
 // Las acciones son del servidor: para dibujar no hacen falta.
 vi.mock('@/lib/imports/actions', () => ({

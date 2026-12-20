@@ -48,6 +48,7 @@ export async function InvoicesView({
   today,
   sp,
   canWrite,
+  books,
   branch = WHOLE_BAR_VENTAS,
 }: {
   tenantId: string
@@ -57,6 +58,8 @@ export async function InvoicesView({
   today: string
   sp: PageSearchParams
   canWrite: boolean
+  /** El bar lleva la contabilidad en el sistema. */
+  books: boolean
   /** La sucursal que se mira: lo facturado y las facturas de ella (en «Todas», de todas). */
   branch?: VentasBranch
 }) {
@@ -220,14 +223,18 @@ export async function InvoicesView({
             )}
             : de qué número a qué número se facturó. Lo demás queda como venta sin factura.
           </p>
-          <p>
-            Las dos partes quedan registradas en los libros. Lo facturado entra además al Libro IVA
-            de ventas; cómo se trata lo demás lo define la contadora.
-          </p>
-          <PanelLink href={`${base}/guias/con-y-sin-factura`}>
-            ¿Qué cambia con factura y sin factura?
-            <ArrowRight aria-hidden className="size-3.5" />
-          </PanelLink>
+          {books ? (
+            <>
+              <p>
+                Las dos partes quedan registradas en los libros. Lo facturado entra además al Libro
+                IVA de ventas; cómo se trata lo demás lo define la contadora.
+              </p>
+              <PanelLink href={`${base}/guias/con-y-sin-factura`}>
+                ¿Qué cambia con factura y sin factura?
+                <ArrowRight aria-hidden className="size-3.5" />
+              </PanelLink>
+            </>
+          ) : null}
         </div>
       </PlanillaFold>
     </>

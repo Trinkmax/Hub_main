@@ -405,6 +405,9 @@ export function sumMethods(methods: ReadonlyArray<{ amountCents: number | null }
  * los próximos `soonDays` días y la factura que vino en `?partida=`. Las sin
  * vencimiento no se tildan solas. Con la sucursal del pago (`branchId`), solo
  * lo de esa sucursal (y lo de todo el bar): lo de la otra se tilda a mano.
+ *
+ * Si con eso no queda nada y se le debe una sola cosa, se tilda esa, venza cuando
+ * venza: no hay nada que elegir, y el importe ya viene puesto (18/12/2026).
  */
 export function defaultDebtSelection(
   debts: ReadonlyArray<{ lineId: string; dueDate: string | null; branchId?: string | null }>,
@@ -413,13 +416,14 @@ export function defaultDebtSelection(
 ): string[] {
   const soonDays = opts.soonDays ?? 7
   const limit = addDays(today, soonDays)
-  return debts
-    .filter(
-      (d) =>
-        d.lineId === opts.extra ||
-        (d.dueDate !== null && d.dueDate <= limit && branchRank(d.branchId, opts.branchId) < 2),
-    )
-    .map((d) => d.lineId)
+  const urgent = debts.filter(
+    (d) =>
+      d.lineId === opts.extra ||
+      (d.dueDate !== null && d.dueDate <= limit && branchRank(d.branchId, opts.branchId) < 2),
+  )
+  if (urgent.length > 0) return urgent.map((d) => d.lineId)
+  const own = debtsOfBranch(debts, opts.branchId)
+  return own.length === 1 ? own.map((d) => d.lineId) : []
 }
 
 export type MethodRow = {

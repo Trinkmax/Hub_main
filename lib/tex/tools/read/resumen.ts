@@ -363,6 +363,7 @@ function homeOf(ctx: TexToolContext, serviceDay: string) {
     canWrite: ctx.access.write,
     pos: ctx.role === 'owner' && ctx.features.pos === true,
     branch: texAccBranch(ctx.branch),
+    books: ctx.features.books === true,
   })
 }
 

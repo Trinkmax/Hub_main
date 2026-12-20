@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const ui = vi.hoisted(() => ({
   multi: true,
   isAll: false,
+  books: true,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -34,8 +35,10 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: false,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   }),
   useAccountingOptional: () => null,
+  useBooks: () => ui.books,
 }))
 const AC = '6011ae59-1a30-4119-a45b-4152b1ba10ed'
 const CERRO = '6380c468-cf88-495c-a0f3-85e42279a355'

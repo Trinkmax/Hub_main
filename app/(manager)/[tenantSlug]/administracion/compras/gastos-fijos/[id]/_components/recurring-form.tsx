@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { isImplicitSubmit } from '@/app/(manager)/[tenantSlug]/administracion/configurar/_lib/wizard'
 import { detectInstallment } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_lib/planilla-words'
 import { AccountCombobox, type AccountOption } from '@/components/administracion/account-combobox'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { Amount } from '@/components/administracion/amount'
 import { ChoiceChips } from '@/components/administracion/cajas-ventas/choice-chips'
 import { DateField } from '@/components/administracion/date-input'
@@ -129,6 +130,7 @@ export function RecurringForm({
   treasuries: readonly TreasuryOption[]
   backHref: string
 }) {
+  const books = useBooks()
   const router = useRouter()
   const uid = useId()
   const [pending, start] = useTransition()
@@ -565,7 +567,7 @@ export function RecurringForm({
                 </div>
               </Ask>
 
-              {vatInPaper ? null : (
+              {vatInPaper || !books ? null : (
                 <Ask id={id('vatRateBp')} label="IVA de siempre" error={errors.vatRateBp}>
                   <VatRatePills
                     value={form.vatRateBp}

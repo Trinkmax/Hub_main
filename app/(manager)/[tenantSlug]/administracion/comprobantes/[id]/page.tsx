@@ -8,6 +8,7 @@ import { StatusPill } from '@/components/administracion/kit/status-pill'
 import { SimplePage } from '@/components/administracion/planilla'
 import { VoucherText } from '@/components/administracion/voucher-text'
 import { Button } from '@/components/ui/button'
+import { keepsBooks } from '@/lib/accounting/books'
 import { loadPostingCatalog } from '@/lib/accounting/context'
 import {
   type DocumentDetail,
@@ -45,6 +46,7 @@ import {
   recurringCandidates,
   type StoryContext,
   voidNotes,
+  withoutFormerCategories,
 } from '../_lib/document-story'
 import {
   appliedByOthers,
@@ -233,12 +235,16 @@ export default async function ComprobantePage({
   } = await requireBooksAccess(tenantSlug, `${base}/comprobantes/${id}`, { level: 'purchases' })
   // Anular, reimputar, cambiar de sucursal: del nivel completo. Para ese nivel la ficha es de lectura.
   const canWrite = canWriteAll && !restricted
+  // Sin contabilidad en el sistema: la ficha no muestra el asiento, los libros ni el IVA.
+  const books = keepsBooks(access.tenant)
   const tenantId = access.tenant.id
   const today = todayInCordoba()
 
   // El número provisorio del asiento sale del libro diario (nivel completo): la ficha corta no lo
   // muestra, así que no se pide.
-  const result = await settleQuery(getDocument(tenantId, id, { provisionalNumber: !restricted }))
+  const result = await settleQuery(
+    getDocument(tenantId, id, { provisionalNumber: books && !restricted }),
+  )
   if (result.ok && !result.data) notFound()
   if (!result.ok || !result.data) {
     return (
@@ -255,7 +261,7 @@ export default async function ComprobantePage({
     )
   }
 
-  const doc = result.data
+  let doc = result.data
   if (restricted && !PURCHASES_LEVEL_DOCUMENT_KINDS.has(doc.kind)) notFound()
   // «¿Era un gasto fijo?»: solo vale preguntarlo a quien puede corregirlo, de una compra o un
   // gasto vigente de este mes que no está unido a ninguno.
@@ -323,6 +329,8 @@ export default async function ComprobantePage({
     installmentIds.length > 0 ? getCardInstallments(tenantId, installmentIds) : null,
   ])
 
+  if (reimputations?.ok) doc = withoutFormerCategories(doc, reimputations.data)
+
   const arcaCard = arcaOutcome?.ok ? arcaOutcome.data : null
   const arcaEmitted =
     arcaCard !== null &&
@@ -384,6 +392,7 @@ export default async function ComprobantePage({
               ? 'linked'
               : 'ask',
     linked: linked?.ok ? linked.data : null,
+    books,
   }
 
   const heading = documentHeading(doc)
@@ -395,7 +404,7 @@ export default async function ComprobantePage({
     (node) => node.id === 'en-camino' && node.rows.some((row) => row.action !== null),
   )
 
-  const back = backLinkFor(doc.kind, base, doc.accountingDate)
+  const back = backLinkFor(doc.kind, base, doc.accountingDate, books)
   const internalNumber = internalVoucherNumber(doc)
   const targets = catalog?.ok
     ? reimputeTargets(
@@ -522,12 +531,14 @@ export default async function ComprobantePage({
                 month={doc.accountingDate.slice(0, 7)}
                 documentId={doc.id}
                 canWrite={canWrite}
+                plain={!books}
               />
             ) : null}
 
             {reimputations?.ok ? (
               <ReimputationList
                 items={reimputations.data}
+                plain={!books}
                 className="rounded-xl border border-border/70 bg-card p-3 shadow-xs sm:p-4"
               />
             ) : null}
@@ -550,12 +561,13 @@ export default async function ComprobantePage({
                   settings?.ok && settings.data ? settings.data.closedPeriodVoidIvaMode : null
                 }
                 extraNotes={voidNotes(doc, ctx)}
+                books={books}
               />
             )}
 
             {/* El asiento es de los libros (y a este nivel la base le muestra solo el renglón del
                 proveedor: sería un asiento a medias). */}
-            {doc.entry && !restricted ? (
+            {doc.entry && books && !restricted ? (
               <div id="libros" className="scroll-mt-28">
                 {/* La contadora viene a esto: le llega abierto, con su título y sin botón de
                     plegar (abierto, ese botón decía solo «Ocultar» y la tabla quedaba sin nombre).

@@ -36,10 +36,17 @@ export type AccountComboboxProps = {
   searchPlaceholder?: string
   disabled?: boolean
   invalid?: boolean
+  /** Sin los códigos del plan ni la ruta entera: el nombre y su grupo, para quien elige una categoría. */
+  hideCodes?: boolean
   'aria-describedby'?: string
   'aria-labelledby'?: string
   'aria-label'?: string
   className?: string
+}
+
+/** El grupo de una cuenta, sin los que lo contienen. */
+export function lastGroup(path: string): string {
+  return path.split(' › ').at(-1)?.trim() ?? ''
 }
 
 /**
@@ -52,8 +59,9 @@ export function AccountCombobox({
   onValueChange,
   accounts,
   filter: extraFilter,
-  placeholder = 'Elegí una cuenta',
-  searchPlaceholder = 'Código o nombre',
+  hideCodes = false,
+  placeholder = hideCodes ? 'Elegí una categoría' : 'Elegí una cuenta',
+  searchPlaceholder = hideCodes ? 'Buscar una categoría' : 'Código o nombre',
   ...rest
 }: AccountComboboxProps) {
   const { selectable, pathOf } = useMemo(() => {
@@ -73,10 +81,11 @@ export function AccountCombobox({
     const ranked = rankAndFilter(selectable, normalizeCodeQuery(query), rankAccount, 200)
     // Sin búsqueda: agrupadas por grupo, en el orden del plan. Buscando: por relevancia.
     return ranked.map((a) => {
-      const path = pathOf(a.id)
+      // «RESULTADO DEL EJERCICIO › EGRESOS › Gastos del local»: a quien elige una categoría le sirve el último.
+      const path = hideCodes ? lastGroup(pathOf(a.id)) : pathOf(a.id)
       return {
         value: a.id,
-        code: a.code,
+        code: hideCodes ? undefined : a.code,
         label: a.name,
         description: query ? path || null : a.description || null,
         group: query ? null : path || null,
@@ -91,7 +100,13 @@ export function AccountCombobox({
       selectedLabel={
         selected ? (
           <span>
-            <span className="font-mono text-xs text-muted-foreground">{selected.code}</span>{' '}
+            {hideCodes ? null : (
+              <>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {selected.code}
+                </span>{' '}
+              </>
+            )}
             {selected.name}
           </span>
         ) : undefined

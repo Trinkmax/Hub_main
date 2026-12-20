@@ -365,7 +365,7 @@ export const ACC_ERRORS = {
   overtime_in_books: {
     code: 'conflict',
     message:
-      'Esa hora extra ya está en los libros: para corregirla, un socio anula su comprobante en Sueldos.',
+      'Esa hora extra ya pasó a gastos: para corregirla, un socio anula su comprobante en Sueldos.',
   },
   overtime_voided: {
     code: 'conflict',
@@ -423,7 +423,7 @@ export const ACC_ERRORS = {
   preview_stale: {
     code: 'preview_stale',
     message:
-      'Algo cambió mientras cargabas (por ejemplo, otro dueño pagó esa factura). Revisá el asiento nuevo y guardá otra vez.',
+      'Algo cambió mientras cargabas (por ejemplo, alguien pagó esa factura). Revisá los números y guardá otra vez.',
   },
   /** La RPC rechazó por avisos sin aceptar (C.0): vienen todos juntos en `detail.warnings`. */
   warning_requires_ack: { code: 'needs_confirmation', message: 'Revisá antes de guardar.' },

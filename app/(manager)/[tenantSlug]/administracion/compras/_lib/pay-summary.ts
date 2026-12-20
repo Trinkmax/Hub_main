@@ -54,14 +54,28 @@ export function activeQuick(
 
 // ─── El encabezado ───────────────────────────────────────────────────────────
 
-/** Debajo de «Pagar a {nombre}»: cuánto se le debe y en cuántas compras. */
+/**
+ * Debajo de «Pagar a {nombre}»: cuánto se le debe y en cuántas compras. Pagando desde una sucursal va primero lo de esa
+ * (`here`), que es lo que se paga primero; si a ese proveedor también se le debe en otra, se dice el total al lado.
+ */
 export function payHeadline(input: {
   debtCents: number
   creditCents: number
   /** Cuántas compras sin pagar. */
   count: number
+  /** Lo de la sucursal del pago, con su nombre. Sin sucursales, no va. */
+  here?: { name: string; debtCents: number; count: number } | null
 }): string {
   const credit = input.creditCents > 0 ? formatCentsShort(input.creditCents) : null
+  const { here } = input
+  if (here && input.debtCents > 0 && here.debtCents !== input.debtCents) {
+    const total = formatCentsShort(input.debtCents)
+    const own =
+      here.debtCents > 0
+        ? `En ${here.name} le debés ${formatCentsShort(here.debtCents)}; en todo el bar, ${total}`
+        : `En ${here.name} no le debés nada; en todo el bar, ${total}`
+    return credit ? `${own}. Tenés ${credit} a favor.` : `${own}.`
+  }
   if (input.debtCents <= 0) {
     return credit
       ? `No le debés nada y tenés ${credit} a favor.`
@@ -97,9 +111,10 @@ export function paymentBankTax(
   return cents > 0 ? { cents, bp: settings.bankTaxBp } : null
 }
 
-/** «Impuesto al cheque 0,6 %: $ 3.699,60, se anota solo.» */
+/** «Impuesto al cheque 0,6 %: $ 720, se anota solo.» Con centavos solo si los tiene. */
 export function bankTaxNote(tax: { cents: number; bp: number }): string {
-  return `Impuesto al cheque ${bpLabel(tax.bp)}: ${formatCents(tax.cents)}, se anota solo.`
+  const amount = tax.cents % 100 === 0 ? formatCentsShort(tax.cents) : formatCents(tax.cents)
+  return `Impuesto al cheque ${bpLabel(tax.bp)}: ${amount}, se anota solo.`
 }
 
 /** «Presupuesto de la semana $ 450.000, ya pagaste $ 410.000.» Sin presupuesto, nada. */

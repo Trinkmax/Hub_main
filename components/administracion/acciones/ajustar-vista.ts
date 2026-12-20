@@ -95,7 +95,7 @@ export type CountVerdict = {
 export const VERDICT_IDLE = 'Escribí lo que contaste y te decimos si coincide.'
 /** Antes de elegir la caja: el recuadro del resultado ya está, y dice qué va a pasar. */
 export const VERDICT_PICK = 'Elegí la caja y te decimos cuánto dice el sistema.'
-const FOR_ACCOUNTANT = 'Queda aparte para que lo revise la contadora.'
+const FOR_LATER = 'Queda aparte para revisarlo después.'
 
 /** El recuadro del resultado en reposo, con lo que hay que hacer para que diga algo. */
 export function idleVerdict(sentence: string = VERDICT_IDLE): CountVerdict {
@@ -108,7 +108,7 @@ export const COUNT_PICK_LABEL = 'Elegí una caja'
 /**
  * Lo que una billetera se quedó y todavía no tiene explicación (comisión, IVA,
  * Ingresos Brutos…): lo que estaba en camino y no entró o, sin ventas tildadas,
- * lo que hay de menos. Lo que no se detalla queda aparte para la contadora.
+ * lo que hay de menos. Lo que no se detalla queda aparte, para revisar.
  * `null`: no hay nada que explicar.
  */
 export function walletToExplain(input: {
@@ -124,9 +124,9 @@ export function walletToExplain(input: {
   return input.diff < 0 ? -input.diff : null
 }
 
-/** «Si no lo detallás, los $ 11.409,62 quedan aparte para que los revise la contadora.» */
+/** «Si no lo detallás, los $ 11.409,62 quedan aparte para revisarlos después.» */
 export function walletUndetailedNote(cents: number): string {
-  return `Si no lo detallás, los ${exactMoney(cents)} quedan aparte para que los revise la contadora.`
+  return `Si no lo detallás, los ${exactMoney(cents)} quedan aparte para revisarlos después.`
 }
 
 /**
@@ -216,7 +216,7 @@ export function countVerdict(input: {
   }
 
   if (mode === 'card') {
-    const tail = `Si lo guardás así, la diferencia queda aparte para que la revise la contadora.`
+    const tail = `Si lo guardás así, la diferencia queda aparte para revisarla después.`
     return diff < 0
       ? {
           tone: 'warn',
@@ -259,7 +259,7 @@ export function countVerdict(input: {
     tone: diff < 0 ? 'warn' : 'info',
     label: diff < 0 ? 'Hay menos que en el sistema' : 'Hay más que en el sistema',
     amountCents,
-    sentence: asks ? 'Decinos abajo por qué.' : FOR_ACCOUNTANT,
+    sentence: asks ? 'Decinos abajo por qué.' : FOR_LATER,
     ...base,
   }
 }
@@ -277,7 +277,7 @@ export function reasonOptions(mode: CountMode | null, diff: number | null): Reas
   const other: ReasonOption = {
     value: 'other',
     title: 'Es otra cosa o no sé',
-    consequence: FOR_ACCOUNTANT,
+    consequence: FOR_LATER,
   }
   const interest: ReasonOption = {
     value: 'interest',

@@ -43,11 +43,17 @@ import {
   purchaseRoute,
 } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/purchase-paper'
 import {
+  proposedPaper,
+  settleNumber,
+  withNumberNote,
+} from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/purchase-simple'
+import {
   buildQuickExpenseValues,
   buildQuickFromPurchase,
   type ExpenseTarget,
   isInvoiceVoucher,
   isQuickVatRate,
+  QUICK_DETAIL_MAX,
   type QuickVoucher,
   quickExpenseOutcome,
   quickVoucherFromType,
@@ -346,8 +352,14 @@ function paperGapMessage(input: {
   isNew: boolean
   condition: IvaCondition
   voucher: VoucherType
+  /** Un bar sin contabilidad: cómo factura lo dice el papel, no se pregunta (como en la carga corta). */
+  simple: boolean
 }): string {
   const label = voucherLabel(input.voucher)
+  const fromPaper = input.simple ? conditionForVoucher(input.voucher) : null
+  if (fromPaper !== null && !input.isNew) {
+    return `Quien da ${label} es ${conditionNoun(fromPaper)}: guardáselo a ${input.name} con preparar_proveedor y después volvé a preparar esto. No hace falta preguntarle nada.`
+  }
   if (input.condition === 'sin_datos') {
     return `Todavía no sabemos cómo factura ${input.name}, y sin eso no se le puede cargar ${label}. Preguntale si es responsable inscripto, monotributista o exento, cargalo con preparar_proveedor y volvé a preparar esto.`
   }
@@ -384,6 +396,29 @@ export const NO_EXTRAS: CompraExtras = {
   percIibbCents: null,
   percGananciasCents: null,
   otherTaxesCents: null,
+}
+
+/** ¿Lo dijo por partes (netos, percepciones…)? Sin un número que valga no tienen dónde registrarse. */
+function saidInParts(draft: Pick<CompraDraft, 'nets' | 'extras'>): boolean {
+  return draft.nets.length > 0 || Object.values(draft.extras).some((cents) => positive(cents))
+}
+
+/**
+ * El total de un papel dicho por partes: el que dijo, la suma de los netos con su IVA y lo demás, o el importe de su
+ * gasto fijo. `null`: no alcanza para saberlo (una percepción sola no dice cuánto fue la compra) y hay que preguntarlo.
+ */
+function flatTotal(
+  draft: Pick<CompraDraft, 'totalCents' | 'nets' | 'extras' | 'recurring'>,
+): number | null {
+  if (draft.totalCents !== null) return draft.totalCents
+  if (draft.nets.length === 0) return draft.recurring?.amountCents ?? null
+  return draft.nets.reduce(
+    (sum, net) =>
+      sum +
+      net.netCents +
+      (net.vatCents ?? (net.rateBp === 0 ? 0 : vatFromNet(net.netCents, net.rateBp))),
+    Object.values(draft.extras).reduce<number>((sum, cents) => sum + (cents ?? 0), 0),
+  )
 }
 
 export type CompraDraft = {
@@ -431,6 +466,37 @@ export type CompraDraft = {
   firstOpenDate: string | null
   /** La sucursal de la compra y de su pago (`lib/tex/branch.ts`). Sin ella no se manda: la decide la base. */
   branchId?: string | null
+  /**
+   * Un bar sin contabilidad en el sistema (`books` apagado): se carga como en la compra corta de la pantalla, sin
+   * pedir el CUIT ni la categoría, y el tique no separa el IVA.
+   */
+  simple?: SimpleLoad
+}
+
+/** Adónde va lo que nadie clasificó («Gastos varios»); `null` si el bar no la tiene. */
+export type SimpleLoad = { fallbackAccountId: string | null }
+
+/** Cómo factura un proveedor nuevo si nadie lo dijo ni lo dice el papel. Sin contabilidad no se supone nada. */
+function unsaidCondition(draft: { simple?: SimpleLoad }): IvaCondition {
+  return draft.simple ? 'sin_datos' : 'responsable_inscripto'
+}
+
+/** El papel que propone la carga corta de la pantalla: el de siempre, o «Sin factura» si no se sabe. */
+function simplePaper(input: {
+  options: readonly VoucherType[]
+  existing: Extract<DraftSupplier, { kind: 'existing' }> | null
+  condition: IvaCondition | null
+}): VoucherType | null {
+  return proposedPaper({
+    family: 'factura',
+    options: input.options,
+    remembered: rememberedVoucherType({
+      habitual: input.existing?.facts.defaultVoucherType,
+      lastUsed: input.existing?.memory?.voucherType,
+    }),
+    condition: input.condition,
+    isTaxAgency: input.existing?.facts.kind === 'tax_agency',
+  })
 }
 
 export type CompraPlan = DocumentPlan<'purchase' | 'quick_expense'> & {
@@ -466,7 +532,7 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     : fresh
       ? (fresh.ivaCondition ??
         (wanted ? conditionForVoucher(wanted) : null) ??
-        'responsable_inscripto')
+        unsaidCondition(draft))
       : null
   const options =
     supplier === null
@@ -477,7 +543,15 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
           isTaxAgency: existing?.facts.kind === 'tax_agency',
         })
   if (wanted && !options.includes(wanted) && condition && name) {
-    return fail(paperGapMessage({ name, isNew: fresh !== null, condition, voucher: wanted }))
+    return fail(
+      paperGapMessage({
+        name,
+        isNew: fresh !== null,
+        condition,
+        voucher: wanted,
+        simple: draft.simple !== undefined,
+      }),
+    )
   }
   const fromRecurring =
     isVoucherType(recurring?.voucherType) && options.includes(recurring.voucherType)
@@ -488,15 +562,17 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     fromRecurring ??
     (supplier === null && paying
       ? notInvoicedDefault(options)
-      : defaultVoucherFor({
-          family: 'factura',
-          options,
-          remembered: rememberedVoucherType({
-            habitual: existing?.facts.defaultVoucherType,
-            lastUsed: memory?.voucherType,
-          }),
-          condition,
-        }))
+      : draft.simple
+        ? simplePaper({ options, existing, condition })
+        : defaultVoucherFor({
+            family: 'factura',
+            options,
+            remembered: rememberedVoucherType({
+              habitual: existing?.facts.defaultVoucherType,
+              lastUsed: memory?.voucherType,
+            }),
+            condition,
+          }))
   if (voucherType === null) {
     return fail(
       `No hay un papel que se le pueda cargar a ${name ?? 'esta compra'}: preguntale cuál le dio.`,
@@ -513,9 +589,28 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     (draft.pointOfSale ?? memory?.pointOfSale ?? null) !== null
   const pointOfSale = hasNumber ? (draft.pointOfSale ?? memory?.pointOfSale ?? null) : null
   const entersBook = info.ivaBook && hasNumber
-  if (entersBook && name && (existing ? !existing.facts.taxId : fresh ? !fresh.taxId : false)) {
+  const noTaxId = name !== null && (existing ? !existing.facts.taxId : !fresh?.taxId)
+  if (entersBook && noTaxId && !draft.simple) {
     return fail(cuitGapMessage(name, fresh !== null))
   }
+  // Sin contabilidad, el número nunca frena: sin el CUIT de quien lo dio queda escrito en la nota.
+  const settled = draft.simple
+    ? settleNumber({
+        voucherType,
+        pointOfSale: draft.pointOfSale ?? memory?.pointOfSale ?? null,
+        number: draft.number,
+        hasCuit: !noTaxId,
+      })
+    : { pointOfSale, number: hasNumber ? draft.number : null, note: null }
+  /** Sin contabilidad, cuando las partes no tienen dónde ir o no dan, cuenta el total: es lo que se debe o se pagó. */
+  const byTotal = (): PlanFailure | CompraPlan => {
+    const flat = flatTotal(draft)
+    return flat === null
+      ? fail('Preguntale cuánto es el total, con todo incluido.')
+      : compraPlan({ ...draft, totalCents: flat, nets: [], vatCents: null, extras: NO_EXTRAS })
+  }
+  // Sin un número que valga, los netos y las percepciones no tienen dónde registrarse.
+  if (draft.simple && settled.number === null && saidInParts(draft)) return byTotal()
 
   // ── En qué ──
   const imputableIds = new Set(draft.imputable.keys())
@@ -527,7 +622,9 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     draft.account?.id ??
     fromRecurringAccount ??
     fromMemory ??
-    supplierDefaultAccount(existing?.facts.defaultAccountId, imputableIds)
+    supplierDefaultAccount(existing?.facts.defaultAccountId, imputableIds) ??
+    draft.simple?.fallbackAccountId ??
+    null
   if (accountId === null) {
     return fail(
       `Preguntale en qué es esta compra${name ? ` a ${name}` : ''} (mercadería, bebidas, limpieza…) y pasalo en cuenta; si no la encontrás, buscala con buscar_cuenta.`,
@@ -542,7 +639,7 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     positive(extras.exemptCents) ||
     positive(extras.internalTaxCents)
   if (detail && !vat) {
-    return fail(`${info.label} no discrimina IVA: pasame solo el total.`)
+    return draft.simple ? byTotal() : fail(`${info.label} no discrimina IVA: pasame solo el total.`)
   }
   const remembered = (value: number | null | undefined): VatRateBp | null =>
     isVatRateBp(value) ? value : null
@@ -559,6 +656,7 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
   const vatAdjust: Partial<Record<VatRateBp, number>> = {}
   for (const net of draft.nets) {
     if (nets[net.rateBp] !== undefined) {
+      if (draft.simple) return byTotal()
       return fail(`La alícuota de ${vatRateLabel(net.rateBp)} está dos veces: sumalas en una.`)
     }
     nets[net.rateBp] = net.netCents
@@ -566,6 +664,7 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     const computed = net.rateBp === 0 ? 0 : vatFromNet(net.netCents, net.rateBp)
     const diff = net.vatCents - computed
     if (Math.abs(diff) > VAT_ADJUST_LIMIT) {
+      if (draft.simple) return byTotal()
       return fail(
         `El IVA de ${money(net.vatCents)} no coincide con el ${vatRateLabel(net.rateBp)} de ${money(net.netCents)}, que da ${money(computed)}. Preguntale si la alícuota o el neto son otros.`,
       )
@@ -579,6 +678,7 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     if (split === null) return fail('Las percepciones superan el total: revisá los importes.')
     const diff = draft.vatCents - split.vatCents
     if (Math.abs(diff) > VAT_ADJUST_LIMIT) {
+      if (draft.simple) return byTotal()
       return fail(
         `El IVA de ${money(draft.vatCents)} no coincide con el ${vatRateLabel(vatRateBp)} del total, que da ${money(split.vatCents)}. Si la factura tiene más de una alícuota, pasame los netos.`,
       )
@@ -590,7 +690,7 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
   const issueDate = draft.issueDate ?? draft.today
   const termDays = draft.termDays ?? existing?.facts.paymentTermDays ?? 0
   const dueDate = draft.dueDate ?? suggestDueDate(issueDate, termDays)
-  const notes = draft.notes ?? ''
+  const notes = withNumberNote(settled.note, draft.notes ?? '')
   const remito = draft.remito ?? ''
   const state: PurchaseFormState = {
     party: existing
@@ -603,11 +703,12 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
             taxId: fresh.taxId ?? '',
             // «Pagarle siempre a N días» solo se ofrece en lo que queda a deber.
             paymentTermDays: paying ? 0 : (draft.termDays ?? 0),
+            ...newSupplierAccount(draft),
           }
         : null,
     voucherType,
-    pointOfSale,
-    number: hasNumber ? draft.number : null,
+    pointOfSale: settled.pointOfSale,
+    number: settled.number,
     issueDate,
     dueDate,
     amountMode: detail ? 'detail' : 'total',
@@ -650,15 +751,10 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
 
   // ── El tique ──
   const total = purchaseTotal(state)
-  const numbered = hasNumber
-  const paper = voucherDisplay(
-    voucherType,
-    numbered ? pointOfSale : null,
-    numbered ? draft.number : null,
-  )
+  const paper = voucherDisplay(voucherType, settled.pointOfSale, settled.number)
   const pay = draft.pay
   const split =
-    !detail && vat && totalCents !== null
+    !detail && vat && totalCents !== null && !draft.simple
       ? splitTotal(totalCents - taxedOutside, vatRateBp, vatAdjustCents)
       : null
   const median = memory?.medianTotalCents ?? null
@@ -719,9 +815,16 @@ export function compraPlan(draft: CompraDraft): PlanFailure | CompraPlan {
     ],
     voucherType,
     totalCents: total,
-    pointOfSale: numbered ? pointOfSale : null,
-    number: numbered ? draft.number : null,
+    pointOfSale: settled.pointOfSale,
+    number: settled.number,
   }
+}
+
+/** Sin contabilidad, a uno nuevo le queda una categoría solo si la dijeron: «Gastos varios» no es una respuesta. */
+function newSupplierAccount(draft: Pick<CompraDraft, 'simple' | 'account'>): {
+  defaultAccountId?: string | null
+} {
+  return draft.simple ? { defaultAccountId: draft.account?.id ?? null } : {}
 }
 
 function newSupplierWords(
@@ -731,7 +834,7 @@ function newSupplierWords(
   return [
     supplier.name,
     supplier.taxId ? `CUIT ${supplier.taxId}` : null,
-    condition ? conditionNoun(condition) : null,
+    condition && condition !== 'sin_datos' ? conditionNoun(condition) : null,
   ]
     .filter((part) => part !== null)
     .join(' · ')
@@ -766,6 +869,8 @@ export type GastoDraft = {
   firstOpenDate: string | null
   /** La sucursal del gasto (la de su gasto fijo, si es uno). Sin ella no se manda. */
   branchId?: string | null
+  /** Un bar sin contabilidad: sin categoría va a «Gastos varios» en vez de preguntarla. */
+  simple?: SimpleLoad
 }
 
 /**
@@ -787,11 +892,16 @@ export function gastoPlan(
   // ── El papel: el que dijo o el que propone la hoja. Con factura, es una compra ──
   const condition: IvaCondition | null = existing
     ? existing.facts.ivaCondition
-    : (fresh?.ivaCondition ?? (fresh ? 'responsable_inscripto' : null))
+    : (fresh?.ivaCondition ?? (fresh ? unsaidCondition(draft) : null))
   // Una factura pide proveedor: la de un gasto fijo sin proveedor no se propone (`recurringPrefill`).
   const habitual = recurring ? quickVoucherFromType(recurring.voucherType) : null
   const proposed: QuickVoucher =
     (habitual !== null && (supplier !== null || !isInvoiceVoucher(habitual)) ? habitual : null) ??
+    (draft.simple && supplier !== null
+      ? quickVoucherFromType(
+          simplePaper({ options: anyVoucherOptions('factura'), existing, condition }),
+        )
+      : null) ??
     suggestQuickVoucher({
       hasParty: supplier !== null,
       habitualVoucherType: existing?.facts.defaultVoucherType ?? null,
@@ -811,7 +921,9 @@ export function gastoPlan(
     draft.account?.id ??
     (recurring && imputableIds.has(recurring.accountId) ? recurring.accountId : null) ??
     supplierDefaultAccount(existing?.facts.defaultAccountId, imputableIds) ??
-    (memory?.accountId && imputableIds.has(memory.accountId) ? memory.accountId : null)
+    (memory?.accountId && imputableIds.has(memory.accountId) ? memory.accountId : null) ??
+    draft.simple?.fallbackAccountId ??
+    null
   if (accountId === null) {
     return fail(
       'Preguntale en qué se gastó y pasalo en cuenta (hielo, limpieza, mantenimiento…); si no la encontrás, buscala con buscar_cuenta.',
@@ -827,13 +939,25 @@ export function gastoPlan(
           ivaCondition: condition ?? 'responsable_inscripto',
           taxId: fresh.taxId ?? '',
           accountId,
+          ...newSupplierAccount(draft),
         }
       : { kind: 'account', accountId }
-  const pointOfSale =
-    voucher === 'ticket' ? (draft.pointOfSale ?? memory?.pointOfSale ?? null) : null
-  const number = voucher === 'ticket' ? draft.number : null
+  const printed = {
+    pointOfSale: voucher === 'ticket' ? (draft.pointOfSale ?? memory?.pointOfSale ?? null) : null,
+    number: voucher === 'ticket' ? draft.number : null,
+  }
+  // Sin contabilidad, el número nunca frena: sin el CUIT de quien lo dio queda escrito en el detalle.
+  const settled = draft.simple
+    ? settleNumber({
+        voucherType: 'tique',
+        ...printed,
+        hasCuit: Boolean(existing ? existing.facts.taxId : fresh?.taxId),
+      })
+    : { ...printed, note: null }
   // Un tique con los dos entra al Libro IVA; a medias, va como gasto.
-  const hasNumber = pointOfSale !== null && number !== null
+  const hasNumber = settled.pointOfSale !== null && settled.number !== null
+  const noted = withNumberNote(settled.note, draft.detail ?? '')
+  const said = noted.length > QUICK_DETAIL_MAX ? (draft.detail ?? '') : noted
   const amountCents = draft.amountCents ?? recurring?.amountCents ?? null
   const built = buildQuickExpenseValues({
     amountCents,
@@ -844,10 +968,10 @@ export function gastoPlan(
       isQuickVatRate(recurring?.vatRateBp) ? recurring?.vatRateBp : memory?.vatRateBp,
     ),
     vatAdjustCents: 0,
-    pointOfSale: hasNumber ? pointOfSale : null,
-    number: hasNumber ? number : null,
+    pointOfSale: hasNumber ? settled.pointOfSale : null,
+    number: hasNumber ? settled.number : null,
     date: draft.date,
-    detail: draft.detail ?? '',
+    detail: said,
     remito: draft.remito ?? '',
     recurringExpenseId: recurring?.id ?? null,
     branchId: draft.branchId ?? null,
@@ -860,8 +984,7 @@ export function gastoPlan(
 
   const outcome = quickExpenseOutcome({ voucher, hasParty: supplier !== null, hasNumber })
   const accountName = draft.account?.name ?? draft.imputable.get(accountId) ?? 'La cuenta elegida'
-  const detail =
-    voucher === 'none' ? withRemito(draft.remito ?? '', draft.detail ?? '') : (draft.detail ?? '')
+  const detail = voucher === 'none' ? withRemito(draft.remito ?? '', said) : said
   const stamp = paperStamp({ voucher, hasParty: supplier !== null, condition })
   return {
     ok: true,
@@ -878,7 +1001,8 @@ export function gastoPlan(
         dayRow('Fecha', draft.date),
         recurring && row('Gasto fijo', recurring.name),
         detail !== '' && row('Detalle', detail),
-        row('Papel', paperOutcomeNote({ voucher, outcome, recovers: false })),
+        // Qué pasa con el Libro IVA; sin contabilidad alcanza con lo que ya dice arriba («Sin factura»).
+        !draft.simple && row('Papel', paperOutcomeNote({ voucher, outcome, recovers: false })),
       ]),
       total: row(ticketTotalLabel(draft.treasury), money(amountCents)),
       confirmLabel: 'Cargar el gasto',

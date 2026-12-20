@@ -13,6 +13,10 @@ tradicional no quiere decir que debe ser feo».
   cada pantalla es una función `V.<nombre>` en vanilla JS (`V.semana`, `V.fijos`, `V.sumas`…) y la pantalla «Lo que
   pidieron» lista los 30 pedidos. Es la referencia de forma y de textos.
 
+> **Desde el 18/12/2026 la sección Contabilidad está apagada** (interruptor `books`) y cargar una compra o un pago pide lo justo.
+> Lo de acá que habla de asientos, libros, IVA y «Devengar» vale con ese interruptor prendido. Ver
+> [`administracion-sin-contabilidad.md`](administracion-sin-contabilidad.md).
+
 ## Decisiones de Nacho (no reabrir)
 
 - Seis palabras arriba: **Resumen · Compras y pagos · Gastos y sueldos · Ventas · Caja · Contabilidad**, engranaje

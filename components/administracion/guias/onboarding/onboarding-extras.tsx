@@ -2,7 +2,11 @@ import { ArrowRight, ChevronDown, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { ACTION_TITLES } from '@/components/administracion/acciones/types'
-import { ONBOARDING_STAYS_MANUAL, PLATFORM_DOES } from '@/lib/accounting/onboarding'
+import {
+  ONBOARDING_STAYS_MANUAL,
+  PLATFORM_DOES,
+  PLATFORM_DOES_BOOKS,
+} from '@/lib/accounting/onboarding'
 import { cn } from '@/lib/utils'
 import { SheetButton } from './sheet-button'
 
@@ -80,11 +84,18 @@ export function StaysManualCard({ base, className }: { base: string; className?:
 }
 
 /** «Lo que hace la plataforma sola». */
-export function PlatformDoesCard({ className }: { className?: string }) {
+export function PlatformDoesCard({
+  books,
+  className,
+}: {
+  /** El bar lleva la contabilidad en el sistema. */
+  books: boolean
+  className?: string
+}) {
   return (
     <FootFold id="arranque-sola" title="Lo que hace la plataforma sola" className={className}>
       <ul className="space-y-2.5 px-3 py-3">
-        {PLATFORM_DOES.map((text) => (
+        {[...PLATFORM_DOES, ...(books ? PLATFORM_DOES_BOOKS : [])].map((text) => (
           <li key={text} className="flex items-start gap-2.5 text-sm">
             <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             <span className="text-pretty">{text}</span>
@@ -100,7 +111,15 @@ export function PlatformDoesCard({ className }: { className?: string }) {
  * criollo», la idea primero). Acá va el link, no una segunda lista que dijera lo mismo de otra
  * manera.
  */
-export function GlossaryLink({ base, className }: { base: string; className?: string }) {
+export function GlossaryLink({
+  base,
+  books,
+  className,
+}: {
+  base: string
+  books: boolean
+  className?: string
+}) {
   return (
     <p
       className={cn(
@@ -111,7 +130,9 @@ export function GlossaryLink({ base, className }: { base: string; className?: st
       <span className="min-w-0 flex-1 basis-64 text-pretty">
         <span className="font-medium">¿Una palabra que no entendés?</span>{' '}
         <span className="text-muted-foreground">
-          ARCA, CUIT, crédito fiscal, retención: están todas, la idea primero.
+          {books
+            ? 'ARCA, CUIT, crédito fiscal, retención: están todas, la idea primero.'
+            : 'ARCA, CUIT, retención, saldo a favor: están todas, la idea primero.'}
         </span>
       </span>
       <Link

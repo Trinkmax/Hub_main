@@ -34,7 +34,7 @@ const ACC_ALQUILER = '00000000-0000-4000-8000-00000000aaa2'
 const ACC_INTERNET = '00000000-0000-4000-8000-00000000aaa3'
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 const data = vi.hoisted(() => ({
   rows: [] as unknown[],
   payments: new Map<string, unknown>(),
@@ -69,8 +69,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => ui.books }
 })
 // Las acciones son del servidor: para dibujar no hacen falta (y nada de acá guarda).
 vi.mock('@/lib/accounting/actions/master', () => ({

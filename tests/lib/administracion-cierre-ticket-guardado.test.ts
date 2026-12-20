@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CloseTicket } from '@/app/(manager)/[tenantSlug]/administracion/ventas/cierre/_components/close-ticket'
 import {
   closeTicketProps,
@@ -17,6 +17,13 @@ import type { DocumentDetail } from '@/lib/accounting/queries/documents'
 import type { PostingContext, SalesMethodRef } from '@/lib/accounting/types'
 import { fixedUuid } from './accounting-core-context'
 import { E8, E8B, E8B_OVERRIDE, prepare, salesCloseInput } from './accounting-fixtures'
+
+/** El interruptor «Contabilidad» del bar: prendido, salvo donde se prueba lo contrario. */
+const bar = vi.hoisted(() => ({ books: true }))
+vi.mock('@/components/administracion/accounting-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/administracion/accounting-provider')>()),
+  useBooks: () => bar.books,
+}))
 
 /**
  * El ticket de un cierre YA guardado (`closeTicketProps`) tiene que decir, al

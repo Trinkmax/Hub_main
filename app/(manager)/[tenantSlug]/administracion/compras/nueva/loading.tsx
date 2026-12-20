@@ -1,66 +1,48 @@
+import { SimplePage } from '@/components/administracion/planilla'
 import { Skeleton } from '@/components/ui/skeleton'
 
-/**
- * «Cargar una compra» mientras carga, con su forma real: el papel con sus tres columnas y sus totales,
- * y al costado el panel de la foto.
- */
-export default function NuevaCompraLoading() {
+const CHIPS = ['w-24', 'w-20', 'w-20', 'w-20', 'w-24'] as const
+
+/** La forma de la carga mientras llega: a quién y cuánto, si se pagó, qué papel dieron y la foto al costado. */
+export default function CargarCompraLoading() {
   return (
-    <div
-      className="mx-auto grid w-full max-w-7xl content-start gap-3.5 px-4 pt-3.5 pb-6 sm:px-6 lg:px-8"
-      aria-busy="true"
-    >
-      <span className="sr-only">Cargando la compra…</span>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Skeleton className="h-8 w-64 max-w-full" />
-        <Skeleton className="h-8 w-64 max-w-full rounded-lg" />
+    <SimplePage className="pb-6 md:pb-6">
+      <span className="sr-only" role="status">
+        Cargando la compra…
+      </span>
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="hidden h-10 w-56 rounded-full sm:block" />
       </div>
-      <div className="grid gap-3.5 xl:grid-cols-[minmax(0,1fr)_286px] xl:items-start">
+      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1fr)_264px] lg:items-start">
         <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
-          <div className="grid grid-cols-[minmax(0,1fr)_104px] md:grid-cols-[minmax(0,1fr)_112px_minmax(0,1fr)]">
-            <div className="grid content-start gap-2 p-3.5">
-              <Skeleton className="h-3 w-16" />
-              <Skeleton className="h-9 w-full" />
-              <Skeleton className="h-3 w-44 max-w-full" />
+          <div className="grid gap-4 p-4 sm:px-5">
+            <div className="grid gap-x-6 gap-y-4 md:grid-cols-[minmax(0,1fr)_14.5rem]">
+              {['quien', 'cuanto'].map((key) => (
+                <div key={key} className="grid gap-2">
+                  <Skeleton className="h-5 w-40" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
+              ))}
             </div>
-            <div className="flex flex-col items-center gap-1.5 border-l border-border/70 px-[7px] pb-2.5 md:border-x">
-              <Skeleton className="h-[58px] w-[62px] rounded-none" />
-              <Skeleton className="h-6 w-full" />
-              <Skeleton className="h-6 w-full" />
-              <Skeleton className="h-6 w-full" />
-            </div>
-            <div className="col-span-2 grid content-start gap-2 border-t border-border/70 p-3.5 md:col-span-1 md:border-t-0">
-              <Skeleton className="h-3.5 w-20" />
-              <Skeleton className="h-3 w-36" />
-              <Skeleton className="h-9 w-full" />
-              <div className="grid grid-cols-2 gap-2">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
+            {['pagada', 'papel'].map((key) => (
+              <div key={key} className="grid gap-2 border-t border-border/60 pt-3.5">
+                <Skeleton className="h-5 w-36" />
+                <div className="flex flex-wrap gap-1.5">
+                  {CHIPS.map((width, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: una lista fija que no cambia de orden
+                    <Skeleton key={index} className={`h-9 rounded-full ${width}`} />
+                  ))}
+                </div>
               </div>
-            </div>
+            ))}
           </div>
-          <div className="grid gap-3 border-t border-border/70 p-3.5">
-            <div className="ml-auto grid w-full max-w-[19.5rem] gap-2">
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-            <div className="grid gap-[7px] sm:grid-cols-2">
-              <Skeleton className="h-14 rounded-lg" />
-              <Skeleton className="h-14 rounded-lg" />
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-3 border-t border-border/70 bg-secondary/40 px-3.5 py-2.5">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-9 w-44" />
+          <div className="flex items-center justify-end border-t border-border/70 bg-secondary/40 px-3 py-2">
+            <Skeleton className="h-9 w-36" />
           </div>
         </div>
-        <div className="order-first grid justify-items-center gap-2.5 rounded-xl border-[1.5px] border-dashed border-border bg-card p-3.5 xl:order-none">
-          <Skeleton className="hidden size-[124px] rounded-lg md:block" />
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-8 w-52 max-w-full" />
-        </div>
+        <Skeleton className="order-first h-44 w-full rounded-xl lg:order-none lg:h-64" />
       </div>
-    </div>
+    </SimplePage>
   )
 }

@@ -1,6 +1,7 @@
 import 'server-only'
 
 import Anthropic from '@anthropic-ai/sdk'
+import { ticketForBar } from './bar-ticket'
 import type { StoredBlock, StoredMessage } from './display'
 import { storedBlocks } from './display'
 import { TEX_MODEL } from './model'
@@ -143,7 +144,7 @@ async function runToolRound(
     }
     const actionId = (deps.newId ?? crypto.randomUUID.bind(crypto))()
     const ticket: TexTicket = {
-      ...outcome.prepared.ticket,
+      ...ticketForBar(outcome.prepared.ticket, deps.ctx.features.books),
       actionId,
       status: 'pending',
       result: null,

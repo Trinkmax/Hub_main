@@ -1,13 +1,14 @@
 // @vitest-environment node
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CloseTicket } from '@/app/(manager)/[tenantSlug]/administracion/ventas/cierre/_components/close-ticket'
 import {
   type CloseMethod,
   SalesCloseForm,
 } from '@/app/(manager)/[tenantSlug]/administracion/ventas/cierre/_components/sales-close-form'
 import {
+  accruedNote,
   closeTaxView,
   controlCheck,
   describeCloseMethod,
@@ -16,6 +17,7 @@ import {
 } from '@/app/(manager)/[tenantSlug]/administracion/ventas/cierre/_lib/close-view'
 import { buildSalesClose, summarizeSalesClose } from '@/lib/accounting/posting/sales-close'
 import { DEFAULT_TAX_SETTINGS } from '@/lib/accounting/taxes'
+import { bookWordsIn } from './_books-words'
 import { E8, prepare } from './accounting-fixtures'
 
 /**
@@ -36,6 +38,8 @@ vi.mock('@/lib/accounting/actions/documents', () => ({
   undoDocument: vi.fn(),
 }))
 vi.mock('@/lib/accounting/actions/parties', () => ({ createParty: vi.fn(), saveParty: vi.fn() }))
+/** El interruptor «Contabilidad» del bar: prendido, salvo donde se prueba lo contrario. */
+const bar = vi.hoisted(() => ({ books: true }))
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccounting: () => ({
     tenantSlug: 'bar',
@@ -44,8 +48,10 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: false,
     openAction: () => {},
     closeAction: () => {},
+    books: bar.books,
   }),
   useAccountingOptional: () => null,
+  useBooks: () => bar.books,
 }))
 
 /**
@@ -738,6 +744,49 @@ describe('cierre del día: la pantalla al entrar', () => {
     expect(html).toContain('Ver el asiento')
     expect(html).not.toContain('Cuadra')
     expect(html).not.toContain('Sin importes')
+  })
+
+  describe('en un bar sin contabilidad (18/12/2026)', () => {
+    beforeEach(() => {
+      bar.books = false
+    })
+    afterEach(() => {
+      bar.books = true
+    })
+
+    it('no se lee nada de asientos, libros ni contadora', () => {
+      expect(bookWordsIn(render())).toEqual([])
+    })
+
+    it('sin impuestos automáticos, la planilla va sola: no hay columna del costado', () => {
+      const off = { ...DEFAULT_TAX_SETTINGS, auto: false }
+      const html = render({ ctx: { ...ctx, settings: { ...ctx.settings, taxSettings: off } } })
+      expect(html).not.toContain('Se calcula solo')
+      expect(html).not.toContain('IVA 21 %')
+    })
+
+    it('con ellos prendidos y nada facturado tampoco: no se muestra una columna vacía', () => {
+      const html = render({
+        ctx: { ...ctx, settings: { ...ctx.settings, taxSettings: DEFAULT_TAX_SETTINGS } },
+      })
+      expect(html).not.toContain('Se calcula solo')
+      expect(html).not.toContain('Ingresos Brutos')
+    })
+
+    it('si la noche deja impuestos para pagar, lo dice un renglón', () => {
+      const money = (cents: number) => `$ ${cents / 100}`
+      const view = closeTaxView({
+        invoiced: [{ totalCents: 12_100_000, vatRateBp: 2100, creditNote: false }],
+        invoicedNetCents: 10_000_000,
+        uninvoicedCents: 0,
+        settings: DEFAULT_TAX_SETTINGS,
+      })
+      expect(accruedNote(view, money)).toBe(
+        'Además se anotan Ingresos Brutos $ 3000 y Comercio e Industria $ 700.',
+      )
+      expect(accruedNote({ accrued: [] }, money)).toBeNull()
+      expect(accruedNote(null, money)).toBeNull()
+    })
   })
 
   it('a la derecha, lo que se calcula solo, con su porcentaje y el link a Ajustes', () => {

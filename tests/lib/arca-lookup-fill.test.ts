@@ -28,6 +28,7 @@ vi.mock('next/link', async () => {
 vi.mock('@/lib/arca/actions', () => ({ lookupCuit: vi.fn(), fetchArcaLookupStatus: vi.fn() }))
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccountingOptional: () => null,
+  useBooks: () => true,
 }))
 
 import {

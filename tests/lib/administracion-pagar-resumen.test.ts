@@ -43,6 +43,13 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }))
+/** El interruptor «Contabilidad» del bar: con ella, la hoja suma el dibujo del pago y el asiento. */
+const bar = vi.hoisted(() => ({ books: true }))
+vi.mock('@/components/administracion/accounting-provider', () => ({
+  useAccounting: () => ({ tenantSlug: 'hub', today: '2026-10-13', books: bar.books }),
+  useAccountingOptional: () => null,
+  useBooks: () => bar.books,
+}))
 // Dibujar la hoja no llama a la base: lo que lee, lo lee cuando se monta en el navegador.
 vi.mock('@/lib/accounting/actions/documents', () => ({
   allocateItems: vi.fn(),
@@ -148,9 +155,12 @@ describe('lo que se dice en chico: el plan de la semana y el impuesto al cheque'
     expect(paymentBankTax([], ctxOf())).toBeNull()
   })
 
-  it('las palabras, en pesos y con centavos', () => {
+  it('las palabras, en pesos: con centavos solo si los hay', () => {
     expect(plain(bankTaxNote({ cents: 369_960, bp: 60 }))).toBe(
       'Impuesto al cheque 0,6 %: $ 3.699,60, se anota solo.',
+    )
+    expect(plain(bankTaxNote({ cents: 72_000, bp: 60 }))).toBe(
+      'Impuesto al cheque 0,6 %: $ 720, se anota solo.',
     )
     expect(plain(weekBudgetNote({ budgetCents: 45_000_000, paidCents: 41_000_000 }) ?? '')).toBe(
       'Presupuesto de la semana $ 450.000, ya pagaste $ 410.000.',
@@ -329,6 +339,19 @@ describe('el encabezado y el ticket', () => {
     )
     expect(payHeadline({ debtCents: 0, creditCents: 0, count: 0 })).toBe(
       'No le debés nada: lo que le des queda a cuenta.',
+    )
+    // Pagando desde una sucursal, primero lo de esa.
+    const here = { name: 'Cerro', debtCents: 6_918_500, count: 1 }
+    const whole = { debtCents: 198_203_500, creditCents: 0, count: 11 }
+    expect(plain(payHeadline({ ...whole, here }))).toBe(
+      'En Cerro le debés $ 69.185; en todo el bar, $ 1.982.035.',
+    )
+    expect(plain(payHeadline({ ...whole, here: { ...here, debtCents: 0, count: 0 } }))).toBe(
+      'En Cerro no le debés nada; en todo el bar, $ 1.982.035.',
+    )
+    // Si todo lo que se le debe es de ahí, la oración de siempre.
+    expect(plain(payHeadline({ ...whole, here: { ...here, debtCents: 198_203_500 } }))).toBe(
+      'Le debés $ 1.982.035 en 11 compras.',
     )
     expect(plain(payHeadline({ debtCents: 0, creditCents: 6_050_000, count: 0 }))).toBe(
       'No le debés nada y tenés $ 60.500 a favor.',
@@ -567,14 +590,19 @@ describe('la hoja «Pago» dibujada', () => {
     )
   }
 
-  it('el título es «Pago», con lo que manda: las facturas, Importe, Salió de y Fecha', () => {
+  it('el título es «Pago», con lo que manda: cuánto, de dónde sale, qué facturas y qué día', () => {
     const out = form()
     const read = text(out)
     expect(read).toContain('Pago a ')
     expect(read).not.toContain('Pagar a ')
     expect(read).toContain('¿Qué le pagás?')
     expect(read).toContain('Factura A 0003-00001180')
-    for (const label of ['Vence', 'Saldo', 'Importe', 'Salió de', 'Fecha']) {
+    // En este orden: lo primero es la plata; las facturas ya vienen tildadas.
+    const asked = ['¿Cuánto le pagás?', '¿De dónde sale la plata?', '¿Qué le pagás?', '¿Qué día?']
+    expect(asked.map((label) => read.indexOf(label))).toEqual(
+      [...asked.map((label) => read.indexOf(label))].sort((a, b) => a - b),
+    )
+    for (const label of [...asked, 'Vence', 'Saldo']) {
       expect(read).toContain(label)
     }
     expect(read).toContain('Cargar pago · $ ')
@@ -596,6 +624,21 @@ describe('la hoja «Pago» dibujada', () => {
     expect(read).toContain('Pagar solo una parte')
     // Mientras se le deba algo, la plata no queda a cuenta (pedido de Tomás del 01/12/2026).
     expect(read).not.toContain('Nada: le dejo plata a cuenta')
+  })
+
+  it('sin contabilidad en el bar no hay asiento ni nada que hable de libros', () => {
+    bar.books = false
+    try {
+      const read = text(form())
+      expect(read).not.toContain('Ver el asiento')
+      expect(read).not.toMatch(/asiento|libros|imputa|\bDebe\b|\bHaber\b/i)
+      // Lo que hace falta para pagar sigue igual.
+      expect(read).toContain('¿Cuánto le pagás?')
+      expect(read).toContain('Cargar pago · $ ')
+      expect(read).toContain('Más opciones')
+    } finally {
+      bar.books = true
+    }
   })
 
   it('suma la foto del comprobante', () => {

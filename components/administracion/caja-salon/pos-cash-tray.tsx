@@ -189,7 +189,7 @@ export function PosCashTray({
             <AlertDialogTitle>¿Descartás este retiro?</AlertDialogTitle>
             <AlertDialogDescription>
               {dismissing ? `Son ${sentenceOf(dismissing)}. ` : null}
-              No va a los libros y sale de esta lista. En la caja del salón queda anotado igual.
+              No va a gastos y sale de esta lista. En la caja del salón queda anotado igual.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

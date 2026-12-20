@@ -3,6 +3,15 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **[ALTA] El mail del cierre de caja a los socios nunca salió (visto el 18/12/2026).** 44 de 44 trabajos `pos_shift_summary`
+  fallaron desde el 25/11 («no salió ningún mail»). El remitente es `invitaciones@studiossystem.com` y la cuenta de Resend de la
+  clave no tiene ese dominio cargado. Se arregla sin código: verificar el dominio en la cuenta de Resend cuya clave usa Vercel
+  (`RESEND_API_KEY`) o cambiar la clave por la de la cuenta que lo tiene. Mientras tanto la app ya no promete el mail.
+- **Administración sin contabilidad: lo que quedó (18/12/2026; docs/features/administracion-sin-contabilidad.md).**
+  1. «Plata hoy» en HUB no dice nada: Mercado Pago da −$ 105,6 millones porque se cargan los pagos que salen y no lo que acredita.
+     Traer las acreditaciones solas (la API de Mercado Pago ya está conectada para las entradas) o dejar de mostrar ese saldo.
+  2. Los movimientos viejos de cada caja dicen «Asiento de apertura» (texto guardado en la base): mostrarlo «Saldo inicial».
+  3. Los carteles raros de ARCA («emitida en ARCA, pero falta en los libros») siguen nombrando los libros.
 - **El menú de cada comensal: lo que quedó afuera (15/12/2026; docs/reservas.md › «El menú de cada comensal»).**
   1. Tex lee qué come la mesa (`menu` en la fila) pero no lo carga: una reserva de Navidad que arme Tex queda «Falta elegir el
      menú» hasta que alguien la complete en el formulario. Sumar `menu` a los borradores de `lib/tex/tools/agenda/_drafts.ts`.
@@ -2056,6 +2065,11 @@ Detalle en `docs/features/impresoras-wifi.md`.
 - **[MEDIA] La cuenta por la comandera no confirma que salió** (27/11): la pantalla dice «mandada a la
   comandera» aunque el programa esté apagado. Con una política de envío en `realtime.messages` (migración) el
   programa podría contestar «impresa», y la app usaría la impresora de la compu si nadie contesta.
+- **[MEDIA] Dos impresiones a mano siguen yendo a la impresora de la compu** (03/12, al arreglar el cierre de caja):
+  **«Reimprimir»** una tanda en la comanda del mozo y **«Imprimir tique»** de un cobro en la cuenta. En una compu
+  sin impresora enchufada abren el cuadro de imprimir y no sale nada. El tique del cobro puede ir como la cuenta
+  (`sendDocToComandera`); la tanda tiene que ir a la comandera de SU estación, así que pide un mensaje nuevo en el
+  programa (y publicar versión). Mientras tanto se reimprime desde la ventana de HUB Impresoras.
 - ~~**[MEDIA] El programa de las comanderas no se actualiza solo**~~ (30/11: la app de Windows se actualiza
   sola desde la descarga de GitHub; hay que publicar cada versión, ver `desktop/hub-impresoras/README.md`).
 

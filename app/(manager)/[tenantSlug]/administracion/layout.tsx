@@ -121,6 +121,7 @@ export default async function AdministracionLayout({
         buyWrite: state.buyWrite,
         purchasesOnly: state.purchasesOnly,
         overtime: state.overtime,
+        books: state.books,
       }}
     >
       <AdmNav

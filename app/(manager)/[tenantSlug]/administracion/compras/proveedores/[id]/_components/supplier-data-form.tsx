@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, type ReactNode, useEffect, useId, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { AccountCombobox, type AccountOption } from '@/components/administracion/account-combobox'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import {
   ArcaLookupPanel,
   ArcaLookupTrigger,
@@ -264,6 +265,7 @@ export function SupplierDataForm({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const books = useBooks()
   const router = useRouter()
   const uid = useId()
   const setOpen = onOpenChange
@@ -492,7 +494,8 @@ export function SupplierDataForm({
                       </button>
                     </div>
                     <p className="text-xs text-muted-foreground text-pretty">
-                      Sale sola cada vez que le cargás algo. En los libros va a «{chosenName}».
+                      Sale sola cada vez que le cargás algo.
+                      {books ? ` En los libros va a «${chosenName}».` : null}
                     </p>
                   </div>
                 ) : (

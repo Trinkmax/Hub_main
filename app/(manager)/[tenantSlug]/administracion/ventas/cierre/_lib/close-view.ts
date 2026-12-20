@@ -280,3 +280,20 @@ export function closeTaxView(input: {
     base: settings.base,
   }
 }
+
+/**
+ * Lo mismo en un renglón, para un bar sin contabilidad: «Además se anotan Ingresos Brutos $ 12.000 y Comercio e
+ * Industria $ 2.800». `null` si no hay nada que anotar (sin facturar, o con los impuestos automáticos apagados): así
+ * la pantalla no muestra una columna vacía todas las noches.
+ */
+export function accruedNote(
+  view: Pick<CloseTaxView, 'accrued'> | null,
+  money: (cents: number) => string,
+): string | null {
+  const parts = (view?.accrued ?? [])
+    .filter((line) => line.cents > 0)
+    // El porcentaje es de Ajustes: acá alcanza con cuánto.
+    .map((line) => `${line.label.replace(/\s[\d.,]+\s?%$/, '')} ${money(line.cents)}`)
+  if (parts.length === 0) return null
+  return `Además se ${parts.length === 1 ? 'anota' : 'anotan'} ${parts.join(' y ')}.`
+}

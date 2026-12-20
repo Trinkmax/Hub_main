@@ -117,7 +117,7 @@ export function SheetRow({
   onPaid: () => void
   strip: PayStripLoad
 }) {
-  const { tenantSlug, today, openAction } = useAccounting()
+  const { tenantSlug, today, openAction, books } = useAccounting()
   const router = useRouter()
   const { row, line } = item
   const stripId = useId()
@@ -209,7 +209,7 @@ export function SheetRow({
     }
   }
 
-  const menu = writable ? rowMenu(item, actions, { tenantSlug, month, isMisc }) : []
+  const menu = writable ? rowMenu(item, actions, { tenantSlug, month, isMisc, books }) : []
   const detail = actions.ask && status.short ? askWords(status.short) : status.detail
   const tickBox = (
     <TickBox

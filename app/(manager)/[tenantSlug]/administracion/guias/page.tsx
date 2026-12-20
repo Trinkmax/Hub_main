@@ -44,11 +44,11 @@ export const metadata = { title: 'Guía · Administración' }
  */
 export default async function GuiasPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params
-  const { access, base, canWrite } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.home)
+  const { access, base, canWrite, books } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.home)
   const tenantId = access.tenant.id
 
   const [onboarding, arca] = await Promise.all([
-    settleQuery(getOnboarding(tenantId)),
+    settleQuery(getOnboarding(tenantId, books)),
     settleQuery(getArcaOverview(tenantId)),
   ])
   const overview = onboarding.ok ? onboarding.data : null
@@ -71,11 +71,11 @@ export default async function GuiasPage({ params }: { params: Promise<{ tenantSl
         </p>
       ) : null}
 
-      <RecipeTable base={base} />
+      <RecipeTable base={base} books={books} />
 
       <RoutineTable
         base={base}
-        groups={guideRoutine(overview)}
+        groups={guideRoutine(overview, books)}
         note={
           onboarding.ok ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
@@ -111,17 +111,19 @@ export default async function GuiasPage({ params }: { params: Promise<{ tenantSl
               outcome={arca}
               retry={<RetryButton />}
             />
-            <PRow>
-              <PTd className="font-medium whitespace-nowrap">Con factura y sin factura</PTd>
-              <PTd className="text-pretty">
-                Los cuatro papeles y qué cambia con cada uno. Todo queda en el mismo libro.
-              </PTd>
-              <PTd align="right">
-                <Button asChild size="sm" variant="outline">
-                  <Link href={`${base}${GUIDE_PATHS.invoice}`}>Ir</Link>
-                </Button>
-              </PTd>
-            </PRow>
+            {books ? (
+              <PRow>
+                <PTd className="font-medium whitespace-nowrap">Con factura y sin factura</PTd>
+                <PTd className="text-pretty">
+                  Los cuatro papeles y qué cambia con cada uno. Todo queda en el mismo libro.
+                </PTd>
+                <PTd align="right">
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`${base}${GUIDE_PATHS.invoice}`}>Ir</Link>
+                  </Button>
+                </PTd>
+              </PRow>
+            ) : null}
             <PRow>
               <PTd className="font-medium whitespace-nowrap">Cómo se vincula cada cosa</PTd>
               <PTd className="text-pretty">
@@ -138,12 +140,12 @@ export default async function GuiasPage({ params }: { params: Promise<{ tenantSl
       </Planilla>
 
       <GuideFold id="donde" title="Dónde está cada cosa">
-        <SectionsTable base={base} />
+        <SectionsTable base={base} books={books} />
       </GuideFold>
       <GuideFold id="archivos" title="¿Cómo bajo los archivos de ARCA, Mercado Pago y el banco?">
         <DownloadGuides base={base} canWrite={canWrite} />
       </GuideFold>
-      <GuideGlossary />
+      <GuideGlossary books={books} />
       <OpenFoldFromHash />
     </SimplePage>
   )

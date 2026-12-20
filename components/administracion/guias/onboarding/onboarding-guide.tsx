@@ -38,6 +38,8 @@ export type OnboardingGuideProps = {
   problem: OnboardingGuideProblem | null
   /** Dueño con acceso de carga. La contadora (y quien solo mira) no ve botones de carga. */
   canWrite: boolean
+  /** El bar lleva la contabilidad en el sistema: sin ella, sin los pasos de la contadora. */
+  books: boolean
   supplier: SupplierMessageData
   /** Día de arranque de los libros (`yyyy-MM-dd`), para los saldos iniciales. */
   booksStartDate: string | null
@@ -74,14 +76,18 @@ export function OnboardingGuide({
   data,
   problem,
   canWrite,
+  books,
   supplier,
   booksStartDate,
 }: OnboardingGuideProps) {
   const base = `/${slug}/administracion`
   const [marks, addMark] = useOptimistic(data?.manual ?? NO_MARKS, applyMarkChange)
   const [, startTransition] = useTransition()
-  const state = useMemo(() => (data ? onboardingState(data, marks) : null), [data, marks])
-  const rows = useMemo(() => onboardingRows(state), [state])
+  const state = useMemo(
+    () => (data ? onboardingState(data, marks, books) : null),
+    [data, marks, books],
+  )
+  const rows = useMemo(() => onboardingRows(state, books), [state, books])
   // Sin estado, «Lo próximo» es por dónde arrancar: el primer ítem de la guía.
   const nextId = state ? state.next : (rows.find((r) => r.status !== 'info')?.id ?? null)
   const canMark = canWrite && data !== null

@@ -815,12 +815,14 @@ describe('el «⋯» de la fila: lo que no es de todos los días no se pierde', 
     row: RecurringExpenseRow,
     payments?: Map<string, RecurringPaymentFacts>,
     isMisc = false,
+    books = true,
   ) => {
     const item = itemOf(row, payments)
     return rowMenu(item, rowActions(item, { canWrite: true }), {
       tenantSlug: 'hub',
       month: OCT,
       isMisc,
+      books,
     })
   }
   const labels = (...args: Parameters<typeof menu>) => menu(...args).map((entry) => entry.label)
@@ -923,6 +925,10 @@ describe('el «⋯» de la fila: lo que no es de todos los días no se pierde', 
     expect(entry(list, 'sueldos').href).toBe(
       '/hub/administracion/libros/asiento-manual?tipo=sueldos',
     )
+    // Sin contabilidad en el bar, esa puerta no está (la pantalla tampoco).
+    const plain = menu(detailed, undefined, false, false)
+    expect(plain.map((option) => option.key)).not.toContain('sueldos')
+    expect(entry(plain, 'ficha').label).toBe('Editar el detalle')
     expect(labels(ALQUILER)).not.toContain('Cambiar de categoría')
     const misc = entry(menu(ALQUILER, undefined, true), 'categoria')
     expect(misc.href).toBe('/hub/administracion/gastos-fijos/completar?ver=varios&foco=gf-alquiler')

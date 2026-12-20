@@ -11,6 +11,7 @@ import {
 } from '@/components/administracion/planilla'
 import { Button } from '@/components/ui/button'
 import {
+  forBooks,
   GUIDE_EVERYWHERE,
   GUIDE_GLOSSARY,
   GUIDE_PATHS,
@@ -34,7 +35,7 @@ const LINK =
   'rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
 
 /** «¿Qué pasó?»: las recetas, cada una con dónde se carga y su paso a paso. */
-export function RecipeTable({ base }: { base: string }) {
+export function RecipeTable({ base, books }: { base: string; books: boolean }) {
   return (
     <Planilla>
       <PlanillaTitle title="¿Qué pasó?" />
@@ -50,7 +51,7 @@ export function RecipeTable({ base }: { base: string }) {
           </tr>
         </thead>
         <tbody>
-          {GUIDE_RECIPES.map((recipe) => (
+          {forBooks(GUIDE_RECIPES, books).map((recipe) => (
             <PRow key={recipe.id}>
               <PTd>
                 <span className="font-medium">{recipe.title}</span>
@@ -180,7 +181,7 @@ export function GuideFold({
 }
 
 /** Dónde está cada cosa: las seis secciones, el engranaje y lo que se hace desde cualquier lado. */
-export function SectionsTable({ base }: { base: string }) {
+export function SectionsTable({ base, books }: { base: string; books: boolean }) {
   return (
     <PTable label="Las secciones de Administración" minWidth={480}>
       <thead>
@@ -190,7 +191,7 @@ export function SectionsTable({ base }: { base: string }) {
         </tr>
       </thead>
       <tbody>
-        {GUIDE_SECTIONS.map((section) => (
+        {forBooks(GUIDE_SECTIONS, books).map((section) => (
           <PRow key={section.key}>
             <PTd className="font-medium whitespace-nowrap">
               <Link href={`${base}${section.path}`} className={LINK}>
@@ -219,15 +220,16 @@ export function SectionsTable({ base }: { base: string }) {
 }
 
 /** El glosario único: la idea como la decimos acá y, debajo y en gris, el nombre de contadora. */
-export function GuideGlossary() {
+export function GuideGlossary({ books }: { books: boolean }) {
   return (
     <GuideFold id="glosario" title="Las palabras, en criollo">
       <dl className="grid gap-x-8 gap-y-3 px-3 py-3 sm:grid-cols-2 xl:grid-cols-3">
-        {GUIDE_GLOSSARY.map((entry) => (
+        {forBooks(GUIDE_GLOSSARY, books).map((entry) => (
           <div key={entry.idea} className="min-w-0">
             <dt className="text-sm leading-snug font-medium">
               {entry.idea}
-              {entry.name ? (
+              {/* El nombre de contadora, solo donde hay una. */}
+              {books && entry.name ? (
                 <span className="block text-xs font-normal text-muted-foreground">
                   <span className="sr-only">Para los contadores: </span>
                   {entry.name}

@@ -526,6 +526,229 @@ describe('preparar_compra: lo que manda el formulario', () => {
     expect(message).toContain('preparar_proveedor')
   })
 
+  describe('en un bar sin contabilidad se carga con lo justo (18/12/2026)', () => {
+    it('sin el CUIT del proveedor no frena: el número queda en la nota', () => {
+      const { f } = prepare()
+      const supplier = fixtureOf(f, 'plomero')
+      if (supplier.kind !== 'existing') throw new Error('falta el proveedor')
+      supplier.facts = { ...supplier.facts, taxId: null }
+      const plan = ok(
+        compraPlan(
+          compra(f, {
+            supplier,
+            paper: 'factura_c',
+            pointOfSale: 2,
+            number: 45,
+            totalCents: 100_000,
+            account: softDrinks(f),
+            simple: { fallbackAccountId: null },
+          }),
+        ),
+      )
+      expect(plan.number).toBeNull()
+      expect(JSON.stringify(plan.values)).toContain('0002-00000045')
+    })
+
+    it('con percepciones o netos y sin CUIT, cuenta el total: no dice que falta un número que le dieron', () => {
+      const { f } = prepare()
+      const supplier = fixtureOf(f, 'mayorista')
+      if (supplier.kind !== 'existing') throw new Error('falta el proveedor')
+      supplier.facts = { ...supplier.facts, taxId: null }
+      const base = {
+        supplier,
+        paper: 'factura_a' as const,
+        pointOfSale: 3,
+        number: 1290,
+        account: softDrinks(f),
+        simple: { fallbackAccountId: null },
+      }
+      const perceived = ok(
+        compraPlan(
+          compra(f, {
+            ...base,
+            totalCents: 12_500_000,
+            extras: { ...NO_EXTRAS, percIibbCents: 400_000 },
+          }),
+        ),
+      )
+      expect(perceived.totalCents).toBe(12_500_000)
+      expect(JSON.stringify(perceived.values)).toContain('0003-00001290')
+      const byNets = ok(
+        compraPlan(
+          compra(f, {
+            ...base,
+            nets: [{ rateBp: 2100, netCents: 10_000_000, vatCents: null }],
+            extras: { ...NO_EXTRAS, percIibbCents: 400_000 },
+          }),
+        ),
+      )
+      expect(byNets.totalCents).toBe(12_500_000)
+    })
+
+    it('una percepción sola no dice cuánto fue: pregunta el total, o usa el del gasto fijo', () => {
+      const { f } = prepare()
+      const base = {
+        supplier: fixtureOf(f, 'mayorista'),
+        paper: 'factura_a' as const,
+        account: softDrinks(f),
+        extras: { ...NO_EXTRAS, percIibbCents: 50_000 },
+        simple: { fallbackAccountId: null },
+      }
+      expect(failure(compraPlan(compra(f, { ...base, totalCents: null })))).toContain(
+        'cuánto es el total',
+      )
+      const fixed = ok(
+        compraPlan(
+          compra(f, {
+            ...base,
+            totalCents: null,
+            recurring: {
+              id: '00000000-0000-4000-8000-00000000aaaa',
+              name: 'Luz',
+              partyId: f.party('mayorista').id,
+              accountId: softDrinks(f).id,
+              voucherType: 'factura_a',
+              vatRateBp: 2100,
+              amountCents: 10_000_000,
+              treasuryAccountId: null,
+            },
+          }),
+        ),
+      )
+      expect(fixed.totalCents).toBe(10_000_000)
+    })
+
+    it('un IVA que no da no frena: cuenta el total', () => {
+      const { f } = prepare()
+      const draft = compra(f, {
+        supplier: fixtureOf(f, 'mayorista'),
+        paper: 'factura_a',
+        pointOfSale: 3,
+        number: 1290,
+        totalCents: 1_210_000,
+        vatCents: 150_000,
+        account: softDrinks(f),
+      })
+      expect(failure(compraPlan(draft))).toContain('no coincide')
+      const plan = ok(compraPlan({ ...draft, simple: { fallbackAccountId: null } }))
+      expect(plan).toMatchObject({ totalCents: 1_210_000, pointOfSale: 3, number: 1290 })
+    })
+
+    it('a un proveedor nuevo no le supone cómo factura ni le deja una categoría que nadie dijo', () => {
+      const { f } = prepare()
+      const misc = softDrinks(f)
+      const draft = compra(f, {
+        supplier: { kind: 'new', name: 'Verdulería Luis', ivaCondition: null, taxId: null },
+        totalCents: 1_000_000,
+        simple: { fallbackAccountId: misc.id },
+      })
+      const plan = ok(compraPlan(draft))
+      expect(plan.voucherType).toBe('sin_comprobante')
+      expect(plan.values.newParty).toMatchObject({
+        ivaCondition: 'sin_datos',
+        defaultAccountId: null,
+        rememberAccount: false,
+      })
+      expect(plan.ticket.rows[0]?.value).toBe('Verdulería Luis')
+      // Si la dijo, sí le queda.
+      expect(ok(compraPlan({ ...draft, account: misc })).values.newParty).toMatchObject({
+        defaultAccountId: misc.id,
+      })
+      const spent = ok(
+        gastoPlan(
+          gasto(f, {
+            supplier: { kind: 'new', name: 'Kiosco Pepe', ivaCondition: null, taxId: null },
+            account: null,
+            simple: { fallbackAccountId: misc.id },
+          }),
+        ),
+      )
+      expect(spent.values.newParty).toMatchObject({
+        ivaCondition: 'sin_datos',
+        defaultAccountId: null,
+        rememberAccount: false,
+      })
+    })
+
+    it('un gasto con tique numerado de alguien sin CUIT no frena: el número queda en el detalle', () => {
+      const { f, ctx } = prepare()
+      const supplier = fixtureOf(f, 'kiosco')
+      if (supplier.kind !== 'existing') throw new Error('falta el proveedor')
+      supplier.facts = { ...supplier.facts, taxId: null }
+      const plan = ok(
+        gastoPlan(
+          gasto(f, {
+            supplier,
+            paper: 'tique',
+            pointOfSale: 3,
+            number: 77,
+            detail: 'Hielo',
+            simple: { fallbackAccountId: null },
+          }),
+        ),
+      )
+      expect(plan.values).toMatchObject({
+        pointOfSale: null,
+        number: null,
+        detail: 'Tique 0003-00000077 · Hielo',
+      })
+      entry(plan.form, plan.values, ctx)
+      // Y el tique de Tex no habla del Libro IVA.
+      expect(JSON.stringify(plan.ticket)).not.toMatch(/IVA/)
+    })
+
+    it('sin categoría va a Gastos varios, sin preguntar', () => {
+      const { f } = prepare()
+      const misc = softDrinks(f)
+      const draft = compra(f, {
+        supplier: { kind: 'new', name: 'Hielo Cristal', ivaCondition: null, taxId: null },
+        paper: 'sin_comprobante',
+        totalCents: 1_500_000,
+      })
+      expect(failure(compraPlan(draft))).toContain('Preguntale en qué es esta compra')
+      const plan = ok(compraPlan({ ...draft, simple: { fallbackAccountId: misc.id } }))
+      expect(plan.ticket.rows.find((row) => row.label === 'Va a')?.value).toBe(misc.name)
+    })
+
+    it('el tique no separa el IVA', () => {
+      const { f } = prepare()
+      const draft = compra(f, {
+        supplier: fixtureOf(f, 'mayorista'),
+        paper: 'factura_a',
+        pointOfSale: 3,
+        number: 1290,
+        totalCents: 12_100_000,
+        account: softDrinks(f),
+      })
+      const labels = (plan: ReturnType<typeof compraPlan>) =>
+        ok(plan).ticket.rows.map((r) => r.label)
+      expect(labels(compraPlan(draft)).join(' ')).toMatch(/IVA 21/)
+      const plain = labels(compraPlan({ ...draft, simple: { fallbackAccountId: null } }))
+      expect(plain.join(' ')).not.toMatch(/IVA|Neto/)
+    })
+
+    it('cómo factura lo dice el papel: Tex lo guarda en la ficha, no lo pregunta', () => {
+      const { f } = prepare()
+      const supplier = fixtureOf(f, 'plomero')
+      if (supplier.kind !== 'existing') throw new Error('falta el proveedor')
+      supplier.facts = { ...supplier.facts, ivaCondition: 'sin_datos' }
+      const message = failure(
+        compraPlan(
+          compra(f, {
+            supplier,
+            paper: 'factura_a',
+            totalCents: 100_000,
+            account: softDrinks(f),
+            simple: { fallbackAccountId: null },
+          }),
+        ),
+      )
+      expect(message).toContain('responsable inscripto')
+      expect(message).toContain('preparar_proveedor')
+      expect(message).not.toMatch(/pregunt(ale|ás) si/i)
+    })
+  })
+
   it('Un papel que no entra con cómo factura: pregunta, no lo fuerza', () => {
     const { f } = prepare()
     const base = { pointOfSale: 2, number: 45, totalCents: 100_000, account: softDrinks(f) }
@@ -1130,12 +1353,16 @@ describe('preparar_pago: la cuenta de la hoja', () => {
     expect(plan.ticket.total?.value).toBe('$ 880.000')
   })
 
-  it('Sin monto y sin nada que venza esta semana: pregunta', () => {
-    const fixture = open('E7.F3')
-    const message = failure(
-      pagoPlan(pago(fixture, 'cocacola', { today: '2026-10-05', date: '2026-10-05' })),
-    )
-    expect(message).toContain('no se le vence nada')
+  it('Sin monto y sin nada que venza esta semana: con varias pregunta; con una sola, es esa', () => {
+    const varias = open('E7.F2', 'E7.F3')
+    const early = { today: '2026-09-20', date: '2026-09-20' }
+    expect(failure(pagoPlan(pago(varias, 'cocacola', early)))).toContain('no se le vence nada')
+    // Como en la hoja «Pago» (18/12/2026): si se le debe una sola cosa, no hay nada que elegir.
+    const una = open('E7.F3')
+    const plan = ok(pagoPlan(pago(una, 'cocacola', { today: '2026-10-05', date: '2026-10-05' })))
+    expect(plan.values.applications).toEqual([
+      { lineId: una.r.item('E7.F3'), amountCents: expect.any(Number) },
+    ])
   })
 
   it('Lo vencido, y todo', () => {
@@ -1525,7 +1752,8 @@ function wire(fixture: { f: CoreFixture; ctx: PostingContext }) {
     tenantId: TENANT,
     userId: '00000000-0000-4000-8000-0000000000cc',
     slug: SLUG,
-    access: {} as never,
+    // Con contabilidad en el bar: todos los avisos se preguntan.
+    access: { tenant: { feature_flags: { books: true } } } as never,
   })
   vi.mocked(loadDocumentContext).mockResolvedValue({ ok: true, ctx, firstOpenDate: null })
   vi.mocked(loadFirstOpenDate).mockResolvedValue(null)

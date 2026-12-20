@@ -68,7 +68,7 @@ export type CommandEntry = {
   href: (slug: string) => string
   /** Para narrow keyword search en cmdk. */
   keywords?: string[]
-  /** Si está, sólo se muestra cuando la feature está ON (o quien mira es superadmin). */
+  /** Si está, sólo se muestra con la función prendida (o si mira un superadmin, salvo las `STRICT_FEATURES`). */
   feature?: FeatureKey
   /**
    * Quién la ve, si no alcanza con poder abrir la pantalla a la que lleva (la regla por defecto, en command-entries.ts):
@@ -261,6 +261,7 @@ const accountingEntries: CommandEntry[] = [
     icon: BookText,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/asiento-manual`,
     keywords: ['asiento', 'ajuste', 'prestamo', 'préstamo', 'debe', 'haber', ...ACC_KEYWORDS],
     // La contadora también graba asientos (reunión del 29/10/2026).
@@ -394,6 +395,7 @@ const accountingEntries: CommandEntry[] = [
     icon: BookText,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/diario`,
     keywords: ['diario', 'asientos', 'libro', ...ACC_KEYWORDS],
     accounting: 'read',
@@ -404,6 +406,7 @@ const accountingEntries: CommandEntry[] = [
     icon: BookText,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/mayor`,
     keywords: ['mayor', 'cuenta', 'libro', ...ACC_KEYWORDS],
     accounting: 'read',
@@ -414,6 +417,7 @@ const accountingEntries: CommandEntry[] = [
     icon: Scale,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/sumas-y-saldos`,
     keywords: ['balance', 'sumas', 'saldos', 'balancete', ...ACC_KEYWORDS],
     accounting: 'read',
@@ -424,6 +428,7 @@ const accountingEntries: CommandEntry[] = [
     icon: ReceiptText,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/iva-compras`,
     keywords: ['iva', 'compras', 'credito fiscal', 'crédito fiscal', 'libro', ...ACC_KEYWORDS],
     accounting: 'read',
@@ -434,6 +439,7 @@ const accountingEntries: CommandEntry[] = [
     icon: ReceiptText,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/iva-ventas`,
     keywords: ['iva', 'ventas', 'debito fiscal', 'débito fiscal', 'libro', ...ACC_KEYWORDS],
     accounting: 'read',
@@ -444,6 +450,7 @@ const accountingEntries: CommandEntry[] = [
     icon: Scale,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/posicion-iva`,
     keywords: [
       'iva',
@@ -463,6 +470,7 @@ const accountingEntries: CommandEntry[] = [
     icon: BookOpen,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/cierres#archivos`,
     keywords: ['libros', 'exportar', 'contadora', 'mes', 'csv', 'paquete', ...ACC_KEYWORDS],
     accounting: 'read',
@@ -473,6 +481,7 @@ const accountingEntries: CommandEntry[] = [
     icon: CalendarCheck,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/libros/cierres`,
     keywords: [
       'cierre',
@@ -492,6 +501,7 @@ const accountingEntries: CommandEntry[] = [
     icon: ListTree,
     group: 'Administración',
     type: 'navigate',
+    feature: 'books',
     href: (s) => `/${s}/administracion/plan-de-cuentas`,
     keywords: ['cuentas', 'plan', 'codigo', 'código', 'imputacion', 'imputación', ...ACC_KEYWORDS],
     accounting: 'read',

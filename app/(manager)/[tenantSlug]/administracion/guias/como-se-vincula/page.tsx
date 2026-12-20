@@ -22,7 +22,7 @@ export default async function GuiaVinculosPage({
   params: Promise<{ tenantSlug: string }>
 }) {
   const { tenantSlug } = await params
-  const { base } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.links)
+  const { base, books } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.links)
 
   return (
     <SimplePage width="narrow">
@@ -31,19 +31,21 @@ export default async function GuiaVinculosPage({
         Vincular es decirle a la plataforma que dos cosas van juntas: esta plata pagó esta factura.
       </p>
 
-      <LinksMap />
-      <LinksDetail base={base} />
+      <LinksMap books={books} />
+      <LinksDetail base={base} books={books} />
 
-      <p className="text-sm text-muted-foreground">
-        ¿Y qué cambia si no te dieron factura?{' '}
-        <Link
-          href={`${base}${GUIDE_PATHS.invoice}`}
-          className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          Con factura y sin factura
-          <ArrowRight aria-hidden className="size-3.5" />
-        </Link>
-      </p>
+      {books ? (
+        <p className="text-sm text-muted-foreground">
+          ¿Y qué cambia si no te dieron factura?{' '}
+          <Link
+            href={`${base}${GUIDE_PATHS.invoice}`}
+            className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            Con factura y sin factura
+            <ArrowRight aria-hidden className="size-3.5" />
+          </Link>
+        </p>
+      ) : null}
     </SimplePage>
   )
 }

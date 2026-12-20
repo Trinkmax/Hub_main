@@ -18,7 +18,7 @@ import {
  * armado: qué columnas salen, qué se marca, a dónde lleva cada toque.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 const db = vi.hoisted(() => ({
   trial: null as unknown,
   systemKeys: new Map<string, string>(),
@@ -45,8 +45,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => ui.books }
 })
 vi.mock('@/app/(manager)/[tenantSlug]/administracion/libros/_lib/page-access', () => ({
   requireBooksAccess: async () => ({

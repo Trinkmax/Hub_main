@@ -95,6 +95,21 @@ export function paperConsequence(
   return option.consequence
 }
 
+/**
+ * Lo mismo en un bar sin contabilidad: cómo reconocer cada papel, en vez de qué pasa con el IVA. Es lo que ayuda a
+ * elegir bien a quien tiene el papel en la mano.
+ */
+const PLAIN_WORDS: Readonly<Record<QuickVoucher, string>> = {
+  a: 'Tiene una A grande arriba.',
+  bc: 'Tiene una B o una C arriba.',
+  ticket: 'El que sale de la caja registradora.',
+  none: 'Queda en tus números, sin factura.',
+}
+
+export function plainPaperWords(option: Pick<PaperOption, 'value'>): string {
+  return PLAIN_WORDS[option.value]
+}
+
 /** Una línea del asiento de la vista previa (`EntryPreviewLine`), lo que hace falta de ella. */
 type VatLine = { role: string; accountId: string; debitCents: number | null }
 
@@ -263,6 +278,25 @@ export function treasuryAfter(
   const afterCents = beforeCents - amountCents
   if (afterCents >= 0) return { beforeCents, afterCents, state: 'ok' }
   return { beforeCents, afterCents, state: treasury.allowNegative ? 'overdraft' : 'short' }
+}
+
+/**
+ * «Según el sistema, en Caja hay $ 10.000: no alcanza. ¿Salió de ahí?». Se dice sin frenar, y solo cuando este pago la
+ * deja en rojo: si ya venía en rojo (Mercado Pago, donde nadie carga lo que acredita) repetirlo en cada carga no avisa
+ * nada. `null` = no hay nada que decir.
+ */
+export function boxShortNote(
+  name: string,
+  kind: SheetTreasury['kind'],
+  after: TreasuryAfter,
+): string | null {
+  if (after.afterCents === null || after.afterCents >= 0 || after.beforeCents < 0) return null
+  if (after.state !== 'short' && after.state !== 'overdraft') return null
+  const there =
+    after.beforeCents === 0
+      ? 'no hay plata'
+      : `hay ${treasuryMoneyText(kind, after.beforeCents)}: no alcanza`
+  return `Según el sistema, en ${name} ${there}. ¿Salió de ahí?`
 }
 
 /**

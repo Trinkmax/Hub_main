@@ -6,6 +6,7 @@ import { balanceStatus, sumSides } from '@/lib/accounting/balance'
 import { formatIsoDay } from '@/lib/dates'
 import { formatCents } from '@/lib/money'
 import { cn } from '@/lib/utils'
+import { useBooks } from './accounting-provider'
 
 /** Una línea del asiento. Compatible con `EntryPreviewLine` de `@/lib/accounting`. */
 export type EntryPreviewLineData = {
@@ -58,6 +59,14 @@ function defaultEmptyText(label: string): string {
 }
 
 /**
+ * El asiento de lo que se está cargando, solo en un bar que lleva la contabilidad en el sistema (interruptor
+ * `books`). Sin ella no se dibuja en ninguna carga: los asientos se hacen igual, por atrás.
+ */
+export function EntryPreview(props: EntryPreviewProps) {
+  return useBooks() ? <EntryPreviewPanel {...props} /> : null
+}
+
+/**
  * «Ver asiento»: Cuenta · Debe · Haber, con el sello «Cuadra» o «No cuadra ·
  * diferencia $ X» siempre a la vista. El sello vive en un `role="status"`
  * estable que solo cambia de texto al pasar de cuadra a no cuadra (no habla en
@@ -68,7 +77,7 @@ function defaultEmptyText(label: string): string {
  * importes»: muchas veces el importe ya está y lo que falta es otra cosa, como
  * el número de la factura). Qué falta lo dice `emptyText`.
  */
-export function EntryPreview({
+function EntryPreviewPanel({
   entries,
   label = DEFAULT_LABEL,
   defaultOpen = false,

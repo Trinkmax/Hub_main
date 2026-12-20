@@ -945,7 +945,7 @@ function AjustarForm({
                     <p className="text-sm text-muted-foreground text-pretty">
                       Quedan{' '}
                       <span className="font-medium text-foreground">{exactMoney(unexplained)}</span>{' '}
-                      sin explicar: van aparte para que los revise la contadora.
+                      sin explicar: quedan aparte para revisarlos después.
                     </p>
                   ) : null}
                 </fieldset>

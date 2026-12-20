@@ -32,7 +32,7 @@ import type {
  * no recibe ningún botón de carga, de pago ni de edición.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 const reads = vi.hoisted(() => ({ getPartyStatement: vi.fn() }))
 vi.mock('@/lib/accounting/queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/accounting/queries')>()),
@@ -54,6 +54,7 @@ const accounting = () => ({
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccounting: () => accounting(),
   useAccountingOptional: () => accounting(),
+  useBooks: () => ui.books,
 }))
 vi.mock('@/lib/accounting/actions/master', () => ({
   saveParty: vi.fn(),

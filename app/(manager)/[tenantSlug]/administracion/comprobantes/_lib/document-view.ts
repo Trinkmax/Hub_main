@@ -127,6 +127,8 @@ export function backLinkFor(
   kind: DocumentKind,
   base: string,
   accountingDate: string,
+  /** Sin contabilidad no hay libro diario al que volver. */
+  books = true,
 ): { href: string; label: string } {
   switch (kind) {
     case 'purchase':
@@ -150,6 +152,7 @@ export function backLinkFor(
     case 'treasury_adjustment':
       return { href: `${base}/cajas`, label: 'Volver a cajas y bancos' }
     default:
+      if (!books) return { href: base, label: 'Volver al resumen' }
       return {
         href: `${base}/libros/diario?mes=${accountingDate.slice(0, 7)}`,
         label: 'Volver al libro diario',

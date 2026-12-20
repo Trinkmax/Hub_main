@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * - La parte de cada sucursal en el totalizador de «Todas» sale de la misma cuenta del totalizador.
  */
 
-const ui = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }))
+const ui = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>>, books: true }))
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/hub/administracion/gastos-fijos',
@@ -26,8 +26,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: false,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => ui.books }
 })
 vi.mock('@/lib/accounting/actions/documents', () => ({
   postQuickExpense: vi.fn(),

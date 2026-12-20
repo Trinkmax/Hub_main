@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * - Los avisos del cierre de mes dicen lo de cada sucursal.
  */
 
-const ui = vi.hoisted(() => ({ context: null as unknown }))
+const ui = vi.hoisted(() => ({ context: null as unknown, books: true }))
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/hub/administracion',
@@ -28,7 +28,9 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: false,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   }),
+  useBooks: () => ui.books,
 }))
 // La sucursal que se mira, del lado del navegador (la etiqueta y la barrita la leen de acá).
 vi.mock('@/components/branches/branch-scope-provider', () => ({

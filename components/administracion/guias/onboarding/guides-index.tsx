@@ -59,7 +59,9 @@ export function OnboardingGuideRow({
   retry?: ReactNode
 }) {
   const state = outcome.ok ? (outcome.data?.state ?? null) : null
-  const nextTitle = state?.next ? ITEM_TITLE.get(state.next) : null
+  const nextTitle = state?.next
+    ? (state.items.find((item) => item.id === state.next)?.title ?? ITEM_TITLE.get(state.next))
+    : null
   return (
     <GuideRow
       title="Puesta en marcha"

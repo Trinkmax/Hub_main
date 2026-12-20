@@ -36,7 +36,11 @@ async function booksStartDate(tenantId: string): Promise<string | null> {
  * base (las migraciones de ARCA e importadores todavía sin aplicar): la página
  * muestra la guía sin marcas en vez de un error.
  */
-export async function getOnboarding(tenantId: string): Promise<OnboardingOverview | null> {
+export async function getOnboarding(
+  tenantId: string,
+  /** El bar lleva la contabilidad en el sistema (`keepsBooks`): con los pasos de la contadora. */
+  books = true,
+): Promise<OnboardingOverview | null> {
   let read: [unknown, string | null]
   try {
     read = await Promise.all([
@@ -57,5 +61,5 @@ export async function getOnboarding(tenantId: string): Promise<OnboardingOvervie
     )
   }
   const data: OnboardingData = { ...parsed, booksStartDate: startDate ?? parsed.booksStartDate }
-  return { data, state: onboardingState(data) }
+  return { data, state: onboardingState(data, data.manual, books) }
 }

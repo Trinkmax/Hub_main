@@ -10,10 +10,10 @@ import { HowToFor } from '@/components/administracion/guias/onboarding/how-to-sl
 import { StepScreens } from '@/components/administracion/guias/step-screens'
 import { StatusPill } from '@/components/administracion/kit/status-pill'
 import {
-  GUIDE_RECIPES,
   type GuideOverview,
   type GuideRecipe,
   type GuideStatus,
+  guideRecipes,
   RECIPE_FREQUENCY_LABEL,
   recipeAnchor,
   recipeStatus,
@@ -145,8 +145,18 @@ function Recipe({
   )
 }
 
-export function Recipes({ base, overview }: { base: string; overview: GuideOverview | null }) {
-  const rows = GUIDE_RECIPES.map((recipe) => ({ recipe, status: recipeStatus(recipe, overview) }))
+export function Recipes({
+  base,
+  overview,
+  books,
+}: {
+  base: string
+  overview: GuideOverview | null
+  /** El bar lleva la contabilidad en el sistema. */
+  books: boolean
+}) {
+  const recipes = guideRecipes(books)
+  const rows = recipes.map((recipe) => ({ recipe, status: recipeStatus(recipe, overview) }))
   const items: RecipeIndexItem[] = rows.map(({ recipe, status }) => ({
     id: recipe.id,
     anchor: recipeAnchor(recipe.id),
@@ -154,7 +164,7 @@ export function Recipes({ base, overview }: { base: string; overview: GuideOverv
     due: status?.state === 'todo',
   }))
   // Abierta al entrar: la rutina que te toca o, si no hay ninguna, la de todos los días.
-  const first = rows.find(({ status }) => status?.state === 'todo')?.recipe ?? GUIDE_RECIPES[0]
+  const first = rows.find(({ status }) => status?.state === 'todo')?.recipe ?? recipes[0]
   return (
     // Quien llega con `#receta-…` (desde «¿Qué pasó?» o la rutina) ve solo esa abierta.
     <RecipesShell items={items} initialOpen={first ? [first.id] : []}>

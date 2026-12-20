@@ -76,17 +76,17 @@ export const SCREEN_LABELS = {
   },
   /** Compra y Compra y pago (`compras/nueva`). */
   compra: {
-    who: 'Proveedor',
-    paperNone: 'Remito',
-    number: 'Punto de venta y número',
-    remito: 'N.º de remito',
-    due: 'Vence',
-    owe: 'La debo',
-    paid: 'Ya la pagué',
-    from: 'Salió de',
+    who: '¿A quién le compraste?',
+    total: '¿Cuánto es?',
+    paper: '¿Qué te dieron?',
+    paperNone: 'Sin factura',
+    due: '¿Cuándo vence?',
+    owe: 'No, la debo',
+    paid: 'Sí, ya la pagué',
+    from: '¿De dónde salió la plata?',
     entry: 'Ver el asiento',
-    notPurchase: '¿No es una compra?',
-    creditNote: 'Es una nota de crédito',
+    more: 'Más datos',
+    creditNote: 'No es una compra: es una nota de crédito que me dieron',
     /** Sigue el importe: «Cargar compra · $ 84.000». */
     save: 'Cargar compra',
     savePaid: 'Cargar compra y pago',
@@ -102,8 +102,9 @@ export const SCREEN_LABELS = {
     urgent: 'Lo más urgente',
     notSupplier: '¿No es a un proveedor?',
     fixed: 'Un gasto fijo',
+    amount: '¿Cuánto le pagás?',
     invoices: '¿Qué le pagás?',
-    from: 'Salió de',
+    from: '¿De dónde sale la plata?',
     partial: 'Pagar solo una parte',
   },
   /** La hoja «Registrar un cobro». */
@@ -293,11 +294,15 @@ export const RECIPE_STEP_MAX_WORDS = 26
 export type RecipeTrouble = {
   problem: string
   fix: string
+  /** Solo en un bar con contabilidad (un mes cerrado). */
+  books?: true
   /** Dónde se arregla, si es otra pantalla (relativa a `/<bar>/administracion`). */
   link?: { label: string; path: string }
 }
 
 export type GuideRecipe = {
+  /** Solo en un bar que lleva la contabilidad en el sistema (interruptor `books`). */
+  books?: true
   id: RecipeId
   /** La situación, en primera persona: «Cerré la caja de ayer». */
   title: string
@@ -311,8 +316,8 @@ export type GuideRecipe = {
   launcher?: GuideLauncherKey
   /** El ítem de «Cómo arrancar» que dice si esta rutina está al día. */
   routine?: OnboardingItemId
-  /** De 3 a 5. `screen`: la pantalla (desde 0) que acompaña al paso. */
-  steps: ReadonlyArray<{ text: string; screen?: number }>
+  /** De 3 a 5. `screen`: la pantalla (desde 0) que acompaña al paso. `books`: solo con contabilidad. */
+  steps: ReadonlyArray<{ text: string; screen?: number; books?: true }>
   screens: readonly GuideScreen[]
   /** La mini guía «¿Cómo lo bajo?» del archivo que se sube. */
   howTo?: OnboardingHowTo
@@ -402,10 +407,10 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
         text: `Donde dice «${S.foto.scan}», escaneá el QR con el celular, o arrastrá la foto. Si es factura electrónica, se completa sola.`,
       },
       {
-        text: `Elegí el «${S.compra.who}»: la cuenta sale sola. Marcá el papel: A, B, C, tique o remito.`,
+        text: `Contestá «${S.compra.who}» y «${S.compra.total}». Si la foto se leyó, ya vienen puestos.`,
       },
-      { text: `Completá lo que falte: «${S.compra.number}» solo se pide en una factura.` },
-      { text: `Dejá «${S.compra.owe}», revisá «${S.compra.due}» y tocá «${S.compra.save}».` },
+      { text: `Dejá «${S.compra.owe}» y en «${S.compra.due}» tocá a cuántos días.` },
+      { text: `En «${S.compra.paper}» marcá el papel y tocá «${S.compra.save}».` },
     ],
     screens: [
       {
@@ -425,8 +430,8 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
         fix: `Elegí «${S.compra.paid}», o entrá por «Compra y pago»: guarda la compra junto con su pago.`,
       },
       {
-        problem: 'Es una nota de crédito o de débito',
-        fix: `Abajo, en «${S.compra.notPurchase}», elegí «${S.compra.creditNote}» o la de débito.`,
+        problem: 'Es una nota de crédito',
+        fix: `Abajo, en «${S.compra.more}», tocá «${S.compra.creditNote}».`,
         link: { label: 'Cargar una nota de crédito', path: '/compras/nueva?tipo=nc' },
       },
       {
@@ -447,10 +452,12 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
     launcher: 'compra-y-pago',
     steps: [
       { text: 'Tocá «+ Cargar» y elegí «Compra y pago».', screen: 0 },
-      { text: `Sumá la foto, con el QR o arrastrándola. Elegí el «${S.compra.who}» y el papel.` },
-      { text: 'Escribí el total, con el IVA incluido, tal cual dice el papel.' },
+      { text: 'Sumá la foto, con el QR o arrastrándola.' },
       {
-        text: `En «${S.compra.from}» elegí la cuenta. Con banco o billetera, el impuesto al cheque se anota solo.`,
+        text: `Escribí el total y, si querés, contestá «${S.compra.who}». Un gasto suelto va sin proveedor.`,
+      },
+      {
+        text: `En «${S.compra.from}» tocá la cuenta. Con banco o billetera, el impuesto al cheque se anota solo.`,
       },
       { text: `Tocá «${S.compra.savePaid}»: la compra y su pago quedan juntos.` },
     ],
@@ -468,13 +475,9 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
     ],
     troubles: [
       {
-        problem: 'Siempre me pregunta en qué se gastó',
-        fix: 'La categoría sale del proveedor: en su ficha elegí en qué le comprás y ya viene puesta.',
+        problem: 'Quedó en «Gastos varios»',
+        fix: 'Es donde va lo que nadie clasificó. Elegí la categoría una vez: ese proveedor la recuerda.',
         link: { label: 'Compras y pagos › Proveedores', path: '/compras' },
-      },
-      {
-        problem: 'Me pide la CUIT del proveedor',
-        fix: 'Con Factura A hace falta. Agregala ahí mismo y seguí.',
       },
       {
         problem: 'Guardé y me equivoqué',
@@ -498,32 +501,33 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
       {
         text: '¿Lo pagaste en el momento? Entrá por «Compra y pago». ¿Lo pagás después? Por «Compra».',
       },
-      { text: `Como papel marcá «${S.compra.paperNone}», aunque no te hayan dado ninguno.` },
-      { text: `Si tiene número, anotalo en «${S.compra.remito}». No pide punto de venta.` },
+      {
+        text: `En «${S.compra.paper}» marcá «${S.compra.paperNone}», con remito o sin ningún papel.`,
+      },
+      { text: `Si querés anotar el número del remito, va en la nota, en «${S.compra.more}».` },
       { text: 'Sacale una foto al papel, si hay, y guardá.' },
     ],
     screens: [],
     checks: [
       'En Compras y pagos › Comprobantes aparece con la marca «Sin factura».',
       'Queda en tus números igual que cualquier otra compra.',
-      'No entra al Libro IVA.',
     ],
     troubles: [
       {
-        problem: '¿La contadora lo ve?',
-        fix: 'Sí. Todo queda en el mismo libro. Cómo se trata lo define ella.',
+        problem: '¿Cuenta igual que una con factura?',
+        fix: 'Sí. Suma en lo que gastaste y en lo que debés. Solo cambia la marca del papel.',
       },
       {
         problem: 'Después me dieron la factura',
         fix: 'El papel de algo guardado no se cambia. Anulá esa carga y hacela de nuevo con la factura.',
       },
       {
-        problem: 'Ese proveedor siempre me da remito',
-        fix: 'Decilo en su ficha y ya viene elegido.',
+        problem: 'Ese proveedor nunca me da factura',
+        fix: 'Decilo en su ficha y ya viene marcado.',
         link: { label: 'Compras y pagos › Proveedores', path: '/compras' },
       },
     ],
-    result: 'Queda registrado como cualquier compra. No entra al Libro IVA.',
+    result: 'Queda registrado como cualquier compra, con la marca «Sin factura».',
     action: {
       label: 'Cargar compra y pago',
       target: { kind: 'route', path: '/compras/nueva?modo=pago' },
@@ -540,8 +544,12 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
     steps: [
       { text: 'Tocá «+ Cargar» y elegí «Pago».', screen: 0 },
       { text: `En «${S.pagar.who}» tocá al proveedor en «${S.pagar.urgent}», o buscalo debajo.` },
-      { text: `En «${S.pagar.invoices}» tildá lo que le pagás. Lo vencido ya viene tildado.` },
-      { text: `En «${S.pagar.from}» elegí la cuenta y revisá el importe.` },
+      {
+        text: `Revisá «${S.pagar.amount}»: ya viene lo vencido. También podés escribir otro importe.`,
+      },
+      {
+        text: `En «${S.pagar.from}» tocá la cuenta. Para elegir qué facturas, tildalas más abajo.`,
+      },
       { text: 'Guardá. Con banco o billetera, el impuesto al cheque se anota solo.' },
     ],
     screens: [
@@ -672,7 +680,10 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
         text: `En su renglón tocá «${S.sueldos.advance}» o «${S.sueldos.pay}» y elegí de qué cuenta salió.`,
       },
       { text: 'El saldo dice cuánto le debés a fin de mes: el sueldo menos lo que ya le pagaste.' },
-      { text: `A fin de mes, tocá «${S.sueldos.accrue}»: el sueldo del mes queda en los libros.` },
+      {
+        books: true,
+        text: `A fin de mes, tocá «${S.sueldos.accrue}»: el sueldo del mes queda en los libros.`,
+      },
     ],
     screens: [
       {
@@ -700,7 +711,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
         fix: 'Los sigue llevando la contadora.',
       },
     ],
-    result: 'Queda cada pago en los libros y el saldo de cada empleado al día.',
+    result: 'Queda cada pago anotado y el saldo de cada empleado al día.',
     action: { label: 'Ir a Sueldos', target: { kind: 'route', path: '/sueldos' } },
   },
   {
@@ -749,7 +760,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
       },
       {
         problem: 'Me dice que faltan explicar unos pesos',
-        fix: `Elegí «${S.cobrar.explainFee}», «${S.cobrar.explainOther}» o «${S.cobrar.explainUnknown}». Lo que no sepas queda aparte, a la vista de la contadora.`,
+        fix: `Elegí «${S.cobrar.explainFee}», «${S.cobrar.explainOther}» o «${S.cobrar.explainUnknown}». Lo que no sepas queda aparte, para revisarlo después.`,
       },
     ],
     result: 'Lo que estaba por cobrar pasa a la cuenta, menos los descuentos.',
@@ -806,7 +817,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
       },
       {
         problem: 'No sé de dónde sale la diferencia',
-        fix: 'En el banco y en Mercado Pago, lo que no se explica queda aparte para que lo revise la contadora.',
+        fix: 'En el banco y en Mercado Pago, lo que no se explica queda aparte para revisarlo después.',
       },
       {
         problem: 'Conté el efectivo la noche del cierre',
@@ -917,6 +928,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
   },
   {
     id: 'arca',
+    books: true,
     title: 'Bajo las compras de ARCA',
     hint: 'Una vez por mes, del 11 en adelante',
     where: 'Arrastrá el archivo a cualquier pantalla',
@@ -1014,7 +1026,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
   {
     id: 'corregir',
     title: 'Me equivoqué y quiero corregir',
-    hint: 'Deshacer, anular o corregir un mes cerrado',
+    hint: 'Deshacerlo, anularlo o cambiarle la categoría',
     where: 'Compras y pagos › Comprobantes',
     frequency: 'event',
     minutes: 2,
@@ -1050,10 +1062,11 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
     ],
     troubles: [
       {
-        problem: 'Solo está mal la cuenta',
-        fix: 'No hace falta anular: se reimputa. Mirá «Un gasto quedó en otra cuenta».',
+        problem: 'Solo está mal la categoría',
+        fix: 'No hace falta anular: abrilo y cambiale la categoría desde su ficha.',
       },
       {
+        books: true,
         problem: 'El mes ya está cerrado',
         fix: `No se anula con su fecha. El comprobante te ofrece la salida: una nota de crédito, «${S.comprobante.voidToday}» o un ajuste de la contadora.`,
       },
@@ -1074,6 +1087,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
   },
   {
     id: 'reimputar',
+    books: true,
     title: 'Un gasto quedó en otra cuenta',
     hint: 'La luz cargada en el agua',
     where: 'Contabilidad › Mayor',
@@ -1108,6 +1122,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
   },
   {
     id: 'asiento',
+    books: true,
     title: 'Necesito un asiento manual',
     hint: 'Un préstamo, una amortización, un aporte',
     where: 'Contabilidad › Asiento manual',
@@ -1143,6 +1158,7 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
   },
   {
     id: 'fin-de-mes',
+    books: true,
     title: 'Cierre de mes para la contadora',
     hint: 'Revisar, cerrar y mandar los libros',
     where: 'Contabilidad › Cierre de mes',
@@ -1193,6 +1209,20 @@ const RECIPE_BY_ID: ReadonlyMap<RecipeId, GuideRecipe> = new Map(
   GUIDE_RECIPES.map((recipe) => [recipe.id, recipe]),
 )
 
+/** De una lista de la guía, lo que le sirve a este bar: sin contabilidad, lo contable no está. */
+export function forBooks<T extends { books?: true }>(list: readonly T[], books: boolean): T[] {
+  return list.filter((item) => books || item.books !== true)
+}
+
+/** Las recetas de este bar, con los pasos que le tocan. */
+export function guideRecipes(books: boolean): GuideRecipe[] {
+  return forBooks(GUIDE_RECIPES, books).map((recipe) => ({
+    ...recipe,
+    steps: forBooks(recipe.steps, books),
+    troubles: forBooks(recipe.troubles, books),
+  }))
+}
+
 /** La receta de un id. Todos los ids de `RECIPE_IDS` tienen la suya (lo fija un test). */
 export function guideRecipe(id: RecipeId): GuideRecipe {
   const recipe = RECIPE_BY_ID.get(id)
@@ -1203,6 +1233,8 @@ export function guideRecipe(id: RecipeId): GuideRecipe {
 // ─── Dónde está cada cosa ────────────────────────────────────────────────────
 
 export type GuideSection = {
+  /** Solo con Contabilidad prendida. */
+  books?: true
   key: string
   /** El nombre en el menú. */
   title: string
@@ -1252,6 +1284,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   },
   {
     key: 'contabilidad',
+    books: true,
     title: 'Contabilidad',
     what: 'Los libros, para la contadora: de ahí se reimputa, se hacen asientos y se cierra el mes.',
     tabs: ['Sumas y saldos', 'Mayor', 'Libro diario', 'IVA', 'Plan de cuentas', 'Cierre de mes'],
@@ -1421,6 +1454,8 @@ export function recipeStatus(
 // ─── Tu rutina ───────────────────────────────────────────────────────────────
 
 export type RoutineRow = {
+  /** Solo con Contabilidad prendida. */
+  books?: true
   key: string
   title: string
   /** La receta que lo explica, o la pantalla donde se hace. */
@@ -1438,8 +1473,8 @@ export type RoutineGroup = {
 }
 
 /** La rutina del bar sin punto de venta (todo a mano), con el estado real de cada cosa. */
-export function guideRoutine(overview: GuideOverview | null): RoutineGroup[] {
-  return [
+export function guideRoutine(overview: GuideOverview | null, books = true): RoutineGroup[] {
+  const groups: RoutineGroup[] = [
     {
       frequency: 'daily',
       title: 'Todos los días',
@@ -1499,10 +1534,11 @@ export function guideRoutine(overview: GuideOverview | null): RoutineGroup[] {
     {
       frequency: 'monthly',
       title: 'Cada mes',
-      hint: 'Del 11 en adelante, con la contadora.',
+      hint: books ? 'Del 11 en adelante.' : 'Cuando termina.',
       rows: [
         {
           key: 'arca',
+          books: true,
           title: 'Bajar las compras de ARCA',
           link: { kind: 'recipe', recipe: 'arca' },
           status: routineStatus('arca_monthly', overview),
@@ -1515,12 +1551,13 @@ export function guideRoutine(overview: GuideOverview | null): RoutineGroup[] {
         },
         {
           key: 'sueldos',
-          title: 'Pagar y devengar los sueldos',
+          title: books ? 'Pagar y devengar los sueldos' : 'Pagar los sueldos',
           link: { kind: 'recipe', recipe: 'sueldos' },
           status: null,
         },
         {
           key: 'cierre-mes',
+          books: true,
           title: 'Cerrar el mes y mandarle los libros a la contadora',
           link: { kind: 'recipe', recipe: 'fin-de-mes' },
           status: routineStatus('month_close', overview),
@@ -1528,6 +1565,7 @@ export function guideRoutine(overview: GuideOverview | null): RoutineGroup[] {
       ],
     },
   ]
+  return groups.map((group) => ({ ...group, rows: forBooks(group.rows, books) }))
 }
 
 // ─── Con factura y sin factura ───────────────────────────────────────────────
@@ -1629,6 +1667,8 @@ export type PaperRoute = {
 const LAUNCH = '+ Cargar'
 const PAID_NOW = 'Compra y pago'
 const PAY_LATER = 'Compra'
+/** Como se llama en la carga entera (esta página solo se ve con contabilidad). */
+const NO_INVOICE = 'Remito'
 
 export type PaperCase = {
   id: string
@@ -1650,7 +1690,7 @@ export const GUIDE_PAPER_CASES: readonly PaperCase[] = [
     id: 'remito-contado',
     title: 'Me dieron un remito y pagué en el momento',
     art: 'sin',
-    where: [{ steps: [LAUNCH, PAID_NOW, S.compra.paperNone] }],
+    where: [{ steps: [LAUNCH, PAID_NOW, NO_INVOICE] }],
     result: [
       'Sale la plata de la caja.',
       'No queda deuda con el proveedor.',
@@ -1666,7 +1706,7 @@ export const GUIDE_PAPER_CASES: readonly PaperCase[] = [
     id: 'remito-cuenta',
     title: 'Me dejaron un remito y lo pago después',
     art: 'sin',
-    where: [{ steps: [LAUNCH, PAY_LATER, S.compra.paperNone] }],
+    where: [{ steps: [LAUNCH, PAY_LATER, NO_INVOICE] }],
     result: [
       'Queda la deuda con el proveedor, con su vencimiento.',
       'La caja baja recién cuando la pagás.',
@@ -1733,7 +1773,7 @@ export const GUIDE_PAPER_CASES: readonly PaperCase[] = [
     id: 'nota-credito',
     title: 'Me dieron una nota de crédito',
     art: 'nota_credito',
-    where: [{ steps: [LAUNCH, PAY_LATER, S.compra.creditNote] }],
+    where: [{ steps: [LAUNCH, PAY_LATER, 'Es una nota de crédito'] }],
     result: [
       'Es el papel que descuenta o anula una factura.',
       'Si elegís qué compra corrige, se descuenta sola de esa.',
@@ -1763,6 +1803,8 @@ export const LINK_IDS = [
 export type GuideLinkId = (typeof LINK_IDS)[number]
 
 export type GuideLink = {
+  /** Solo con Contabilidad prendida. */
+  books?: true
   id: GuideLinkId
   /** Las dos (o tres) cosas que se unen, de izquierda a derecha. */
   ends: readonly [string, string] | readonly [string, string, string]
@@ -1893,6 +1935,7 @@ export const GUIDE_LINKS: readonly GuideLink[] = [
   },
   {
     id: 'libros',
+    books: true,
     ends: ['Comprobante', 'Cómo queda en los libros'],
     how: 'auto',
     when: 'siempre',
@@ -1909,6 +1952,8 @@ export const GUIDE_LINKS: readonly GuideLink[] = [
 // ─── Glosario ────────────────────────────────────────────────────────────────
 
 export type GuideGlossaryEntry = {
+  /** Solo con Contabilidad prendida. */
+  books?: true
   /** La idea, como la diría un socio. */
   idea: string
   /** Cómo le dicen los contadores (`null` si es la misma palabra). */
@@ -1942,16 +1987,19 @@ export const GUIDE_GLOSSARY: readonly GuideGlossaryEntry[] = [
     meaning: 'En qué se gastó o por dónde entró la plata. Se elige una vez por proveedor.',
   },
   {
+    books: true,
     idea: 'La lista de categorías',
     name: 'Plan de cuentas',
     meaning: sharedMeaning('Plan de cuentas'),
   },
   {
+    books: true,
     idea: 'Cómo queda en los libros',
     name: 'Asiento',
     meaning: sharedMeaning('Asiento'),
   },
   {
+    books: true,
     idea: 'El IVA que recuperás',
     name: 'Crédito fiscal',
     meaning: sharedMeaning('Crédito fiscal'),
@@ -1960,7 +2008,7 @@ export const GUIDE_GLOSSARY: readonly GuideGlossaryEntry[] = [
   {
     idea: 'Sin factura',
     name: 'Sin comprobante',
-    meaning: 'Un remito o ningún papel. Queda en tus números igual y no entra al Libro IVA.',
+    meaning: 'Un remito o ningún papel. Queda en tus números igual que lo que tiene factura.',
   },
   {
     idea: 'Nota de crédito',
@@ -1968,6 +2016,7 @@ export const GUIDE_GLOSSARY: readonly GuideGlossaryEntry[] = [
     meaning: 'El papel que descuenta o anula una factura.',
   },
   {
+    books: true,
     idea: 'Libro IVA',
     name: null,
     meaning: 'La lista de las facturas de cada mes, con su IVA. La arma la plataforma sola.',
@@ -1997,19 +2046,22 @@ export const GUIDE_GLOSSARY: readonly GuideGlossaryEntry[] = [
     name: 'Saldos iniciales',
     meaning: sharedMeaning('Saldos iniciales'),
   },
-  { idea: 'Cerrar el mes', name: null, meaning: sharedMeaning('Cerrar el mes') },
+  { books: true, idea: 'Cerrar el mes', name: null, meaning: sharedMeaning('Cerrar el mes') },
   {
+    books: true,
     idea: 'Sumas y saldos',
     name: null,
     meaning: 'El listado de todas las cuentas con su total. Es lo que se le manda a la contadora.',
   },
-  { idea: 'Mayor', name: null, meaning: 'Los movimientos de una cuenta y su saldo.' },
+  { books: true, idea: 'Mayor', name: null, meaning: 'Los movimientos de una cuenta y su saldo.' },
   {
+    books: true,
     idea: 'Cambiarle la cuenta a un renglón',
     name: 'Reimputar',
     meaning: 'Pasar un renglón a la cuenta correcta, sin tocar el importe. Queda la historia.',
   },
   {
+    books: true,
     idea: 'Anotar el sueldo del mes',
     name: 'Devengar',
     meaning: 'Dejarlo en los libros como gasto del mes, aunque todavía no lo hayas pagado.',

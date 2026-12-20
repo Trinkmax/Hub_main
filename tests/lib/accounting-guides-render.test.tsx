@@ -31,6 +31,7 @@ const ctx = vi.hoisted(() => ({
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccountingOptional: () => ctx.value,
   useAccounting: () => ctx.value,
+  useBooks: () => true,
 }))
 // Las mini guías «¿Cómo lo bajo?» tienen sus propios tests (`arca-guide-render`).
 vi.mock('@/components/administracion/guias/onboarding/how-to-slot', () => ({
@@ -128,7 +129,7 @@ function expectNeutral(html: string) {
 
 describe('la portada', () => {
   it('«¿Qué pasó?»: una planilla con cada situación, dónde se carga y su paso a paso', () => {
-    const html = renderToString(<RecipeTable base={BASE} />)
+    const html = renderToString(<RecipeTable books base={BASE} />)
     const t = text(html)
     for (const head of ['Situación', 'Dónde', 'Cuándo']) expect(html).toContain(`>${head}</th>`)
     for (const r of GUIDE_RECIPES) {
@@ -162,7 +163,7 @@ describe('la portada', () => {
   })
 
   it('dónde está cada cosa: las secciones del menú, con sus solapas', () => {
-    const html = renderToString(<SectionsTable base={BASE} />)
+    const html = renderToString(<SectionsTable books base={BASE} />)
     const t = text(html)
     for (const section of GUIDE_SECTIONS) {
       expect(t).toContain(section.title)
@@ -175,7 +176,7 @@ describe('la portada', () => {
   })
 
   it('el glosario dice la idea y, en su propio renglón, el nombre de contadora', () => {
-    const html = renderToString(<GuideGlossary />)
+    const html = renderToString(<GuideGlossary books />)
     const t = text(html)
     expect(t).toContain('Cómo queda en los libros Para los contadores: Asiento')
     expect(t).toContain('Por cobrar Para los contadores: Cuentas a cobrar')
@@ -192,7 +193,7 @@ describe('la portada', () => {
 
 describe('las recetas', () => {
   it('un acordeón por receta, con su ancla; se abre la rutina que te toca', () => {
-    const html = renderToString(<Recipes base={BASE} overview={overview()} />)
+    const html = renderToString(<Recipes books base={BASE} overview={overview()} />)
     for (const r of GUIDE_RECIPES) {
       expect(html).toContain(`id="${recipeAnchor(r.id)}"`)
       expect(text(html)).toContain(r.title)
@@ -210,7 +211,7 @@ describe('las recetas', () => {
 
   it('«Al día» va en verde y «Te toca» en ámbar: lo hecho y lo pendiente no se confunden', () => {
     const html = renderToString(
-      <Recipes base={BASE} overview={overview({ treasuries_unchecked: 2 })} />,
+      <Recipes books base={BASE} overview={overview({ treasuries_unchecked: 2 })} />,
     )
     const pill = (word: string) =>
       html.match(new RegExp(`data-tone="(\\w+)"[^>]*>(?:<[^>]+>)*${word}`))
@@ -220,7 +221,7 @@ describe('las recetas', () => {
   })
 
   it('cada receta trae sus pasos, la pantalla descripta, «Chequeá que…» y «Si algo sale mal»', () => {
-    const html = renderToString(<Recipes base={BASE} overview={null} />)
+    const html = renderToString(<Recipes books base={BASE} overview={null} />)
     const t = text(html)
     for (const r of GUIDE_RECIPES) {
       for (const step of r.steps) expect(t).toContain(step.text)
@@ -242,13 +243,13 @@ describe('las recetas', () => {
   })
 
   it('la contadora las lee sin «Hacerlo ahora»', () => {
-    const owner = text(renderToString(<Recipes base={BASE} overview={null} />))
+    const owner = text(renderToString(<Recipes books base={BASE} overview={null} />))
     // El botón va pegado a «Qué queda», al pie de cada receta.
     for (const r of GUIDE_RECIPES) {
       expect(owner, r.id).toContain(`${r.result} ${r.action.label}`)
     }
     ctx.value = OWNER ? { ...OWNER, readOnly: true } : null
-    const reader = text(renderToString(<Recipes base={BASE} overview={null} />))
+    const reader = text(renderToString(<Recipes books base={BASE} overview={null} />))
     for (const r of GUIDE_RECIPES) {
       expect(reader, r.id).toContain(r.title)
       // El rótulo del botón puede coincidir con una palabra de un paso: se mira el botón entero.
@@ -387,8 +388,8 @@ describe('cómo se vincula cada cosa', () => {
   it('el dibujo lleva a cada vínculo, y cada uno trae sus cuatro datos', () => {
     const html = renderToString(
       <>
-        <LinksMap />
-        <LinksDetail base={BASE} />
+        <LinksMap books />
+        <LinksDetail books base={BASE} />
       </>,
     )
     const t = text(html)
@@ -409,7 +410,7 @@ describe('cómo se vincula cada cosa', () => {
   })
 
   it('al tocar una unión, su bloque queda marcado; en el celular lo de consulta va plegado', () => {
-    const html = renderToString(<LinksDetail base={BASE} />)
+    const html = renderToString(<LinksDetail books base={BASE} />)
     const blocks = html.match(/<section id="vinculo-[^"]+"[^>]*>/g) ?? []
     expect(blocks).toHaveLength(GUIDE_LINKS.length)
     for (const block of blocks) {

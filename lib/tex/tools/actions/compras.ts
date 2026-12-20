@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { fallbackAccountId } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/purchase-simple'
 import { type SavedParty, saveParty } from '@/lib/accounting/actions/master'
 import { saveWeekBudgets } from '@/lib/accounting/actions/week-plan'
 import { treasuryFitsBranch } from '@/lib/accounting/branch'
@@ -71,6 +72,7 @@ import {
   type RecurringFacts,
   rateBpOf,
   SCREEN_PAPERS,
+  type SimpleLoad,
   screenPaperMessage,
   type TreasuryFacts,
   textKey,
@@ -144,7 +146,8 @@ async function existingSupplier(
       name: party.tradeName ?? party.name,
       kind: party.kind,
       ivaCondition: party.ivaCondition,
-      taxId: party.taxId,
+      // Solo el CUIT: con un DNI el número de una factura no se puede registrar.
+      taxId: party.taxIdType === 'cuit' ? party.taxId : null,
       paymentTermDays: party.paymentTermDays,
       defaultAccountId: party.defaultAccountId,
       defaultVoucherType: party.defaultVoucherType,
@@ -310,6 +313,13 @@ async function findImputation(
     ok: false,
     message: `«${resolved.value.name}» no sirve para una compra o un gasto: tiene que ser una cuenta de gasto o de activo, sin proveedor. Buscá otra con buscar_cuenta.`,
   }
+}
+
+/** Sin contabilidad en el sistema se carga como en la compra corta: lo que nadie clasificó va a «Gastos varios». */
+function simpleLoad(ctx: TexToolContext, catalog: PostingCatalog): SimpleLoad | undefined {
+  if (ctx.features.books) return undefined
+  const imputable = new Set(imputableAccounts(catalog.accounts).keys())
+  return { fallbackAccountId: fallbackAccountId(catalog.accounts, imputable) }
 }
 
 function sortedTreasuries(catalog: PostingCatalog) {
@@ -625,6 +635,7 @@ export const comprasActionTools = [
         notes: input.nota ?? null,
         firstOpenDate: await loadFirstOpenDate(ctx.tenantId),
         branchId: branch.branchId,
+        simple: simpleLoad(ctx, catalog),
       })
       if (!plan.ok) return { kind: 'error', message: plan.message }
 
@@ -733,6 +744,7 @@ export const comprasActionTools = [
         recurring: recurring.value,
         firstOpenDate: await loadFirstOpenDate(ctx.tenantId),
         branchId: branch.branchId,
+        simple: simpleLoad(ctx, catalog),
       })
       if (!plan.ok) return { kind: 'error', message: plan.message }
       return withNotices(
