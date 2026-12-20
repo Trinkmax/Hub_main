@@ -558,6 +558,10 @@ pantalla por sucursal (`?sucursal=<slug>` o la que eligió el dispositivo).
 - **Cerrar**: se cuentan los billetes sin ver cuánto tenía que haber, después se compara (si no coincide,
   la pantalla sugiere qué cobro mirar), se dice cuánto queda de cambio y se confirma. Queda el resumen del
   turno, para copiar o mandar por WhatsApp.
+- **Ver un cierre** (un socio): «Turnos» › tocar el turno, «Ver cómo cerró» o el link (`?turno=<id>`, el de «Ver el
+  cierre» del día en vivo). El turno que se eligió mirar **se queda en pantalla** aunque la caja tenga otro abierto
+  (`looksBack`), y «Volver al turno abierto» lleva de vuelta. Hasta el 20/12/2026 duraba dos segundos y la pantalla
+  volvía sola a la caja: con un turno abierto no había forma de ver ni imprimir un cierre.
 - **Práctica**: un turno aparte para aprender; no entra en ningún número.
 - Desde la cuenta de una mesa con la caja cerrada, «Abrir la caja» lleva a la caja de la sucursal de esa mesa.
 

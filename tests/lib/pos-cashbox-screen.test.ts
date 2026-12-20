@@ -12,6 +12,7 @@ import {
   drawerLines,
   drawerSentence,
   liveSentence,
+  looksBack,
   MAX_BILL_COUNT,
   movementAccess,
   openShiftIds,
@@ -170,6 +171,30 @@ describe('en qué momento está la caja', () => {
     const otherShift = '00000000-0000-4000-8000-000000000099'
     const phase = cashPhase(snapshot, bar ? { ...bar, open_shift_id: otherShift } : null, TIME_ZONE)
     expect(phase).toMatchObject({ kind: 'loading', shiftId: otherShift })
+  })
+
+  // HUB, 18/12/2026: «¿cómo puedo ver el ticket del cierre?». Con el turno siguiente ya abierto, el que se tocaba en
+  // «Turnos» se veía dos segundos y la pantalla volvía sola a la caja.
+  it('un cierre que se eligió mirar se queda, aunque la caja tenga otro turno abierto', () => {
+    const live = sampleLive()
+    const closed = sampleClosed().shift
+    if (!closed) throw new Error('la muestra de turno cerrado tiene que traer su turno')
+    const register = live.registers[0] ?? null
+    const looking = { ...live, shift: closed }
+    // Para la caja hay otro turno abierto que traer…
+    expect(cashPhase(looking, register, TIME_ZONE).kind).toBe('loading')
+    // …pero si ese cierre es el que se eligió, no se lo saca de la pantalla.
+    expect(looksBack(looking.shift, closed.id)).toBe(true)
+  })
+
+  it('el que nadie eligió no frena nada: la caja va al turno abierto', () => {
+    const closed = sampleClosed().shift
+    expect(looksBack(closed, null)).toBe(false)
+    expect(looksBack(closed, 'otro-turno')).toBe(false)
+    expect(looksBack(null, null)).toBe(false)
+    const open = sampleLive().shift
+    expect(open?.status).toBe('open')
+    expect(looksBack(open, open?.id ?? null)).toBe(false)
   })
 
   it('arma el título del turno', () => {
