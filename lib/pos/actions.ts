@@ -25,7 +25,7 @@ import {
 import type { Bill } from './cash/types'
 import type { CounterBoard } from './counter/types'
 import { toPosError } from './errors'
-import { broadcastToBranch } from './print/broadcast'
+import { sendDocToComandera } from './print/broadcast'
 import { parsePrintDoc } from './print/doc'
 import {
   branchCookieName,
@@ -142,11 +142,7 @@ export async function sendBillToComandera(
     return { ok: false, message: 'No encontré esa mesa.', code: 'not_found' }
   }
   try {
-    const sent = await broadcastToBranch(session.branch_id as string, 'print', {
-      id: crypto.randomUUID(),
-      kind: 'bill',
-      doc: parsed,
-    })
+    const sent = await sendDocToComandera(session.branch_id as string, parsed)
     if (!sent) throw new Error('broadcast')
     return { ok: true }
   } catch (cause) {

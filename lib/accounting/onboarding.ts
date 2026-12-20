@@ -228,6 +228,8 @@ export type OnboardingSheet = 'cobrar' | 'ajustar'
 export type OnboardingHowTo = 'mis_comprobantes' | 'mercado_pago' | 'banco'
 
 export type OnboardingItem = {
+  /** Solo en un bar que lleva la contabilidad en el sistema (interruptor `books`). */
+  books?: true
   id: OnboardingItemId
   section: OnboardingSection
   title: string
@@ -283,7 +285,7 @@ export const ONBOARDING_ITEMS: readonly OnboardingItem[] = [
       'Elegí «Local» si vendés en una sola provincia, o «Convenio Multilateral» si vendés en varias.',
     ],
     example: null,
-    auto: 'Con estos datos arma los libros de IVA y el mensaje para tus proveedores.',
+    auto: 'Con estos datos arma tus facturas y el mensaje para tus proveedores.',
     minutes: 5,
     actionLabel: 'Completar los datos',
     kind: 'auto',
@@ -370,7 +372,7 @@ export const ONBOARDING_ITEMS: readonly OnboardingItem[] = [
     section: 'day1',
     title: 'Saldos iniciales',
     where: { label: 'Saldos iniciales', path: '/configurar' },
-    what: 'Cuánta plata había y cuánto se debía el día que arrancan los libros.',
+    what: 'Cuánta plata había y cuánto se debía el día que arrancaste.',
     how: [
       'Plata en cada cuenta: el efectivo contado, el banco según el resumen y Mercado Pago según la app.',
       'Deudas con proveedores: cada factura sin pagar, con su importe y su vencimiento.',
@@ -405,6 +407,7 @@ export const ONBOARDING_ITEMS: readonly OnboardingItem[] = [
   },
   {
     id: 'chart_review',
+    books: true,
     section: 'day1',
     title: 'Plan de cuentas con la contadora',
     where: { label: 'Contabilidad › Plan de cuentas', path: '/plan-de-cuentas' },
@@ -607,6 +610,7 @@ export const ONBOARDING_ITEMS: readonly OnboardingItem[] = [
   },
   {
     id: 'arca_monthly',
+    books: true,
     section: 'monthly',
     title: 'Compras de ARCA (del 11 en adelante)',
     where: { label: 'Arrastrá el archivo, o Ajustes › Importar', path: '/importar/arca' },
@@ -625,6 +629,7 @@ export const ONBOARDING_ITEMS: readonly OnboardingItem[] = [
   },
   {
     id: 'mp_invoice',
+    books: true,
     section: 'monthly',
     title: 'Factura de Mercado Pago',
     where: { label: 'Arrastrá el archivo, o Ajustes › Importar', path: '/importar/arca' },
@@ -661,6 +666,7 @@ export const ONBOARDING_ITEMS: readonly OnboardingItem[] = [
   },
   {
     id: 'month_close',
+    books: true,
     section: 'monthly',
     title: 'Cerrar el mes con la contadora',
     where: { label: 'Contabilidad › Cierre de mes', path: '/libros/cierres' },
@@ -679,6 +685,21 @@ export const ONBOARDING_ITEMS: readonly OnboardingItem[] = [
   },
 ]
 
+/** Los pasos de este bar: sin contabilidad en el sistema, sin la contadora ni el cierre de mes. */
+export function onboardingItems(books: boolean): readonly OnboardingItem[] {
+  if (books) return ONBOARDING_ITEMS
+  return ONBOARDING_ITEMS.filter((item) => item.books !== true).map((item) =>
+    item.id === 'access'
+      ? {
+          ...item,
+          title: 'Accesos: tus socios',
+          what: 'Quién más entra a Administración.',
+          how: item.how.filter((line) => !line.includes('contadora')),
+        }
+      : item,
+  )
+}
+
 /** Los pasos que se pueden marcar a mano (`acc_guide_progress`, guía `arranque`). */
 export const ONBOARDING_MANUAL_STEPS: readonly OnboardingItemId[] = ONBOARDING_ITEMS.filter(
   (i) => i.kind === 'manual' || i.manualOverride,
@@ -687,7 +708,7 @@ export const ONBOARDING_MANUAL_STEPS: readonly OnboardingItemId[] = ONBOARDING_I
 /** «Tené a mano» (casillas de ayuda, no se guardan). */
 export const ONBOARDING_HAVE_AT_HAND: readonly string[] = [
   'La constancia de inscripción de la SAS (de ARCA) y la de Ingresos Brutos (de Rentas).',
-  'El último resumen del banco: el saldo del día que arrancan los libros.',
+  'El último resumen del banco: el saldo del día que arrancaste.',
   'El saldo de Mercado Pago de ese mismo día.',
   'El efectivo contado de la caja.',
   'Las facturas sin pagar a proveedores: proveedor, número, importe y vencimiento.',
@@ -696,6 +717,11 @@ export const ONBOARDING_HAVE_AT_HAND: readonly string[] = [
   'Los gastos fijos con su día de vencimiento.',
   'Los porcentajes de Ingresos Brutos y de Comercio e Industria.',
   'El sueldo de cada empleado.',
+]
+
+/** Lo que hace sola y solo se ve con Contabilidad prendida. */
+export const PLATFORM_DOES_BOOKS: readonly string[] = [
+  'Arma sola los libros del mes: diario, IVA compras e IVA ventas.',
 ]
 
 /** «Lo que hace la plataforma sola» (pie de la guía). */
@@ -708,7 +734,6 @@ export const PLATFORM_DOES: readonly string[] = [
   'Lee el QR de ARCA de la factura y completa el comprobante.',
   'Propone en qué se gasta con cada proveedor.',
   'Calcula Ingresos Brutos y Comercio e Industria en cada cierre, y el impuesto al cheque al pagar con banco o billetera.',
-  'Arma sola los libros del mes: diario, IVA compras e IVA ventas.',
   'Te avisa los vencimientos: gastos fijos y el certificado de ARCA.',
 ]
 
@@ -755,12 +780,17 @@ export const ONBOARDING_STAYS_MANUAL: readonly OnboardingManualTask[] = [
   {
     title: 'Los saldos iniciales',
     where: { label: 'Saldos iniciales', path: '/configurar' },
-    why: 'Es una sola vez, el día que arrancan los libros.',
+    why: 'Es una sola vez, el día que arrancaste.',
   },
 ]
 
 /** «Palabras que vas a ver», en palabras simples. */
-export const ONBOARDING_GLOSSARY: ReadonlyArray<{ term: string; meaning: string }> = [
+export const ONBOARDING_GLOSSARY: ReadonlyArray<{
+  term: string
+  meaning: string
+  /** Solo con Contabilidad prendida. */
+  books?: true
+}> = [
   {
     term: 'ARCA',
     meaning: 'La ex AFIP: donde está inscripta la SAS y donde queda registrada cada factura.',
@@ -780,6 +810,7 @@ export const ONBOARDING_GLOSSARY: ReadonlyArray<{ term: string; meaning: string 
       'La A muestra el IVA aparte y la SAS lo puede descontar. La B es la de consumidor final.',
   },
   {
+    books: true,
     term: 'Crédito fiscal',
     meaning: 'El IVA de tus compras con Factura A: se resta del IVA que pagás cada mes.',
   },
@@ -808,17 +839,20 @@ export const ONBOARDING_GLOSSARY: ReadonlyArray<{ term: string; meaning: string 
   },
   {
     term: 'Saldos iniciales',
-    meaning: 'Cuánta plata había y cuánto se debía el día que arrancan los libros.',
+    meaning: 'Cuánta plata había y cuánto se debía el día que arrancaste.',
   },
   {
+    books: true,
     term: 'Plan de cuentas',
     meaning: 'La lista de cuentas donde se ordena cada gasto y cada venta.',
   },
   {
+    books: true,
     term: 'Asiento',
     meaning: 'El registro de cada movimiento en los libros. La plataforma los arma sola.',
   },
   {
+    books: true,
     term: 'Cerrar el mes',
     meaning:
       'Revisarlo con la contadora y dejarlo fijo: después ya no cambia, salvo que lo reabras.',
@@ -870,6 +904,7 @@ function listText(parts: readonly string[]): string {
 function evaluate(
   id: OnboardingItemId,
   d: OnboardingData,
+  books: boolean,
 ): { done: boolean; pending: string | null } {
   switch (id) {
     case 'sas_data':
@@ -893,6 +928,13 @@ function evaluate(
     case 'opening':
       return { done: d.openingDone, pending: d.openingDone ? null : 'Faltan los saldos iniciales.' }
     case 'access': {
+      // Sin contabilidad en el sistema no hace falta la contadora: alcanza con los socios.
+      if (!books) {
+        return {
+          done: d.partnerGranted,
+          pending: d.partnerGranted ? null : 'Falta darle acceso a tu socio.',
+        }
+      }
       const done = d.partnerGranted && d.accountantAdded
       return {
         done,
@@ -999,14 +1041,15 @@ function evaluate(
 export function onboardingState(
   data: OnboardingData,
   manual: readonly string[] = data.manual,
+  books = true,
 ): OnboardingState {
   const marked = new Set(manual)
   const sections = Object.fromEntries(
     ONBOARDING_SECTIONS.map((s) => [s, { done: 0, total: 0 }]),
   ) as Record<OnboardingSection, { done: number; total: number }>
-  const items: OnboardingItemState[] = ONBOARDING_ITEMS.map((item) => {
+  const items: OnboardingItemState[] = onboardingItems(books).map((item) => {
     if (item.kind === 'info') return { ...item, status: 'info', manualDone: false, pending: null }
-    const checked = evaluate(item.id, data)
+    const checked = evaluate(item.id, data, books)
     const canMark = item.kind === 'manual' || item.manualOverride === true
     const manualDone = canMark && marked.has(item.id) && !checked.done
     const done = checked.done || manualDone
@@ -1050,9 +1093,9 @@ export type OnboardingRow = OnboardingItem & {
  * Las filas de la guía: con el estado de la base, o sin marcas (`unknown`)
  * mientras la base no lo puede dar. Nunca vacía.
  */
-export function onboardingRows(state: OnboardingState | null): OnboardingRow[] {
+export function onboardingRows(state: OnboardingState | null, books = true): OnboardingRow[] {
   if (state) return state.items
-  return ONBOARDING_ITEMS.map((item) => ({
+  return onboardingItems(books).map((item) => ({
     ...item,
     status: item.kind === 'info' ? 'info' : 'unknown',
     manualDone: false,

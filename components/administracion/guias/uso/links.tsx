@@ -4,6 +4,7 @@ import { Fragment } from 'react'
 import { Panel } from '@/components/administracion/kit/panel'
 import { StatusPill } from '@/components/administracion/kit/status-pill'
 import {
+  forBooks,
   GUIDE_LINKS,
   GUIDE_PATHS,
   type GuideLink,
@@ -67,10 +68,11 @@ function Ends({ link }: { link: GuideLink }) {
   )
 }
 
-/** El dibujo: los nueve vínculos de un vistazo. Cada renglón baja a su explicación. */
-export function LinksMap() {
-  const total = GUIDE_LINKS.length
-  const auto = GUIDE_LINKS.filter((link) => link.how === 'auto').length
+/** El dibujo: todos los vínculos de un vistazo. Cada renglón baja a su explicación. */
+export function LinksMap({ books }: { books: boolean }) {
+  const links = forBooks(GUIDE_LINKS, books)
+  const total = links.length
+  const auto = links.filter((link) => link.how === 'auto').length
   return (
     <Panel
       title={`Son ${total} uniones: ${auto} se hacen solas y ${total - auto} las hacés vos`}
@@ -92,7 +94,7 @@ export function LinksMap() {
       }
     >
       <ol className="-mx-2">
-        {GUIDE_LINKS.map((link) => (
+        {links.map((link) => (
           <li key={link.id}>
             <a
               href={`#${linkAnchor(link.id)}`}
@@ -200,13 +202,13 @@ function LinkDetail({ link, base }: { link: GuideLink; base: string }) {
 }
 
 /** Cada vínculo con sus cuatro datos, uno debajo del otro. */
-export function LinksDetail({ base }: { base: string }) {
+export function LinksDetail({ base, books }: { base: string; books: boolean }) {
   return (
     <Panel
       title="Cada unión, con sus cuatro datos"
       description="Qué es, dónde se hace, qué pasa si no la hacés y cómo se deshace."
     >
-      {GUIDE_LINKS.map((link) => (
+      {forBooks(GUIDE_LINKS, books).map((link) => (
         <LinkDetail key={link.id} link={link} base={base} />
       ))}
     </Panel>

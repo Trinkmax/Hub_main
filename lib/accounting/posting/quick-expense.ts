@@ -104,9 +104,8 @@ export function buildQuickExpense(
     warningsAck: input.warningsAck,
     docKind: 'purchase',
     partyId,
-    newParty: input.newParty
-      ? { ...input.newParty, defaultAccountId: input.newParty.defaultAccountId ?? accountId }
-      : null,
+    // Su categoría, si no vino: la de este gasto (`newPartyFrom`).
+    newParty: input.newParty,
     voucherType: path.voucherType,
     pointOfSale: input.pointOfSale,
     number: input.number,

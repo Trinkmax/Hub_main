@@ -20,12 +20,12 @@ export const LEVEL_COPY: Readonly<
 > = {
   purchases: {
     label: 'Solo compras y pagos',
-    sees: 'Carga compras, gastos y pagos a proveedores, y ve lo que se le debe a cada uno. No ve ventas, sueldos, cajas ni libros.',
+    sees: 'Carga compras, gastos y pagos a proveedores, y ve lo que se le debe a cada uno. No ve ventas, sueldos ni cajas.',
     forWhom: 'Para empleados',
   },
   full: {
     label: 'Completo',
-    sees: 'Ve y carga todo: ventas, cierres, sueldos, gastos fijos, cajas y libros.',
+    sees: 'Ve y carga todo: ventas, cierres, sueldos, gastos fijos y cajas.',
     forWhom: 'Para socios',
   },
 }
@@ -74,14 +74,14 @@ export function downgradeCopy(input: { name: string; self: boolean; isAdmin: boo
     return {
       title: '¿Pasás a ver solo compras y pagos?',
       description:
-        'Vas a dejar de ver ventas, cierres, sueldos, gastos fijos, los saldos de las cajas, el resumen, los libros y esta pantalla, y de dar accesos. Para volver a verlo todo, te lo tiene que subir otra persona que dé accesos.',
+        'Vas a dejar de ver ventas, cierres, sueldos, gastos fijos, los saldos de las cajas, el resumen y esta pantalla, y de dar accesos. Para volver a verlo todo, te lo tiene que subir otra persona que dé accesos.',
       action,
     }
   }
   const name = input.name.trim() || 'Esta persona'
   return {
     title: `¿${name} pasa a ver solo compras y pagos?`,
-    description: `Deja de ver ventas, cierres, sueldos, gastos fijos, los saldos de las cajas, el resumen y los libros, y ya no puede anular comprobantes.${
+    description: `Deja de ver ventas, cierres, sueldos, gastos fijos, los saldos de las cajas y el resumen, y ya no puede anular comprobantes.${
       input.isAdmin ? ' También deja de dar accesos.' : ''
     } Sigue cargando compras, gastos y pagos a proveedores. Se lo podés volver a subir cuando quieras.`,
     action,

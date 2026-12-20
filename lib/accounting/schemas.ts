@@ -320,6 +320,11 @@ export const newPartySchema = obj({
     .max(365, 'El plazo va hasta 365 días.')
     .default(0),
   defaultAccountId: uuidField().nullable().default(null),
+  /**
+   * Sin `defaultAccountId`, en la ficha queda la categoría de esta compra. `false`: no queda ninguna, porque nadie la
+   * eligió (la carga corta manda a «Gastos varios» lo que no se clasificó, y eso no es una respuesta).
+   */
+  rememberAccount: z.boolean().default(true),
 })
 export type NewPartyInput = z.infer<typeof newPartySchema>
 

@@ -103,7 +103,7 @@ export function DocumentBranch({
               <AlertDialogTitle>¿A qué sucursal pasa?</AlertDialogTitle>
               <AlertDialogDescription className="text-pretty">
                 {current ? `Hoy es de ${current.name}. ` : null}
-                Cambia solo la sucursal: los montos y los libros quedan igual.
+                Cambia solo la sucursal: los montos quedan igual.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <BranchField

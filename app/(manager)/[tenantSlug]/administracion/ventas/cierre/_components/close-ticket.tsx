@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { MoneyTicker } from '@/components/administracion/kit/money-ticker'
 import {
   Ticket,
@@ -135,6 +136,7 @@ export function CloseTicket({
   footer,
   className,
 }: CloseTicketProps) {
+  const books = useBooks()
   // El sello se pone cuando hay algo que sellar: antes de «¿Qué facturaste?»
   // sería un veredicto que nadie dio.
   const stamp = invoiceAsked ? stampOf(split) : null
@@ -303,7 +305,9 @@ export function CloseTicket({
         </>
       ) : null}
 
-      <TicketNote>Con factura o sin factura, todo queda registrado en los libros.</TicketNote>
+      {books ? (
+        <TicketNote>Con factura o sin factura, todo queda registrado en los libros.</TicketNote>
+      ) : null}
       {footer}
     </Ticket>
   )

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useId, useOptimistic, useState } from 'react'
 import { toast } from 'sonner'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { ChoiceChips } from '@/components/administracion/cajas-ventas/choice-chips'
 import { ChoiceCard } from '@/components/administracion/kit/choice-card'
 import { EmptyTeach } from '@/components/administracion/kit/empty-teach'
@@ -224,6 +225,7 @@ export function AccessPanel({
   showMembers: boolean
 }) {
   const router = useRouter()
+  const books = useBooks()
   const { pending, run } = useMasterAction()
   // Lo que se ve mientras se guarda. Sin nada en vuelo es `overview`, tal cual llegó.
   const [view, applyChange] = useOptimistic(overview, applyAccessChange)
@@ -594,68 +596,70 @@ export function AccessPanel({
         ) : null}
       </div>
 
-      <Panel title="La contadora">
-        {showMembers ? (
-          view.accountants.length > 0 ? (
-            <>
-              <ul className="divide-y divide-border/60">
-                {view.accountants.map((a) => (
-                  <li
-                    key={a.userId}
-                    className="flex min-w-0 items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                  >
-                    <PersonChip name={a.name} />
-                    <StatusPill tone="muted" icon={Eye}>
-                      Solo lectura
-                    </StatusPill>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-3 text-xs text-muted-foreground text-pretty">
-                Ve y exporta los libros, el IVA y las cuentas. No carga ni cambia nada y no ve el
-                resto del panel.
-                {isAdmin ? (
-                  <>
-                    {' '}
-                    <Link
-                      href={`/${tenantSlug}/configuracion/equipo?rol=accountant`}
-                      className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      {books || view.accountants.length > 0 ? (
+        <Panel title="La contadora">
+          {showMembers ? (
+            view.accountants.length > 0 ? (
+              <>
+                <ul className="divide-y divide-border/60">
+                  {view.accountants.map((a) => (
+                    <li
+                      key={a.userId}
+                      className="flex min-w-0 items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
                     >
-                      Sumar a otra
-                    </Link>
-                  </>
-                ) : null}
-              </p>
-            </>
+                      <PersonChip name={a.name} />
+                      <StatusPill tone="muted" icon={Eye}>
+                        Solo lectura
+                      </StatusPill>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs text-muted-foreground text-pretty">
+                  Ve y exporta los libros, el IVA y las cuentas. No carga ni cambia nada y no ve el
+                  resto del panel.
+                  {isAdmin ? (
+                    <>
+                      {' '}
+                      <Link
+                        href={`/${tenantSlug}/configuracion/equipo?rol=accountant`}
+                        className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        Sumar a otra
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+              </>
+            ) : (
+              <EmptyTeach
+                plain
+                icon={Eye}
+                title="Todavía no sumaste a la contadora"
+                action={
+                  isAdmin ? (
+                    <Button asChild variant="outline" className="h-11 gap-2">
+                      <Link href={`/${tenantSlug}/configuracion/equipo?rol=accountant`}>
+                        <UserPlus className="size-4" aria-hidden />
+                        Sumar a la contadora
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
+                secondary={
+                  isAdmin ? 'Te lleva a Configuración › Equipo. Al terminar, volvé acá.' : undefined
+                }
+              >
+                Entra con su propio usuario: ve y exporta los libros, el IVA y las cuentas. No carga
+                ni cambia nada y no ve el resto del panel.
+              </EmptyTeach>
+            )
           ) : (
-            <EmptyTeach
-              plain
-              icon={Eye}
-              title="Todavía no sumaste a la contadora"
-              action={
-                isAdmin ? (
-                  <Button asChild variant="outline" className="h-11 gap-2">
-                    <Link href={`/${tenantSlug}/configuracion/equipo?rol=accountant`}>
-                      <UserPlus className="size-4" aria-hidden />
-                      Sumar a la contadora
-                    </Link>
-                  </Button>
-                ) : undefined
-              }
-              secondary={
-                isAdmin ? 'Te lleva a Configuración › Equipo. Al terminar, volvé acá.' : undefined
-              }
-            >
-              Entra con su propio usuario: ve y exporta los libros, el IVA y las cuentas. No carga
-              ni cambia nada y no ve el resto del panel.
-            </EmptyTeach>
-          )
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            La contadora entra con su propio usuario, en modo lectura.
-          </p>
-        )}
-      </Panel>
+            <p className="text-sm text-muted-foreground">
+              La contadora entra con su propio usuario, en modo lectura.
+            </p>
+          )}
+        </Panel>
+      ) : null}
 
       {/* Quien tiene «Compras y pagos» en su rol (el Encargado, de fábrica): entra ahí sin acceso que dar. */}
       <Panel title="Por su rol">
@@ -782,7 +786,7 @@ export function AccessPanel({
               id="acc-revoke-reason"
               value={reason}
               maxLength={200}
-              placeholder="Lo ve la contadora en el historial"
+              placeholder="Queda en el historial"
               onChange={(e) => setReason(e.target.value)}
               className={INPUT_CLASS}
             />

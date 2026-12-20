@@ -46,6 +46,7 @@ import type { PosCashPending } from '@/lib/accounting/pos-cash'
 import { MAX_CENTS } from '@/lib/accounting/schemas'
 import { previewDocumentForm } from '@/lib/accounting/server/document-forms'
 import { bankTaxOf, DEFAULT_TAX_SETTINGS } from '@/lib/accounting/taxes'
+import { bookWordsIn } from './_books-words'
 import { prepare } from './accounting-fixtures'
 
 /**
@@ -67,6 +68,8 @@ const CLIENT_REF = uuid(999)
 const HASH = 'a'.repeat(64)
 
 const ui = vi.hoisted(() => ({
+  /** El interruptor «Contabilidad» del bar. */
+  books: true,
   readOnly: false,
   // La sucursal que se mira (por defecto, un bar de una sola: como antes de las sucursales).
   branch: {
@@ -112,8 +115,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => ui.books }
 })
 vi.mock('@/app/(manager)/[tenantSlug]/administracion/compras/_lib/page-access', () => ({
   requireComprasAccess: async () => ({
@@ -980,6 +984,21 @@ describe('la pantalla', () => {
     expect(await page({ mes: NOV })).toMatch(BUTTON_DEVENGAR)
   })
 
+  it('sin contabilidad en el bar no se devenga: la planilla queda en cuánto se le debe a cada uno', async () => {
+    ui.books = false
+    try {
+      db.report = REPORT
+      const html = await page({ mes: NOV })
+      expect(html).not.toMatch(BUTTON_DEVENGAR)
+      expect(bookWordsIn(html)).toEqual([])
+      // Lo demás del pie sigue: cuándo vencen y sumar a alguien.
+      expect(html).toContain('Vencen el')
+      expect(html).toContain('Agregar empleado')
+    } finally {
+      ui.books = true
+    }
+  })
+
   describe('con dos sucursales: cada una devenga lo suyo (Nacho, 30/11/2026)', () => {
     const AC = uuid(701)
     const CERRO = uuid(702)
@@ -1747,7 +1766,7 @@ describe('la pantalla, con lo del 22/11', () => {
     const text = textOf(tray ?? '')
     expect(text).toContain('2 retiros')
     expect(text).toMatch(/\$ ?250\.000/)
-    expect(text).toContain('falta pasarlos a los libros')
+    expect(text).toContain('falta pasarlos a gastos')
     // Los más viejos primero.
     expect(text.indexOf('Joaquín Paz')).toBeLessThan(text.indexOf('Martina Ríos'))
     expect(text).toContain('Pago de sueldo · 16 al 31 oct · lo anotó Luz')

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { undoDocument } from '@/lib/accounting/actions/documents'
 import { logAudit } from '@/lib/audit'
+import { ticketForBar } from './bar-ticket'
 import { resultBlock, toolResultContent } from './loop'
 import { settledTicket, type TexDecision, type TexEvent, type TexTicket } from './protocol'
 import { texExecutor } from './registry'
@@ -137,13 +138,16 @@ async function runDecision(
 
   if (execution.kind === 'review') {
     // Sigue pendiente, con lo nuevo a la vista: la persona lo tiene que ver antes de seguir.
-    const ticket: TexTicket = {
-      ...action.ticket,
-      ...execution.ticket,
-      status: 'pending',
-      warnings: execution.warnings,
-      entry: execution.entry ?? action.ticket.entry,
-    }
+    const ticket: TexTicket = ticketForBar(
+      {
+        ...action.ticket,
+        ...execution.ticket,
+        status: 'pending',
+        warnings: execution.warnings,
+        entry: execution.entry ?? action.ticket.entry,
+      },
+      ctx.features.books,
+    )
     await store.updateAction(action.id, {
       ticket,
       payload: { executor: action.payload.executor, data: execution.payload },

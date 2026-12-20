@@ -593,7 +593,10 @@ async function reimputableLinesOf(
 
 // ─── Las herramientas ────────────────────────────────────────────────────────
 
-/** Los libros, el IVA, las cuentas y el cierre de los meses. */
+/**
+ * Los libros, el IVA, las cuentas y el cierre de los meses. Solo en un bar con contabilidad, menos `buscar_cuenta`: es
+ * la que encuentra la categoría de una compra o un gasto.
+ */
 export const librosReadTools = [
   defineTool({
     name: 'ver_sumas_y_saldos',
@@ -610,6 +613,7 @@ export const librosReadTools = [
         .describe('Hasta qué nivel del plan; si no se dice, el más detallado que entre.'),
     }),
     need: 'read',
+    feature: 'books',
     doing: () => 'Mirando sumas y saldos',
     done: () => 'Miré sumas y saldos',
     run: async (input, ctx) => {
@@ -637,6 +641,7 @@ export const librosReadTools = [
       ...periodFields,
     }),
     need: 'read',
+    feature: 'books',
     doing: () => 'Mirando el mayor',
     done: () => 'Miré el mayor',
     run: async (input, ctx) => {
@@ -692,6 +697,7 @@ export const librosReadTools = [
       'El libro diario de un período: los asientos en orden, con sus líneas y su comprobante, y los totales de Debe y Haber.',
     input: z.object(periodFields),
     need: 'read',
+    feature: 'books',
     doing: () => 'Mirando el diario',
     done: () => 'Miré el diario',
     run: async (input, ctx) => {
@@ -714,6 +720,7 @@ export const librosReadTools = [
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),
     need: 'read',
+    feature: 'books',
     doing: () => 'Mirando el IVA',
     done: () => 'Miré el IVA',
     run: async (input, ctx) => {
@@ -733,6 +740,7 @@ export const librosReadTools = [
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),
     need: 'read',
+    feature: 'books',
     doing: () => 'Mirando el libro IVA',
     done: () => 'Miré el libro IVA',
     run: async (input, ctx) => {
@@ -780,6 +788,7 @@ export const librosReadTools = [
       'Lo que parece mal imputado en un período: renglones que no fueron a la cuenta de siempre de su proveedor, con el id del renglón, y cuentas con el saldo al revés. Son para mirar, no siempre son errores.',
     input: z.object(periodFields),
     need: 'read',
+    feature: 'books',
     doing: () => 'Revisando las cuentas',
     done: () => 'Revisé las cuentas',
     run: async (input, ctx) => {
@@ -803,6 +812,7 @@ export const librosReadTools = [
       mes: monthField('Mes yyyy-MM.').optional(),
     }),
     need: 'read',
+    feature: 'books',
     doing: () => 'Mirando los meses',
     done: () => 'Miré los meses',
     run: async (input, ctx) => {

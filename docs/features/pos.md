@@ -592,7 +592,10 @@ esto nos lo mande a nosotros y que no manipule la información el encargado?».
   que un fajo mal contado no sea una falsa alarma, antes de seguir se le pregunta UNA cosa a la base
   (`checkShiftCount`: ¿coincide?, sí o no) y, si no coincide, se pide contar de nuevo una sola vez, sin decir
   cuánto ni para qué lado. Queda «Turno cerrado», lo que contó, y el comprobante para imprimir y firmar
-  (`closeSlipDoc`).
+  (`closeSlipDoc`). Desde el 18/12 el comprobante sale por la comandera de la red, la de las cuentas, y sale solo al
+  cerrar (ver `impresoras-wifi.md`). Cuando no coincide, y otra vez en la confirmación, dice qué
+  billetes se contaron («Son 52 de $ 2.000 y 46 de $ 1.000») y avisa si nadie cargó ninguno grande y hubo cobros que los traen
+  (`bigBillsMissing`): la noche del 17/12 se cerró contando $ 150.000 de $ 3.254.460.
 - **Los números no viajan:** la capa de servidor le saca a la lectura todo lo que no hace falta para operar
   (`blindSnapshot`, `blindCloseResult`) antes de mandarla al navegador. No es un candado de la base: quien
   cobra ve cada cobro que hace, y un usuario con rol de dueño puede leer las tablas. Es no ponerle el
@@ -737,6 +740,9 @@ la base.
 - **El cierre de caja** (`shiftDoc`): el mismo resumen del turno que se copia o se manda por WhatsApp,
   con el arqueo arriba (en negativo si no cuadra) y lugar para firmar («Contó», «Controló»). El formato
   definitivo lo van a pasar los dueños: cuando llegue se cambia en `lib/pos/print/shift.ts` y solo ahí.
+  Desde el 18/12 sale por el cuadro de imprimir de ese equipo (la impresora que tenga, o un PDF). Por la comandera de
+  la red va siempre el comprobante (`closedShiftSlip`, armado por el servidor), nunca este resumen: ese canal lo
+  escuchan todas las pantallas del salón. Ver `impresoras-wifi.md`.
 - **Qué no hace todavía:** no imprime el nombre del mozo ni los vasos (la cola de cocina ya los trae
   desde el 26/11; falta ponerlos en el papel), no reimprime
   sola una comanda a la que le dieron de baja algo, y si dos compus distintas tienen prendida la

@@ -162,7 +162,8 @@ beforeEach(() => {
     tenantId: TENANT,
     userId: '00000000-0000-4000-8000-0000000000cc',
     slug: SLUG,
-    access: {} as never,
+    // Con contabilidad en el bar: todos los avisos se preguntan.
+    access: { tenant: { feature_flags: { books: true } } } as never,
   })
   vi.mocked(getBranchScope).mockResolvedValue(scopeOf(CERRO))
 })

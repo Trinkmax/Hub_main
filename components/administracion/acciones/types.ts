@@ -125,6 +125,28 @@ export function actionHref(
   return join(pathname, next)
 }
 
+/**
+ * «Nuevo gasto» en un bar sin contabilidad: la misma pantalla de cargar una compra, ya marcada como pagada. Eran dos
+ * lugares para lo mismo; la hoja queda para quien lleva la contabilidad en el sistema. Conserva el gasto fijo, el
+ * proveedor o el retiro que traía, y vuelve a la pantalla desde donde se abrió.
+ */
+export function quickExpenseHref(
+  tenantSlug: string,
+  params: ActionParams,
+  from: { pathname: string; search?: string },
+): string {
+  const base = `/${tenantSlug}/administracion`
+  const query = new URLSearchParams({ modo: 'pago' })
+  for (const key of ['proveedor', 'gasto-fijo', 'retiro'] as const) {
+    const value = params[key]
+    if (value) query.set(key, value)
+  }
+  const back = join(from.pathname, withoutAction(from.search ?? ''))
+  const ownScreen = from.pathname === `${base}/compras/nueva`
+  if (back.startsWith(base) && !ownScreen) query.set('volver', back)
+  return `${base}/compras/nueva?${query.toString()}`
+}
+
 /** La URL actual sin la hoja. */
 export function clearActionHref(pathname: string, search: string | URLSearchParams): string {
   return join(pathname, withoutAction(search))

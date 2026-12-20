@@ -132,6 +132,37 @@ tique. Si no se pudo mandar, sale por la impresora de la compu, como antes.
 - Si el programa no está andando, la cuenta no sale y la pantalla igual dice «mandada»: todavía no hay
   confirmación de vuelta.
 
+## El cierre de caja por la misma comandera (03/12)
+
+Audio desde la cocina del Cerro (03/12): «mandé imprimir de ahí, de la compu de la barra, y no se me imprime el
+ticket […] el de cierre de caja». Era lo único de la caja que seguía saliendo por el cuadro de imprimir del
+navegador, o sea por una impresora **enchufada a esa compu**, y en el Cerro no hay ninguna: el turno se cerraba y
+el comprobante para firmar no salía por ningún lado.
+
+- **«Imprimir comprobante»** (quien cierra a ciegas) va directo a la comandera de las cuentas, desde cualquier
+  compu o celular: `sendCloseToComandera` (`lib/pos/cash/actions.ts`) → `sendDocToComandera`, el mismo mensaje
+  que la cuenta (`kind: 'bill'`), así que **no hay que actualizar nada en el bar**. Sale por la sucursal del
+  turno. Después de mandarlo queda «¿No salió el papel? Probá con otra impresora» (el cuadro de imprimir).
+- **Por la comandera va SOLO el comprobante** (lo contado, lo que queda y lo que se retira), también cuando lo pide un
+  socio, y lo arma el servidor con lo que dice la base: el navegador manda nada más que qué turno. El canal
+  `pos:<sucursal>` lo tienen abierto todas las pantallas del salón, así que por ahí no puede pasar lo vendido, lo
+  esperado ni la diferencia, y tampoco la nota del cierre: es para los socios y, con una diferencia grande, cuenta qué
+  pasó. Quien no es socio imprime solo el turno que cerró.
+- El papel sí dice **cuánto quedó de cambio**, que es justo lo que quien abre el turno siguiente tiene que contar sin
+  saberlo: va firmado con el retiro, no se deja en la caja.
+- **«Imprimir»** (un socio) **pregunta qué**: el comprobante, en la comandera, o el resumen completo, con la impresora
+  de ese equipo o en PDF.
+- **Desde el 18/12 sale solo al cerrar**, sin tocar «Imprimir» (`printOnClose` en `cash-screen.tsx`): el turno del 17/12 se
+  cerró a las 02:05 y nadie se llevó el papel. En práctica no. Si no salió, la pantalla lo dice y el botón sigue ahí.
+- Igual que la cuenta, **no mira los ajustes de impresora de esa compu**: primero la red. Si no se pudo mandar (sin
+  señal), se abre el cuadro de imprimir, como antes.
+- **En qué comandera sale** lo decide el programa: la de la barra, o la elegida ahí para las cuentas. El 03/12 la de
+  la barra del Cerro dejó de contestar y las cuentas pasaron a la de la cocina; el cierre va con ellas.
+
+**Para sacar un papel a mano, sin la app** (el de Simón de ese día salió así): una fila en el canal de la sucursal con
+`select realtime.send(jsonb_build_object('id', gen_random_uuid()::text, 'kind', 'bill', 'doc', '<PrintDoc>'::jsonb),
+'print', 'pos:<id de la sucursal>', true)`. Con el programa andando sale al instante.
+
 ## La factura por la comandera de la barra (28/11)
 
 Pedido de Nacho: «que la factura se pueda imprimir desde la comandera 2 que está en la barra, en conjunto con

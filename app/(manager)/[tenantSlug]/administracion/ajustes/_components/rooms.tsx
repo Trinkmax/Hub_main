@@ -57,6 +57,8 @@ export type RoomContext = {
   isOwner: boolean
   /** Da accesos (y puede cargar). */
   isAdmin: boolean
+  /** El bar lleva la contabilidad en el sistema (interruptor `books`). */
+  books: boolean
   today: string
 }
 
@@ -73,7 +75,7 @@ export type RoomContext = {
 export async function Portada({ ctx }: { ctx: RoomContext }) {
   const [catalog, onboarding, access, arca] = await Promise.all([
     settleQuery(loadPostingCatalog(ctx.tenantId)),
-    settleQuery(getOnboarding(ctx.tenantId)),
+    settleQuery(getOnboarding(ctx.tenantId, ctx.books)),
     settleQuery(getAccessOverview(ctx.tenantId, { includeMembers: ctx.isOwner })),
     arcaRoomState(ctx.tenantId),
   ])
@@ -94,6 +96,7 @@ export async function Portada({ ctx }: { ctx: RoomContext }) {
         access: access.ok ? access.data : null,
         showMembers: ctx.isOwner,
         arcaState: arca,
+        books: ctx.books,
       })}
       setup={guide ? { done: strip.done, total: strip.total } : null}
       guideHref={strip.guideHref}

@@ -11,6 +11,7 @@ import {
   projectionUsesPos,
   requireAccountingAccess,
 } from '@/lib/accounting/access'
+import { keepsBooks } from '@/lib/accounting/books'
 import { accBranchView } from '@/lib/accounting/branch'
 import { getBranchScope } from '@/lib/branches/scope'
 import { serviceDayInCordoba, todayInCordoba } from '@/lib/dates'
@@ -48,7 +49,8 @@ function actionQuery(sp: Record<string, string | string[] | undefined>): string 
  * La página pide todas las lecturas juntas y no espera ninguna (`loadHome`): cada bloque va en su
  * `Suspense`, con un esqueleto de su forma. Así la fecha sale al instante y lo que falla lo dice ahí.
  *
- * La contadora no ve este Resumen: entra directo a donde trabaja, Sumas y saldos. Quien tiene el nivel
+ * La contadora no ve este Resumen: entra directo a donde trabaja, Sumas y saldos (o Comprobantes, si el bar
+ * tiene la Contabilidad apagada). Quien tiene el nivel
  * «solo compras y pagos» tampoco: va a Compras (con la hoja que traía el link, si era de compras).
  *
  * Por sucursal (entrega 2): con una sucursal elegida arriba, todo es de ella; en «Todas», la suma, con la
@@ -94,7 +96,13 @@ export default async function AdministracionResumenPage({
     redirect(`${base}/compras${actionQuery(await searchParams)}`)
   }
   if (!accountingAllows(access.accounting, 'read')) notFound()
-  if (access.role === 'accountant') redirect(`${base}/libros/sumas-y-saldos`)
+  if (access.role === 'accountant') {
+    redirect(
+      keepsBooks(access.tenant)
+        ? `${base}/libros/sumas-y-saldos`
+        : `${base}/compras?tab=comprobantes`,
+    )
+  }
 
   const today = todayInCordoba()
   // La sucursal que se mira, una vez por pedido (la píldora de arriba): cada lectura va con ella.
@@ -107,6 +115,7 @@ export default async function AdministracionResumenPage({
     canWrite: access.accounting.write,
     pos: projectionUsesPos(access),
     branch,
+    books: keepsBooks(access.tenant),
   })
 
   return (

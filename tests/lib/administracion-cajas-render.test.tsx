@@ -41,7 +41,7 @@ import type { CashFlowRow, TreasuryBalanceRow } from '@/lib/accounting/queries/t
  * cuenta y el total con su doble raya.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 // Las acciones del servidor no se llaman al pintar: se reemplazan para no cargar el servidor.
 vi.mock('@/lib/accounting/actions/master', () => ({ saveTreasuryAccount: vi.fn() }))
 vi.mock('@/lib/accounting/actions/taxes', () => ({ setTreasuryBankTax: vi.fn() }))
@@ -62,8 +62,10 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   }),
   useAccountingOptional: () => ({ readOnly: ui.readOnly }),
+  useBooks: () => ui.books,
 }))
 
 afterEach(() => {

@@ -67,6 +67,7 @@ function render(patch: Partial<OnboardingGuideProps> = {}): string {
     data: data(),
     problem: null,
     canWrite: true,
+    books: true,
     supplier: { status: 'ready', message: MESSAGE, why: 'Con Factura A recuperás el IVA.' },
     booksStartDate: '2026-10-01',
     ...patch,

@@ -512,7 +512,8 @@ export type RowMenuItem = {
 export function rowMenu(
   item: SheetItem,
   actions: RowActions,
-  ctx: { tenantSlug: string; month: string; isMisc?: boolean },
+  /** `books`: el bar lleva la contabilidad en el sistema (los sueldos se cargan también como asiento). */
+  ctx: { tenantSlug: string; month: string; isMisc?: boolean; books?: boolean },
 ): RowMenuItem[] {
   const { row, line, doc } = item
   const { tenantSlug, month } = ctx
@@ -613,7 +614,7 @@ export function rowMenu(
     hint: 'El día, las cuotas, el papel, a quién y con qué.',
     href: recurringHref(tenantSlug, row.id),
   })
-  if (row.breakdown.length > 0) {
+  if (ctx.books && row.breakdown.length > 0) {
     menu.push({
       key: 'sueldos',
       section: 'edit',

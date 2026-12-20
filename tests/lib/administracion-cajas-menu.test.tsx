@@ -41,6 +41,7 @@ const ui = vi.hoisted(() => ({
   openAction: vi.fn(),
   items: [] as MenuItem[],
   pending: [] as Array<Promise<unknown>>,
+  books: true,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -56,8 +57,10 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: ui.readOnly,
     openAction: ui.openAction,
     closeAction: () => {},
+    books: ui.books,
   }),
   useAccountingOptional: () => ({ readOnly: ui.readOnly }),
+  useBooks: () => ui.books,
 }))
 vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => children,

@@ -170,7 +170,7 @@ export function VoidDocumentButton({
             <div className="space-y-2 text-sm text-muted-foreground">
               <p className="text-pretty">
                 Queda anulado con tu nombre y el motivo (no se borra) y deja de contar en los
-                libros.
+                números.
               </p>
               {extra.map((text) => (
                 <p key={text} className="text-pretty">
@@ -188,7 +188,7 @@ export function VoidDocumentButton({
           }}
           error={fieldError}
           disabled={pending}
-          hint="Queda con el comprobante y lo ve la contadora."
+          hint="Queda guardado con el comprobante."
           placeholder="Por ejemplo: lo cargué dos veces."
         />
         {error ? (
@@ -393,7 +393,7 @@ export function ReverseDocumentButton({
             }}
             error={fieldError}
             disabled={pending}
-            hint="Queda con el comprobante y lo ve la contadora."
+            hint="Queda guardado con el comprobante."
             placeholder="Por ejemplo: era de otro proveedor."
           />
         </div>

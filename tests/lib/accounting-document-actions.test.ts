@@ -54,14 +54,15 @@ const NBSP = ' '
 type RpcResult = { data: unknown; error: unknown }
 const rpc = vi.fn<(fn: string, args: Record<string, unknown>) => Promise<RpcResult>>()
 
-function allowWrite() {
+/** `books`: el bar lleva la contabilidad en el sistema, así que todos los avisos se preguntan. */
+function allowWrite(books = true) {
   vi.mocked(authorizeAccounting).mockResolvedValue({
     ok: true,
     tenantId: TENANT,
     userId: '00000000-0000-4000-8000-0000000000cc',
     slug: SLUG,
     // El resto del acceso no lo usa la acción.
-    access: {} as never,
+    access: { tenant: { feature_flags: { books } } } as never,
   })
 }
 
@@ -221,6 +222,176 @@ describe('guardar un comprobante (postQuickExpense)', () => {
       documents: Array<{ warnings_ack: string[] }>
     }
     expect(bundle.documents[0]?.warnings_ack).toEqual(['treasury_negative'])
+  })
+
+  it('sin contabilidad en el bar, la caja en negativo no frena: se guarda de una y queda anotado', async () => {
+    const { ctx, r } = prepare()
+    const tight: PostingContext = {
+      ...ctx,
+      treasuries: new Map(
+        [...ctx.treasuries].map(([id, t]) => [
+          id,
+          t.kind === 'cash' ? { ...t, balanceCents: 1_000 } : t,
+        ]),
+      ),
+    }
+    useContext(tight)
+    rpc.mockResolvedValue({ data: SAVED, error: null })
+    allowWrite(false)
+
+    const state = await postQuickExpense(SLUG, e4Values(tight, r))
+    expect(state.ok).toBe(true)
+    const bundle = rpc.mock.calls[0]?.[1].p_bundle as {
+      documents: Array<{ warnings_ack: string[] }>
+    }
+    // El comprobante guarda que se aceptó, como cuando lo tocaba una persona.
+    expect(bundle.documents[0]?.warnings_ack).toEqual(['treasury_negative'])
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin contabilidad, una carga sin avisos no queda anotada como si los hubiera tenido', async () => {
+    const { ctx, r } = prepare()
+    useContext(ctx)
+    rpc.mockResolvedValue({ data: SAVED, error: null })
+    allowWrite(false)
+    const state = await postQuickExpense(SLUG, e4Values(ctx, r))
+    expect(state.ok).toBe(true)
+    const bundle = rpc.mock.calls[0]?.[1].p_bundle as {
+      documents: Array<{ warnings_ack: string[] }>
+    }
+    expect(bundle.documents[0]?.warnings_ack).toEqual([])
+  })
+
+  it('sin contabilidad, la caja en negativo que solo ve la base también se acepta sola', async () => {
+    const { ctx, r } = prepare()
+    useContext(ctx)
+    allowWrite(false)
+    const asks = (warnings: string[]) => ({
+      data: null,
+      error: {
+        code: 'P0001',
+        message: 'warning_requires_ack',
+        details: JSON.stringify({ warnings }),
+      },
+    })
+    rpc.mockResolvedValueOnce(asks(['treasury_negative']))
+    rpc.mockResolvedValueOnce({ data: SAVED, error: null })
+    const values = e4Values(ctx, r)
+    const state = await postQuickExpense(SLUG, values)
+    expect(state.ok).toBe(true)
+    const sent = rpc.mock.calls.map(([, args]) => args.p_bundle) as Array<{
+      preview_hash: string
+      documents: Array<{ warnings_ack: string[] }>
+    }>
+    expect(sent.map((bundle) => bundle.documents[0]?.warnings_ack)).toEqual([
+      [],
+      ['treasury_negative'],
+    ])
+    // El mismo asiento, con el hash que vio la persona, y la misma referencia: no se puede cargar dos veces.
+    expect(sent.every((bundle) => bundle.preview_hash === values.previewHash)).toBe(true)
+    expect(new Set(rpc.mock.calls.map(([, args]) => args.p_client_ref)).size).toBe(1)
+
+    // Con un duplicado al lado, se pregunta solo por el duplicado.
+    rpc.mockReset()
+    rpc.mockResolvedValueOnce(asks(['treasury_negative', 'possible_duplicate']))
+    const both = await postQuickExpense(SLUG, e4Values(ctx, r))
+    expect(both).toMatchObject({ ok: false, code: 'needs_confirmation' })
+    if (both.ok) return
+    expect(both.warnings?.map((warning) => warning.key)).toEqual(['possible_duplicate'])
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin contabilidad, un posible duplicado se sigue preguntando', async () => {
+    const { ctx, r } = prepare()
+    useContext(ctx)
+    allowWrite(false)
+    rpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: 'P0001',
+        message: 'warning_requires_ack',
+        details: JSON.stringify({ warnings: ['possible_duplicate'] }),
+      },
+    })
+    const state = await postQuickExpense(SLUG, e4Values(ctx, r))
+    expect(state).toMatchObject({ ok: false, code: 'needs_confirmation' })
+    if (state.ok) return
+    expect(state.warnings?.map((warning) => warning.key)).toEqual(['possible_duplicate'])
+  })
+
+  it('«Reintentar» después de una respuesta que se perdió encuentra lo guardado, no dice que falló', async () => {
+    const { ctx, r } = prepare()
+    useContext(ctx)
+    allowWrite(false)
+    const values = e4Values(ctx, r)
+    // La base como es: con la misma referencia, el mismo pedido devuelve lo guardado; otro, conflicto.
+    let stored: string | null = null
+    rpc.mockImplementation(async (_fn, args) => {
+      const bundle = args.p_bundle as { documents: Array<{ warnings_ack: string[] }> }
+      const request = JSON.stringify(bundle)
+      if (stored !== null) {
+        return request === stored
+          ? { data: { ...SAVED, replayed: true }, error: null }
+          : { data: null, error: { code: 'P0001', message: 'idempotency_conflict' } }
+      }
+      if (!bundle.documents[0]?.warnings_ack.includes('treasury_negative')) {
+        return {
+          data: null,
+          error: {
+            code: 'P0001',
+            message: 'warning_requires_ack',
+            details: JSON.stringify({ warnings: ['treasury_negative'] }),
+          },
+        }
+      }
+      stored = request
+      return { data: SAVED, error: null }
+    })
+    expect((await postQuickExpense(SLUG, values)).ok).toBe(true)
+    const again = await postQuickExpense(SLUG, values)
+    expect(again.ok).toBe(true)
+    if (again.ok) expect(again.result.replayed).toBe(true)
+
+    // Si de verdad es otro pedido, se sigue diciendo.
+    stored = 'otra cosa'
+    expect(await postQuickExpense(SLUG, values)).toMatchObject({ ok: false, code: 'conflict' })
+  })
+
+  it('también si la caja alcanzaba justo: lo que ya salió la deja en rojo recién en el reintento', async () => {
+    const { ctx, r } = prepare()
+    allowWrite(false)
+    const values = e4Values(ctx, r)
+    const withCash = (cents: number): PostingContext => ({
+      ...ctx,
+      treasuries: new Map(
+        [...ctx.treasuries].map(([id, t]) => [
+          id,
+          t.kind === 'cash' ? { ...t, balanceCents: cents } : t,
+        ]),
+      ),
+    })
+    let stored: string | null = null
+    const acks: string[][] = []
+    rpc.mockImplementation(async (_fn, args) => {
+      const bundle = args.p_bundle as { documents: Array<{ warnings_ack: string[] }> }
+      const request = JSON.stringify(bundle)
+      acks.push(bundle.documents[0]?.warnings_ack ?? [])
+      if (stored === null) {
+        stored = request
+        return { data: SAVED, error: null }
+      }
+      return request === stored
+        ? { data: { ...SAVED, replayed: true }, error: null }
+        : { data: null, error: { code: 'P0001', message: 'idempotency_conflict' } }
+    })
+    useContext(withCash(600_000))
+    expect((await postQuickExpense(SLUG, values)).ok).toBe(true)
+    // Se guardó, la respuesta se perdió y en la caja ya quedó menos que el importe.
+    useContext(withCash(150_000))
+    const again = await postQuickExpense(SLUG, values)
+    expect(again.ok).toBe(true)
+    if (again.ok) expect(again.result.replayed).toBe(true)
+    expect(acks).toEqual([[], ['treasury_negative'], []])
   })
 
   it('los avisos que solo ve la base vuelven con el nombre de la caja', async () => {
@@ -411,7 +582,8 @@ describe('quién guarda qué: el nivel «solo compras y pagos»', () => {
       tenantId: TENANT,
       userId: '00000000-0000-4000-8000-0000000000cc',
       slug: SLUG,
-      access: {} as never,
+      // Con contabilidad en el bar: todos los avisos se preguntan.
+      access: { tenant: { feature_flags: { books: true } } } as never,
       purchasesOnly: true,
     })
     const { ctx, r } = prepare()

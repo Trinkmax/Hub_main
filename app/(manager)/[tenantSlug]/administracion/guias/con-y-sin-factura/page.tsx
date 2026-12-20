@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import {
   OneBook,
   PaperCases,
@@ -27,7 +28,9 @@ export default async function GuiaFacturaPage({
   params: Promise<{ tenantSlug: string }>
 }) {
   const { tenantSlug } = await params
-  const { base } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.invoice)
+  const { base, books } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.invoice)
+  // Explica el IVA y los libros: sin Contabilidad en el sistema no hay nada que explicar acá.
+  if (!books) redirect(`${base}${GUIDE_PATHS.home}`)
 
   return (
     <SimplePage width="narrow">

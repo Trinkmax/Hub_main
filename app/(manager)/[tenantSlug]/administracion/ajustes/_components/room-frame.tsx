@@ -13,14 +13,23 @@ import { otherRooms, ROOMS, type RoomKey, roomHref } from '../_lib/rooms'
  */
 
 /** «Otros ajustes»: un link por habitación, menos la que se está viendo. */
-export function RoomSwitcher({ base, current }: { base: string; current: RoomKey }) {
+export function RoomSwitcher({
+  base,
+  current,
+  books,
+}: {
+  base: string
+  current: RoomKey
+  /** El bar lleva la contabilidad en el sistema. */
+  books: boolean
+}) {
   return (
     <nav aria-labelledby="aj-otros" className="border-t border-border/60 pt-5">
       <h2 id="aj-otros" className="text-sm font-medium text-muted-foreground">
         Otros ajustes
       </h2>
       <ul className="mt-3 flex flex-wrap gap-2">
-        {otherRooms(current).map((room) => (
+        {otherRooms(current, books).map((room) => (
           <li key={room}>
             <PillLink
               href={roomHref(base, room)}
@@ -39,12 +48,14 @@ export function RoomSwitcher({ base, current }: { base: string; current: RoomKey
 export function RoomFrame({
   base,
   room,
+  books,
   description,
   children,
 }: {
   /** `/<bar>/administracion`. */
   base: string
   room: RoomKey
+  books: boolean
   /** Reemplaza la oración de `ROOMS` cuando lleva un link adentro. */
   description?: ReactNode
   children: ReactNode
@@ -58,7 +69,7 @@ export function RoomFrame({
         description={description ?? ROOMS[room].description}
       />
       {children}
-      <RoomSwitcher base={base} current={room} />
+      <RoomSwitcher base={base} current={room} books={books} />
     </AdmPage>
   )
 }

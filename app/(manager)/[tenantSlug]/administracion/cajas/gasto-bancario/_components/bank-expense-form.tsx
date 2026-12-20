@@ -10,6 +10,7 @@ import {
   TEXT_LINK,
 } from '@/components/administracion/acciones/sheet-parts'
 import { AccountCombobox, type AccountOption } from '@/components/administracion/account-combobox'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { ChoiceChips } from '@/components/administracion/cajas-ventas/choice-chips'
 import { FormBanner, WarningsDialog } from '@/components/administracion/cajas-ventas/feedback'
 import { describedBy, Field } from '@/components/administracion/cajas-ventas/field'
@@ -158,6 +159,8 @@ export function BankExpenseForm({
   const [interest, setInterest] = useState<number | null>(null)
   const [others, setOthers] = useState<OtherRow[]>([])
   const [control, setControl] = useState<number | null>(prefill.totalCents)
+  // Sin contabilidad en el sistema no se pregunta por el comprobante ni se habla del IVA: es el gasto, y nada más.
+  const accounting = useBooks()
   const [inBook, setInBook] = useState(false)
   const [voucherType, setVoucherType] = useState<VoucherType>('resumen_bancario')
   const [voucherPos, setVoucherPos] = useState('')
@@ -323,12 +326,12 @@ export function BankExpenseForm({
       return `IVA ${vatRateLabel(rate)}: ${moneyLabel(vat)}`
     }
     if (field === 'ley25413DebitCents' && leyDebit !== null && leyDebit > 0) {
-      return leyDebitSplit.computable > 0
+      return accounting && leyDebitSplit.computable > 0
         ? `El ${vatRateLabel(settings.bankTaxDebitComputableBp)} lo podés tomar a cuenta del impuesto a las Ganancias: ${moneyLabel(leyDebitSplit.computable)}`
         : null
     }
     if (field === 'ley25413CreditCents' && leyCredit !== null && leyCredit > 0) {
-      return leyCreditSplit.computable > 0
+      return accounting && leyCreditSplit.computable > 0
         ? `El ${vatRateLabel(settings.bankTaxCreditComputableBp)} lo podés tomar a cuenta del impuesto a las Ganancias: ${moneyLabel(leyCreditSplit.computable)}`
         : null
     }
@@ -372,7 +375,7 @@ export function BankExpenseForm({
       ? vat > 0
         ? `Recuperás ${formatCents(vat)} de IVA.`
         : null
-      : vat > 0
+      : accounting && vat > 0
         ? 'El IVA de las comisiones va al costo. Todo queda registrado igual.'
         : total > 0
           ? 'Todo queda registrado como gasto del banco.'
@@ -744,117 +747,125 @@ export function BankExpenseForm({
             open
             n={4}
             state={state4}
-            title="¿Tenés el comprobante del banco?"
-            summary="Con el resumen o la factura del banco recuperás el IVA de las comisiones."
+            title={accounting ? '¿Tenés el comprobante del banco?' : 'Revisá y guardá'}
+            summary={
+              accounting
+                ? 'Con el resumen o la factura del banco recuperás el IVA de las comisiones.'
+                : 'Si querés, agregale una nota.'
+            }
           >
             <div className="space-y-4">
-              <div
-                role="radiogroup"
-                aria-label="¿Tenés el comprobante del banco?"
-                className="grid gap-3 sm:grid-cols-2"
-              >
-                <ChoiceCard
-                  name={`${id}-book`}
-                  value="si"
-                  checked={inBook}
-                  disabled={block !== null}
-                  onChange={() => {
-                    setInBook(true)
-                    posting.clearFieldError('voucher')
-                  }}
-                  title="Sí, tengo el resumen o la factura del banco"
-                  consequence={
-                    block === 'no_treasury'
-                      ? 'Elegí la cuenta primero.'
-                      : block === 'no_cuit'
-                        ? 'Falta el CUIT del banco para recuperar el IVA.'
-                        : block === 'no_fees'
-                          ? 'No cargaste comisiones con IVA: no hay IVA para recuperar.'
-                          : `Recuperás el IVA de las comisiones: ${moneyLabel(vat)}.`
-                  }
-                />
-                <ChoiceCard
-                  name={`${id}-book`}
-                  value="no"
-                  checked={!inBook}
-                  onChange={() => {
-                    setInBook(false)
-                    posting.clearFieldError('voucher')
-                  }}
-                  title="No, o no sé"
-                  consequence="Queda todo registrado como gasto del banco. El IVA va al costo."
-                />
-              </div>
-              {block === 'no_cuit' ? (
-                // El motivo ya lo dice la tarjeta apagada: acá va solo la salida. Queda afuera
-                // de la tarjeta para que se lea con todo su contraste y se pueda tocar. En su
-                // propio renglón: suelto, quedaba pegado a «Agregar una nota» («→+»).
-                <p className="-mt-1">
-                  <Link
-                    href={`${base}/ajustes?tab=participes`}
-                    className={cn(ADD_LINK, 'text-foreground underline underline-offset-4')}
+              {accounting ? (
+                <>
+                  <div
+                    role="radiogroup"
+                    aria-label="¿Tenés el comprobante del banco?"
+                    className="grid gap-3 sm:grid-cols-2"
                   >
-                    Cargar el CUIT del banco en Ajustes › Medios de cobro
-                    <ArrowRight className="size-3.5 shrink-0" aria-hidden />
-                  </Link>
-                </p>
-              ) : null}
-
-              {inBook ? (
-                <div className="grid gap-4 rounded-xl bg-secondary/50 p-3 sm:p-4">
-                  <div className="grid gap-2">
-                    <span id={`${id}-vtype`} className="text-sm leading-none font-medium">
-                      ¿Qué comprobante es?
-                    </span>
-                    <ChoiceChips<VoucherType>
-                      labelledBy={`${id}-vtype`}
-                      value={voucherType}
-                      onChange={setVoucherType}
-                      options={VOUCHER_TYPES}
+                    <ChoiceCard
+                      name={`${id}-book`}
+                      value="si"
+                      checked={inBook}
+                      disabled={block !== null}
+                      onChange={() => {
+                        setInBook(true)
+                        posting.clearFieldError('voucher')
+                      }}
+                      title="Sí, tengo el resumen o la factura del banco"
+                      consequence={
+                        block === 'no_treasury'
+                          ? 'Elegí la cuenta primero.'
+                          : block === 'no_cuit'
+                            ? 'Falta el CUIT del banco para recuperar el IVA.'
+                            : block === 'no_fees'
+                              ? 'No cargaste comisiones con IVA: no hay IVA para recuperar.'
+                              : `Recuperás el IVA de las comisiones: ${moneyLabel(vat)}.`
+                      }
                     />
-                    {errorOf('voucher.voucherType') ? (
-                      <p role="alert" className="text-xs text-destructive">
-                        {errorOf('voucher.voucherType')}
-                      </p>
-                    ) : null}
+                    <ChoiceCard
+                      name={`${id}-book`}
+                      value="no"
+                      checked={!inBook}
+                      onChange={() => {
+                        setInBook(false)
+                        posting.clearFieldError('voucher')
+                      }}
+                      title="No, o no sé"
+                      consequence="Queda todo registrado como gasto del banco. El IVA va al costo."
+                    />
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-[9rem_11rem]">
-                    <Field
-                      id={`${id}-vpos`}
-                      label="Punto de venta"
-                      required
-                      error={errorOf('voucher.pointOfSale') ?? errorOf('voucher')}
-                    >
-                      <Input
-                        id={`${id}-vpos`}
-                        value={voucherPos}
-                        inputMode="numeric"
-                        autoComplete="off"
-                        maxLength={5}
-                        className="h-11 text-base tabular-nums md:h-10 md:text-sm"
-                        aria-invalid={errorOf('voucher.pointOfSale') ? true : undefined}
-                        onChange={(e) => setVoucherPos(e.target.value.replace(/\D/g, ''))}
-                      />
-                    </Field>
-                    <Field
-                      id={`${id}-vnum`}
-                      label="Número"
-                      required
-                      error={errorOf('voucher.number')}
-                    >
-                      <Input
-                        id={`${id}-vnum`}
-                        value={voucherNumber}
-                        inputMode="numeric"
-                        autoComplete="off"
-                        maxLength={8}
-                        className="h-11 text-base tabular-nums md:h-10 md:text-sm"
-                        aria-invalid={errorOf('voucher.number') ? true : undefined}
-                        onChange={(e) => setVoucherNumber(e.target.value.replace(/\D/g, ''))}
-                      />
-                    </Field>
-                  </div>
-                </div>
+                  {block === 'no_cuit' ? (
+                    // El motivo ya lo dice la tarjeta apagada: acá va solo la salida. Queda afuera
+                    // de la tarjeta para que se lea con todo su contraste y se pueda tocar. En su
+                    // propio renglón: suelto, quedaba pegado a «Agregar una nota» («→+»).
+                    <p className="-mt-1">
+                      <Link
+                        href={`${base}/ajustes?tab=participes`}
+                        className={cn(ADD_LINK, 'text-foreground underline underline-offset-4')}
+                      >
+                        Cargar el CUIT del banco en Ajustes › Medios de cobro
+                        <ArrowRight className="size-3.5 shrink-0" aria-hidden />
+                      </Link>
+                    </p>
+                  ) : null}
+
+                  {inBook ? (
+                    <div className="grid gap-4 rounded-xl bg-secondary/50 p-3 sm:p-4">
+                      <div className="grid gap-2">
+                        <span id={`${id}-vtype`} className="text-sm leading-none font-medium">
+                          ¿Qué comprobante es?
+                        </span>
+                        <ChoiceChips<VoucherType>
+                          labelledBy={`${id}-vtype`}
+                          value={voucherType}
+                          onChange={setVoucherType}
+                          options={VOUCHER_TYPES}
+                        />
+                        {errorOf('voucher.voucherType') ? (
+                          <p role="alert" className="text-xs text-destructive">
+                            {errorOf('voucher.voucherType')}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-[9rem_11rem]">
+                        <Field
+                          id={`${id}-vpos`}
+                          label="Punto de venta"
+                          required
+                          error={errorOf('voucher.pointOfSale') ?? errorOf('voucher')}
+                        >
+                          <Input
+                            id={`${id}-vpos`}
+                            value={voucherPos}
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={5}
+                            className="h-11 text-base tabular-nums md:h-10 md:text-sm"
+                            aria-invalid={errorOf('voucher.pointOfSale') ? true : undefined}
+                            onChange={(e) => setVoucherPos(e.target.value.replace(/\D/g, ''))}
+                          />
+                        </Field>
+                        <Field
+                          id={`${id}-vnum`}
+                          label="Número"
+                          required
+                          error={errorOf('voucher.number')}
+                        >
+                          <Input
+                            id={`${id}-vnum`}
+                            value={voucherNumber}
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={8}
+                            className="h-11 text-base tabular-nums md:h-10 md:text-sm"
+                            aria-invalid={errorOf('voucher.number') ? true : undefined}
+                            onChange={(e) => setVoucherNumber(e.target.value.replace(/\D/g, ''))}
+                          />
+                        </Field>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
               ) : null}
 
               {notesOpen || notes !== '' || errorOf('notes') ? (

@@ -23,9 +23,9 @@ export default async function GuiaDiaADiaPage({
   params: Promise<{ tenantSlug: string }>
 }) {
   const { tenantSlug } = await params
-  const { access, base, canWrite } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.daily)
+  const { access, base, canWrite, books } = await requireGuideAccess(tenantSlug, GUIDE_PATHS.daily)
 
-  const onboarding = await settleQuery(getOnboarding(access.tenant.id))
+  const onboarding = await settleQuery(getOnboarding(access.tenant.id, books))
 
   return (
     <SimplePage>
@@ -33,12 +33,12 @@ export default async function GuiaDiaADiaPage({
 
       {canWrite ? null : (
         <Callout tone="info" title="Las cargan los dueños">
-          Podés leerlas para ver cómo llega cada cosa a los libros. Los botones de carga no aparecen
-          en modo lectura.
+          Podés leerlas para ver cómo se carga cada cosa. Los botones de carga no aparecen en modo
+          lectura.
         </Callout>
       )}
 
-      <Recipes base={base} overview={onboarding.ok ? onboarding.data : null} />
+      <Recipes base={base} overview={onboarding.ok ? onboarding.data : null} books={books} />
     </SimplePage>
   )
 }

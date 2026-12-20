@@ -807,7 +807,7 @@ describe('el título se arma con los datos, nunca con la descripción entera', (
         { kind: 'manual', title: 'Asiento manual', description: 'Sueldos de septiembre' },
         'Sueldos de septiembre',
       ],
-      [{ kind: 'opening', title: 'Asiento de apertura' }, 'Asiento de apertura'],
+      [{ kind: 'opening', title: 'Asiento de apertura' }, 'Saldos iniciales'],
     ]
     for (const [input, title] of cases) {
       expect(documentHeading(doc(input)).title).toBe(title)
@@ -1523,8 +1523,13 @@ describe('el número, su oración y el botón del momento', () => {
   it('un asiento de los libros no se disfraza de otra cosa', () => {
     const apertura = doc({ kind: 'opening', title: 'Asiento de apertura', totalCents: 430_000_000 })
     const hero = documentHero(apertura, ctx())
-    expect(hero.label).toBe('Asiento de apertura')
+    expect(hero.label).toBe('Saldos iniciales')
     expect(plain(richText(hero.sentence))).toBe(
+      'Lo que había en cada caja y lo que se debía el día que se arrancó.',
+    )
+    // Uno que sí es solo de los libros lo dice.
+    const manual = documentHero(doc({ kind: 'manual', title: 'Asiento manual' }), ctx())
+    expect(plain(richText(manual.sentence))).toBe(
       'Es un asiento de los libros: lo arma la contadora o el sistema.',
     )
   })
@@ -2823,13 +2828,13 @@ describe('lo que hay que saber antes de anular', () => {
       { recurring: undefined, origin: null },
     )
     expect(notes).toEqual([
-      'Es el asiento de apertura: tiene los saldos iniciales de 28 proveedores. Si lo anulás se borran todos, no solo el de uno, y para cambiar uno hay que volver a cargarlos todos.',
+      'Acá están los saldos iniciales de 28 proveedores. Si lo anulás se borran todos, no solo el de uno, y para cambiar uno hay que volver a cargarlos todos.',
     ])
     expect(openingVoidNote({ kind: 'opening', lines: [line('p'), line(null, 'caja-1')] })).toMatch(
       /de 1 proveedor y 1 caja\./,
     )
     expect(openingVoidNote({ kind: 'opening', lines: [] })).toMatch(
-      /^Es el asiento de apertura: tiene los saldos iniciales\. /,
+      /^Acá están los saldos iniciales\. /,
     )
     expect(openingVoidNote({ kind: 'purchase', lines })).toBeNull()
   })

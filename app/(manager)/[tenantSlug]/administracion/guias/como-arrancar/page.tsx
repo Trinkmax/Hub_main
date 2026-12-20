@@ -16,6 +16,7 @@ import {
   AccountingForbiddenError,
   requireAccountingAccess,
 } from '@/lib/accounting/access'
+import { keepsBooks } from '@/lib/accounting/books'
 import { supplierRequestMessage, supplierRequestWhy } from '@/lib/accounting/onboarding'
 import { getAccountingSettings, settleQuery } from '@/lib/accounting/queries'
 import { getOnboarding } from '@/lib/accounting/queries/onboarding'
@@ -70,9 +71,10 @@ export default async function ComoArrancarPage({
 
   const tenantId = access.tenant.id
   const canWrite = access.role === 'owner' && access.accounting.write
+  const books = keepsBooks(access.tenant)
 
   const [onboarding, settings] = await Promise.all([
-    settleQuery(getOnboarding(tenantId)),
+    settleQuery(getOnboarding(tenantId, books)),
     settleQuery(getAccountingSettings(tenantId)),
   ])
 
@@ -94,7 +96,8 @@ export default async function ComoArrancarPage({
             cuit: sas.cuit,
             ivaCondition: sas.ivaCondition,
           }),
-          why: supplierRequestWhy(sas.ivaCondition),
+          // Por qué pedir Factura A: es por el IVA que se recupera.
+          why: books ? supplierRequestWhy(sas.ivaCondition) : null,
           missingCuit: !sas.cuit,
         }
       : { status: 'missing' }
@@ -122,14 +125,15 @@ export default async function ComoArrancarPage({
         data={overview?.data ?? null}
         problem={problem}
         canWrite={canWrite}
+        books={books}
         supplier={supplier}
         booksStartDate={sas?.booksStartDate ?? null}
       />
 
       <StaysManualCard base={base} />
-      <PlatformDoesCard />
+      <PlatformDoesCard books={books} />
 
-      <GlossaryLink base={base} />
+      <GlossaryLink base={base} books={books} />
     </SimplePage>
   )
 }

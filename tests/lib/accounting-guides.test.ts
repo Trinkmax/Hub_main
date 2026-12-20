@@ -443,6 +443,8 @@ const NOT_A_LABEL = new Set([
   '⋯',
   // Una idea de la guía (está en el glosario), no un botón.
   'en camino',
+  // Una categoría: adonde va lo que nadie clasificó.
+  'Gastos varios',
   // Lo que la guía avisa que NO existe.
   'editar',
   'es este comprobante',
@@ -519,7 +521,7 @@ describe('lo que la guía dibuja y cita existe en la pantalla de hoy', () => {
     // La Compra: sus campos, «La debo» y el botón.
     for (const label of [
       SCREEN_LABELS.compra.who,
-      SCREEN_LABELS.compra.number,
+      SCREEN_LABELS.compra.paper,
       SCREEN_LABELS.compra.due,
       SCREEN_LABELS.compra.owe,
       SCREEN_LABELS.compra.save,

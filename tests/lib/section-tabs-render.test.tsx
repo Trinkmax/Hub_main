@@ -137,7 +137,12 @@ describe('scrollLeftToCenter: la activa al centro de la barra, sin pasarse', () 
 describe('SectionTabsBar: la barra de cada sección según la URL', () => {
   const owner = {
     ...viewerAs('owner'),
-    features: { ...getTenantFeatures({ feature_flags: {} }), accounting: true, reviews: true },
+    features: {
+      ...getTenantFeatures({ feature_flags: {} }),
+      accounting: true,
+      books: true,
+      reviews: true,
+    },
     isPlatformAdmin: false,
     accounting: {
       enabled: true,

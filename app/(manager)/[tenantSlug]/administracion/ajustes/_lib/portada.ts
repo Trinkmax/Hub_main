@@ -23,7 +23,7 @@ import { bpLabel, type TaxSettings } from '@/lib/accounting/taxes'
 import type { PartyRates, SalesMethodKind, TreasuryKind } from '@/lib/accounting/types'
 import { padPv } from '@/lib/fiscal'
 import { hasRates, joinWords } from './cobros'
-import { ROOM_KEYS, ROOMS, type RoomKey, roomHref } from './rooms'
+import { ROOMS, type RoomKey, roomHref, roomKeys } from './rooms'
 
 export type TileTone = 'ok' | 'warn' | 'late' | 'info' | 'muted'
 
@@ -74,6 +74,8 @@ export function tileAccess(
     showMembers: boolean
     /** Se marcó «Ya están todos» en «Cómo arrancar»: lo que puede esperar deja de avisarse. */
     manualDone?: boolean
+    /** Con la contabilidad en el sistema, se avisa si falta la contadora. Falta = sí. */
+    books?: boolean
   },
 ): TileState {
   if (!access) return TILE_UNKNOWN
@@ -97,7 +99,7 @@ export function tileAccess(
   if (access.adminCount === 1 && total > 1) {
     return { sentence, pill: { tone: 'info', text: 'Un solo socio da accesos' } }
   }
-  if (opts.showMembers && access.accountants.length === 0) {
+  if (opts.books !== false && opts.showMembers && access.accountants.length === 0) {
     return { sentence, pill: { tone: 'info', text: 'Sin contadora' } }
   }
   return { sentence, pill: OK }
@@ -403,7 +405,7 @@ export type PortadaRow = {
 }
 
 /**
- * Una fila por habitación, en el orden de `ROOM_KEYS`. Una lectura que falló no
+ * Una fila por habitación, en el orden de `roomKeys`. Una lectura que falló no
  * tira la lista: su fila dice «—» y «No pudimos cargarlo», y sigue llevando a su
  * habitación.
  */
@@ -419,8 +421,10 @@ export function portadaRows(input: {
   showMembers: boolean
   /** El estado de ARCA como lo dice su habitación; sin él, vale el de la guía. */
   arcaState?: ArcaTileState | null
+  /** El bar lleva la contabilidad en el sistema. Falta = sí. */
+  books?: boolean
 }): PortadaRow[] {
-  const { base, catalog, onboarding, access, showMembers, arcaState } = input
+  const { base, catalog, onboarding, access, showMembers, arcaState, books = true } = input
   const guide = onboarding?.state ?? null
   const manualDone = (id: string) => guide?.items.find((i) => i.id === id)?.manualDone === true
 
@@ -429,7 +433,7 @@ export function portadaRows(input: {
     cajas: tileTreasuries(catalog?.treasuries ?? null, { manualDone: manualDone('treasuries') }),
     medios: tileMethods(catalog),
     impuestos: tileTaxes(catalog?.settings.taxSettings),
-    accesos: tileAccess(access, { showMembers, manualDone: manualDone('access') }),
+    accesos: tileAccess(access, { showMembers, manualDone: manualDone('access'), books }),
     arca: arcaState
       ? tileArcaOf(arcaState)
       : tileArca(onboarding === undefined ? undefined : (onboarding?.data.arca ?? null)),
@@ -438,7 +442,7 @@ export function portadaRows(input: {
     integridad: null,
   }
 
-  return ROOM_KEYS.map((room) => {
+  return roomKeys(books).map((room) => {
     const state = states[room]
     const legalName = room === 'sas' ? catalog?.settings.legalName : undefined
     return {

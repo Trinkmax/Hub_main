@@ -2,6 +2,7 @@
 
 import { ChevronRight, Lock } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { type ChoiceChip, ChoiceChips } from '@/components/administracion/cajas-ventas/choice-chips'
 import { DateField } from '@/components/administracion/date-input'
 import { Panel } from '@/components/administracion/kit/panel'
@@ -133,6 +134,7 @@ export function SasSettingsForm({
   /** «¿De dónde saco estos datos?»: los pasos de la guía «Cómo arrancar» (una sola redacción). */
   how: readonly string[]
 }) {
+  const books = useBooks()
   const [legalName, setLegalName] = useState(settings.legalName)
   const [cuit, setCuit] = useState(settings.cuit ? formatCuit(settings.cuit) : '')
   const [ivaCondition, setIvaCondition] = useState<SasIvaCondition>(settings.ivaCondition)
@@ -338,7 +340,11 @@ export function SasSettingsForm({
       </PaperSheet>
 
       <div className="grid gap-6 lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1">
-        <Panel title="Los libros" description={firstYear}>
+        {/* Sin contabilidad, cuándo cierra el ejercicio no se pregunta: viaja lo que ya estaba guardado. */}
+        <Panel
+          title={books ? 'Los libros' : 'Desde cuándo se carga'}
+          description={books ? firstYear : undefined}
+        >
           <div className="grid gap-5">
             {docsLocked ? (
               <div className="grid content-start gap-1.5">
@@ -365,28 +371,30 @@ export function SasSettingsForm({
               />
             )}
 
-            <div className="grid gap-1.5">
-              <Label id="aj-fy-end-label">El ejercicio cierra en</Label>
-              {endLocked ? (
-                <Locked
-                  value={monthTitle(settings.fiscalYearEndMonth)}
-                  reason={lockedByCloses(settings)}
-                />
-              ) : (
-                <ChoiceChips
-                  options={END_MONTH_OPTIONS}
-                  value={String(endMonth)}
-                  labelledBy="aj-fy-end-label"
-                  onChange={(value) => setEndMonth(Number(value))}
-                  className="grid grid-cols-4 gap-2 [&>button]:justify-center [&>button]:px-0"
-                />
-              )}
-              {err('fiscalYearEndMonth') ? (
-                <p role="alert" className="text-xs text-destructive">
-                  {err('fiscalYearEndMonth')}
-                </p>
-              ) : null}
-            </div>
+            {books ? (
+              <div className="grid gap-1.5">
+                <Label id="aj-fy-end-label">El ejercicio cierra en</Label>
+                {endLocked ? (
+                  <Locked
+                    value={monthTitle(settings.fiscalYearEndMonth)}
+                    reason={lockedByCloses(settings)}
+                  />
+                ) : (
+                  <ChoiceChips
+                    options={END_MONTH_OPTIONS}
+                    value={String(endMonth)}
+                    labelledBy="aj-fy-end-label"
+                    onChange={(value) => setEndMonth(Number(value))}
+                    className="grid grid-cols-4 gap-2 [&>button]:justify-center [&>button]:px-0"
+                  />
+                )}
+                {err('fiscalYearEndMonth') ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {err('fiscalYearEndMonth')}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </Panel>
 

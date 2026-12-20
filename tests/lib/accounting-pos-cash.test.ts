@@ -279,7 +279,7 @@ describe('las acciones', () => {
 
   it('descartar: «no va a los libros», y la pantalla se vuelve a pedir', async () => {
     const result = await dismissPosCash(SLUG, { movementId: uuid(500) })
-    expect(result).toMatchObject({ ok: true, message: 'Listo, no va a los libros.' })
+    expect(result).toMatchObject({ ok: true, message: 'Listo, no va a gastos.' })
     expect(db.rpc).toHaveBeenCalledWith('acc_pos_cash_dismiss', {
       p_tenant_id: 'tenant-1',
       p_movement_id: uuid(500),

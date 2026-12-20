@@ -27,6 +27,7 @@ import {
   UnauthenticatedError,
 } from '@/lib/tenant'
 import type { AccFailureState } from './action-state'
+import { keepsBooks } from './books'
 import { ACC_ERRORS, ACC_GENERIC_ERROR, type AccErrorKey, accErrorMessage } from './errors'
 import { loadsOvertime, type OvertimeAccess, overtimeAccess } from './overtime-access'
 
@@ -224,6 +225,8 @@ export type AccountingState = {
   overtimeOnly: boolean
   /** Da y quita accesos (y suma a la contadora). */
   admin: boolean
+  /** El bar lleva la contabilidad en el sistema (interruptor `books`): asientos, IVA y libros a la vista. */
+  books: boolean
   /**
    * Quiénes administran los accesos (solo nombres, nunca emails). Se piden
    * únicamente cuando la pantalla los muestra: un dueño sin acceso
@@ -290,6 +293,7 @@ export const getAccountingState = cache(async (slug: string): Promise<Accounting
     overtime,
     overtimeOnly: !buyRead && loadsOvertime(overtime),
     admin: isOwner && acc.admin,
+    books: keepsBooks(access.tenant),
     adminNames: needsNames ? await loadAdminNames(access.tenant.id) : [],
   }
 })

@@ -37,8 +37,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: false,
     openAction: (action: string, params: unknown) => actions.opened.push([action, params]),
     closeAction: () => {},
+    books: true,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => true }
 })
 
 beforeEach(() => {

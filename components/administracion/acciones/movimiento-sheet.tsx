@@ -3,6 +3,7 @@
 import { Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { BranchField, useDefaultBranchId } from '@/components/branches/branch-field'
 import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { Button } from '@/components/ui/button'
@@ -138,6 +139,7 @@ function MovimientoForm({
   // La sucursal del movimiento: la de la caja de la URL, o la que se mira (en «Todas», se elige).
   const branchScope = useBranchScope()
   const viewedBranchId = useDefaultBranchId()
+  const books = useBooks()
   const [branchId, setBranchId] = useState<string | null>(
     () =>
       (params.caja ? catalog.treasuries.find((t) => t.id === params.caja)?.branchId : null) ??
@@ -518,12 +520,13 @@ function MovimientoForm({
                 accounts={catalog.accounts}
                 filter={(a) => counterpartIds.has(a.id)}
                 placeholder={accountPlaceholder(direction)}
+                hideCodes={!books}
                 invalid={Boolean(accountError)}
                 aria-describedby={`${id}-cuenta-hint${accountError ? ` ${id}-cuenta-error` : ''}`}
               />
               <p id={`${id}-cuenta-hint`} className="text-xs text-muted-foreground text-pretty">
-                Es el nombre que va a ver la contadora. Si dudás, elegí el que más se parezca:
-                después se puede corregir.
+                {books ? 'Es el nombre que va a ver la contadora. ' : null}Si dudás, elegí el que
+                más se parezca: después se puede corregir.
               </p>
               {accountError ? (
                 <p id={`${id}-cuenta-error`} role="alert" className="text-xs text-destructive">
@@ -617,53 +620,61 @@ function MovimientoForm({
 
           {/* `group/books`: lo de la cuenta contable se ve recién con «Ver cómo queda en los
               libros» abierto (el botón de `EntryPreview` lo dice con `aria-expanded`). */}
-          <div className="group/books grid gap-2">
-            <EntryPreview
-              entries={shown}
-              label="Ver cómo queda en los libros"
-              emptyText={booksEmptyText(missing)}
-            />
-            {/* Con un motivo conocido la cuenta ya viene puesta: queda acá, para quien la quiera cambiar. */}
-            {motive !== null && !accountAsked ? (
-              accountShown ? (
-                <div className="grid gap-1.5">
-                  <Label htmlFor={`${id}-cuenta`}>Cuenta en los libros</Label>
-                  <AccountCombobox
-                    id={`${id}-cuenta`}
-                    value={accountId}
-                    onValueChange={(next) => {
-                      setAccountId(next)
-                      posting.clearFieldError('counterpartAccountId')
-                      const chosen = next ? accountsById.get(next) : undefined
-                      if (!chosen?.requiresParty) setPartyId(null)
-                    }}
-                    accounts={catalog.accounts}
-                    filter={(a) => counterpartIds.has(a.id)}
-                    invalid={Boolean(accountError)}
-                    aria-describedby={accountError ? `${id}-cuenta-error` : undefined}
-                  />
-                  {accountError ? (
-                    <p id={`${id}-cuenta-error`} role="alert" className="text-xs text-destructive">
-                      {accountError}
-                    </p>
-                  ) : null}
-                </div>
-              ) : (
-                // Palabra de contadora: va adentro del plegado. El link es de texto corrido
-                // (sin alto mínimo: en el celular estiraba el renglón al doble).
-                <p className="hidden px-1 text-xs leading-relaxed text-muted-foreground text-pretty group-has-[button[aria-expanded=true]]/books:block">
-                  En los libros va a «{account?.name ?? ''}».{' '}
-                  <button
-                    type="button"
-                    className={INLINE_LINK}
-                    onClick={() => setAccountChanging(true)}
-                  >
-                    Cambiar la cuenta
-                  </button>
-                </p>
-              )
-            ) : null}
-          </div>
+          {books || (motive !== null && !accountAsked && accountShown) ? (
+            <div className="group/books grid gap-2">
+              <EntryPreview
+                entries={shown}
+                label="Ver cómo queda en los libros"
+                emptyText={booksEmptyText(missing)}
+              />
+              {/* Con un motivo conocido la cuenta ya viene puesta: queda acá, para quien la quiera cambiar. */}
+              {motive !== null && !accountAsked ? (
+                accountShown ? (
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={`${id}-cuenta`}>
+                      {books ? 'Cuenta en los libros' : 'Categoría'}
+                    </Label>
+                    <AccountCombobox
+                      id={`${id}-cuenta`}
+                      value={accountId}
+                      onValueChange={(next) => {
+                        setAccountId(next)
+                        posting.clearFieldError('counterpartAccountId')
+                        const chosen = next ? accountsById.get(next) : undefined
+                        if (!chosen?.requiresParty) setPartyId(null)
+                      }}
+                      accounts={catalog.accounts}
+                      filter={(a) => counterpartIds.has(a.id)}
+                      invalid={Boolean(accountError)}
+                      aria-describedby={accountError ? `${id}-cuenta-error` : undefined}
+                    />
+                    {accountError ? (
+                      <p
+                        id={`${id}-cuenta-error`}
+                        role="alert"
+                        className="text-xs text-destructive"
+                      >
+                        {accountError}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  // Palabra de contadora: va adentro del plegado. El link es de texto corrido
+                  // (sin alto mínimo: en el celular estiraba el renglón al doble).
+                  <p className="hidden px-1 text-xs leading-relaxed text-muted-foreground text-pretty group-has-[button[aria-expanded=true]]/books:block">
+                    En los libros va a «{account?.name ?? ''}».{' '}
+                    <button
+                      type="button"
+                      className={INLINE_LINK}
+                      onClick={() => setAccountChanging(true)}
+                    >
+                      Cambiar la cuenta
+                    </button>
+                  </p>
+                )
+              ) : null}
+            </div>
+          ) : null}
 
           <FormBanner banner={posting.banner} />
         </ActionSheetBody>

@@ -1,5 +1,5 @@
 import { overtimeAccess } from '@/lib/accounting/overtime-access'
-import type { FeatureKey, TenantFeatures } from '@/lib/platform/features'
+import { type FeatureKey, STRICT_FEATURES, type TenantFeatures } from '@/lib/platform/features'
 import { type AccessNeed, meetsNeed, type PermissionViewer } from '@/lib/tenant/permissions'
 import type { AccountingAccess } from '@/lib/tenant/types'
 
@@ -13,7 +13,7 @@ export type NavGate = {
   need?: AccessNeed
   /** Una condición que no es un permiso (la contadora en Administración, quién tiene «Salón» para volver). */
   when?: (viewer: PermissionViewer) => boolean
-  /** Solo con esta función prendida en el bar (o si quien mira es superadmin, salvo `accounting`). */
+  /** Solo con esta función prendida en el bar (o si quien mira es superadmin, salvo las `STRICT_FEATURES`). */
   feature?: FeatureKey
   /**
    * Administración (H.0): además, el acceso que da la base.
@@ -47,10 +47,10 @@ export const NO_ACCOUNTING: AccountingAccess = {
 export function gateAllows(gate: NavGate, viewer: NavViewer): boolean {
   const canOk = gate.need === undefined || meetsNeed(viewer, gate.need)
   const whenOk = !gate.when || gate.when(viewer)
-  // El flag de Administración no se saltea por ser superadmin (lo decide la base).
+  // Administración y Contabilidad no se saltean por ser superadmin.
   const featureOk =
     !gate.feature ||
-    (gate.feature !== 'accounting' && viewer.isPlatformAdmin) ||
+    (!STRICT_FEATURES.has(gate.feature) && viewer.isPlatformAdmin) ||
     viewer.features[gate.feature]
   return canOk && whenOk && featureOk && accountingOk(gate.accounting, viewer)
 }

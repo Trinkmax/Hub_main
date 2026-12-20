@@ -55,7 +55,9 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: true,
   }),
+  useBooks: () => true,
 }))
 vi.mock('@/lib/accounting/access', async (original) => ({
   ...(await original<Record<string, unknown>>()),
@@ -387,10 +389,10 @@ describe('quién ve el Resumen', () => {
       searchParams: Promise.resolve(query),
     })
   const FULL = { enabled: true, setUp: true, read: true, admin: false, canSetUp: false }
-  const access = (role: string) =>
+  const access = (role: string, books = true) =>
     vi.mocked(requireAccountingAccess).mockResolvedValue({
       role,
-      tenant: { id: 'tenant' },
+      tenant: { id: 'tenant', feature_flags: { books } },
       accounting: { ...FULL, write: role === 'owner' },
     } as never)
 
@@ -398,6 +400,13 @@ describe('quién ve el Resumen', () => {
     access('accountant')
     await expect(page()).rejects.toThrow('NEXT_REDIRECT')
     expect(ui.redirect).toHaveBeenCalledWith(`${BASE}/libros/sumas-y-saldos`)
+    expect(ui.loaded).toBeNull()
+  })
+
+  it('sin contabilidad en el bar, la contadora entra a los comprobantes', async () => {
+    access('accountant', false)
+    await expect(page()).rejects.toThrow('NEXT_REDIRECT')
+    expect(ui.redirect).toHaveBeenCalledWith(`${BASE}/compras?tab=comprobantes`)
     expect(ui.loaded).toBeNull()
   })
 

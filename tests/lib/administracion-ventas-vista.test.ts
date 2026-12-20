@@ -255,7 +255,7 @@ describe('los días que toman la venta del punto de venta', () => {
   it('la nota dice de dónde sale el número y qué manda', () => {
     expect(posNote({ days: 0, depositCents: 0 })).toBeNull()
     expect(posNote({ days: 1, depositCents: 0 })).toBe(
-      '1 día todavía no tiene cierre y toma lo que cobró el punto de venta. Sirve para seguir el mes; a los libros va el cierre, y cuando lo cargás manda él.',
+      '1 día todavía no tiene cierre y toma lo que cobró el punto de venta. Sirve para seguir el mes: lo que queda es el cierre, y cuando lo cargás manda él.',
     )
     const withDeposits = posNote({ days: 4, depositCents: 40_000_000 })
     expect(withDeposits).toContain('4 días todavía no tienen cierre y toman lo que cobró')

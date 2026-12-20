@@ -13,6 +13,7 @@ import {
   useState,
 } from 'react'
 import { toast } from 'sonner'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { FormBanner, WarningsDialog } from '@/components/administracion/cajas-ventas/feedback'
 import { describedBy, Field } from '@/components/administracion/cajas-ventas/field'
 import { handleFormKeyDown } from '@/components/administracion/cajas-ventas/form-keys'
@@ -80,9 +81,11 @@ import type {
 import { CHANNELS } from '@/lib/accounting/types'
 import { voucherLabel } from '@/lib/accounting/voucher-types'
 import { formatCents } from '@/lib/money'
+import { cn } from '@/lib/utils'
 import { MoneyCell } from '../../_components/money-cell'
 import { noCashBoxText } from '../_lib/close-branch'
 import {
+  accruedNote,
   type CloseMethodGroup,
   closeTaxView,
   controlCheck,
@@ -298,6 +301,7 @@ export function SalesCloseForm({
    */
   pos?: ClosePos | null
 }) {
+  const books = useBooks()
   const router = useRouter()
   const formRef = useRef<HTMLFormElement>(null)
   const id = useId()
@@ -831,6 +835,11 @@ export function SalesCloseForm({
       })
     : null
 
+  // «Se calcula solo», la columna del costado, es de quien lleva la contabilidad. Sin ella, si la noche deja impuestos
+  // para pagar (Ajustes › Impuestos) lo dice un renglón arriba del botón; si no, nada.
+  const autoLines = [...(taxes?.vat ?? []), ...(taxes?.accrued ?? [])]
+  const autoNote = books ? null : accruedNote(taxes, moneyLabel)
+
   // Lo que dice «Ver el asiento» mientras no hay nada que mostrar, y por qué.
   const booksEmptyText =
     sold <= 0
@@ -1073,7 +1082,7 @@ export function SalesCloseForm({
       row.pointOfSale === null
         ? 'sin punto de venta'
         : `${String(row.pointOfSale).padStart(4, '0')}${point ? ` · ${point.label}` : ''}`,
-      `IVA ${vatRateLabel(row.rate)}`,
+      books ? `IVA ${vatRateLabel(row.rate)}` : null,
       point && point.label.trim().toLowerCase() === channelName.toLowerCase()
         ? null
         : `canal ${channelName.toLowerCase()}`,
@@ -1087,7 +1096,7 @@ export function SalesCloseForm({
     // El pie de la fila: qué se guarda de ella, o que no se guarda.
     const facts = [
       count !== null ? plural(count, 'comprobante', 'comprobantes') : null,
-      total !== null && net !== null
+      books && total !== null && net !== null
         ? `Neto ${formatCents(net)} + IVA ${formatCents(total - net)}`
         : null,
     ].filter((part): part is string => part !== null)
@@ -1114,7 +1123,7 @@ export function SalesCloseForm({
                 {fixedOpen ? 'Listo' : 'Cambiar'}
                 <span className="sr-only">
                   {' '}
-                  comprobante, punto de venta, IVA y canal de la fila {index + 1}
+                  comprobante, punto de venta{books ? ', IVA' : ''} y canal de la fila {index + 1}
                 </span>
               </Button>
             )}
@@ -1367,7 +1376,10 @@ export function SalesCloseForm({
           noValidate
           onSubmit={onSubmit}
           onKeyDown={handleFormKeyDown}
-          className="grid gap-3.5 lg:grid-cols-[minmax(0,1fr)_286px] lg:items-start"
+          className={cn(
+            'grid gap-3.5 lg:items-start',
+            books ? 'lg:grid-cols-[minmax(0,1fr)_286px]' : 'lg:max-w-3xl',
+          )}
         >
           {/* `overflow-visible`: si no, el pie no se puede quedar pegado abajo al deslizar. */}
           <Planilla className="min-w-0 overflow-visible">
@@ -1669,6 +1681,18 @@ export function SalesCloseForm({
 
             <BooksPreview entries={shown} emptyText={booksEmptyText} />
 
+            {autoNote ? (
+              <p className="border-t border-border/70 px-3 py-2 text-xs text-muted-foreground text-pretty">
+                {autoNote}{' '}
+                <Link
+                  href={`${base}/ajustes?tab=impuestos`}
+                  className="rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Cambiarlo en Ajustes
+                </Link>
+              </p>
+            ) : null}
+
             {posting.banner ? (
               <div className="border-t border-border/70 p-3">
                 <FormBanner banner={posting.banner} />
@@ -1702,38 +1726,40 @@ export function SalesCloseForm({
             </PlanillaFoot>
           </Planilla>
 
-          <aside className="min-w-0 lg:sticky lg:top-32">
-            <Planilla>
-              <PlanillaTitle title="Se calcula solo" />
-              <table className="w-full border-collapse text-sm tabular-nums">
-                <tbody>
-                  {[...(taxes?.vat ?? []), ...(taxes?.accrued ?? [])].map((line) => (
-                    <tr key={line.key} className="border-b border-border/60 last:border-b-0">
-                      <td className="px-3 py-[7px] text-pretty">{line.label}</td>
-                      <td className="px-3 py-[7px] text-right whitespace-nowrap">
-                        {line.cents !== 0 ? formatCents(line.cents) : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed text-muted-foreground text-pretty">
-                {taxes?.base === 'all_sales'
-                  ? 'Sobre todo lo vendido, sin el IVA de lo facturado. '
-                  : taxes?.base === 'invoiced_net'
-                    ? 'Sobre lo facturado, sin IVA. '
-                    : 'Ingresos Brutos y Comercio e Industria no se están calculando. '}
-                Se cambia en{' '}
-                <Link
-                  href={`${base}/ajustes?tab=impuestos`}
-                  className="font-medium text-foreground underline-offset-4 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Ajustes
-                </Link>
-                .
-              </p>
-            </Planilla>
-          </aside>
+          {books ? (
+            <aside className="min-w-0 lg:sticky lg:top-32">
+              <Planilla>
+                <PlanillaTitle title="Se calcula solo" />
+                <table className="w-full border-collapse text-sm tabular-nums">
+                  <tbody>
+                    {autoLines.map((line) => (
+                      <tr key={line.key} className="border-b border-border/60 last:border-b-0">
+                        <td className="px-3 py-[7px] text-pretty">{line.label}</td>
+                        <td className="px-3 py-[7px] text-right whitespace-nowrap">
+                          {line.cents !== 0 ? formatCents(line.cents) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed text-muted-foreground text-pretty">
+                  {taxes?.base === 'all_sales'
+                    ? 'Sobre todo lo vendido, sin el IVA de lo facturado. '
+                    : taxes?.base === 'invoiced_net'
+                      ? 'Sobre lo facturado, sin IVA. '
+                      : 'Ingresos Brutos y Comercio e Industria no se están calculando. '}
+                  Se cambia en{' '}
+                  <Link
+                    href={`${base}/ajustes?tab=impuestos`}
+                    className="font-medium text-foreground underline-offset-4 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Ajustes
+                  </Link>
+                  .
+                </p>
+              </Planilla>
+            </aside>
+          ) : null}
         </form>
       ) : null}
 

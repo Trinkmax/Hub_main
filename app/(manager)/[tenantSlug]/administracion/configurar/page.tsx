@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation'
 import { AdmHeader, AdmPage } from '@/components/administracion/kit/adm-page'
 import { ReadOnlyNotice } from '@/components/administracion/read-only'
+import { keepsBooks } from '@/lib/accounting/books'
 import { buildPostingContext, loadPostingCatalog } from '@/lib/accounting/context'
 import { buildSetup } from '@/lib/accounting/home'
 import { ONBOARDING_HAVE_AT_HAND } from '@/lib/accounting/onboarding'
@@ -133,7 +134,7 @@ export default async function ConfigurarPage({
 
   // «Listo» de toda la puesta en marcha: lo próximo sale de la guía «Cómo arrancar»; si no carga, ese bloque no va.
   const setupDone = async () => {
-    const onboarding = await settleQuery(getOnboarding(access.tenant.id))
+    const onboarding = await settleQuery(getOnboarding(access.tenant.id, keepsBooks(access.tenant)))
     const strip =
       onboarding.ok && onboarding.data
         ? buildSetup({ summary: null, settings, onboarding: onboarding.data, canWrite: true, base })

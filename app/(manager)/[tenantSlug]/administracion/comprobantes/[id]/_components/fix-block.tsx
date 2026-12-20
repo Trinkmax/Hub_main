@@ -63,6 +63,7 @@ export function FixBlock({
   minDate,
   ivaMode,
   extraNotes,
+  books,
 }: {
   tenantSlug: string
   /** `/<bar>/administracion`. */
@@ -86,6 +87,8 @@ export function FixBlock({
   ivaMode: 'adjustment_only' | 'negative_row' | null
   /** Avisos que se suman a los dos diálogos de anulación. */
   extraNotes: readonly string[]
+  /** El bar lleva la contabilidad en el sistema: se ofrece corregir con un asiento. */
+  books: boolean
 }) {
   if (!canWrite || doc.status !== 'posted') return null
 
@@ -233,7 +236,7 @@ export function FixBlock({
       </FixRow>,
     )
   }
-  if (actions.adjustment) {
+  if (actions.adjustment && books) {
     rows.push(
       <FixRow
         key="adjustment"

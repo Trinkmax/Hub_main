@@ -45,6 +45,13 @@ import type {
 import type { TreasuryAccountRow } from '@/lib/accounting/queries/treasury'
 import type { PartyRates } from '@/lib/accounting/types'
 
+/** El interruptor «Contabilidad» del bar: prendido, salvo donde se prueba lo contrario. */
+const bar = vi.hoisted(() => ({ books: true }))
+vi.mock('@/components/administracion/accounting-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/administracion/accounting-provider')>()),
+  useBooks: () => bar.books,
+}))
+
 /**
  * La puerta de Administración y el modo lectura.
  *
@@ -400,10 +407,8 @@ describe('Accesos por nivel: completo o solo compras y pagos', () => {
   it('explica los dos niveles con una línea de qué ve cada uno, a quien da accesos y a quien no', () => {
     for (const isAdmin of [true, false]) {
       const out = panel(LEVELS, isAdmin)
-      expect(out).toContain(
-        'Ve y carga todo: ventas, cierres, sueldos, gastos fijos, cajas y libros.',
-      )
-      expect(out).toContain('No ve ventas, sueldos, cajas ni libros.')
+      expect(out).toContain('Ve y carga todo: ventas, cierres, sueldos, gastos fijos y cajas.')
+      expect(out).toContain('No ve ventas, sueldos ni cajas.')
     }
   })
 

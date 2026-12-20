@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { formatCentsShort } from '@/lib/money'
 import {
+  bigBillsMissing,
   countTotal,
+  countWords,
   emptyCount,
   expectedCash,
   isTransposition,
@@ -338,5 +340,60 @@ describe('ayudas', () => {
   it('una corrección de medio se lee en criollo', () => {
     expect(methodChangeLabel('transfer', 'cash')).toBe('Transferencia → Efectivo')
     expect(methodChangeLabel('credit', 'debit')).toBe('Crédito → Débito')
+  })
+})
+
+/** Los billetes que se contaron, por valor. */
+function counted(units: Record<number, number>, otherPesos = 0) {
+  return {
+    bills: BILLS.map((value) => ({ value, count: units[value] ?? 0 })),
+    other_cents: pesos(otherPesos),
+  }
+}
+
+/** Los montos se escriben con un espacio que no corta: para comparar a ojo, uno común. */
+const plain = (text: string | null) => text?.replace(/\u00a0/g, ' ') ?? null
+
+describe('lo contado, billete por billete', () => {
+  it('se dice de mayor a menor, con las monedas al final', () => {
+    expect(plain(countWords(counted({ 2000: 52, 1000: 46 })))).toBe('52 de $ 2.000 y 46 de $ 1.000')
+    expect(plain(countWords(counted({ 20000: 33, 1000: 9 }, 3_300)))).toBe(
+      '33 de $ 20.000, 9 de $ 1.000 y $ 3.300 en monedas',
+    )
+    expect(plain(countWords(counted({ 10000: 6 })))).toBe('6 de $ 10.000')
+  })
+
+  it('un cajón vacío no dice nada', () => {
+    expect(countWords(counted({}))).toBeNull()
+  })
+})
+
+describe('los billetes grandes que nadie cargó', () => {
+  // El Cerro, 18/12/2026: se cerró con los de $ 2.000 y $ 1.000 solos y quedaron $ 3.104.460 de «faltante».
+  const cash = [payment({ amount_cents: pesos(98_000) })]
+
+  it('avisa si hubo un cobro grande en efectivo y no se cargó ninguno', () => {
+    expect(bigBillsMissing(counted({ 2000: 52, 1000: 46 }), cash)).toEqual([20000, 10000])
+  })
+
+  it('con uno solo de los grandes ya no molesta', () => {
+    expect(bigBillsMissing(counted({ 10000: 1, 1000: 46 }), cash)).toEqual([])
+    expect(bigBillsMissing(counted({ 20000: 1 }), cash)).toEqual([])
+  })
+
+  it('sin un cobro en efectivo que los traiga, tampoco', () => {
+    const count = counted({ 2000: 5 })
+    expect(bigBillsMissing(count, [])).toEqual([])
+    expect(bigBillsMissing(count, [payment({ amount_cents: pesos(9_000) })])).toEqual([])
+    expect(
+      bigBillsMissing(count, [payment({ method: 'qr', amount_cents: pesos(98_000) })]),
+    ).toEqual([])
+    expect(
+      bigBillsMissing(count, [payment({ status: 'voided', amount_cents: pesos(98_000) })]),
+    ).toEqual([])
+  })
+
+  it('un cajón contado en cero es otra cosa: no avisa', () => {
+    expect(bigBillsMissing(counted({}), cash)).toEqual([])
   })
 })

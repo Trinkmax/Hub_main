@@ -505,7 +505,20 @@ describe('cada uno ve sus pantallas', () => {
   })
 
   it('la contadora ve las de Administración', () => {
-    const screens = texScreensFor({ ...viewerAs('accountant'), features: {}, accounting: true })
+    const features = { books: true }
+    const screens = texScreensFor({ ...viewerAs('accountant'), features, accounting: true })
     expect(screens.length).toBe(TEX_ADMIN_SCREENS.length)
+  })
+
+  it('sin contabilidad en el bar, ninguna es de los libros (Tex no manda a una pantalla que no existe)', () => {
+    const viewer = { ...viewerAs('owner'), features: {}, accounting: true }
+    const paths = texScreensFor(viewer)
+      .filter((screen) => !screen.root)
+      .map((screen) => screen.path)
+    expect(paths).toContain('/compras')
+    expect(paths).toContain('/ajustes')
+    expect(paths.filter((path) => /libros|asientos|plan-de-cuentas|con-y-sin/.test(path))).toEqual(
+      [],
+    )
   })
 })

@@ -15,7 +15,8 @@ import type { Tenant } from '@/lib/tenant/types'
  */
 export type FeatureKey =
   | 'reviews' // panel de reseñas del manager (Fase 4)
-  | 'accounting' // Administración: contabilidad de la SAS /administracion (Sprint 1)
+  | 'accounting' // Administración: compras, pagos, sueldos, ventas y cajas /administracion (Sprint 1)
+  | 'books' // Contabilidad: asientos, libros, IVA y plan de cuentas, adentro de Administración
   | 'ticket_door' // puerta: validar con QR las entradas compradas online /salon/puerta
   | 'purchasing' // compras: conteo de stock, pedidos a proveedores y recepción /compras + /salon/stock
   | 'pos' // punto de venta: plano, mapa en vivo, comanda, cocina, cobro y caja (docs/features/pos.md)
@@ -80,13 +81,32 @@ export const FEATURE_REGISTRY: Readonly<Record<FeatureKey, FeatureDef>> = {
   accounting: {
     key: 'accounting',
     label: 'Administración',
-    description: 'Contabilidad de la SAS: compras, pagos, ventas, cajas, IVA y libros.',
+    description: 'Compras, pagos, gastos fijos, sueldos, ventas y cajas.',
+    group: 'Administración',
+    defaultEnabled: false,
+  },
+  // La parte contable, apagada para todos desde el 18/12/2026 (pedido de los socios de HUB: «borremos la
+  // parte de contabilidad, todo lo que nos pide para cargar una compra o un pago nos molesta»). Los asientos
+  // se siguen haciendo solos por atrás: de ahí salen lo que se debe y la plata de cada caja. Prenderla
+  // devuelve las pantallas y los datos contables de cada carga, sin perder nada.
+  // Detalle en docs/features/administracion-sin-contabilidad.md.
+  books: {
+    key: 'books',
+    label: 'Contabilidad (asientos y libros)',
+    description:
+      'Sumas y saldos, Mayor, Diario, IVA, plan de cuentas y cierre de mes, y en cada carga el asiento, el IVA y las percepciones. Apagada, cargar pide lo justo y los asientos se hacen solos.',
     group: 'Administración',
     defaultEnabled: false,
   },
 } as const
 
 export const FEATURE_KEYS = Object.keys(FEATURE_REGISTRY) as FeatureKey[]
+
+/**
+ * Los interruptores que valen también para el superadmin: mirando un bar, ve lo mismo que sus dueños. El de
+ * Administración lo decide la base; el de Contabilidad es qué se le pide a quien carga, y tiene que verse igual.
+ */
+export const STRICT_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['accounting', 'books'])
 
 export type TenantFeatures = Record<FeatureKey, boolean>
 

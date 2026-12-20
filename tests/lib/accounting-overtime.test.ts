@@ -310,7 +310,7 @@ describe('la pantalla', () => {
   it('al equipo no se le habla de libros', () => {
     expect(stateLabel('waiting', 'staff')).toBe('Cargada')
     expect(stateLabel('books', 'staff')).toBe('Revisada')
-    expect(stateLabel('waiting', 'full')).toBe('Falta pasar a los libros')
+    expect(stateLabel('waiting', 'full')).toBe('Falta pasar a gastos')
     expect(stateLabel('voided', 'staff')).toBe('Anulada')
   })
 

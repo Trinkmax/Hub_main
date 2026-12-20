@@ -10,7 +10,7 @@ import type { QuickExpenseValues } from '@/lib/accounting/server/document-types'
 import type { IvaCondition, VatRateBp } from '@/lib/accounting/types'
 import { isVoucherType, VOUCHER_CATALOG } from '@/lib/accounting/voucher-types'
 import { formatDayMonth } from '@/lib/dates'
-import type { PurchaseFormState } from './purchase'
+import { newPartyAccount, type PurchaseFormState } from './purchase'
 import type { SheetRecurring } from './sheet-types'
 
 /**
@@ -222,6 +222,8 @@ export type ExpenseTarget =
       /** Como lo tipeó la persona (el esquema lo normaliza). */
       taxId: string
       accountId: string | null
+      /** La categoría que queda en su ficha; sin esto, la del gasto. `null`: ninguna. */
+      defaultAccountId?: string | null
     }
 
 export type QuickExpenseFormState = {
@@ -304,7 +306,7 @@ export function buildQuickExpenseValues(state: QuickExpenseFormState): {
             ivaCondition: target.ivaCondition,
             taxId: target.taxId.trim() === '' ? null : target.taxId.trim(),
             paymentTermDays: 0,
-            defaultAccountId: accountId,
+            ...newPartyAccount(target.defaultAccountId, accountId),
           }
         : null,
     treasuryAccountId: state.treasuryAccountId,
@@ -379,6 +381,7 @@ export function buildQuickFromPurchase(
             ivaCondition: party.ivaCondition,
             taxId: party.taxId,
             accountId,
+            defaultAccountId: party.defaultAccountId,
           }
   const hasNumber = state.pointOfSale !== null && state.number !== null
 

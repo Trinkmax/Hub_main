@@ -140,7 +140,7 @@ describe('cargar', () => {
     const books = await saveOvertime(SLUG, { ...ENTRY_INPUT, id: ENTRY })
     expect(books).toMatchObject({
       ok: false,
-      message: expect.stringContaining('ya está en los libros'),
+      message: expect.stringContaining('ya pasó a gastos'),
     })
   })
 })

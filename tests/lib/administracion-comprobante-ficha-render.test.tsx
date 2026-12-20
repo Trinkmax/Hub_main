@@ -3,13 +3,15 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement, type ReactElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   documentHero,
   documentLinks,
+  documentPaper,
   linksTitle,
   type StoryContext,
   voidNotes,
+  withoutFormerCategories,
 } from '@/app/(manager)/[tenantSlug]/administracion/comprobantes/_lib/document-story'
 import { documentActions } from '@/app/(manager)/[tenantSlug]/administracion/comprobantes/_lib/document-view'
 import { ArcaAuthorizationCard } from '@/app/(manager)/[tenantSlug]/administracion/comprobantes/[id]/_components/arca-card'
@@ -30,6 +32,7 @@ import type {
 import { lineRoleLabel } from '@/lib/accounting/queries/labels'
 import type { QueryOutcome } from '@/lib/accounting/queries/shared'
 import type { ArcaVoucherCard } from '@/lib/arca/emit-form'
+import { bookWordsIn } from './_books-words'
 
 /**
  * Lo que la ficha de un comprobante DIBUJA: el número con su oración, el papel
@@ -42,7 +45,7 @@ import type { ArcaVoucherCard } from '@/lib/arca/emit-form'
  * guarda.
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -75,8 +78,10 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   }),
   useAccountingOptional: () => ({ readOnly: ui.readOnly }),
+  useBooks: () => ui.books,
 }))
 
 const TODAY = '2026-10-13'
@@ -444,6 +449,7 @@ function ctx(input: Partial<StoryContext> = {}): StoryContext {
     candidates: [],
     origin: null,
     attachments: 0,
+    books: ui.books,
     ...input,
   }
 }
@@ -522,6 +528,7 @@ function ficha(
         arcaOutcome: opts.arca ?? null,
       }),
       createElement(FixBlock, {
+        books: ui.books,
         tenantSlug: 'bar',
         base: BASE,
         doc: d,
@@ -1011,6 +1018,7 @@ describe('las piezas que escriben, una por una', () => {
     })
     const html = text(
       createElement(FixBlock, {
+        books: ui.books,
         tenantSlug: 'bar',
         base: BASE,
         doc: d,
@@ -1047,6 +1055,7 @@ describe('las piezas que escriben, una por una', () => {
     })
     const html = text(
       createElement(FixBlock, {
+        books: ui.books,
         tenantSlug: 'bar',
         base: BASE,
         doc: d,
@@ -1073,6 +1082,7 @@ describe('las piezas que escriben, una por una', () => {
   it('«¿Hay algo mal?» no existe si no hay nada que ofrecer', () => {
     const html = renderToString(
       createElement(FixBlock, {
+        books: ui.books,
         tenantSlug: 'bar',
         base: BASE,
         doc: hubSinFactura(),
@@ -1160,5 +1170,51 @@ describe('mientras carga', () => {
     expect(html).toContain('@container')
     expect(html).toContain('border-dashed')
     expect(html).not.toContain('<button')
+  })
+})
+
+describe('la ficha en un bar sin contabilidad (18/12/2026)', () => {
+  beforeEach(() => {
+    ui.books = false
+  })
+  afterEach(() => {
+    ui.books = true
+  })
+
+  it.each([
+    ['un gasto sin factura', hubSinFactura],
+    ['una compra con su pago', compraConPago],
+    ['un cierre del día', cierre],
+    ['una factura de venta', facturaDeVenta],
+    ['un pago', pagoUnido],
+  ])('%s: no se lee nada de asientos, libros ni IVA', (_name, build) => {
+    const html = ficha(build())
+    expect(bookWordsIn(html)).toEqual([])
+    expect(html).not.toContain('Libro IVA')
+    expect(html).not.toContain('recuperás')
+  })
+
+  it('la compra dice en qué y cuánto, con los impuestos adentro', () => {
+    const d = compraConPago()
+    const out = documentPaper(d, ctx())
+    expect(out.rows.reduce((sum, row) => sum + row.cents, 0)).toBe(d.totalCents)
+    expect(out.rows.every((row) => row.hint === undefined)).toBe(true)
+    expect(out.total.cents).toBe(d.totalCents)
+  })
+
+  it('al cambiarle la categoría, la vieja no queda de título', () => {
+    const d = { ...hubSinFactura(), description: 'Remito · Gastos varios · Hielo para la barra' }
+    const changed = withoutFormerCategories(d, [{ fromName: 'Gastos varios' }])
+    expect(changed.description).toBe('Remito · Hielo para la barra')
+    // Lo que nunca fue una categoría suya no se toca, y lo que volvió a tener tampoco.
+    expect(withoutFormerCategories(d, [])).toBe(d)
+    const now = d.lines[0]?.accountName ?? ''
+    const back = { ...d, description: `Remito · ${now}` }
+    expect(withoutFormerCategories(back, [{ fromName: now }])).toBe(back)
+  })
+
+  it('con contabilidad vuelve todo', () => {
+    ui.books = true
+    expect(bookWordsIn(ficha(compraConPago())).length).toBeGreaterThan(0)
   })
 })

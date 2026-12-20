@@ -32,6 +32,13 @@ import { STANDARD_CHART } from '@/lib/accounting/chart'
 import { type TreasuryTone, treasuryTones } from '@/lib/accounting/home'
 import { formatCents, formatCentsShort } from '@/lib/money'
 
+/** El interruptor «Contabilidad» del bar: prendido, salvo donde se prueba lo contrario. */
+const bar = vi.hoisted(() => ({ books: true }))
+vi.mock('@/components/administracion/accounting-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/administracion/accounting-provider')>()),
+  useBooks: () => bar.books,
+}))
+
 /**
  * Las piezas del kit que sumó la tanda 2, ya dibujadas: las vistas de una
  * pantalla, la tarjeta de una caja, la hoja de papel, el selector de

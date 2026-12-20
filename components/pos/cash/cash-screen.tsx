@@ -9,13 +9,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardCheck,
   Copy,
   EyeOff,
   GraduationCap,
   History,
   LoaderCircle,
   LockKeyhole,
-  MailCheck,
   Printer,
   ReceiptText,
   Send,
@@ -64,7 +64,8 @@ import {
 } from '@/lib/pos/cash/types'
 import { posFont } from '@/lib/pos/font'
 import { clockAt } from '@/lib/pos/order/clock'
-import { closeSlipDoc, shiftDoc } from '@/lib/pos/print/shift'
+import type { PrintDoc } from '@/lib/pos/print/doc'
+import { closedShiftSlip, shiftDoc } from '@/lib/pos/print/shift'
 import type { PosBranch } from '@/lib/pos/types'
 import { useLiveReload } from '@/lib/pos/use-live-reload'
 import { safetyNetMs, usePosPoke } from '@/lib/pos/use-poke'
@@ -77,6 +78,7 @@ import { MovementSheet, MoveSheet } from './movement-sheets'
 import { notify } from './notify'
 import { type OpenInput, OpenShift } from './open-shift'
 import { PaymentSheet } from './payment-sheet'
+import { PrintSheet } from './print-sheet'
 import { ShiftReportSlip } from './shift-report'
 import { ShiftsSheet } from './shifts-sheet'
 import { Tape, type TapeMark } from './tape'
@@ -206,6 +208,13 @@ export function CashScreen({
     leaveFloatCents: number
     note: string | null
   } | null>(null)
+
+  // ── En papel: el cierre, por la comandera del bar ──
+  const [printing, setPrinting] = useState(false)
+  /** Se está eligiendo por dónde sale el resumen (solo quien ve los números). */
+  const [printOpen, setPrintOpen] = useState(false)
+  /** El turno cuyo cierre ya se mandó a la comandera: se ofrece otra impresora por si el papel no salió. */
+  const [sentShift, setSentShift] = useState<string | null>(null)
 
   const loadLane = async (next: Lane, quiet = false): Promise<ShiftSnapshot | null> => {
     readTicket.current += 1
@@ -427,7 +436,29 @@ export function CashScreen({
     }
     setFilter('all')
     setMode('summary')
+    // En práctica no: sale por la misma comandera que lo de verdad.
+    if (!lane.practice) {
+      void printOnClose(closing.id)
+    }
     return null
+  }
+
+  /**
+   * El comprobante del cierre sale solo por la comandera, como en cualquier caja. Pedido de HUB (18/12/2026):
+   * «no sé qué tocaron que se cerró y no lo imprimió». Lleva lo que se contó, lo que queda y lo que se retira,
+   * nunca los números del salón: sale igual lo cierre quien lo cierre. Si no se pudo mandar, no se abre solo
+   * el cuadro de imprimir de la compu: se avisa y queda el botón.
+   */
+  const printOnClose = async (shiftId: string) => {
+    setPrinting(true)
+    const result = await attempt(() => api.print(shiftId))
+    setPrinting(false)
+    if (result.ok) {
+      setSentShift(shiftId)
+      notify.ok('Turno cerrado. El comprobante sale por la comandera.')
+    } else {
+      notify.error('El turno quedó cerrado, pero el comprobante no salió. Tocá «Imprimir».')
+    }
   }
 
   const startClose = () => {
@@ -523,50 +554,83 @@ export function CashScreen({
     }
   }
 
-  /** La planilla del turno, por la comandera: para verificar con el cajón adelante y firmarla. */
-  const printSummary = async () => {
-    if (!report) return
+  /** Por el cuadro de imprimir de este equipo: la impresora que tenga, o un PDF. */
+  const printHere = async (doc: PrintDoc) => {
     try {
-      await printJob({
-        paper: readPrinter(branch.id).paper,
-        docs: [
-          shiftDoc(report, {
-            barName: barName ?? snapshot.branch.name,
-            timeZone,
-            printedAt: Date.now(),
-          }),
-        ],
-      })
+      await printJob({ paper: readPrinter(branch.id).paper, docs: [doc] })
     } catch {
       notify.error('No se pudo mandar a la impresora. Fijate que esté prendida.')
     }
   }
 
-  /** El comprobante de un cierre a ciegas: lo que contó quien cerró, para firmar. */
+  /**
+   * El comprobante, por la comandera de la red, igual que la cuenta de una mesa (03/12/2026: en el Cerro el cierre
+   * se mandaba a la impresora de la compu de la barra, que no tiene ninguna, y no salía). Si no se pudo mandar, por
+   * la de este equipo. Por ahí va SOLO el comprobante: el resumen, con los números, sale por el cuadro de imprimir.
+   */
   const printSlip = async () => {
-    const done = shift && blindDone?.shiftId === shift.id ? blindDone : null
-    if (!shift || !done) return
-    try {
-      await printJob({
-        paper: readPrinter(branch.id).paper,
-        docs: [
-          closeSlipDoc(
-            {
-              place: shiftPlace(snapshot.branch.name, shift, snapshot.registers.length),
-              day: dayLabel(shift.service_day, 'long'),
-              closedBy: shift.closed_by_name,
-              closedAt: shift.closed_at,
-              countedCents: done.countedCents,
-              leaveFloatCents: done.leaveFloatCents,
-              note: done.note,
-            },
-            { barName: barName ?? snapshot.branch.name, timeZone, printedAt: Date.now() },
-          ),
-        ],
-      })
-    } catch {
-      notify.error('No se pudo mandar a la impresora. Fijate que esté prendida.')
+    if (!shift || printing) return
+    const shiftId = shift.id
+    setPrinting(true)
+    const result = await attempt(() => api.print(shiftId))
+    setPrinting(false)
+    setPrintOpen(false)
+    if (result.ok) {
+      setSentShift(shiftId)
+      notify.ok('Comprobante mandado a la comandera')
+      return
     }
+    const doc = slipDoc()
+    if (doc) await printHere(doc)
+    else notify.error(result.message)
+  }
+
+  /** La planilla del turno: para verificar con el cajón adelante y firmarla. */
+  const summaryDoc = (): PrintDoc | null =>
+    report
+      ? shiftDoc(report, {
+          barName: barName ?? snapshot.branch.name,
+          timeZone,
+          printedAt: Date.now(),
+          practice,
+        })
+      : null
+
+  /**
+   * El comprobante del cierre: lo que se contó, lo que queda y lo que se retira, para firmar. A quien cerró a ciegas
+   * la lectura de la caja no le trae lo que contó: sale de la respuesta de su cierre (`blindDone`).
+   */
+  const slipDoc = (): PrintDoc | null => {
+    if (!shift) return null
+    const done =
+      blindDone?.shiftId === shift.id
+        ? blindDone
+        : shift.counted_cash_cents !== null && shift.leave_float_cents !== null
+          ? {
+              countedCents: shift.counted_cash_cents,
+              leaveFloatCents: shift.leave_float_cents,
+            }
+          : null
+    if (!done) return null
+    return closedShiftSlip(
+      {
+        register: shift.register,
+        label: shift.label,
+        service_day: shift.service_day,
+        closed_by_name: shift.closed_by_name,
+        closed_at: shift.closed_at,
+        countedCents: done.countedCents,
+        leaveFloatCents: done.leaveFloatCents,
+      },
+      {
+        barName: barName ?? snapshot.branch.name,
+        branchName: snapshot.branch.name,
+        registersCount: snapshot.registers.length,
+        timeZone,
+        printedAt: Date.now(),
+        practice,
+      },
+    )
   }
 
   // ── La barra de arriba ──
@@ -707,6 +771,18 @@ export function CashScreen({
         }}
         onPractice={() => void togglePractice()}
       />
+      <PrintSheet
+        open={printOpen}
+        branchName={snapshot.branch.name}
+        sending={printing}
+        onComandera={() => void printSlip()}
+        onOther={() => {
+          const doc = summaryDoc()
+          setPrintOpen(false)
+          if (doc) void printHere(doc)
+        }}
+        onClose={() => setPrintOpen(false)}
+      />
     </>
   )
 
@@ -835,14 +911,30 @@ export function CashScreen({
               )}
               {practice ? null : (
                 <p className="caja-blind-sent" data-testid="cierre-aviso">
-                  <MailCheck aria-hidden strokeWidth={2.2} />
+                  <ClipboardCheck aria-hidden strokeWidth={2.2} />
                   <span>
-                    <b>El resumen del turno ya salió para los socios.</b> Lo arma el sistema con lo
-                    que quedó registrado: no hace falta que mandes nada.
+                    <b>Los socios ya tienen el resumen del turno en el sistema.</b> Se arma solo con
+                    lo que quedó registrado: no hace falta que mandes nada.
                   </span>
                 </p>
               )}
             </div>
+            {done && sentShift === shift.id ? (
+              <div className="caja-links">
+                <button
+                  type="button"
+                  className="caja-link"
+                  onClick={() => {
+                    const doc = slipDoc()
+                    if (doc) void printHere(doc)
+                  }}
+                  data-testid="cierre-otra-impresora"
+                >
+                  <Printer aria-hidden />
+                  ¿No salió el papel? Probá con otra impresora
+                </button>
+              </div>
+            ) : null}
           </section>
           {/* El comprobante, como va a salir en papel: lo único que sabe quien cerró. */}
           <section className="caja-roll" aria-label="El comprobante del cierre" hidden={!done}>
@@ -888,7 +980,7 @@ export function CashScreen({
               ) : null}
               <section>
                 <p className="caja-report-foot">
-                  Cuánto entró, cómo dio el arqueo y todo lo demás lo reciben los socios.
+                  Cuánto entró, cómo dio el arqueo y todo lo demás lo ven los socios.
                 </p>
               </section>
             </article>
@@ -901,10 +993,19 @@ export function CashScreen({
                 type="button"
                 className="caja-go is-quiet"
                 onClick={() => void printSlip()}
+                disabled={printing}
                 data-testid="cierre-imprimir"
               >
-                <Printer aria-hidden strokeWidth={2.3} />
-                Imprimir comprobante
+                {printing ? (
+                  <LoaderCircle className="caja-spin" aria-hidden />
+                ) : (
+                  <Printer aria-hidden strokeWidth={2.3} />
+                )}
+                {printing
+                  ? 'Mandando…'
+                  : sentShift === shift.id
+                    ? 'Imprimir otra vez'
+                    : 'Imprimir comprobante'}
               </button>
             ) : null}
             <button
@@ -976,8 +1077,8 @@ export function CashScreen({
               ) : null}
               {practice ? null : (
                 <p className="caja-blind-note">
-                  <MailCheck aria-hidden strokeWidth={2.2} />
-                  Este resumen les llega por mail a los socios cuando se cierra el turno.
+                  <ClipboardCheck aria-hidden strokeWidth={2.2} />
+                  Queda guardado en «Turnos»: lo podés ver o imprimir cuando quieras.
                 </p>
               )}
             </div>
@@ -1018,7 +1119,8 @@ export function CashScreen({
             <button
               type="button"
               className="caja-go is-quiet"
-              onClick={() => void printSummary()}
+              // Lleva los números del turno: antes de mandarlo a la comandera del bar, se pregunta.
+              onClick={() => setPrintOpen(true)}
               data-testid="resumen-imprimir"
             >
               <Printer aria-hidden strokeWidth={2.3} />

@@ -30,6 +30,7 @@ const ui = vi.hoisted(() => ({
   readOnly: false,
   role: 'owner' as 'owner' | 'editor',
   admin: true,
+  books: true,
 }))
 const db = vi.hoisted(() => ({
   years: [] as unknown[],
@@ -68,8 +69,9 @@ vi.mock('@/components/administracion/accounting-provider', () => {
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   })
-  return { useAccounting: value, useAccountingOptional: value }
+  return { useAccounting: value, useAccountingOptional: value, useBooks: () => ui.books }
 })
 // Las acciones del cierre son del servidor: para dibujar los botones alcanza con que existan.
 vi.mock('@/lib/accounting/actions/periods', () => ({

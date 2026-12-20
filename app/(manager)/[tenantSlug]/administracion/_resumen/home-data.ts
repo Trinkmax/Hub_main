@@ -1,4 +1,5 @@
 import 'server-only'
+import { attentionForBar } from '@/lib/accounting/books'
 import type { AccBranchView } from '@/lib/accounting/branch'
 import {
   buildSetup,
@@ -111,6 +112,8 @@ export function loadHome(input: {
   pos: boolean
   /** La sucursal que se mira (`accBranchView(await getBranchScope(slug))`). Sin ella, todo el bar. */
   branch?: AccBranchView | null
+  /** El bar lleva la contabilidad en el sistema: la puesta en marcha suma los pasos de la contadora. */
+  books: boolean
 }): HomeData {
   const { tenantId, tenantSlug, today, serviceDay, canWrite } = input
   const base = `/${tenantSlug}/administracion`
@@ -119,7 +122,12 @@ export function loadHome(input: {
   const branchId = branch?.id ?? null
   const filter = branch?.filter ?? WHOLE_BAR
 
-  const summary = settleQuery(getSummary(tenantId, { asOf: today }, branchId))
+  const summary = settleQuery(
+    getSummary(tenantId, { asOf: today }, branchId).then((data) => ({
+      ...data,
+      attention: attentionForBar(data.attention, input.books),
+    })),
+  )
   const settings = settleQuery(getAccountingSettings(tenantId))
   const projection = settleQuery(
     getSalesProjection(tenantId, monthRange(today), { pos: input.pos }, branchId).then((rows) =>
@@ -148,7 +156,7 @@ export function loadHome(input: {
   const weekPlan = settleQuery(
     getWeekPlan(tenantId, mondayOf(today), branchId).then(weekPlanTotals),
   )
-  const onboarding = settleQuery(getOnboarding(tenantId))
+  const onboarding = settleQuery(getOnboarding(tenantId, input.books))
   const integration = canWrite ? settleQuery(getIntegrationAttention(tenantId)) : null
   // Solo para la puesta en marcha, que quien solo lee no recibe con acciones.
   const suppliers = canWrite ? settleQuery(getSupplierCategoryCount(tenantId)) : null

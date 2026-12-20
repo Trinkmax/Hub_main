@@ -467,13 +467,13 @@ export function rateLabel(rate: number): string {
   return `${formatCentsShort(rate)} la hora`
 }
 
-/** Cómo se dice el estado, según quién mira: al equipo no se le habla de libros. */
+/** Cómo se dice el estado, según quién mira: al equipo no se le habla de gastos. */
 export function stateLabel(state: OvertimeState, level: OvertimeLevel): string {
   if (state === 'voided') return 'Anulada'
   if (level === 'staff') return state === 'waiting' ? 'Cargada' : 'Revisada'
-  if (state === 'waiting') return 'Falta pasar a los libros'
-  if (state === 'dismissed') return 'No va a los libros'
-  return 'En los libros'
+  if (state === 'waiting') return 'Falta pasar a gastos'
+  if (state === 'dismissed') return 'No va a gastos'
+  return 'En gastos'
 }
 
 /** «9 personas» · «1 persona». */
@@ -483,7 +483,7 @@ export function peopleWords(count: number): string {
 
 /** «3 sin pasar» · «1 sin pasar». */
 export function waitingWords(count: number): string {
-  return count === 1 ? '1 sin pasar a los libros' : `${count} sin pasar a los libros`
+  return count === 1 ? '1 sin pasar a gastos' : `${count} sin pasar a gastos`
 }
 
 /** El día como se lee en una lista: «hoy», «ayer», o «sáb 13». */

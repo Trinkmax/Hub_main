@@ -9,6 +9,7 @@ import {
 } from '@/components/administracion/cajas-ventas/periods'
 import { PlanillaBar, SimplePage } from '@/components/administracion/planilla'
 import { projectionUsesPos } from '@/lib/accounting/access'
+import { keepsBooks } from '@/lib/accounting/books'
 import { monthOf, serviceDayInCordoba, todayInCordoba } from '@/lib/dates'
 import { CollectionsView } from './_components/collections-view'
 import { InvoicesView } from './_components/invoices-view'
@@ -126,7 +127,7 @@ export default async function VentasPage({
   } else {
     body = (
       <Suspense fallback={<InvoicesSkeleton />}>
-        <InvoicesView {...shared} />
+        <InvoicesView {...shared} books={keepsBooks(access.tenant)} />
       </Suspense>
     )
   }

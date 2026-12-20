@@ -6,6 +6,8 @@ import { logAudit } from '@/lib/audit'
 import { enqueueJob } from '@/lib/jobs/queue'
 import { isFeatureEnabled } from '@/lib/platform/features'
 import type { ActionResult } from '@/lib/pos/actions'
+import { sendDocToComandera } from '@/lib/pos/print/broadcast'
+import { closedShiftSlip } from '@/lib/pos/print/shift'
 import { createClient } from '@/lib/supabase/server'
 import {
   type AccessNeed,
@@ -63,6 +65,8 @@ import type {
 type Denied = { ok: false; message: string; code: string }
 type Access = {
   tenantId: string
+  barName: string
+  timeZone: string
   role: TenantRole
   userId: string
   supabase: SupabaseClient
@@ -95,6 +99,8 @@ async function authorize(slug: string, need: AccessNeed): Promise<Access | Denie
     }
     return {
       tenantId: access.tenant.id,
+      barName: access.tenant.name,
+      timeZone: access.tenant.timezone || 'America/Argentina/Cordoba',
       role: access.role,
       userId: access.user.id,
       supabase: (await createClient()) as unknown as SupabaseClient,
@@ -1184,4 +1190,98 @@ export async function closeShift(
   // Quien no es socio recibe solo lo que contó: el resumen les llega a los socios.
   if (access.numbers) return { ok: true, data: result.data }
   return { ok: true, data: blindCloseResult(result.data) }
+}
+
+/**
+ * El comprobante del cierre, por la comandera de la red: el mismo camino que la cuenta de una mesa
+ * (`sendBillToComandera`). Hasta el 18/12/2026 salía solo por la impresora de la compu: en el Cerro no hay
+ * ninguna enchufada, así que se cerraba el turno y el papel para firmar no salía por ningún lado.
+ *
+ * El navegador manda solo QUÉ turno: el papel se arma acá con lo que dice la base, y es siempre el comprobante
+ * (lo contado, lo que queda y lo que se retira), nunca el resumen. El canal de las comanderas lo escuchan todas las
+ * pantallas del salón, también las de quien cierra a ciegas. Quien no es socio imprime solo el turno que cerró.
+ */
+export async function sendCloseToComandera(slug: string, shiftId: string): Promise<ActionResult> {
+  const access = await authorize(slug, 'cash')
+  if (isDenied(access)) return access
+  if (!id.safeParse(shiftId).success) return invalid
+  const notFound = {
+    ok: false,
+    message: 'No encontré ese turno cerrado.',
+    code: 'not_found',
+  } as const
+  const { data, error } = await access.supabase
+    .from('pos_shifts')
+    .select(
+      'id, branch_id, register_id, service_day, label, is_practice, closed_at, closed_by, closed_by_name, counted_cash_cents, leave_float_cents',
+    )
+    .eq('id', shiftId)
+    .eq('tenant_id', access.tenantId)
+    .eq('status', 'closed')
+    .maybeSingle()
+  const row = data as ClosedShiftRow | null
+  if (error || !row?.branch_id) return notFound
+  if (!access.numbers && row.closed_by !== access.userId) {
+    return { ok: false, message: 'Ese turno lo cerró otra persona.', code: 'forbidden' }
+  }
+  const [branch, registers] = await Promise.all([
+    access.supabase
+      .from('branches')
+      .select('name')
+      .eq('id', row.branch_id)
+      .eq('tenant_id', access.tenantId)
+      .maybeSingle(),
+    access.supabase
+      .from('pos_registers')
+      .select('id, name')
+      .eq('branch_id', row.branch_id)
+      .eq('tenant_id', access.tenantId)
+      .eq('active', true),
+  ])
+  if (branch.error || !branch.data) return notFound
+  const registerList = (registers.data ?? []) as Array<{ id: string; name: string }>
+  const doc = closedShiftSlip(
+    {
+      register: registerList.find((register) => register.id === row.register_id)?.name ?? 'Caja',
+      label: row.label,
+      service_day: row.service_day,
+      closed_at: row.closed_at,
+      closed_by_name: row.closed_by_name,
+      countedCents: Number(row.counted_cash_cents ?? 0),
+      leaveFloatCents: Number(row.leave_float_cents ?? 0),
+    },
+    {
+      barName: access.barName,
+      branchName: (branch.data as { name: string }).name,
+      registersCount: Math.max(1, registerList.length),
+      timeZone: access.timeZone,
+      printedAt: Date.now(),
+      practice: row.is_practice,
+    },
+  )
+  try {
+    const sent = await sendDocToComandera(row.branch_id, doc)
+    if (!sent) throw new Error('broadcast')
+    return { ok: true }
+  } catch (cause) {
+    console.error('[pos.print.close]', cause instanceof Error ? cause.message : 'unknown')
+    return {
+      ok: false,
+      message: 'No pude mandar el cierre a la comandera.',
+      code: 'unavailable',
+    }
+  }
+}
+
+type ClosedShiftRow = {
+  branch_id: string | null
+  register_id: string | null
+  service_day: string
+  label: string
+  is_practice: boolean
+  closed_at: string | null
+  closed_by: string | null
+  closed_by_name: string | null
+  counted_cash_cents: number | null
+  leave_float_cents: number | null
 }

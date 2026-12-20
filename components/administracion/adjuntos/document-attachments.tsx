@@ -240,8 +240,7 @@ export function DocumentAttachments({
                 <p className="break-words font-medium text-foreground">{removing.fileName}</p>
               ) : null}
               <p className="text-pretty">
-                Se borra del comprobante y no se puede recuperar. El comprobante y su asiento no
-                cambian.
+                Se borra del comprobante y no se puede recuperar. El comprobante no cambia.
               </p>
             </div>
           </AlertDialogDescription>

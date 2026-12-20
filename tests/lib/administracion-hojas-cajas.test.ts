@@ -278,12 +278,12 @@ describe('¿Coincide la caja?: el resultado', () => {
     expect(verdict({ mode: 'bank', diff: 100 }).sentence).toBe('Decinos abajo por qué.')
   })
 
-  it('otra cuenta: con plata de más pregunta; con menos, queda para la contadora', () => {
+  it('otra cuenta: con plata de más pregunta; con menos, queda aparte para revisar', () => {
     expect(verdict({ mode: 'plain', diff: 100 }).sentence).toBe('Decinos abajo por qué.')
     expect(verdict({ mode: 'plain', diff: -100 })).toMatchObject({
       tone: 'warn',
       label: 'Hay menos que en el sistema',
-      sentence: 'Queda aparte para que lo revise la contadora.',
+      sentence: 'Queda aparte para revisarlo después.',
     })
   })
 
@@ -418,7 +418,7 @@ describe('¿Coincide la caja?: por qué hay diferencia, el botón y lo que falta
     expect(walletToExplain({ diff: 500, ticked: 0, pendingTicked: 0 })).toBeNull()
     expect(walletToExplain({ diff: null, ticked: 0, pendingTicked: 0 })).toBeNull()
     expect(walletUndetailedNote(1_140_962)).toBe(
-      `Si no lo detallás, los ${money('$ 11.409,62')} quedan aparte para que los revise la contadora.`,
+      `Si no lo detallás, los ${money('$ 11.409,62')} quedan aparte para revisarlos después.`,
     )
   })
 

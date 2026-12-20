@@ -2179,6 +2179,27 @@ textarea.caja-input {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+/* Los billetes grandes que nadie cargó: se ven antes de cerrar, no después. */
+.caja-confirm .caja-missing,
+.caja-slip .caja-missing {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.8rem;
+  background: var(--pos-kraft);
+  color: var(--pos-on-light);
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.caja-confirm .caja-missing svg,
+.caja-slip .caja-missing svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex: none;
+  margin-top: 0.08rem;
+}
 .caja-confirm > .caja-sheet-foot {
   flex-wrap: wrap-reverse;
   padding: 0;

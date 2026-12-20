@@ -74,7 +74,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /tareas /enlaces /paginas /entradas   ← Marketing
     /estadisticas /reviews         ← Estadísticas (/mis-numeros para los roles acotados)
     /tutoriales                    ← videos de cómo se usa, cada uno los de su rol (también en /salon/tutoriales)
-    /compras /administracion       ← por interruptor (`purchasing`, `accounting`)
+    /compras /administracion       ← por interruptor (`purchasing`, `accounting`; la contabilidad, `books`)
     /configuracion                 ← Ajustes: Equipo (Miembros · Roles), Reservas, Salón, Reseñas, Apariencia
     /local/{sucursales,mesas,hoy}  ← del punto de venta (`pos`): sucursales, plano, el día cobro por cobro
   /(salon)/[tenantSlug]/salon      ← staff (bottom-tab, PWA)

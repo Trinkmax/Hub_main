@@ -150,7 +150,8 @@ type PayStripProps = {
  * Con factura aparece lo que pide (12/11/2026): el número y, si el gasto fijo no tiene proveedor, de
  * quién es (uno de la lista o uno nuevo con su CUIT). La foto del QR completa los dos. Ese proveedor
  * queda guardado en el gasto fijo después de pagar. Lo demás (otra fecha, el detalle) va por «Más
- * opciones».
+ * opciones». En un bar sin contabilidad (interruptor `books`) el número y el CUIT no se piden: se ven solo si los
+ * trajo la foto.
  *
  * La sucursal del pago es la del gasto fijo, nunca la que se está mirando (22/11/2026: pagado con el
  * Cerro elegido, aparecía pagado también en Alta Córdoba). Por eso «Salió de» ofrece las cajas de su
@@ -186,7 +187,7 @@ function PayForm({
   onCancel,
   onPaid,
 }: Omit<PayStripProps, 'data' | 'message' | 'onRetry'> & { data: SheetData }) {
-  const { tenantSlug } = useAccounting()
+  const { tenantSlug, books } = useAccounting()
   const router = useRouter()
   const uid = useId()
   const submitRef = useRef<HTMLButtonElement>(null)
@@ -251,10 +252,20 @@ function PayForm({
   )
   const pointOfSale = voucherPart(numberText.pos)
   const voucherNo = voucherPart(numberText.number)
-  const hasNumber = pointOfSale !== null && voucherNo !== null
+  const partyById = useMemo(() => new Map(data.parties.map((p) => [p.id, p])), [data.parties])
+  // Con el número, el motor pide el CUIT de quien lo dio. Sin contabilidad eso no frena un pago: si no se sabe, se
+  // guarda sin el número (queda en la foto).
+  const supplierTaxId =
+    target?.kind === 'new'
+      ? target.taxId.trim()
+      : target?.kind === 'party'
+        ? (partyById.get(target.partyId)?.taxId ?? '')
+        : ''
+  const hasNumber = pointOfSale !== null && voucherNo !== null && (books || supplierTaxId !== '')
+  // Sin contabilidad el número no se pide: si lo trajo la foto, se ve (y se puede corregir).
+  const showsNumber = asksNumber && (books || numberText.pos !== '' || numberText.number !== '')
 
   const suppliers = useMemo(() => payableParties(data.parties), [data.parties])
-  const partyById = useMemo(() => new Map(data.parties.map((p) => [p.id, p])), [data.parties])
 
   const built = useMemo(
     () =>
@@ -476,7 +487,7 @@ function PayForm({
     problem !== null && asksNumber && (!hasNumber || (asksSupplier && supplier === null))
   // Una factura sin número se guarda igual: se avisa qué se pierde, sin trabar.
   const numberlessNote =
-    problem === null && asksNumber && !hasNumber
+    books && problem === null && asksNumber && !hasNumber
       ? voucher === 'a'
         ? 'Sin el número, la factura no entra al Libro IVA ni se toma su IVA. Si lo tenés, cargalo o sacale una foto.'
         : 'Sin el número, la factura no entra al Libro IVA. Si lo tenés, cargalo o sacale una foto.'
@@ -584,7 +595,7 @@ function PayForm({
             />
           </div>
         ) : null}
-        {newSupplier ? (
+        {newSupplier && (books || newSupplier.taxId !== '') ? (
           <div className="grid w-full gap-1.5 sm:w-44">
             <Label htmlFor={`${uid}-cuit`} className="text-xs">
               {hasNumber ? (
@@ -614,7 +625,7 @@ function PayForm({
             />
           </div>
         ) : null}
-        {newSupplier && voucher === 'bc' ? (
+        {books && newSupplier && voucher === 'bc' ? (
           <div className="grid w-full gap-1.5 sm:w-24">
             <Label htmlFor={`${uid}-letra`} className="text-xs">
               Letra
@@ -640,7 +651,7 @@ function PayForm({
             </Select>
           </div>
         ) : null}
-        {asksNumber ? (
+        {showsNumber ? (
           <div className="grid w-full gap-1.5 sm:w-60">
             <Label htmlFor={`${uid}-numero`} className="text-xs">
               N.º de la factura <span className="text-muted-foreground">(opcional)</span>

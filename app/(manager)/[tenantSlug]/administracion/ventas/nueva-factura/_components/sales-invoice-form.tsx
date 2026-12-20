@@ -1055,7 +1055,7 @@ export function SalesInvoiceForm({
                         disabled={lock !== null || emission.pending}
                         onChange={() => chooseHow('arca')}
                         title="La emito ahora con ARCA"
-                        consequence="Queda lista para imprimir y cargada en los libros."
+                        consequence="Queda lista para imprimir y cargada en el sistema."
                       />
                       <ChoiceCard
                         name={`${id}-how-choice`}

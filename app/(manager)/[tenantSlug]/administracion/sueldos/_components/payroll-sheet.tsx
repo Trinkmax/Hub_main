@@ -13,7 +13,7 @@ import {
   type CellSave,
 } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_components/cell-money'
 import { SaveMark } from '@/app/(manager)/[tenantSlug]/administracion/gastos-fijos/_components/save-mark'
-import { useAccounting } from '@/components/administracion/accounting-provider'
+import { useAccounting, useBooks } from '@/components/administracion/accounting-provider'
 import { PosCashTray } from '@/components/administracion/caja-salon/pos-cash-tray'
 import { ChoiceChips } from '@/components/administracion/cajas-ventas/choice-chips'
 import {
@@ -121,7 +121,7 @@ function CashMark({ cents }: { cents: number }) {
   return (
     <small
       className="block text-[11px] leading-tight font-normal text-warning-text"
-      title="Salió de la caja del salón y falta pasarlo a los libros."
+      title="Salió de la caja del salón y falta pasarlo a gastos."
     >
       {formatCentsShort(cents)} de la caja
     </small>
@@ -203,9 +203,11 @@ export function PayrollSheet({
   const perBranch = accrualBranches?.all ? branchAccruals(report, today, accrualBranches.all) : null
   // Con varias sucursales, devengar por sucursal necesita la base que dice de cuál es cada asiento.
   const byBranchReady = !accrualBranches || canAccrueByBranch(report)
-  const anyDone = perBranch
-    ? perBranch.some((item) => item.offer.kind === 'done')
-    : offer.kind === 'done'
+  // «Devengar» deja el sueldo del mes en los libros: sin contabilidad en el sistema no se ofrece.
+  const books = useBooks()
+  const anyDone =
+    books &&
+    (perBranch ? perBranch.some((item) => item.offer.kind === 'done') : offer.kind === 'done')
   const cols = writable ? 7 : 6
 
   const [openId, setOpenId] = useState<string | null>(null)
@@ -252,8 +254,8 @@ export function PayrollSheet({
         items={tray}
         note={
           tray.length === 1
-            ? 'la planilla ya lo cuenta; falta pasarlo a los libros.'
-            : 'la planilla ya los cuenta; falta pasarlos a los libros.'
+            ? 'la planilla ya lo cuenta; falta pasarlo a gastos.'
+            : 'la planilla ya los cuenta; falta pasarlos a gastos.'
         }
         actions={(item) => (
           <>
@@ -380,7 +382,7 @@ export function PayrollSheet({
 
         {anyDone || (writable && (employees.length > 0 || adding)) ? (
           <PlanillaFoot>
-            {perBranch ? (
+            {!books ? null : perBranch ? (
               // Mirando «Todas»: cada sucursal devenga lo suyo, con su sello o su botón.
               <BranchAccrualList
                 items={perBranch}
@@ -857,7 +859,7 @@ function PendingCashRow({
       <span className="text-muted-foreground tabular-nums">{formatDayMonth(item.date)}</span>
       <span>{what}</span>
       <span className="truncate text-warning-text max-sm:hidden">
-        De la caja del salón: falta pasarlo a los libros
+        De la caja del salón: falta pasarlo a gastos
       </span>
       <span className="text-right tabular-nums">{formatCentsShort(item.amountCents)}</span>
       {onPass ? (
@@ -956,7 +958,7 @@ function EmployeeMovements({
           {parts.unassignedCents > 0 ? (
             <p className="text-xs text-muted-foreground text-pretty">
               Sin contar {formatCentsShort(parts.unassignedCents)} que salieron de la caja: dicen de
-              qué parte son cuando se pasan a los libros.
+              qué parte son cuando se pasan a gastos.
             </p>
           ) : null}
         </div>

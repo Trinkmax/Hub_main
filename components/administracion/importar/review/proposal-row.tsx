@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { loadPartyItems } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/sheet-actions'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { Amount } from '@/components/administracion/amount'
 import { EntryPreview, type EntryPreviewData } from '@/components/administracion/entry-preview'
 import { LedgerRail, LedgerRow } from '@/components/administracion/kit'
@@ -154,8 +155,9 @@ function LazyEntry({ p, onHash }: { p: ProposalView; onHash?: (hash: string) => 
 /** «Ver cómo queda en los libros», plegado (lo que antes era «Ver asiento»). */
 export function BooksPreview({ p }: { p: ProposalView }) {
   const { editable } = useReview()
+  const books = useBooks()
   const [show, setShow] = useState(false)
-  if (!canPreviewBooks(p, editable)) return null
+  if (!books || !canPreviewBooks(p, editable)) return null
   return (
     <div className="space-y-3">
       <button

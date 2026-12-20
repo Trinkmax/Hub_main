@@ -113,6 +113,8 @@ export type TexTool<S extends z.ZodType = z.ZodType> = {
   description: string
   input: S
   need: TexToolNeed
+  /** Solo si el bar tiene prendida esta función (los libros, con `books`). */
+  feature?: FeatureKey
   /** Lo que se ve mientras corre: «Mirando la caja». */
   doing: (input: z.output<S>) => string
   /** Lo que queda después: «Miré la caja». */

@@ -11,6 +11,7 @@ import {
   editPayment,
   openShift,
   refreshShift,
+  sendCloseToComandera,
   voidCashMovement,
   voidPayment,
 } from '@/lib/pos/cash/actions'
@@ -67,6 +68,7 @@ export function CashLive({
       checkOpening: (input) => checkOpeningCount(slug, { branchId: branch.id, ...input }),
       edit: (input) => editPayment(slug, input),
       voidPay: (paymentId, why) => voidPayment(slug, paymentId, why),
+      print: (shiftId) => sendCloseToComandera(slug, shiftId),
       setBranch: (branchId) => setActiveBranch(slug, branchId),
     }),
     [slug, branch.id],

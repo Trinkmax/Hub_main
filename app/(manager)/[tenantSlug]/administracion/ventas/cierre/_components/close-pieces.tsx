@@ -3,6 +3,7 @@
 import { ArrowRight, Check, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { type ReactNode, useId, useState } from 'react'
+import { useBooks } from '@/components/administracion/accounting-provider'
 import { moneyLabel } from '@/components/administracion/cajas-ventas/money'
 import { EntryPreview, type EntryPreviewData } from '@/components/administracion/entry-preview'
 import { StatusPill } from '@/components/administracion/kit'
@@ -274,8 +275,11 @@ export function BooksPreview({
   /** Qué decir si todavía no hay nada para mostrar, y por qué. */
   emptyText: string
 }) {
+  const books = useBooks()
   const [open, setOpen] = useState(false)
   const empty = entries.every((entry) => balanceStatus(entry.lines) === 'empty')
+  // En un bar sin contabilidad, el asiento se hace solo y no se muestra.
+  if (!books) return null
   return (
     <CloseFold title="Ver el asiento" open={open} onToggle={() => setOpen((value) => !value)}>
       {empty ? (

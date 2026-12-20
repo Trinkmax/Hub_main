@@ -1,4 +1,5 @@
 import 'server-only'
+import type { PrintDoc } from './doc'
 
 /**
  * Avisarle algo al canal en vivo de una sucursal (`pos:<sucursal>`) desde el servidor.
@@ -27,4 +28,15 @@ export async function broadcastToBranch(
     signal: AbortSignal.timeout(8_000),
   })
   return response.ok
+}
+
+/**
+ * Un tique ya armado, a la comandera de las cuentas de la sucursal: la cuenta de una mesa o el cierre de caja.
+ *
+ * Viaja como `bill`, que es lo que entiende cualquier versión de «HUB Impresoras» (no hay que actualizar nada en
+ * el bar). En qué impresora sale lo decide ese programa: la de la barra, o la que se haya elegido ahí para las
+ * cuentas. `false` (o un error) = no se pudo mandar; que se mandó no quiere decir que haya salido el papel.
+ */
+export function sendDocToComandera(branchId: string, doc: PrintDoc): Promise<boolean> {
+  return broadcastToBranch(branchId, 'print', { id: crypto.randomUUID(), kind: 'bill', doc })
 }

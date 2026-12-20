@@ -49,6 +49,7 @@ vi.mock('next/navigation', () => ({
 // El contexto lo monta el layout de la sección junto con las hojas (que acá no hacen falta).
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccounting: () => nav.accounting,
+  useBooks: () => true,
 }))
 afterEach(() => {
   nav.pathname = '/hub/administracion'
@@ -57,7 +58,8 @@ afterEach(() => {
 })
 
 const BASE = '/hub/administracion'
-const features = { ...getTenantFeatures({ feature_flags: {} }), accounting: true }
+// Con Contabilidad prendida: la barra entera. Cómo queda sin ella, al final («sin contabilidad»).
+const features = { ...getTenantFeatures({ feature_flags: { books: true } }), accounting: true }
 const FULL: AccountingAccess = {
   enabled: true,
   setUp: true,

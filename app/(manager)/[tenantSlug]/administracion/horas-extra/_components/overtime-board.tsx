@@ -243,7 +243,7 @@ export function OvertimeBoard({
 
       {level === 'full' && waiting.length > 0 ? (
         <section
-          aria-label="Falta pasar a los libros"
+          aria-label="Falta pasar a gastos"
           className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-warning/40 bg-warning/[0.07] px-4 py-3"
         >
           <Banknote className="size-5 shrink-0 text-warning-text" aria-hidden />
@@ -788,7 +788,7 @@ function PersonSheet({
         toast.error(result.message)
         return
       }
-      toast.success('Listo: esa no va a los libros.')
+      toast.success('Listo: esa no va a gastos.')
       setDismissing(null)
       onDismissed()
     } catch {
@@ -892,7 +892,7 @@ function PersonSheet({
                         className="bg-card pointer-coarse:h-11"
                         onClick={() => onPass(event)}
                       >
-                        Pasar a los libros
+                        Pasar a gastos
                       </Button>
                     ) : null}
                     {event.canEdit && loads ? (
@@ -912,7 +912,7 @@ function PersonSheet({
                         disabled={busy === event.id}
                         onClick={() => setDismissing(event)}
                       >
-                        No va a los libros
+                        No va a gastos
                       </button>
                     ) : null}
                   </div>
@@ -938,7 +938,7 @@ function PersonSheet({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Esta no va a los libros?</AlertDialogTitle>
+            <AlertDialogTitle>¿Esta no va a gastos?</AlertDialogTitle>
             <AlertDialogDescription>
               {dismissing
                 ? `${capitalize(longDay(dismissing.day))} · ${formatCentsShort(dismissing.amountCents)}. Deja de esperar y Sueldos deja de contarla. Si fue un error, se puede pasar igual desde acá.`
@@ -954,7 +954,7 @@ function PersonSheet({
                 if (dismissing) void dismiss(dismissing)
               }}
             >
-              No va a los libros
+              No va a gastos
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

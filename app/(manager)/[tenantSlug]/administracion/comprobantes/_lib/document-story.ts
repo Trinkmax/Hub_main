@@ -30,6 +30,7 @@ import { ivaSummary } from '@/app/(manager)/[tenantSlug]/administracion/libros/_
 import { closeTicketProps } from '@/app/(manager)/[tenantSlug]/administracion/ventas/cierre/_lib/close-ticket-props'
 import type { ActionParams } from '@/components/administracion/acciones/types'
 import { pct, percentLabel } from '@/components/administracion/charts/scale'
+import { categoryShortName } from '@/components/administracion/kit/category'
 import { type PaperStamp, voucherStamp } from '@/components/administracion/voucher-stamp'
 import { dueBucket, dueLabel } from '@/lib/accounting/aging'
 import type { GuideLinkId } from '@/lib/accounting/guides'
@@ -100,6 +101,11 @@ export type StoryContext = {
    * su número interno. `null` o sin el id: se nombra como siempre.
    */
   linked?: ReadonlyMap<string, LinkedDocument> | null
+  /**
+   * El bar lleva la contabilidad en el sistema (interruptor `books`). `false`: la ficha no nombra asientos, libros ni
+   * IVA, y el papel muestra en qué se gastó con el importe entero. Falta = sí.
+   */
+  books?: boolean
 }
 
 type Line = DocumentDetail['lines'][number]
@@ -354,6 +360,22 @@ export function descriptionExtra(
   return kept.length > 0 ? kept.join(' · ') : null
 }
 
+/**
+ * El comprobante sin las categorías que ya no tiene. La descripción se escribe al cargarlo («Remito… · Gastos
+ * varios»): al cambiarle la categoría, la vieja quedaba de título como si la hubiera escrito una persona.
+ */
+export function withoutFormerCategories<T extends Pick<DocumentDetail, 'description' | 'lines'>>(
+  doc: T,
+  changes: ReadonlyArray<{ fromName: string }>,
+): T {
+  const current = new Set(doc.lines.map((line) => norm(line.accountName)))
+  const former = new Set(changes.map((change) => norm(change.fromName)))
+  const gone = (segment: string) => former.has(norm(segment)) && !current.has(norm(segment))
+  const segments = doc.description.split(' · ')
+  if (!segments.some(gone)) return doc
+  return { ...doc, description: segments.filter((segment) => !gone(segment)).join(' · ') }
+}
+
 export type HeadingPart =
   | { key: 'kind' | 'paper' | 'day' | 'seq'; text: string }
   /** El partícipe: link a su ficha (`supplier` = proveedor, `customer` = quien te debe). */
@@ -450,6 +472,8 @@ function builtTitle(doc: DocumentDetail): { title: string; saysParty: boolean; s
     }
     case 'treasury_adjustment':
       return plain(firstTreasury ? `Conteo de ${firstTreasury}` : 'Conteo de caja')
+    case 'opening':
+      return plain('Saldos iniciales')
     case 'manual':
       return plain(doc.description.trim() || documentKindLabel(doc.kind))
     default:
@@ -1079,7 +1103,7 @@ export function documentHero(doc: DocumentDetail, ctx: StoryContext): DocumentHe
     const when = doc.voidedAt ? ` el ${formatDateTime(doc.voidedAt)}` : ''
     const why = doc.voidReason ? `: «${doc.voidReason}»` : ''
     const sentence: Array<string | DocRef> = [
-      `Lo anuló ${who}${when}${why}. Ya no cuenta en los libros.`,
+      `Lo anuló ${who}${when}${why}. Ya no cuenta en los ${ctx.books === false ? 'números' : 'libros'}.`,
     ]
     if (doc.replacedBy) sentence.push(' Lo reemplazó ', refOf(doc.replacedBy), '.')
     return heroOf({ label: 'Anulado', cents: doc.totalCents, sentence }, { muted: true })
@@ -1231,6 +1255,13 @@ export function documentHero(doc: DocumentDetail, ctx: StoryContext): DocumentHe
         sentence: counted,
       })
     }
+
+    case 'opening':
+      return heroOf({
+        label: 'Saldos iniciales',
+        cents: total,
+        sentence: ['Lo que había en cada caja y lo que se debía el día que se arrancó.'],
+      })
 
     default:
       return heroOf({
@@ -1399,6 +1430,42 @@ function purchaseRows(doc: DocumentDetail): Array<{ group: string; row: PaperRow
   return out
 }
 
+/**
+ * Lo mismo sin contabilidad: en qué se gastó y cuánto, con el IVA y las percepciones adentro, que es lo que se pagó.
+ * Con más de una categoría (un papel cargado por renglones) van separadas, y los impuestos en un renglón.
+ */
+function plainPurchaseRows(doc: DocumentDetail): Array<{ group: string; row: PaperRow }> {
+  const bases = doc.lines.filter((line) => BASE_ROLES.has(line.role))
+  const first = bases[0]
+  if (!first) return []
+  if (new Set(bases.map((line) => line.accountId)).size === 1) {
+    return [
+      {
+        group: 'total',
+        row: {
+          key: first.id,
+          label: categoryShortName(first.accountName || first.roleLabel),
+          cents: doc.totalCents,
+        },
+      },
+    ]
+  }
+  const taxes = doc.totalCents - bases.reduce((sum, line) => sum + line.amountCents, 0)
+  return [
+    ...bases.map((line) => ({
+      group: line.accountId,
+      row: {
+        key: line.id,
+        label: categoryShortName(line.accountName || line.roleLabel),
+        cents: line.amountCents,
+      },
+    })),
+    ...(taxes > 0
+      ? [{ group: 'impuestos', row: { key: 'impuestos', label: 'Impuestos', cents: taxes } }]
+      : []),
+  ]
+}
+
 function salesRows(doc: DocumentDetail): Array<{ group: string; row: PaperRow }> {
   const out: Array<{ group: string; row: PaperRow }> = []
   for (const line of doc.lines) {
@@ -1448,7 +1515,7 @@ function paidFromLabel(doc: DocumentDetail, ctx: Pick<StoryContext, 'treasuryKin
 
 function paperBody(
   doc: DocumentDetail,
-  ctx: Pick<StoryContext, 'treasuryKinds'>,
+  ctx: Pick<StoryContext, 'treasuryKinds' | 'books'>,
 ): Pick<DocumentPaper, 'rows' | 'more' | 'total'> {
   const total = doc.totalCents
   const plain = (line: Line, label: string, hint?: string): { group: string; row: PaperRow } => ({
@@ -1457,7 +1524,7 @@ function paperBody(
   })
 
   if (PURCHASE_PAPER_KINDS.has(doc.kind)) {
-    const merged = mergeRows(purchaseRows(doc))
+    const merged = mergeRows(ctx.books === false ? plainPurchaseRows(doc) : purchaseRows(doc))
     if (doc.kind === 'purchase_credit_note') {
       return {
         ...merged,
@@ -1643,7 +1710,7 @@ function voucherFamily(voucherType: string | null): string | null {
  * gasto ni una venta nuevos. Son tres niveles y no dos: sin factura (no entra
  * al Libro IVA), con papel pero con el IVA al costo, y con IVA que se recupera.
  */
-export function paperNote(doc: DocumentDetail): string | null {
+export function paperNote(doc: DocumentDetail, books = true): string | null {
   // Anulado: al lado dice «Ya no cuenta en los libros». El papel no lo contradice.
   if (!isLive(doc)) return null
   switch (doc.kind) {
@@ -1654,11 +1721,13 @@ export function paperNote(doc: DocumentDetail): string | null {
     case 'transfer':
       return 'No es gasto ni venta: la plata cambió de lugar.'
     case 'sales_close':
-      return 'Con factura o sin factura, todo queda registrado en los libros.'
+      return books ? 'Con factura o sin factura, todo queda registrado en los libros.' : null
     default:
       break
   }
   const family = voucherFamily(doc.voucherType)
+  // Sin contabilidad, del Libro IVA no se habla: ni si entró ni si no.
+  if (!books) return family === 'sin_comprobante' ? 'Quedó en tus números, sin factura.' : null
   if (family === 'sin_comprobante') {
     return 'Quedó en tus números, sin factura. No entra al Libro IVA.'
   }
@@ -1712,7 +1781,7 @@ export function paperDetail(doc: DocumentDetail): DocumentPaper['detail'] {
  */
 export function documentPaper(
   doc: DocumentDetail,
-  ctx: Pick<StoryContext, 'treasuryKinds'>,
+  ctx: Pick<StoryContext, 'treasuryKinds' | 'books'>,
 ): DocumentPaper {
   const category = doc.kind === 'expense' ? mainCategory(doc)?.name : null
   const treasury = treasuryLines(doc)[0]?.treasuryName ?? null
@@ -1742,7 +1811,7 @@ export function documentPaper(
         : detail.notes === null
           ? null
           : { extra: null, notes: detail.notes },
-    note: paperNote(doc),
+    note: paperNote(doc, ctx.books !== false),
     footer: paperFooter(doc),
   }
 }
@@ -2635,8 +2704,8 @@ export function documentLinks(doc: DocumentDetail, ctx: StoryContext): LinkNode[
     })
   }
 
-  // 8 · Libro IVA
-  const iva = ivaNode(doc)
+  // 8 · Libro IVA (solo en un bar con contabilidad)
+  const iva = ctx.books === false ? null : ivaNode(doc)
   if (iva) nodes.push(iva)
 
   // 9 · ARCA
@@ -2648,8 +2717,8 @@ export function documentLinks(doc: DocumentDetail, ctx: StoryContext): LinkNode[
   const others = othersNode(doc)
   if (others) nodes.push(others)
 
-  // 11 · Los libros
-  const books = booksNode(doc, ctx)
+  // 11 · Los libros (solo en un bar con contabilidad)
+  const books = ctx.books === false ? null : booksNode(doc, ctx)
   if (books) nodes.push(books)
 
   return nodes
@@ -2712,7 +2781,7 @@ export function openingVoidNote(
     boxes > 0 ? (boxes === 1 ? '1 caja' : `${boxes} cajas`) : null,
   ].filter((part): part is string => part !== null)
   const of = what.length > 0 ? ` de ${what.join(' y ')}` : ''
-  return `Es el asiento de apertura: tiene los saldos iniciales${of}. Si lo anulás se borran todos, no solo el de uno, y para cambiar uno hay que volver a cargarlos todos.`
+  return `Acá están los saldos iniciales${of}. Si lo anulás se borran todos, no solo el de uno, y para cambiar uno hay que volver a cargarlos todos.`
 }
 
 /**

@@ -11,7 +11,8 @@ import 'server-only'
  *    formulario referencia, con su abierto de hoy.
  * 4. El mismo `build*` que corrió el formulario. Si el hash no es el que vio la
  *    persona → `preview_stale` con la vista previa nueva y su hash.
- * 5. Avisos del motor sin aceptar → `needs_confirmation`, todos juntos.
+ * 5. Avisos del motor sin aceptar → `needs_confirmation`, todos juntos. En un bar sin contabilidad, los que solo
+ *    le sirven a la contadora se aceptan solos (`quietWarnings`), acá y con los que devuelve la base en 7.
  * 6. `acc_post_bundle` con SU bundle y `p_client_ref` (doble envío = lo ya
  *    guardado). La RPC vuelve a validar todo y audita adentro (G.5).
  * 7. Avisos que solo ve la base (`warning_requires_ack`) → `needs_confirmation`
@@ -36,6 +37,7 @@ import {
   type AccFailureState,
   invalidState,
 } from '@/lib/accounting/action-state'
+import { quietWarnings } from '@/lib/accounting/books'
 import { purchasesOnlyContext } from '@/lib/accounting/context'
 import {
   ACC_ERRORS,
@@ -56,6 +58,7 @@ import type {
   PostingContext,
   PostingResult,
   PostingWarning,
+  WarningKey,
 } from '@/lib/accounting/types'
 import { branchErrorMessage, branchForWrite } from '@/lib/branches/filter'
 import { getBranchScope } from '@/lib/branches/scope'
@@ -321,6 +324,13 @@ export function accessNeedOfForm(form: DocumentForm): AccountingNeed {
 
 // ─── Guardar ─────────────────────────────────────────────────────────────────
 
+/** El mismo envío con esos avisos aceptados además de los que ya venían. */
+function acceptAlso(form: DocumentForm, raw: unknown, keys: readonly WarningKey[]) {
+  const record = isRecord(raw) ? raw : {}
+  const acked = Array.isArray(record.warningsAck) ? record.warningsAck.filter(isWarningKey) : []
+  return parseDocumentForm(form, { ...record, warningsAck: [...new Set([...acked, ...keys])] })
+}
+
 /** El camino completo de G.3 para un formulario de comprobante. */
 export async function runPostDocument(
   slug: unknown,
@@ -358,7 +368,11 @@ export async function runPostDocument(
       return staleState(input, ctx, firstOpenDate, built.preview, built.hash)
     }
 
-    const pending = built.warnings.filter((w) => !input.warningsAck.includes(w.key))
+    // Sin contabilidad en el sistema hay avisos que no se le preguntan a nadie (la caja en negativo, el IVA): se
+    // aceptan solos cuando aparecen y quedan anotados en el comprobante. Los demás se preguntan como siempre.
+    const quiet = quietWarnings(auth.access.tenant)
+    const unanswered = built.warnings.filter((w) => !input.warningsAck.includes(w.key))
+    const pending = unanswered.filter((w) => !quiet.has(w.key))
     if (pending.length > 0) {
       return {
         ok: false,
@@ -368,7 +382,38 @@ export async function runPostDocument(
       }
     }
 
-    return await postBuiltBundle(op, slug, auth.tenantId, input.clientRef, built, ctx, form)
+    const post = async (accepted: readonly WarningKey[]): Promise<AccActionState> => {
+      let bundle = built
+      if (accepted.length > 0) {
+        // Lo mismo, con esos avisos aceptados: no cambian el asiento ni su hash (`lib/accounting/preview.ts`).
+        const again = acceptAlso(form, raw, accepted)
+        if (!again.ok) return invalidState(again.error)
+        const rebuilt = buildPrimary(again.value, ctx, firstOpenDate)
+        if (!rebuilt.ok) return engineErrorsState(rebuilt.errors)
+        bundle = rebuilt
+      }
+      return postBuiltBundle(op, slug, auth.tenantId, input.clientRef, bundle, ctx, form)
+    }
+    const accepted = unanswered.map((w) => w.key)
+    const state = await post(accepted)
+    if (state.ok || quiet.size === 0) return state
+    // Un reintento después de una respuesta que se perdió: ese pedido ya está guardado, pero lo que quedó en la caja
+    // cambió si le corresponde la marca de «en negativo», y con otra marca la base cree que es otro pedido. Se lo
+    // vuelve a pedir como pudo haber quedado la primera vez (con la marca o sin ella) y devuelve lo guardado. Si
+    // tampoco coincide así, es de verdad otra cosa y se dice.
+    if (state.detail?.key === 'idempotency_conflict') {
+      const asFirst = accepted.filter((key) => key !== 'treasury_negative')
+      const replay = await post(
+        asFirst.length < accepted.length ? asFirst : [...accepted, 'treasury_negative'],
+      )
+      return replay.ok ? replay : state
+    }
+    if (state.code !== 'needs_confirmation') return state
+    // Los que solo ve la base: igual. Si además hay uno de los que sí se preguntan, se pregunta solo ese.
+    const asked = state.warnings ?? []
+    const toAsk = asked.filter((w) => !quiet.has(w.key))
+    if (toAsk.length > 0) return { ...state, warnings: toAsk }
+    return await post([...accepted, ...asked.map((w) => w.key)])
   } catch (error) {
     console.error(`[accounting.documents.${op}] inesperado`, errorName(error))
     return GENERIC

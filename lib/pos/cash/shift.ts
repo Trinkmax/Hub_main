@@ -153,6 +153,50 @@ export function countTotal(breakdown: CountBreakdown): number {
   return bills + Math.max(0, breakdown.other_cents ?? 0)
 }
 
+/**
+ * Lo contado, dicho billete por billete: «52 de $ 2.000, 46 de $ 1.000 y $ 300 en monedas». Va en la
+ * confirmación del cierre, para que un conteo a medias se vea antes de cerrar. `null` = cajón vacío.
+ */
+export function countWords(breakdown: CountBreakdown): string | null {
+  const parts = breakdown.bills
+    .filter((bill) => bill.count > 0)
+    .sort((a, b) => b.value - a.value)
+    .map((bill) => `${bill.count} de ${formatCentsShort(bill.value * PESO)}`)
+  const other = Math.max(0, breakdown.other_cents ?? 0)
+  if (other > 0) parts.push(`${formatCentsShort(other)} en monedas`)
+  if (parts.length === 0) return null
+  return parts.length === 1
+    ? (parts[0] ?? null)
+    : `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}`
+}
+
+/**
+ * Los billetes grandes que nadie cargó en el conteo, cuando en el turno hubo un cobro en efectivo que los
+ * trae: el conteo quedó a medias. Pasó el 18/12/2026 en el Cerro: se cerró la noche con solo los de $ 2.000
+ * y $ 1.000, con 34 cobros en efectivo, y el turno quedó con $ 3.104.460 de faltante.
+ *
+ * Sirve también a quien cierra a ciegas: sale de lo que él mismo contó y de los cobros que ya ve en la cinta,
+ * así que no dice cuánto tenía que haber. Vacío = nada raro.
+ */
+export function bigBillsMissing(
+  breakdown: CountBreakdown,
+  payments: ReadonlyArray<Pick<ShiftPayment, 'method' | 'amount_cents' | 'status'>>,
+): number[] {
+  if (countTotal(breakdown) === 0) return []
+  const values = breakdown.bills.map((bill) => bill.value).sort((a, b) => b - a)
+  const top = values.slice(0, 2)
+  const [biggest] = top
+  if (biggest === undefined || top.length < 2) return []
+  if (breakdown.bills.some((bill) => top.includes(bill.value) && bill.count > 0)) return []
+  const bigCash = payments.some(
+    (payment) =>
+      payment.method === 'cash' &&
+      payment.status === 'ok' &&
+      payment.amount_cents >= biggest * PESO,
+  )
+  return bigCash ? top : []
+}
+
 export type MistakeKind =
   /** Un cobro cargado con el medio equivocado. */
   | 'method_mixup'

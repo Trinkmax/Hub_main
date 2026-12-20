@@ -561,6 +561,8 @@ export type NewPartyFields = {
   taxId: string | null
   paymentTermDays: number
   defaultAccountId: string | null
+  /** `false`: sin `defaultAccountId` no se le guarda la de la compra. */
+  rememberAccount?: boolean
 }
 
 /** Ref del primer partícipe nuevo de un bundle (`^[a-z0-9_]{1,20}$`). */
@@ -581,7 +583,8 @@ export function newPartyFrom(
     taxId: fields.taxId ?? null,
     ivaCondition: fields.ivaCondition,
     paymentTermDays: fields.paymentTermDays,
-    defaultAccountId: fields.defaultAccountId ?? fallbackAccountId,
+    defaultAccountId:
+      fields.defaultAccountId ?? (fields.rememberAccount === false ? null : fallbackAccountId),
   }
 }
 

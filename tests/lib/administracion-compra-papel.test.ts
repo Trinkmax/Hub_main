@@ -67,7 +67,7 @@ import { prepare } from './accounting-fixtures'
  * exactamente lo mismo que «Nuevo gasto».
  */
 
-const ui = vi.hoisted(() => ({ readOnly: false }))
+const ui = vi.hoisted(() => ({ readOnly: false, books: true }))
 // La puerta de la página y lo que lee para cargar: acá se contestan a mano (sin base).
 const page = vi.hoisted(() => ({ canWrite: true, loadSheetData: vi.fn(), recurring: vi.fn() }))
 vi.mock('@/app/(manager)/[tenantSlug]/administracion/compras/_lib/page-access', () => ({
@@ -109,8 +109,10 @@ vi.mock('@/components/administracion/accounting-provider', () => ({
     readOnly: ui.readOnly,
     openAction: () => {},
     closeAction: () => {},
+    books: ui.books,
   }),
   useAccountingOptional: () => ({ tenantSlug: 'hub', today: '2026-10-13', readOnly: ui.readOnly }),
+  useBooks: () => ui.books,
 }))
 vi.mock('@/lib/accounting/actions/master', () => ({ saveParty: vi.fn() }))
 // «Completar con ARCA» pregunta al servidor si hay ARCA: acá no hace falta.

@@ -15,6 +15,7 @@ vi.mock('@/lib/accounting/actions/upload-links', () => ({ createUploadLink }))
 vi.mock('@/lib/supabase/browser', () => ({ createClient: () => ({}) }))
 vi.mock('@/components/administracion/accounting-provider', () => ({
   useAccountingOptional: () => ({ readOnly: false }),
+  useBooks: () => true,
 }))
 
 const file = (name: string, type = 'image/jpeg', size = 2048) =>

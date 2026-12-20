@@ -43,7 +43,7 @@ const thread = {
   pending: { order: ['tu_1'], results: {}, waiting: ['tu_1'] },
 } as never
 
-const ctx = { slug: 'hub', tenantId: 'x', userId: 'u' } as never
+const ctx = { slug: 'hub', tenantId: 'x', userId: 'u', features: { books: true } } as never
 
 function fakeStore(claimed = true) {
   return {

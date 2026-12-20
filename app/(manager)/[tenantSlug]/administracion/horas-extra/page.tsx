@@ -120,7 +120,7 @@ export default async function HorasExtraPage({
   ]
   if (level === 'full' || level === 'read') {
     items.push({
-      label: 'Falta pasar a los libros',
+      label: 'Falta pasar a gastos',
       cents: blank ? null : totals.waiting.cents,
       tone: totals.waiting.cents > 0 ? 'warn' : 'default',
       hint:

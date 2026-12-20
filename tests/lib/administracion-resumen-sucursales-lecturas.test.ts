@@ -116,6 +116,7 @@ const home = (current: BranchRef | null) =>
     serviceDay: TODAY,
     canWrite: true,
     pos: false,
+    books: false,
     branch: accBranchView(scopeOf(current)),
   })
 
@@ -180,6 +181,7 @@ describe('el Resumen pide lo de la sucursal que se mira', () => {
       serviceDay: TODAY,
       canWrite: true,
       pos: false,
+      books: false,
     })
     await settleHome(data)
     expect(callsOf('acc_report_summary')[0]).not.toHaveProperty('p_branch_id')

@@ -35,6 +35,7 @@ export function texExecutor(name: string): TexExecutor | null {
 }
 
 function allowed(tool: TexTool, ctx: TexToolContext): boolean {
+  if (tool.feature && !ctx.features[tool.feature]) return false
   const { need } = tool
   if (need === 'read') return ctx.access.read
   if (need === 'write') return ctx.access.write
@@ -44,8 +45,11 @@ function allowed(tool: TexTool, ctx: TexToolContext): boolean {
   return meetsNeed(ctx, need.can)
 }
 
+/** Las áreas que ve esta persona, con su resumen y su manual como son en este bar. */
 export function texAreasFor(ctx: TexToolContext): TexArea[] {
-  return TEX_AREAS.filter((area) => area.visible(ctx))
+  return TEX_AREAS.filter((area) => area.visible(ctx)).map((area) =>
+    area.forBar ? { ...area, ...area.forBar(ctx) } : area,
+  )
 }
 
 export function texScreensForContext(ctx: TexToolContext): TexScreenDef[] {

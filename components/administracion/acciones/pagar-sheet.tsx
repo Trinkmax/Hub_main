@@ -98,7 +98,12 @@ import { formatDayLabel, formatDayMonth, formatIsoDay } from '@/lib/dates'
 import { formatCents, formatCentsShort } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { useAccounting } from '../accounting-provider'
-import { ActionSheetBody, ActionSheetFooter, ActionSheetHeader } from '../action-sheet'
+import {
+  ACTION_SHEET_QUESTION_FIELD,
+  ActionSheetBody,
+  ActionSheetFooter,
+  ActionSheetHeader,
+} from '../action-sheet'
 import { attachPendingFiles } from '../adjuntos/upload'
 import { Amount } from '../amount'
 import { linkingPosCash, PosCashNote, usePosCashPrefill } from '../caja-salon/pos-cash-form'
@@ -109,10 +114,11 @@ import { FotoQrButton } from '../foto-qr/foto-panel'
 import { Pill } from '../kit'
 import { MoneyField, MoneyInput } from '../money-input'
 import { PartyCombobox, type PartyOption } from '../party-combobox'
-import { PRow, PTable, PTd, PTh } from '../planilla'
+import { PHONE_FIT, PRow, PTable, PTd, PTh } from '../planilla'
+import { TreasuryChips } from '../treasury-chips'
 import { TreasurySelect } from '../treasury-select'
 import { VoucherText } from '../voucher-text'
-import { exactAmountText, ticketTotalLabel } from './gasto-papel'
+import { boxShortNote, exactAmountText, ticketTotalLabel, treasuryAfter } from './gasto-papel'
 import { TreasuryAfterHint } from './gasto-piezas'
 import { InstallmentsField } from './installments-field'
 import {
@@ -189,13 +195,14 @@ function newRow(treasuryId: string | null, amountCents: number | null = null): M
 }
 
 /**
- * Hoja «Pago», corta como el formulario de una planilla:
+ * Hoja «Pago», en el orden en que se contesta:
  *
- *   ¿A quién le pagás?  →  las facturas para tildar · Importe · Salió de · Fecha
+ *   ¿A quién le pagás?  →  ¿Cuánto? · ¿De dónde sale la plata? · ¿Qué le pagás? (las facturas) · Fecha
  *
- * Debajo, en chico, lo que no se elige: cómo queda la deuda, el presupuesto de la semana y el impuesto
- * al cheque que se anota solo. Lo de cada tanto (dos medios, n.º de transferencia, la nota, el
- * resumen) y el asiento van plegados. La primera pantalla tiene lo más urgente a un toque, y las otras
+ * El importe va primero (18/12/2026): con diez facturas adentro, las cajas y el importe quedaban abajo de
+ * todo. Pegado a él, cómo queda la deuda, el presupuesto de la semana y el impuesto al cheque que se anota
+ * solo. Lo de cada tanto (dos medios, n.º de transferencia, la nota) va plegado, y el asiento solo se ve en un
+ * bar con contabilidad. La primera pantalla tiene lo más urgente a un toque, y las otras
  * dos respuestas que pidieron los socios (un gasto fijo, otro gasto) siguen ahí, abajo. Si se abrió
  * desde un proveedor o una compra, no pregunta.
  *
@@ -551,6 +558,7 @@ export function PaymentForm({
   setDirty: (dirty: boolean) => void
 }) {
   const router = useRouter()
+  const { books } = useAccounting()
   const today = data.today
   const uid = useId()
   const formRef = useRef<HTMLFormElement>(null)
@@ -983,12 +991,26 @@ export function PaymentForm({
   const pickQuick = (ids: readonly string[]) => {
     selectionTouchedRef.current = true
     setSelected(new Set(ids))
+    // Tocar «Todo» es decir el importe: lo que se había escrito a mano ya no manda, tampoco «solo una parte» de una
+    // factura (el botón decía $ 1.000.000 y salían $ 900.000).
+    setAmountTouched(false)
+    setAmount(null)
+    setTargets(new Map())
+    setPartialOpen(new Set())
     posting.clearFieldErrors()
   }
   const outcome = paymentOutcome({ plan, debtTotalCents: debtTotal })
   const single = rows.length === 1 ? (rows[0] ?? null) : null
   const singleTreasury = single?.treasuryId
     ? (data.treasuries.find((t) => t.id === single.treasuryId) ?? null)
+    : null
+  // Se dice, sin frenar: pagar desde la caja equivocada es el error que nadie ve.
+  const boxNote = singleTreasury
+    ? boxShortNote(
+        singleTreasury.name,
+        singleTreasury.kind,
+        treasuryAfter(singleTreasury, plan.amountCents > 0 ? plan.amountCents : null, 'out'),
+      )
     : null
   const hasTreasuries = branchTreasuries.some((t) => t.active)
   // Con una tarjeta de crédito entre los medios, se pregunta en cuántas cuotas.
@@ -1011,10 +1033,20 @@ export function PaymentForm({
     cents: row.cents,
   }))
   const nothingYet = outcome.kind === 'nothing'
+  const payingFrom = branchScope?.scope.multi
+    ? branchScope.scope.branches.find((branch) => branch.id === branchId)
+    : undefined
   const headline = payHeadline({
     debtCents: debtTotal,
     creditCents: creditTotal,
     count: debts.length,
+    here: payingFrom
+      ? {
+          name: payingFrom.name,
+          debtCents: ownDebts.reduce((sum, debt) => sum + debt.openCents, 0),
+          count: ownDebts.length,
+        }
+      : null,
   })
 
   const bankTax = paymentBankTax(resolved.methods, data.ctx)
@@ -1063,7 +1095,205 @@ export function PaymentForm({
             disabled={posting.pending}
           />
 
-          {/* ¿Qué le pagás?: los atajos y las compras sin pagar, cada una con su tilde */}
+          {/* Cuánto: lo primero. Sale de lo tildado abajo; escribirlo a mano reparte de la más vieja a la
+              más nueva. */}
+          <section className={SHEET_QUESTION_BLOCK}>
+            <MoneyField
+              id={`${uid}-monto`}
+              label="¿Cuánto le pagás?"
+              required
+              decimals="auto"
+              value={shownAmount}
+              onValueChange={(cents) => {
+                setAmountTouched(true)
+                setAmount(cents)
+                posting.clearFieldErrors()
+              }}
+              error={errors.amount ?? null}
+              hint={
+                plan.creditUsedCents > 0
+                  ? `Lo tildado ${exactAmountText(plan.appliedCents)} menos lo que tenés a favor ${exactAmountText(plan.creditUsedCents)}.`
+                  : undefined
+              }
+              fieldClassName={ACTION_SHEET_QUESTION_FIELD}
+              className="[&_input]:h-14 [&_input]:pl-9 [&_input]:text-2xl [&_input]:font-semibold [&_input]:tabular-nums [&>span]:text-xl"
+            >
+              {amountTouched &&
+              posCash === null &&
+              plan.suggestedCents > 0 &&
+              amount !== plan.suggestedCents ? (
+                <button
+                  type="button"
+                  className={cn(TEXT_LINK, 'justify-self-start text-xs')}
+                  onClick={() => {
+                    setAmountTouched(false)
+                    setAmount(null)
+                  }}
+                >
+                  Volver a lo tildado: {exactAmountText(plan.suggestedCents)}
+                </button>
+              ) : null}
+            </MoneyField>
+            {debts.length > 0 && posCash === null ? (
+              // Los atajos de siempre, al lado del importe que mueven. Con un retiro de la caja no van: salió lo
+              // que salió, y «Todo» cambiaba ese importe. Ya no hay «Nada: le dejo plata a cuenta»: mientras se
+              // le deba algo, lo que se paga va a las deudas (Tomás, 01/12/2026).
+              <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
+                <legend className="sr-only">Atajos para el importe</legend>
+                <Pill
+                  size="touch"
+                  active={quickActive === 'all' && !amountTouched}
+                  className="max-sm:px-3 md:pointer-fine:h-8"
+                  onClick={() => pickQuick(quick.all.ids)}
+                >
+                  Todo
+                  <span className="ml-1 tabular-nums opacity-80 sm:ml-1.5">
+                    {formatCentsShort(quick.all.cents)}
+                  </span>
+                </Pill>
+                {quick.overdue.ids.length > 0 && quick.overdue.ids.length < quick.all.ids.length ? (
+                  <Pill
+                    size="touch"
+                    active={quickActive === 'overdue' && !amountTouched}
+                    className="max-sm:px-3 md:pointer-fine:h-8"
+                    onClick={() => pickQuick(quick.overdue.ids)}
+                  >
+                    Lo vencido
+                    <span className="ml-1 tabular-nums opacity-80 sm:ml-1.5">
+                      {formatCentsShort(quick.overdue.cents)}
+                    </span>
+                  </Pill>
+                ) : null}
+              </fieldset>
+            ) : null}
+            {/* Cómo queda, en una frase; y en chico, lo que no se elige. */}
+            <div className="grid gap-1" aria-live="polite">
+              <p
+                className={cn(
+                  'text-sm text-pretty',
+                  nothingYet ? 'text-muted-foreground' : 'font-medium',
+                )}
+              >
+                {outcome.sentence}
+              </p>
+              {outcome.details.map((detail) => (
+                <p key={detail} className="text-xs text-muted-foreground text-pretty">
+                  {detail}
+                </p>
+              ))}
+              {budgetNote || bankTax ? (
+                <p className="text-xs text-muted-foreground text-pretty">
+                  {budgetNote}
+                  {budgetNote && bankTax ? ' ' : null}
+                  {bankTax ? bankTaxNote(bankTax) : null}
+                </p>
+              ) : null}
+            </div>
+          </section>
+
+          {/* De dónde sale: las cajas a la vista. */}
+          {hasTreasuries && single ? (
+            <section aria-labelledby={`${uid}-caja`} className={SHEET_QUESTION_BLOCK}>
+              <SheetQuestion id={`${uid}-caja`} required>
+                ¿De dónde sale la plata?
+              </SheetQuestion>
+              <TreasuryChips
+                id={`${uid}-caja-lista`}
+                labelledBy={`${uid}-caja`}
+                value={single.treasuryId}
+                treasuries={branchTreasuries}
+                invalid={Boolean(methodsError) && !single.treasuryId}
+                onChange={(next) => setRow(single.key, { treasuryId: next })}
+              />
+              {boxNote ? (
+                <p role="status" className="text-xs font-medium text-warning-text text-pretty">
+                  {boxNote}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+
+          {!hasTreasuries ? (
+            <InlineNotice>
+              No hay cajas ni cuentas activas para pagar. Activá una en Ajustes › Cajas y cuentas.
+            </InlineNotice>
+          ) : null}
+
+          {/* Con dos medios, cada uno con su caja y su importe */}
+          {hasTreasuries && !single ? (
+            <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
+              <legend className="mb-1.5 text-sm font-medium">Salió de</legend>
+              {rows.map((row, index) => (
+                <div key={row.key} className="grid gap-2 rounded-xl bg-secondary/50 p-3">
+                  <div className="flex items-center gap-2">
+                    <TreasurySelect
+                      aria-label={`Medio ${index + 1}`}
+                      value={row.treasuryId}
+                      onValueChange={(next) => setRow(row.key, { treasuryId: next })}
+                      treasuries={branchTreasuries}
+                      invalid={Boolean(methodsError) && !row.treasuryId}
+                      className="min-w-0 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 shrink-0 text-muted-foreground md:size-9"
+                      aria-label={`Quitar el medio ${index + 1}`}
+                      onClick={() => removeRow(row.key)}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <MoneyInput
+                      aria-label={`Importe del medio ${index + 1}`}
+                      value={row.amountCents}
+                      align="end"
+                      onValueChange={(cents) => setRow(row.key, { amountCents: cents })}
+                      invalid={Boolean(methodsError) && (row.amountCents ?? 0) <= 0}
+                    />
+                    <Input
+                      aria-label={`N.º de transferencia del medio ${index + 1}`}
+                      value={row.reference}
+                      maxLength={60}
+                      autoComplete="off"
+                      placeholder="N.º de transferencia"
+                      onChange={(e) => setRow(row.key, { reference: e.target.value })}
+                      className="h-11 text-base placeholder:text-muted-foreground/50 md:h-10 md:text-sm"
+                    />
+                  </div>
+                </div>
+              ))}
+              <button type="button" className={ADD_LINK} onClick={addRow}>
+                <Plus className="size-3.5" aria-hidden />
+                Otro medio
+              </button>
+              {resolved.unassignedCents !== 0 && !methodsError ? (
+                <p className="text-xs text-warning-text">
+                  {resolved.unassignedCents > 0
+                    ? `Falta asignar ${formatCents(resolved.unassignedCents)} a un medio.`
+                    : `Los medios suman ${formatCents(-resolved.unassignedCents)} más que el monto.`}
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
+          {methodsError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {methodsError}
+            </p>
+          ) : null}
+          {/* Con la tarjeta: en cuántas cuotas (a lo ancho, debajo de con qué se paga) */}
+          {paysWithCard ? (
+            <InstallmentsField
+              value={installments}
+              onChange={setInstallments}
+              amountCents={cardCents > 0 ? cardCents : null}
+              disabled={posting.pending}
+            />
+          ) : null}
+
+          {/* Qué paga: las compras sin pagar, cada una con su tilde. Tildar cambia el importe de arriba. */}
           {debts.length > 0 || accounts.length > 1 ? (
             <section aria-labelledby={`${uid}-que`} className={SHEET_QUESTION_BLOCK}>
               <SheetQuestion id={`${uid}-que`}>¿Qué le pagás?</SheetQuestion>
@@ -1108,175 +1338,145 @@ export function PaymentForm({
               ) : null}
 
               {debts.length > 0 ? (
-                <>
-                  {/* En el celular las dos píldoras van lado a lado: nada queda escondido detrás
-                      del borde. Con importes muy largos bajan de renglón en vez de cortarse. Ya no
-                      hay «Nada: le dejo plata a cuenta»: mientras se le deba algo, lo que se paga
-                      va a las deudas (pedido de Tomás del 01/12/2026). */}
-                  <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
-                    <legend className="sr-only">Atajos para tildar</legend>
-                    {quick.overdue.ids.length > 0 &&
-                    quick.overdue.ids.length < quick.all.ids.length ? (
-                      <Pill
-                        size="touch"
-                        active={quickActive === 'overdue'}
-                        className="max-sm:px-3 md:pointer-fine:h-8"
-                        onClick={() => pickQuick(quick.overdue.ids)}
-                      >
-                        Lo vencido
-                        <span className="ml-1 tabular-nums opacity-80 sm:ml-1.5">
-                          {formatCentsShort(quick.overdue.cents)}
-                        </span>
-                      </Pill>
-                    ) : null}
-                    <Pill
-                      size="touch"
-                      active={quickActive === 'all'}
-                      className="max-sm:px-3 md:pointer-fine:h-8"
-                      onClick={() => pickQuick(quick.all.ids)}
-                    >
-                      Todo
-                      <span className="ml-1 tabular-nums opacity-80 sm:ml-1.5">
-                        {formatCentsShort(quick.all.cents)}
-                      </span>
-                    </Pill>
-                  </fieldset>
-
-                  <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-                    <PTable label="Compras sin pagar" minWidth={380}>
-                      <thead>
-                        <tr>
-                          <PTh className="w-9">
-                            <span className="sr-only">Pagar</span>
-                          </PTh>
-                          <PTh>Comprobante</PTh>
-                          <PTh>Vence</PTh>
-                          <PTh align="right">Saldo</PTh>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {debts.map((d) => {
-                          const on = selected.has(d.lineId)
-                          const spilled = on ? 0 : (spilledTo.get(d.lineId) ?? 0)
-                          const partial = partialOpen.has(d.lineId)
-                          const target = targets.get(d.lineId) ?? null
-                          const fieldId = `${uid}-f-${d.lineId}`
-                          return (
-                            <PRow
-                              key={d.lineId}
-                              className={cn('relative', (on || spilled > 0) && 'bg-primary/5')}
-                            >
-                              <PTd className="pr-0">
-                                <Checkbox
-                                  id={fieldId}
-                                  checked={on}
-                                  onCheckedChange={(checked) =>
-                                    toggleDebt(d.lineId, checked === true)
-                                  }
-                                  className="pointer-coarse:size-5"
-                                />
-                              </PTd>
-                              <PTd>
-                                {/* Toda la fila tilda: la etiqueta se estira hasta los bordes. */}
-                                <label
-                                  htmlFor={fieldId}
-                                  className="block cursor-pointer after:absolute after:inset-0 after:content-['']"
-                                >
-                                  <VoucherText text={itemText(d.label)} />
-                                  {mixedBranches ? (
-                                    <BranchTag
-                                      branchId={d.branchId}
-                                      when="always"
-                                      className="ml-1.5"
+                <div className="max-h-80 overflow-y-auto overflow-x-hidden rounded-xl border border-border/70 bg-card [scrollbar-width:thin]">
+                  {/* En el celular entra entera: el saldo de cada una se cortaba contra el borde y no se podía leer. */}
+                  <PTable
+                    label="Compras sin pagar"
+                    minWidth={380}
+                    className={cn(PHONE_FIT, 'max-sm:[&_td]:px-2 max-sm:[&_th]:px-2')}
+                  >
+                    <thead>
+                      <tr>
+                        <PTh className="w-9">
+                          <span className="sr-only">Pagar</span>
+                        </PTh>
+                        <PTh>Comprobante</PTh>
+                        <PTh>Vence</PTh>
+                        <PTh align="right">Saldo</PTh>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {debts.map((d) => {
+                        const on = selected.has(d.lineId)
+                        const spilled = on ? 0 : (spilledTo.get(d.lineId) ?? 0)
+                        const partial = partialOpen.has(d.lineId)
+                        const target = targets.get(d.lineId) ?? null
+                        const fieldId = `${uid}-f-${d.lineId}`
+                        return (
+                          <PRow
+                            key={d.lineId}
+                            className={cn('relative', (on || spilled > 0) && 'bg-primary/5')}
+                          >
+                            <PTd className="pr-0">
+                              <Checkbox
+                                id={fieldId}
+                                checked={on}
+                                onCheckedChange={(checked) =>
+                                  toggleDebt(d.lineId, checked === true)
+                                }
+                                className="pointer-coarse:size-5"
+                              />
+                            </PTd>
+                            <PTd>
+                              {/* Toda la fila tilda: la etiqueta se estira hasta los bordes. */}
+                              <label
+                                htmlFor={fieldId}
+                                className="block cursor-pointer after:absolute after:inset-0 after:content-['']"
+                              >
+                                <VoucherText text={itemText(d.label)} />
+                                {mixedBranches ? (
+                                  <BranchTag
+                                    branchId={d.branchId}
+                                    when="always"
+                                    className="ml-1.5"
+                                  />
+                                ) : null}
+                              </label>
+                              {on ? (
+                                partial ? (
+                                  <div className="relative z-10 flex flex-wrap items-center gap-2 pt-1">
+                                    <Label
+                                      htmlFor={`${fieldId}-parcial`}
+                                      className="shrink-0 text-xs text-muted-foreground"
+                                    >
+                                      Pagar de esta
+                                    </Label>
+                                    <MoneyInput
+                                      id={`${fieldId}-parcial`}
+                                      size="sm"
+                                      align="end"
+                                      value={target}
+                                      maxCents={d.openCents}
+                                      onValueChange={(cents) => {
+                                        setTargets((prev) => {
+                                          const next = new Map(prev)
+                                          if (cents === null || cents >= d.openCents) {
+                                            next.delete(d.lineId)
+                                          } else next.set(d.lineId, cents)
+                                          return next
+                                        })
+                                        posting.clearFieldErrors()
+                                      }}
+                                      className="w-36"
                                     />
-                                  ) : null}
-                                </label>
-                                {on ? (
-                                  partial ? (
-                                    <div className="relative z-10 flex flex-wrap items-center gap-2 pt-1">
-                                      <Label
-                                        htmlFor={`${fieldId}-parcial`}
-                                        className="shrink-0 text-xs text-muted-foreground"
-                                      >
-                                        Pagar de esta
-                                      </Label>
-                                      <MoneyInput
-                                        id={`${fieldId}-parcial`}
-                                        size="sm"
-                                        align="end"
-                                        value={target}
-                                        maxCents={d.openCents}
-                                        onValueChange={(cents) => {
-                                          setTargets((prev) => {
-                                            const next = new Map(prev)
-                                            if (cents === null || cents >= d.openCents) {
-                                              next.delete(d.lineId)
-                                            } else next.set(d.lineId, cents)
-                                            return next
-                                          })
-                                          posting.clearFieldErrors()
-                                        }}
-                                        className="w-36"
-                                      />
-                                      <button
-                                        type="button"
-                                        className={cn(TEXT_LINK, 'text-xs')}
-                                        onClick={() => {
-                                          setPartialOpen((prev) => {
-                                            const next = new Set(prev)
-                                            next.delete(d.lineId)
-                                            return next
-                                          })
-                                          setTargets((prev) => {
-                                            const next = new Map(prev)
-                                            next.delete(d.lineId)
-                                            return next
-                                          })
-                                        }}
-                                      >
-                                        Toda
-                                      </button>
-                                    </div>
-                                  ) : (
                                     <button
                                       type="button"
-                                      className={cn(TEXT_LINK, 'relative z-10 block text-xs')}
-                                      onClick={() =>
-                                        setPartialOpen((prev) => new Set(prev).add(d.lineId))
-                                      }
+                                      className={cn(TEXT_LINK, 'text-xs')}
+                                      onClick={() => {
+                                        setPartialOpen((prev) => {
+                                          const next = new Set(prev)
+                                          next.delete(d.lineId)
+                                          return next
+                                        })
+                                        setTargets((prev) => {
+                                          const next = new Map(prev)
+                                          next.delete(d.lineId)
+                                          return next
+                                        })
+                                      }}
                                     >
-                                      Pagar solo una parte
+                                      Toda
                                     </button>
-                                  )
-                                ) : spilled > 0 ? (
-                                  // Sin tildar, pero el importe la alcanza: va a la más vieja que quedaba.
-                                  <span className="block text-xs text-primary">
-                                    {spilled >= d.openCents
-                                      ? 'Este pago la cancela'
-                                      : `Este pago cubre ${formatCentsShort(spilled)}`}
-                                  </span>
-                                ) : null}
-                              </PTd>
-                              <PTd
-                                className={cn(
-                                  'whitespace-nowrap',
-                                  d.dueDate !== null && d.dueDate < today
-                                    ? 'text-destructive'
-                                    : 'text-muted-foreground',
-                                )}
-                              >
-                                {d.dueDate ? formatDayMonth(d.dueDate) : 'Sin fecha'}
-                              </PTd>
-                              <PTd align="right">
-                                <Amount cents={d.openCents} decimals={exactDecimals(d.openCents)} />
-                              </PTd>
-                            </PRow>
-                          )
-                        })}
-                      </tbody>
-                    </PTable>
-                  </div>
-                </>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className={cn(TEXT_LINK, 'relative z-10 block text-xs')}
+                                    onClick={() =>
+                                      setPartialOpen((prev) => new Set(prev).add(d.lineId))
+                                    }
+                                  >
+                                    Pagar solo una parte
+                                  </button>
+                                )
+                              ) : spilled > 0 ? (
+                                // Sin tildar, pero el importe la alcanza: va a la más vieja que quedaba.
+                                <span className="block text-xs text-primary">
+                                  {spilled >= d.openCents
+                                    ? 'Este pago la cancela'
+                                    : `Este pago cubre ${formatCentsShort(spilled)}`}
+                                </span>
+                              ) : null}
+                            </PTd>
+                            <PTd
+                              className={cn(
+                                'whitespace-nowrap',
+                                d.dueDate !== null && d.dueDate < today
+                                  ? 'text-destructive'
+                                  : 'text-muted-foreground',
+                              )}
+                            >
+                              {d.dueDate ? formatDayMonth(d.dueDate) : 'Sin fecha'}
+                            </PTd>
+                            <PTd align="right">
+                              <Amount cents={d.openCents} decimals={exactDecimals(d.openCents)} />
+                            </PTd>
+                          </PRow>
+                        )
+                      })}
+                    </tbody>
+                  </PTable>
+                </div>
               ) : null}
             </section>
           ) : null}
@@ -1359,158 +1559,6 @@ export function PaymentForm({
             </InlineNotice>
           ) : null}
 
-          {/* Importe · Salió de · Fecha */}
-          <div className="grid items-start gap-3 sm:grid-cols-3">
-            <MoneyField
-              id={`${uid}-monto`}
-              label="Importe"
-              required
-              value={shownAmount}
-              onValueChange={(cents) => {
-                setAmountTouched(true)
-                setAmount(cents)
-                posting.clearFieldErrors()
-              }}
-              error={errors.amount ?? null}
-              hint={
-                plan.creditUsedCents > 0
-                  ? `Lo tildado ${exactAmountText(plan.appliedCents)} menos lo que tenés a favor ${exactAmountText(plan.creditUsedCents)}.`
-                  : undefined
-              }
-              className="[&_input]:font-semibold"
-            >
-              {amountTouched && plan.suggestedCents > 0 && amount !== plan.suggestedCents ? (
-                <button
-                  type="button"
-                  className={cn(TEXT_LINK, 'justify-self-start text-xs')}
-                  onClick={() => {
-                    setAmountTouched(false)
-                    setAmount(null)
-                  }}
-                >
-                  Volver a lo tildado: {exactAmountText(plan.suggestedCents)}
-                </button>
-              ) : null}
-            </MoneyField>
-
-            {hasTreasuries && single ? (
-              <div className="grid min-w-0 gap-1.5">
-                <Label htmlFor={`${uid}-caja`}>
-                  Salió de
-                  <span aria-hidden="true" className="text-destructive">
-                    *
-                  </span>
-                </Label>
-                <TreasurySelect
-                  id={`${uid}-caja`}
-                  value={single.treasuryId}
-                  onValueChange={(next) => setRow(single.key, { treasuryId: next })}
-                  treasuries={branchTreasuries}
-                  invalid={Boolean(methodsError) && !single.treasuryId}
-                />
-              </div>
-            ) : null}
-            <DateField
-              id={`${uid}-fecha`}
-              label="Fecha"
-              value={date}
-              onValueChange={(next) => {
-                setDate(next)
-                posting.clearFieldErrors()
-              }}
-              min={data.booksStartDate}
-              max={data.today}
-              today={data.today}
-              required
-              error={errors.date ?? null}
-              hint={
-                closedMonth && data.firstOpenDate
-                  ? `Ese mes está cerrado: el pago va el ${formatIsoDay(data.firstOpenDate)}.`
-                  : undefined
-              }
-            />
-          </div>
-
-          {!hasTreasuries ? (
-            <InlineNotice>
-              No hay cajas ni cuentas activas para pagar. Activá una en Ajustes › Cajas y cuentas.
-            </InlineNotice>
-          ) : null}
-
-          {/* Con dos medios, cada uno con su caja y su importe */}
-          {hasTreasuries && !single ? (
-            <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
-              <legend className="mb-1.5 text-sm font-medium">Salió de</legend>
-              {rows.map((row, index) => (
-                <div key={row.key} className="grid gap-2 rounded-xl bg-secondary/50 p-3">
-                  <div className="flex items-center gap-2">
-                    <TreasurySelect
-                      aria-label={`Medio ${index + 1}`}
-                      value={row.treasuryId}
-                      onValueChange={(next) => setRow(row.key, { treasuryId: next })}
-                      treasuries={branchTreasuries}
-                      invalid={Boolean(methodsError) && !row.treasuryId}
-                      className="min-w-0 flex-1"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-11 shrink-0 text-muted-foreground md:size-9"
-                      aria-label={`Quitar el medio ${index + 1}`}
-                      onClick={() => removeRow(row.key)}
-                    >
-                      <Trash2 className="size-4" aria-hidden />
-                    </Button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <MoneyInput
-                      aria-label={`Importe del medio ${index + 1}`}
-                      value={row.amountCents}
-                      align="end"
-                      onValueChange={(cents) => setRow(row.key, { amountCents: cents })}
-                      invalid={Boolean(methodsError) && (row.amountCents ?? 0) <= 0}
-                    />
-                    <Input
-                      aria-label={`N.º de transferencia del medio ${index + 1}`}
-                      value={row.reference}
-                      maxLength={60}
-                      autoComplete="off"
-                      placeholder="N.º de transferencia"
-                      onChange={(e) => setRow(row.key, { reference: e.target.value })}
-                      className="h-11 text-base placeholder:text-muted-foreground/50 md:h-10 md:text-sm"
-                    />
-                  </div>
-                </div>
-              ))}
-              <button type="button" className={ADD_LINK} onClick={addRow}>
-                <Plus className="size-3.5" aria-hidden />
-                Otro medio
-              </button>
-              {resolved.unassignedCents !== 0 && !methodsError ? (
-                <p className="text-xs text-warning-text">
-                  {resolved.unassignedCents > 0
-                    ? `Falta asignar ${formatCents(resolved.unassignedCents)} a un medio.`
-                    : `Los medios suman ${formatCents(-resolved.unassignedCents)} más que el monto.`}
-                </p>
-              ) : null}
-            </fieldset>
-          ) : null}
-          {methodsError ? (
-            <p role="alert" className="text-xs text-destructive">
-              {methodsError}
-            </p>
-          ) : null}
-          {/* Con la tarjeta: en cuántas cuotas (a lo ancho, debajo de con qué se paga) */}
-          {paysWithCard ? (
-            <InstallmentsField
-              value={installments}
-              onChange={setInstallments}
-              amountCents={cardCents > 0 ? cardCents : null}
-              disabled={posting.pending}
-            />
-          ) : null}
-
           {plan.canWriteOff ? (
             <label
               htmlFor={`${uid}-dif`}
@@ -1533,37 +1581,35 @@ export function PaymentForm({
             </label>
           ) : null}
 
-          {/* En chico, lo que no se elige */}
-          <div className="grid gap-1" aria-live="polite">
-            <p
-              className={cn(
-                'text-sm text-pretty',
-                nothingYet ? 'text-muted-foreground' : 'font-medium',
-              )}
-            >
-              {outcome.sentence}
-            </p>
-            {outcome.details.map((detail) => (
-              <p key={detail} className="text-xs text-muted-foreground text-pretty">
-                {detail}
-              </p>
-            ))}
-            {budgetNote || bankTax ? (
-              <p className="text-xs text-muted-foreground text-pretty">
-                {budgetNote}
-                {budgetNote && bankTax ? ' ' : null}
-                {bankTax ? bankTaxNote(bankTax) : null}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Qué día, y la foto del recibo o la transferencia */}
+          <div className="grid items-end gap-3 sm:grid-cols-2">
+            <DateField
+              id={`${uid}-fecha`}
+              label="¿Qué día?"
+              value={date}
+              onValueChange={(next) => {
+                setDate(next)
+                posting.clearFieldErrors()
+              }}
+              min={data.booksStartDate}
+              max={data.today}
+              today={data.today}
+              required
+              shortcuts={false}
+              error={errors.date ?? null}
+              hint={
+                closedMonth && data.firstOpenDate
+                  ? `Ese mes está cerrado: el pago va el ${formatIsoDay(data.firstOpenDate)}.`
+                  : undefined
+              }
+            />
             {/* Mientras guarda no se cambia la foto: es la que va a quedar en el pago. */}
             <FotoQrButton
               tenantSlug={tenantSlug}
               files={files}
               onFiles={setFiles}
               disabled={posting.pending}
+              className="justify-self-start md:h-10"
             />
           </div>
 
@@ -1652,33 +1698,40 @@ export function PaymentForm({
                 </button>
               )}
 
-              <PayCover outcome={outcome} />
+              {books ? (
+                <>
+                  <PayCover outcome={outcome} />
 
-              {/* El ticket: lo que va a pasar, en palabras */}
-              <PayTicket
-                name={name}
-                subtitle={date ? formatDayLabel(date) : 'Sin fecha'}
-                rows={ticketRows}
-                more={ticketLines.more}
-                moreCents={ticketLines.moreCents}
-                creditUsedCents={plan.creditUsedCents}
-                writeOffCents={plan.writeOffCents}
-                totalLabel={
-                  multiRow
-                    ? `Salen de ${rows.length} medios`
-                    : singleTreasury
-                      ? ticketTotalLabel(singleTreasury)
-                      : 'Pagás'
-                }
-                totalCents={plan.amountCents > 0 ? plan.amountCents : null}
-                totalHint={
-                  singleTreasury && plan.amountCents > 0 ? (
-                    <TreasuryAfterHint treasury={singleTreasury} amountCents={plan.amountCents} />
-                  ) : undefined
-                }
-                note={[outcome.sentence, ...outcome.details].join(' ')}
-                pending={nothingYet}
-              />
+                  {/* El ticket: lo que va a pasar, en palabras */}
+                  <PayTicket
+                    name={name}
+                    subtitle={date ? formatDayLabel(date) : 'Sin fecha'}
+                    rows={ticketRows}
+                    more={ticketLines.more}
+                    moreCents={ticketLines.moreCents}
+                    creditUsedCents={plan.creditUsedCents}
+                    writeOffCents={plan.writeOffCents}
+                    totalLabel={
+                      multiRow
+                        ? `Salen de ${rows.length} medios`
+                        : singleTreasury
+                          ? ticketTotalLabel(singleTreasury)
+                          : 'Pagás'
+                    }
+                    totalCents={plan.amountCents > 0 ? plan.amountCents : null}
+                    totalHint={
+                      singleTreasury && plan.amountCents > 0 ? (
+                        <TreasuryAfterHint
+                          treasury={singleTreasury}
+                          amountCents={plan.amountCents}
+                        />
+                      ) : undefined
+                    }
+                    note={[outcome.sentence, ...outcome.details].join(' ')}
+                    pending={nothingYet}
+                  />
+                </>
+              ) : null}
             </div>
           </details>
 

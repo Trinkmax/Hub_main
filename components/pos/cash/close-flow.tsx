@@ -39,7 +39,13 @@ import {
   serializeCountDraft,
   setBillCount,
 } from '@/lib/pos/cash/screen'
-import { countTotal, emptyCount, probableMistakes } from '@/lib/pos/cash/shift'
+import {
+  bigBillsMissing,
+  countTotal,
+  countWords,
+  emptyCount,
+  probableMistakes,
+} from '@/lib/pos/cash/shift'
 import { formatPesosTyping, pesosText, readPesos } from '@/lib/pos/cash/typed-amount'
 import type { CountBreakdown, DayPayment, Shift, ShiftSummary } from '@/lib/pos/cash/types'
 import { posFont } from '@/lib/pos/font'
@@ -48,6 +54,26 @@ import { cn } from '@/lib/utils'
 import type { Failure } from './api'
 import type { TapeMark } from './tape'
 import { PesosInput, TypedGuard, useTypedAmount } from './typed'
+
+/**
+ * «No cargaste ningún billete de $ 20.000 ni de $ 10.000»: un conteo a medias se nota acá, antes de cerrar
+ * (`bigBillsMissing`). No dice cuánto tenía que haber: sirve igual a quien cierra a ciegas.
+ */
+function MissingBills({ values, then }: { values: readonly number[]; then: string }) {
+  if (values.length === 0) return null
+  return (
+    <p className="caja-missing" role="alert" data-testid="arqueo-faltan-billetes">
+      <CircleAlert aria-hidden strokeWidth={2.4} />
+      <span>
+        <b>
+          No cargaste ningún billete de{' '}
+          {values.map((value) => formatCentsShort(value * 100)).join(' ni de ')}.
+        </b>{' '}
+        Si están en el cajón, {then}.
+      </span>
+    </p>
+  )
+}
 
 /**
  * Cerrar el turno, en tres pasos y un sí:
@@ -317,6 +343,17 @@ export function CloseFlow({
     writeStored(storageKey, null)
   }
 
+  // Lo contado, en palabras, y los billetes grandes que quedaron sin cargar: van en la confirmación.
+  const billsCounted = countWords(draft.count)
+  const missingBills = useMemo(
+    () =>
+      bigBillsMissing(
+        draft.count,
+        payments.filter((payment) => payment.shift_id === shift.id),
+      ),
+    [draft.count, payments, shift.id],
+  )
+
   const recountFirst = level === 'large' || (level === 'minor' && recounts === 0)
   const VerdictIcon = words.kind === 'short' ? TrendingDown : TrendingUp
   const openTables = live.open_tables
@@ -464,11 +501,16 @@ export function CloseFlow({
                   <RotateCcw aria-hidden strokeWidth={2.6} />
                   No coincide
                 </span>
-                <p>
-                  Lo que contaste no es lo que registró la caja. Casi siempre es un fajo pasado de
-                  largo o un billete de más: pasalos de nuevo. Si ya está bien contado, seguí: la
-                  diferencia la revisan los socios.
-                </p>
+                {billsCounted ? <p data-testid="recuento-billetes">Son {billsCounted}.</p> : null}
+                {missingBills.length > 0 ? (
+                  <MissingBills values={missingBills} then="tocá «Contar de nuevo» y sumalos" />
+                ) : (
+                  <p>
+                    Lo que contaste no es lo que registró la caja. Casi siempre es un fajo pasado de
+                    largo o un billete de más: pasalos de nuevo. Si ya está bien contado, seguí: la
+                    diferencia la revisan los socios.
+                  </p>
+                )}
               </div>
             </div>
           </section>
@@ -533,6 +575,10 @@ export function CloseFlow({
                   </p>
                 </div>
               )}
+
+              {words.kind === 'short' ? (
+                <MissingBills values={missingBills} then="tocá «Contar de nuevo» y sumalos" />
+              ) : null}
 
               {clues.length > 0 ? (
                 <div className="caja-clues">
@@ -842,9 +888,12 @@ export function CloseFlow({
                 . Quedan <b>{formatCentsShort(leaveCents ?? 0)}</b> de cambio y se retiran{' '}
                 <b>{formatCentsShort(Math.max(0, counted - (leaveCents ?? 0)))}</b>.
               </p>
+              {/* Billete por billete: un conteo a medias se ve acá, antes de cerrar. */}
+              {billsCounted ? <p data-testid="arqueo-billetes">Son {billsCounted}.</p> : null}
+              <MissingBills values={missingBills} then="tocá «Todavía no» y sumalos" />
               <p>
                 {blind
-                  ? 'Cerrar no tiene vuelta. El resumen del turno les llega a los socios.'
+                  ? 'Cerrar no tiene vuelta. El resumen del turno lo ven los socios en el sistema.'
                   : 'Cerrar no tiene vuelta. Después, un cobro de este turno solo lo corrige un dueño.'}
               </p>
             </div>

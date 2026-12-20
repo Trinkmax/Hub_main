@@ -456,7 +456,7 @@ async function DocumentsList({
             scroll={false}
             className={QUIET_LINK}
           >
-            {filters.table ? 'Ocultar imputación y vencimientos' : 'Ver imputación y vencimientos'}
+            {filters.table ? 'Ocultar categoría y vencimientos' : 'Ver categoría y vencimientos'}
           </Link>
         ) : null}
       </PlanillaFoot>

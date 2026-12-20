@@ -47,12 +47,15 @@ export function PartyData({
   isCustomer,
   base,
   canWrite,
+  books,
 }: {
   party: PartyDetail
   isCustomer: boolean
   /** `/<bar>/administracion`. */
   base: string
   canWrite: boolean
+  /** El bar lleva la contabilidad en el sistema: se ve también su cuenta contable. */
+  books: boolean
 }) {
   const term =
     party.paymentTermDays > 0
@@ -128,7 +131,7 @@ export function PartyData({
         </>
       )}
 
-      <PanelSection title="Para la contadora">
+      <PanelSection title={books ? 'Para la contadora' : 'Sus datos'}>
         <dl className="divide-y divide-border/40">
           <Line label="Razón social" value={party.name} />
           <Line label="CUIT" value={party.taxId ? formatCuit(party.taxId) : 'Sin cargar'} />
@@ -136,7 +139,9 @@ export function PartyData({
             label="Condición frente al IVA"
             value={IVA_LABELS[party.ivaCondition] ?? 'Sin datos'}
           />
-          <Line label="Cuenta contable" value={party.receivableAccountName ?? '—'} />
+          {books ? (
+            <Line label="Cuenta contable" value={party.receivableAccountName ?? '—'} />
+          ) : null}
         </dl>
       </PanelSection>
 

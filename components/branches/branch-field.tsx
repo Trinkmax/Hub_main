@@ -20,6 +20,7 @@ export function BranchField({
   label = 'Sucursal',
   error,
   disabled,
+  hideLabel = false,
   className,
 }: {
   value: string | null
@@ -28,6 +29,8 @@ export function BranchField({
   label?: string
   error?: string | null
   disabled?: boolean
+  /** La palabra «Sucursal» solo para lectores de pantalla: cuando va en un renglón con otra cosa. */
+  hideLabel?: boolean
   className?: string
 }) {
   const context = useBranchScope()
@@ -40,7 +43,7 @@ export function BranchField({
 
   return (
     <fieldset className={cn('space-y-1.5', className)} disabled={disabled}>
-      <legend id={`${groupId}-label`} className="text-sm font-medium">
+      <legend id={`${groupId}-label`} className={hideLabel ? 'sr-only' : 'text-sm font-medium'}>
         {label}
       </legend>
       <div role="radiogroup" aria-labelledby={`${groupId}-label`} className="flex flex-wrap gap-2">

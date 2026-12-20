@@ -367,6 +367,8 @@ export type DocumentFacts = {
   nowMs: number
   /** De qué sucursal es («Todo el bar» si no es de ninguna). Con una sola sucursal, nada. */
   branch?: string | null
+  /** El bar lleva la contabilidad en el sistema: va también el asiento. Falta = sí. */
+  books?: boolean
 }
 
 /** El comprobante entero: lo que dice, sus renglones con sus ids, su asiento y si se puede anular. */
@@ -426,16 +428,17 @@ export function documentData(doc: DocumentDetail, facts: DocumentFacts) {
       facts.reimputable.size > 0 && !open
         ? { se_puede: false, motivo: REIMPUTE_CLOSED_MESSAGE }
         : null,
-    asiento: doc.entry
-      ? compact({
-          id: doc.entry.id,
-          numero: doc.entry.number ?? doc.entry.provisionalNumber,
-          provisorio: doc.entry.number === null ? true : null,
-          fecha: dayText(doc.entry.entryDate),
-          lineas: entryLines.filas,
-          lineas_hay_mas: entryLines.hay_mas ? true : null,
-        })
-      : null,
+    asiento:
+      doc.entry && facts.books !== false
+        ? compact({
+            id: doc.entry.id,
+            numero: doc.entry.number ?? doc.entry.provisionalNumber,
+            provisorio: doc.entry.number === null ? true : null,
+            fecha: dayText(doc.entry.entryDate),
+            lineas: entryLines.filas,
+            lineas_hay_mas: entryLines.hay_mas ? true : null,
+          })
+        : null,
     aplicado:
       applied.length > 0
         ? capped(applied, 15).filas.map((a) =>
@@ -734,6 +737,7 @@ export const comprasReadTools = [
           ...arca,
           reimputable,
           canWrite: ctx.access.write,
+          books: ctx.features.books,
           nowMs: Date.now(),
           // De qué sucursal es, como la ficha (los de todo el bar: «Todo el bar»).
           branch: isMultiBranch(ctx.branch) ? branchName(ctx.branch, doc.branchId) : null,
