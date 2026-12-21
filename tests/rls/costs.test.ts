@@ -246,11 +246,14 @@ describeIfRls('RLS — Costos (fichas, precios e historial)', () => {
       expect(dish.error).toBeNull()
       dishId = dish.data as string
 
+      // Sin embeber los renglones: un renglón apunta a su ficha y, a veces, a una preparación (dos relaciones
+      // con la misma tabla), y PostgREST no elige entre las dos. La app las lee siempre por separado.
       const saved = await owner.client
         .from('cst_recipes')
-        .select('name, steps, cst_recipe_lines(label, item_id, sub_recipe_id, no_cost, position)')
+        .select('name, steps')
         .eq('id', prepId)
         .single()
+      expect(saved.error).toBeNull()
       expect((saved.data as { steps: string[] }).steps).toEqual(['Mezclar.'])
       const lines = await owner.client
         .from('cst_recipe_lines')
