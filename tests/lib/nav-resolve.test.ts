@@ -301,8 +301,8 @@ describe('resolveNavGroups — hrefs, íconos y rutas de cada sección', () => {
       '/hub/pixel',
     ])
     expect(entry(groups, 'Estadísticas')?.activePaths).toEqual(['/hub/reviews'])
-    // «Hoy en vivo» es el detalle del Resumen; Sucursales y el Plano se abren desde Configuración.
-    expect(entry(groups, 'Resumen')?.activePaths).toEqual(['/hub/local/hoy'])
+    // «Hoy en vivo» y «Ganancia» son pestañas del Resumen; Sucursales y el Plano se abren desde Configuración.
+    expect(entry(groups, 'Resumen')?.activePaths).toEqual(['/hub/local/hoy', '/hub/ganancia'])
     expect(entry(groups, 'Configuración')?.activePaths).toEqual([
       '/hub/local/sucursales',
       '/hub/local/mesas',

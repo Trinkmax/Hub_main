@@ -122,13 +122,14 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         // El inicio del dueño. «En vivo» (las ventas del día del punto de venta) es su segunda pestaña
-        // (28/11/2026): se llega desde acá, sin entrada propia.
+        // (28/11/2026) y «Ganancia» (lo vendido contra lo que costó, 21/12/2026) la tercera: se llega desde acá, sin
+        // entrada propia.
         key: 'resumen',
         label: 'Resumen',
         href: (s) => `/${s}`,
         icon: 'LayoutDashboard',
         exact: true,
-        activePaths: (s) => [`/${s}/local/hoy`],
+        activePaths: (s) => [`/${s}/local/hoy`, `/${s}/ganancia`],
         section: 'inicio',
       },
     ],
@@ -222,7 +223,8 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         // Compras (docs/features/compras.md): los pedidos a proveedores que arma el conteo de la
         // cocina. Insumos, Recetas y Proveedores son pestañas. La cocina cuenta y recibe desde el
-        // salón (/salon/stock).
+        // salón (/salon/stock). Con Costos prendido (docs/features/costos.md) suma Precios, Preparaciones y Fichas
+        // técnicas: quien tiene solo ese permiso entra a Compras por ahí.
         key: 'compras',
         label: 'Compras',
         href: (s) => `/${s}/compras`,

@@ -2472,3 +2472,17 @@ html:has(.pos-floor-screen) body {
   100% { transform: scale(1); }
 }
 /* ── fin de Tareas de marketing ── */
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Costos (docs/features/costos.md)
+   La mercadería de una ficha incompleta va rayada: es «por lo menos esto».
+   ────────────────────────────────────────────────────────────────────────── */
+.cst-hatch {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0,
+    transparent 3px,
+    color-mix(in oklch, var(--card) 55%, transparent) 3px,
+    color-mix(in oklch, var(--card) 55%, transparent) 6px
+  );
+}

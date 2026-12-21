@@ -72,6 +72,7 @@ planilla. Ver `docs/reservas.md` › «El sector del plano».
 | Estadísticas, Resumen, Clientes («vinieron a»), reseñas, audiencias | sí | 2 |
 | Compras: conteos, pedidos y recepción (el selector de arriba en Compras › Pedidos; la cocina, la sucursal del equipo) | sí; insumos, recetas, proveedores y ajustes son del bar (ver `compras.md` › Por sucursal) | 30/11 |
 | Compras: zonas, objetivo de cada insumo, planilla de insumos y días de entrega de cada sucursal | sí (Compras › Insumos sigue al selector; los días, en la ficha del proveedor; ver `compras.md` › Entrega 2) | 06/12 |
+| Costos: Resumen › Ganancia (lo vendido de la sucursal) y el precio de venta en Compras › Fichas técnicas | sí; las fichas, las preparaciones y los precios de los insumos son del bar (ver `costos.md`) | 21/12 |
 | Administración: compras y pagos, gastos fijos, cajas, comprobantes («Cambiar de sucursal») | sí, un solo libro (migración `20261123160922_acc_sucursales`; ver docs/features/administracion-simple.md › Por sucursal) | 3a, en main |
 | Administración: cierre del día, ventas, Proyección y objetivos, plan de pagos, Resumen | sí, un solo libro (migración `20261126183104_acc_sucursales_ventas`; ver docs/features/administracion-simple.md › Por sucursal, segunda parte) | 3b |
 | Administración: sueldos | sí: la planilla de cada sucursal, «Todas» suma; «Devengar» es uno por mes y por sucursal (en «Todas», el estado de cada una) (ver administracion-simple.md › Sueldos por sucursal) | 30/11 |
