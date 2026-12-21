@@ -114,6 +114,91 @@ describe('pestañas de sección: qué ve cada uno', () => {
     expect(activeSectionTab(tabs, '/hub/ventas-online/funciones')).toBe('ventas')
   })
 
+  describe('Costos: una pestaña en el Resumen y tres en Compras (pedido de un socio, 17/12/2026)', () => {
+    const on = (keys: Array<keyof TenantFeatures>): TenantFeatures => ({
+      ...allOff,
+      ...Object.fromEntries(keys.map((key) => [key, true])),
+    })
+
+    it('Resumen: «En vivo» con el punto de venta y «Ganancia» con Costos; las dos son del dueño', () => {
+      expect(labels(resolveSection('inicio', SLUG, viewer()))).toEqual(['Resumen'])
+      expect(labels(resolveSection('inicio', SLUG, viewer({ features: on(['pos']) })))).toEqual([
+        'Resumen',
+        'En vivo',
+      ])
+      const full = resolveSection('inicio', SLUG, viewer({ features: on(['pos', 'costs']) }))
+      expect(labels(full)).toEqual(['Resumen', 'En vivo', 'Ganancia'])
+      expect(hrefs(full)).toEqual(['/hub', '/hub/local/hoy', '/hub/ganancia'])
+      // Lo vendido y lo que deja no es de quien lleva las fichas: aunque tenga el permiso, no ve la pestaña.
+      const chef = viewer({
+        ...viewerAs('editor', ['costs']),
+        features: on(['pos', 'costs']),
+      })
+      expect(labels(resolveSection('inicio', SLUG, chef))).toEqual([])
+    })
+
+    it('Compras: con Costos prendido se suman Precios, Preparaciones y Fichas técnicas, en ese orden', () => {
+      const before = resolveSection('compras', SLUG, viewer({ features: on(['purchasing']) }))
+      expect(labels(before)).toEqual(['Pedidos', 'Insumos', 'Recetas', 'Proveedores'])
+      const after = resolveSection(
+        'compras',
+        SLUG,
+        viewer({ features: on(['purchasing', 'costs']) }),
+      )
+      expect(labels(after)).toEqual([
+        'Pedidos',
+        'Insumos',
+        'Recetas',
+        'Proveedores',
+        'Precios',
+        'Preparaciones',
+        'Fichas técnicas',
+      ])
+      expect(hrefs(after).slice(4)).toEqual([
+        '/hub/compras/precios',
+        '/hub/compras/preparaciones',
+        '/hub/compras/fichas',
+      ])
+    })
+
+    it('quien tiene solo el permiso de Costos ve sus tres pestañas, sin lo de comprar', () => {
+      const chef = viewer({
+        ...viewerAs('editor', ['costs']),
+        features: on(['purchasing', 'costs']),
+      })
+      const section = resolveSection('compras', SLUG, chef)
+      expect(labels(section)).toEqual(['Precios', 'Preparaciones', 'Fichas técnicas'])
+      const rest = (href: string) => href.split('/').filter(Boolean).slice(1)
+      for (const tab of section.tabs)
+        expect(canOpenPanelPath(chef, rest(tab.href)), tab.href).toBe(true)
+      // …y no entra a lo que es de Compras ni a lo vendido.
+      expect(canOpenPanelPath(chef, ['compras'])).toBe(false)
+      expect(canOpenPanelPath(chef, ['compras', 'insumos'])).toBe(false)
+      expect(canOpenPanelPath(chef, ['ganancia'])).toBe(false)
+      // El encargado, que compra de fábrica, no ve los costos.
+      const buyer = viewer({ ...viewerAs('cashier'), features: on(['purchasing', 'costs']) })
+      expect(labels(resolveSection('compras', SLUG, buyer))).not.toContain('Fichas técnicas')
+      expect(canOpenPanelPath(buyer, ['compras', 'fichas'])).toBe(false)
+    })
+
+    it('la ficha, la planilla y la preparación quedan en su pestaña', () => {
+      const all = viewer({ features: on(['purchasing', 'costs', 'pos']) })
+      const active = (section: SectionKey, pathname: string) =>
+        activeSectionTab(resolveSection(section, SLUG, all).tabs, pathname)
+      expect(active('compras', '/hub/compras')).toBe('pedidos')
+      expect(active('compras', '/hub/compras/fichas')).toBe('fichas')
+      expect(active('compras', '/hub/compras/fichas/nueva')).toBe('fichas')
+      expect(active('compras', '/hub/compras/fichas/planilla')).toBe('fichas')
+      expect(
+        active('compras', '/hub/compras/preparaciones/0b5f0b1e-0000-4000-8000-000000000001'),
+      ).toBe('preparaciones')
+      expect(active('compras', '/hub/compras/precios')).toBe('precios')
+      expect(active('inicio', '/hub/ganancia')).toBe('ganancia')
+      expect(active('inicio', '/hub/local/hoy')).toBe('en-vivo')
+      expect(active('inicio', '/hub')).toBe('resumen')
+    })
+  })
+
   it('Marketing: Tareas, Link de Instagram, Páginas, Entradas y Píxel (los editores van sin barra)', () => {
     // Desde el 15/11/2026 Tareas también es de Contenido y de la anfitriona: la barra pregunta quién mira.
     expect(sectionNeedsViewer('marketing')).toBe(true)

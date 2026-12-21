@@ -21,6 +21,10 @@ const PER_BRANCH: ReadonlyArray<string> = [
   // objetivo de cada insumo (entrega 2, 06/12/2026); en Proveedores, los días de entrega (07/12). El recetario es del
   // bar (BAR_INSIDE).
   'compras',
+  // Ganancia (Resumen › Ganancia): lo vendido de cada sucursal contra lo que costó. En Compras › Fichas técnicas, el
+  // precio de venta es el de la carta de la sucursal; las preparaciones y los precios de los insumos son del bar
+  // (BAR_INSIDE).
+  'ganancia',
   'mis-numeros',
   'estadisticas/comisiones',
   'estadisticas/como-nos-fue',
@@ -51,7 +55,13 @@ const PER_BRANCH_EXACT: ReadonlyArray<string> = ['administracion']
 export type BranchSectionScope = 'branch' | 'bar'
 
 /** Adentro de una sección por sucursal, lo que igual es de todo el bar. */
-const BAR_INSIDE: ReadonlyArray<string> = ['eventos/templates', 'menu/cocina', 'compras/recetas']
+const BAR_INSIDE: ReadonlyArray<string> = [
+  'eventos/templates',
+  'menu/cocina',
+  'compras/recetas',
+  'compras/preparaciones',
+  'compras/precios',
+]
 
 function startsWithSegments(rest: ReadonlyArray<string>, prefix: string): boolean {
   const parts = prefix.split('/')
@@ -90,6 +100,8 @@ const BAR_SECTION_NAMES: ReadonlyArray<[string, string]> = [
   ['administracion', 'Administración'],
   // «… es de todo el bar»: en singular, para que la frase del selector cierre.
   ['compras/recetas', 'El recetario'],
+  ['compras/preparaciones', 'El fichero de preparaciones'],
+  ['compras/precios', 'La lista de precios de los insumos'],
   ['estadisticas', 'Estadísticas'],
   ['docs', 'La guía'],
 ]

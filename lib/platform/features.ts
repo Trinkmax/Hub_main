@@ -19,6 +19,7 @@ export type FeatureKey =
   | 'books' // Contabilidad: asientos, libros, IVA y plan de cuentas, adentro de Administración
   | 'ticket_door' // puerta: validar con QR las entradas compradas online /salon/puerta
   | 'purchasing' // compras: conteo de stock, pedidos a proveedores y recepción /compras + /salon/stock
+  | 'costs' // costos: fichas técnicas, precio de los insumos y lo que deja cada plato /costos (docs/features/costos.md)
   | 'pos' // punto de venta: plano, mapa en vivo, comanda, cocina, cobro y caja (docs/features/pos.md)
   | 'carta_nueva' // la carta pública con el rediseño de noviembre de 2026 (docs/features/carta-rediseno.md)
 
@@ -63,6 +64,16 @@ export const FEATURE_REGISTRY: Readonly<Record<FeatureKey, FeatureDef>> = {
     label: 'Compras',
     description:
       'La cocina cuenta el stock y recibe la mercadería; el dueño revisa los pedidos y los manda por WhatsApp.',
+    group: 'Administración',
+    defaultEnabled: false,
+  },
+  // Sección aparte y nueva (pedido de un socio, 17/12/2026): se prueba sin tocar Compras ni la Carta. Apagada no
+  // se ve en ningún lado; los datos cargados quedan.
+  costs: {
+    key: 'costs',
+    label: 'Costos',
+    description:
+      'Las fichas técnicas de la carta, el precio de compra de cada insumo y cuánto deja cada plato. Usa los insumos de Compras.',
     group: 'Administración',
     defaultEnabled: false,
   },

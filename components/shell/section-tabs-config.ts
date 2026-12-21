@@ -100,6 +100,16 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         feature: 'pos',
         icon: 'Activity',
       },
+      // Lo vendido contra lo que costó hacerlo (docs/features/costos.md). Pedido de un socio (17/12/2026): «una
+      // pestañita nueva que diga ganancia», al lado de «En vivo», que queda como está. De los socios, como aquella.
+      {
+        value: 'ganancia',
+        label: 'Ganancia',
+        path: 'ganancia',
+        need: 'owner',
+        feature: 'costs',
+        icon: 'Coins',
+      },
     ],
   },
   // Quién viene y cuándo (15/11/2026, pedido del dueño: «anidarlas para reducir el ruido visual»):
@@ -315,6 +325,32 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
         path: 'compras/proveedores',
         need: 'purchasing',
         feature: 'purchasing',
+      },
+      // Costos (docs/features/costos.md), donde lo pidió un socio (17/12/2026): «en Compras, esos apartados». Con su
+      // interruptor y su permiso (de fábrica, de los dueños): mientras se prueba no cambia nada de lo de arriba. El
+      // orden es el de la cuenta: lo que se paga por cada insumo, lo que se prepara con eso y lo que se vende. La
+      // ficha (/compras/fichas/[id]) queda en su pestaña por prefijo.
+      {
+        value: 'precios',
+        label: 'Precios',
+        path: 'compras/precios',
+        need: 'costs',
+        feature: 'costs',
+      },
+      {
+        value: 'preparaciones',
+        label: 'Preparaciones',
+        path: 'compras/preparaciones',
+        need: 'costs',
+        feature: 'costs',
+      },
+      {
+        value: 'fichas',
+        label: 'Fichas técnicas',
+        shortLabel: 'Fichas',
+        path: 'compras/fichas',
+        need: 'costs',
+        feature: 'costs',
       },
     ],
   },

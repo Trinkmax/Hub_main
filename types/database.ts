@@ -4437,6 +4437,423 @@ export type Database = {
           },
         ]
       }
+      cst_item_costs: {
+        Row: {
+          content_qty: number
+          content_unit: string
+          created_at: string
+          g_per_u: number | null
+          item_id: string
+          kg_per_l: number | null
+          ml_per_u: number | null
+          needs_review: boolean
+          note: string | null
+          pack_qty: number
+          price_cents: number | null
+          priced_on: string
+          source: string
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+          yield_pct: number
+        }
+        ComputedFields: never
+        Insert: {
+          content_qty?: number
+          content_unit: string
+          created_at?: string
+          g_per_u?: number | null
+          item_id: string
+          kg_per_l?: number | null
+          ml_per_u?: number | null
+          needs_review?: boolean
+          note?: string | null
+          pack_qty?: number
+          price_cents?: number | null
+          priced_on?: string
+          source?: string
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+          yield_pct?: number
+        }
+        Update: {
+          content_qty?: number
+          content_unit?: string
+          created_at?: string
+          g_per_u?: number | null
+          item_id?: string
+          kg_per_l?: number | null
+          ml_per_u?: number | null
+          needs_review?: boolean
+          note?: string | null
+          pack_qty?: number
+          price_cents?: number | null
+          priced_on?: string
+          source?: string
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          yield_pct?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cst_item_costs_item_fk"
+            columns: ["item_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "pur_items"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "cst_item_costs_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cst_price_changes: {
+        Row: {
+          base_unit: string
+          batch_id: string | null
+          changed_by: string | null
+          changed_by_name: string | null
+          created_at: string
+          id: string
+          impact: NonNullable<Json>
+          impact_count: number
+          item_id: string
+          item_name: string
+          new_base_cents: number | null
+          new_price_cents: number | null
+          old_base_cents: number | null
+          old_price_cents: number | null
+          presentation: string | null
+          source: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          base_unit: string
+          batch_id?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          created_at?: string
+          id?: string
+          impact?: NonNullable<Json>
+          impact_count?: number
+          item_id: string
+          item_name: string
+          new_base_cents?: number | null
+          new_price_cents?: number | null
+          old_base_cents?: number | null
+          old_price_cents?: number | null
+          presentation?: string | null
+          source?: string
+          tenant_id: string
+        }
+        Update: {
+          base_unit?: string
+          batch_id?: string | null
+          changed_by?: string | null
+          changed_by_name?: string | null
+          created_at?: string
+          id?: string
+          impact?: NonNullable<Json>
+          impact_count?: number
+          item_id?: string
+          item_name?: string
+          new_base_cents?: number | null
+          new_price_cents?: number | null
+          old_base_cents?: number | null
+          old_price_cents?: number | null
+          presentation?: string | null
+          source?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cst_price_changes_item_fk"
+            columns: ["item_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "pur_items"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "cst_price_changes_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cst_recipe_lines: {
+        Row: {
+          created_at: string
+          id: string
+          item_id: string | null
+          label: string
+          no_cost: boolean
+          note: string | null
+          position: number
+          qty: number | null
+          qty_text: string | null
+          recipe_id: string
+          sub_recipe_id: string | null
+          tenant_id: string
+          unit: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          item_id?: string | null
+          label: string
+          no_cost?: boolean
+          note?: string | null
+          position?: number
+          qty?: number | null
+          qty_text?: string | null
+          recipe_id: string
+          sub_recipe_id?: string | null
+          tenant_id: string
+          unit?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          item_id?: string | null
+          label?: string
+          no_cost?: boolean
+          note?: string | null
+          position?: number
+          qty?: number | null
+          qty_text?: string | null
+          recipe_id?: string
+          sub_recipe_id?: string | null
+          tenant_id?: string
+          unit?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cst_recipe_lines_item_fk"
+            columns: ["item_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "pur_items"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "cst_recipe_lines_recipe_fk"
+            columns: ["recipe_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "cst_recipes"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "cst_recipe_lines_sub_fk"
+            columns: ["sub_recipe_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "cst_recipes"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "cst_recipe_lines_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cst_recipe_products: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          menu_item_id: string
+          portions: number
+          recipe_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          menu_item_id: string
+          portions?: number
+          recipe_id: string
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          menu_item_id?: string
+          portions?: number
+          recipe_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cst_recipe_products_menu_item_id_fkey"
+            columns: ["menu_item_id"]
+            isOneToOne: true
+            referencedRelation: "menu_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cst_recipe_products_menu_item_id_fkey"
+            columns: ["menu_item_id"]
+            isOneToOne: true
+            referencedRelation: "mv_customer_stats"
+            referencedColumns: ["favorite_item_id"]
+          },
+          {
+            foreignKeyName: "cst_recipe_products_menu_item_id_fkey"
+            columns: ["menu_item_id"]
+            isOneToOne: true
+            referencedRelation: "v_customer_stats"
+            referencedColumns: ["favorite_item_id"]
+          },
+          {
+            foreignKeyName: "cst_recipe_products_recipe_fk"
+            columns: ["recipe_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "cst_recipes"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "cst_recipe_products_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cst_recipes: {
+        Row: {
+          active: boolean
+          category: string | null
+          created_at: string
+          created_by: string | null
+          description: string | null
+          g_per_u: number | null
+          id: string
+          import_key: string | null
+          kg_per_l: number | null
+          kind: string
+          ml_per_u: number | null
+          name: string
+          notes: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          steps: string[]
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+          yield_label: string | null
+          yield_qty: number
+          yield_unit: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          category?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          g_per_u?: number | null
+          id?: string
+          import_key?: string | null
+          kg_per_l?: number | null
+          kind: string
+          ml_per_u?: number | null
+          name: string
+          notes?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          steps?: string[]
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+          yield_label?: string | null
+          yield_qty?: number
+          yield_unit?: string
+        }
+        Update: {
+          active?: boolean
+          category?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          g_per_u?: number | null
+          id?: string
+          import_key?: string | null
+          kg_per_l?: number | null
+          kind?: string
+          ml_per_u?: number | null
+          name?: string
+          notes?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          steps?: string[]
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          yield_label?: string | null
+          yield_qty?: number
+          yield_unit?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cst_recipes_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cst_settings: {
+        Row: {
+          created_at: string
+          price_stale_days: number
+          target_cost_pct: number
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          price_stale_days?: number
+          target_cost_pct?: number
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          price_stale_days?: number
+          target_cost_pct?: number
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cst_settings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_capture_links: {
         Row: {
           active: boolean
@@ -14717,6 +15134,33 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      cst_import_recipes: {
+        Args: { p_recipes: Json; p_tenant_id: string }
+        Returns: number
+      }
+      cst_sales_by_day: {
+        Args: {
+          p_branch_id?: string
+          p_from: string
+          p_tenant_id: string
+          p_to: string
+        }
+        Returns: Json
+      }
+      cst_save_item_costs: {
+        Args: {
+          p_actor?: string
+          p_batch_id?: string
+          p_rows: Json
+          p_source?: string
+          p_tenant_id: string
+        }
+        Returns: number
+      }
+      cst_save_recipe: {
+        Args: { p_recipe: Json; p_tenant_id: string }
+        Returns: string
       }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       customer_effective_tier: {

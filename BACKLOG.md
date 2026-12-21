@@ -3,6 +3,15 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **Costos: lo que quedó afuera de la primera entrega (21/12/2026; docs/features/costos.md › Pendiente).** Las fichas para la
+  cocina sin plata (vista de solo lectura en el salón), tomar el precio al recibir un pedido de Compras o leyendo la factura,
+  una planilla de Excel para los precios, traer una receta de Compras a una ficha de evento desde la pantalla, guardar el
+  costo de cada día, Tex, precio de compra por sucursal y el costo con modificadores. Y de los datos de HUB: **las bebidas
+  no están como insumos en Compras** (35 % de lo vendido queda sin costo; la planilla vieja trae 165 insumos de barra y ~45
+  tragos sin cargar: decide el bar), faltan las fichas de cafetería, las hamburguesas «Simple» y «Triple», «Pizza libre» y
+  «Merienda libre», ocho lotes que el documento nombra y no trae, el precio de la carne de las hamburguesas y confirmar los
+  177 precios de la planilla vieja. `cst_sales_by_day` filtra `tickets` por bar y fecha sin índice propio: alcanza por años
+  al volumen de hoy; si se nota, sumar `tickets (tenant_id, submitted_at)`.
 - **[ALTA] El mail del cierre de caja a los socios nunca salió (visto el 18/12/2026).** 44 de 44 trabajos `pos_shift_summary`
   fallaron desde el 25/11 («no salió ningún mail»). El remitente es `invitaciones@studiossystem.com` y la cuenta de Resend de la
   clave no tiene ese dominio cargado. Se arregla sin código: verificar el dominio en la cuenta de Resend cuya clave usa Vercel

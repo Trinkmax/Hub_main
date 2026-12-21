@@ -49,6 +49,8 @@ export const PERMISSIONS = [
   'accounting_purchases',
   // Las horas extra del equipo (audios de un socio, 14/12/2026): las carga el encargado al cerrar el turno.
   'overtime',
+  // Las fichas técnicas, el precio de los insumos y lo que deja cada plato (docs/features/costos.md).
+  'costs',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -243,6 +245,10 @@ const PANEL_ROUTES: ReadonlyArray<Route> = [
   { path: 'estadisticas/como-nos-fue', anyOf: ['event_results'] },
   { path: 'reviews', anyOf: ['reviews'] },
   { path: 'compras', anyOf: ['purchasing'] },
+  // Costos vive adentro de Compras (docs/features/costos.md): quien lo tiene entra a sus tres pestañas, compre o no.
+  { path: 'compras/precios', anyOf: ['costs'] },
+  { path: 'compras/preparaciones', anyOf: ['costs'] },
+  { path: 'compras/fichas', anyOf: ['costs'] },
   // Adentro, la sección lo deja solo en Compras y pagos o en las Horas extra (la página y la base deciden el resto).
   { path: 'administracion', anyOf: ['accounting_purchases', 'overtime'] },
   { path: 'administracion/horas-extra', anyOf: ['overtime'] },
@@ -345,6 +351,7 @@ const PANEL_HOMES: ReadonlyArray<readonly [Permission, string]> = [
   ['club', 'club'],
   ['online_sales', 'ventas-online'],
   ['purchasing', 'compras'],
+  ['costs', 'compras/fichas'],
   ['publishing', 'enlaces'],
   ['event_results', 'estadisticas/como-nos-fue'],
   ['stats', 'estadisticas'],
@@ -496,6 +503,11 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     what: 'Cargar al cerrar el turno quién hizo horas extra, cuántas y cuánto se le pagó, y ver las del mes de su sucursal. No ve los sueldos.',
     feature: 'accounting',
   },
+  costs: {
+    label: 'Costos',
+    what: 'Las fichas técnicas, las preparaciones y el precio de compra de cada insumo, en Compras: cuánto cuesta y cuánto deja cada plato. Lo vendido (Resumen › Ganancia) es de los socios.',
+    feature: 'costs',
+  },
 }
 
 export type PermissionGroup = {
@@ -554,7 +566,7 @@ export const PERMISSION_GROUPS: ReadonlyArray<PermissionGroup> = [
     key: 'gestion',
     label: 'Compras y Administración',
     where: 'panel',
-    permissions: ['purchasing', 'accounting_purchases', 'overtime'],
+    permissions: ['purchasing', 'accounting_purchases', 'overtime', 'costs'],
   },
 ]
 
@@ -647,6 +659,11 @@ const SUMMARY: ReadonlyArray<{
     ],
   },
   { key: 'compras', label: 'Compras', parts: [['purchasing', 'los pedidos a proveedores']] },
+  {
+    key: 'costos',
+    label: 'Costos',
+    parts: [['costs', 'las fichas técnicas, las preparaciones y los precios de los insumos']],
+  },
   {
     key: 'administracion',
     label: 'Administración',
