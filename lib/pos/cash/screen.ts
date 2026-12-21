@@ -173,6 +173,19 @@ export function cashPhase(
   return { kind: 'first', register }
 }
 
+/**
+ * ¿Se está mirando a propósito un turno ya cerrado? (`chosenId`: el que se tocó en «Turnos» o en «Ver cómo cerró», o
+ * el del link.) Mientras se lo mira, la caja abierta no se lo saca de la pantalla. Sin esto duraba dos segundos: con un
+ * turno abierto, que es casi siempre, un socio no podía ver ningún cierre (HUB, 18/12/2026: «¿cómo puedo ver el ticket
+ * del cierre?»).
+ */
+export function looksBack(
+  shown: Pick<Shift, 'id' | 'status'> | null,
+  chosenId: string | null,
+): boolean {
+  return shown !== null && shown.status === 'closed' && shown.id === chosenId
+}
+
 /** «Noche», «Caja barra · Noche», «Caja barra». Vacío si no hay nada que decir. */
 export function shiftTitle(
   shift: Pick<Shift, 'label' | 'register'>,

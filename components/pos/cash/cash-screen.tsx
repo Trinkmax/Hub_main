@@ -43,6 +43,7 @@ import {
   dayLabel,
   drawerSentence,
   liveSentence,
+  looksBack,
   movementAccess,
   openShiftIds,
   paymentAccess,
@@ -156,6 +157,10 @@ export function CashScreen({
   const [mode, setMode] = useState<Mode>(
     startOnShift !== null && initial.shift?.status === 'closed' ? 'summary' : 'main',
   )
+  /** El turno que alguien eligió mirar (`looksBack`). Cambia junto con la lectura, nunca por separado. */
+  const [chosenShift, setChosenShift] = useState<string | null>(
+    initial.shift?.status === 'closed' ? startOnShift : null,
+  )
   const [registerId, setRegisterId] = useState<string | null>(null)
   const [filter, setFilter] = useState<TapeFilter>('all')
   const [paymentId, setPaymentId] = useState<string | null>(null)
@@ -216,7 +221,10 @@ export function CashScreen({
   /** El turno cuyo cierre ya se mandó a la comandera: se ofrece otra impresora por si el papel no salió. */
   const [sentShift, setSentShift] = useState<string | null>(null)
 
-  const loadLane = async (next: Lane, quiet = false): Promise<ShiftSnapshot | null> => {
+  const loadLane = async (
+    next: Lane,
+    { quiet = false, chosen = false }: { quiet?: boolean; chosen?: boolean } = {},
+  ): Promise<ShiftSnapshot | null> => {
     readTicket.current += 1
     const ticket = readTicket.current
     const result = await attempt(() => api.refresh(branch.id, next))
@@ -228,6 +236,7 @@ export function CashScreen({
     laneRef.current = next
     setLane(next)
     setSnapshot(result.data)
+    setChosenShift(chosen && result.data.shift?.status === 'closed' ? next.shiftId : null)
     return result.data
   }
   // Otro celular cobró, anotó un retiro o cerró el turno: la base avisa y se vuelve a leer. Lo del
@@ -248,8 +257,10 @@ export function CashScreen({
   const manyRegisters = snapshot.registers.length > 1
   const practice = snapshot.practice
 
-  // La caja elegida tiene un turno abierto que no es el que se leyó: se pide ese.
-  const wantedShift = phase.kind === 'loading' ? phase.shiftId : null
+  // La caja elegida tiene un turno abierto que no es el que se leyó: se pide ese, salvo que se esté mirando a
+  // propósito uno cerrado.
+  const lookingBack = looksBack(shift, chosenShift)
+  const wantedShift = phase.kind === 'loading' && !lookingBack ? phase.shiftId : null
   useEffect(() => {
     if (!wantedShift) return
     void (async () => {
@@ -290,8 +301,9 @@ export function CashScreen({
     openedHere.current = false
   }, [phaseKind, watched, openedBy])
 
-  const view: Mode =
-    mode === 'summary' && shift?.status !== 'closed'
+  const view: Mode = lookingBack
+    ? 'summary'
+    : mode === 'summary' && shift?.status !== 'closed'
       ? 'main'
       : closingButClosed
         ? shift?.status === 'closed'
@@ -381,7 +393,7 @@ export function CashScreen({
       return result
     }
     // El turno ya cerró: si no se puede volver a leer no es un error para mostrar.
-    const fresh = await loadLane({ practice: lane.practice, shiftId: closing.id }, true)
+    const fresh = await loadLane({ practice: lane.practice, shiftId: closing.id }, { quiet: true })
     const data = result.data
     if (isBlindClose(data)) {
       setBlindDone({
@@ -471,7 +483,7 @@ export function CashScreen({
   const viewShift = async (shiftId: string, registerOf: string | null) => {
     if (busy) return
     setBusy('lane')
-    const fresh = await loadLane({ practice: lane.practice, shiftId })
+    const fresh = await loadLane({ practice: lane.practice, shiftId }, { chosen: true })
     setBusy(null)
     if (!fresh) return
     setFilter('all')
@@ -479,9 +491,27 @@ export function CashScreen({
     setMode(fresh.shift?.status === 'closed' ? 'summary' : 'main')
   }
 
+  /** Cambia qué turno se lee de acá en más, sin esperar: lo que está en pantalla ya es ese. */
+  const switchLane = (shiftId: string | null) => {
+    readTicket.current += 1
+    laneRef.current = { practice: lane.practice, shiftId }
+    setLane(laneRef.current)
+    setChosenShift(shiftId)
+  }
+
+  /** Mirar el último que cerró, que ya está leído: se queda en pantalla aunque otro abra el que sigue. */
+  const viewShown = (shiftId: string) => {
+    switchLane(shiftId)
+    setMode('summary')
+  }
+
   const leaveSummary = async () => {
     if (busy) return
-    if (lane.shiftId !== null) {
+    if (lookingBack && phase.kind === 'closed' && phase.last.shift_id === shift?.id) {
+      // Sin turno abierto, la caja muestra este mismo: se vuelve al instante y se relee por atrás.
+      switchLane(null)
+      void reload()
+    } else if (lane.shiftId !== null) {
       setBusy('lane')
       const fresh = await loadLane({ practice: lane.practice, shiftId: null })
       setBusy(null)
@@ -1028,8 +1058,8 @@ export function CashScreen({
     const lastOfRegister = snapshot.registers.find(
       (candidate) => candidate.id === shift.register_id,
     )
-    const canOpenNext =
-      lastOfRegister?.open_shift_id === null && lastOfRegister.last_closed?.shift_id === shift.id
+    const openNow = Boolean(lastOfRegister?.open_shift_id)
+    const canOpenNext = !openNow && lastOfRegister?.last_closed?.shift_id === shift.id
     const whatsapp = `https://wa.me/?text=${encodeURIComponent(shiftShareText(report, { bold: true }))}`
     return shell(
       <>
@@ -1082,11 +1112,16 @@ export function CashScreen({
                 </p>
               )}
             </div>
-            {canOpenNext ? (
+            {canOpenNext || openNow ? (
               <div className="caja-links">
-                <button type="button" className="caja-link" onClick={() => void leaveSummary()}>
+                <button
+                  type="button"
+                  className="caja-link"
+                  onClick={() => void leaveSummary()}
+                  data-testid="resumen-seguir"
+                >
                   <ChevronRight aria-hidden />
-                  Abrir el turno que sigue
+                  {openNow ? 'Volver al turno abierto' : 'Abrir el turno que sigue'}
                 </button>
               </div>
             ) : null}
@@ -1115,7 +1150,7 @@ export function CashScreen({
           </section>
         </div>
         <footer className="caja-bar">
-          <div className="caja-actions">
+          <div className="caja-actions is-three">
             <button
               type="button"
               className="caja-go is-quiet"
@@ -1238,7 +1273,7 @@ export function CashScreen({
           onSeeLast={
             phase.kind === 'closed' && !blind
               ? () => {
-                  if (lastIsShown) setMode('summary')
+                  if (lastIsShown) viewShown(phase.last.shift_id)
                   else void viewShift(phase.last.shift_id, phase.register.id)
                 }
               : undefined
