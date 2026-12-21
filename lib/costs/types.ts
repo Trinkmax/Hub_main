@@ -131,6 +131,17 @@ export type CostCatalog = {
   settings: CostSettings
 }
 
+/**
+ * Los insumos con los que Costos trabaja: los activos de Compras y los que ya tienen su precio cargado acá aunque
+ * Compras no los cuente. Es el caso de la barra: sus botellas están desactivadas en Compras para no entrar en los
+ * conteos, los pedidos ni los avisos de la cocina, y las fichas de los tragos las usan igual. Uno desactivado y sin
+ * precio no se ofrece: es uno que el bar dejó de comprar.
+ */
+export function usableItems(catalog: Pick<CostCatalog, 'items' | 'costs'>): CostItem[] {
+  const priced = new Set(catalog.costs.map((cost) => cost.itemId))
+  return catalog.items.filter((item) => item.active || priced.has(item.id))
+}
+
 /** Un producto de la carta, con el precio de la sucursal que se mira. */
 export type MenuProduct = {
   id: string

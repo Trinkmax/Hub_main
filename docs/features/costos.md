@@ -83,6 +83,14 @@ insumo sobre un mes de ventas.
 paga por una presentación. Se carga como una planilla, por proveedor, con «Siguen igual» y «Aumentó todo un X %».
 Cada cambio queda en el historial con los platos que movió. Un precio viejo o importado se marca «a confirmar».
 
+**Los insumos con los que trabaja Costos** (`usableItems`, en `lib/costs/types.ts`) son los activos de Compras y los
+que ya tienen su precio cargado acá aunque Compras los tenga desactivados. Es el caso de la barra: sus botellas están
+desactivadas en Compras para que no entren en la lista de insumos, los conteos, los pedidos ni los «datos para
+corregir» de la cocina (un insumo activo sin proveedor suma un aviso, también los eventuales), y las fichas de los
+tragos las usan igual: se eligen en un renglón, están en Precios y valen como ingrediente en la planilla. Uno
+desactivado y sin precio no se ofrece: es uno que el bar dejó de comprar. Cuando la barra empiece a pedir por Compras,
+se activan desde Compras › Insumos › «Desactivados».
+
 ## Tablas
 
 `cst_settings` (el techo y los días para «viejo») · `cst_item_costs` (el precio vigente de cada insumo de `pur_items`) ·
@@ -109,9 +117,38 @@ De los dos documentos de fichas del 17/12 («Carta de comidas», 83; «Desayunos
   quedaron unidas a su producto «E-…» (Koreana, Ramen, Tacos, Sushi pasos, Sushi libre, Tapeo y Malbec, Noche Astral y
   Noche Astral parejas). Las de cine comparten un solo producto y quedaron sin unir.
 
-Con eso, en HUB (30 días hasta el 21/12): **la comida queda 92 % cubierta**, los eventos 65 % (faltan «Pizza libre» y
-«Merienda libre», que no tienen receta en Compras) y **las bebidas 0 %: no están cargadas como insumos en Compras**
-(son el 35 % de lo vendido). En total, 51 % de lo vendido tiene costo.
+Con eso, en HUB (30 días hasta el 21/12, por la estación que prepara cada cosa, que es como lo separa Ganancia): la
+comida queda 81 % cubierta (92 % si se cuenta por rubro de la carta: la limonada la hace la cocina), los eventos 65 %
+(faltan «Pizza libre» y «Merienda libre», que no tienen receta en Compras) y las bebidas 0 %: no estaban en Compras.
+En total, 51 % de lo vendido tenía costo.
+
+### Las bebidas (21/12/2026, el mismo día, cuando se prendió en HUB)
+
+De las hojas «Insumos bebidas», «Recetas bebidas» y «Recetas comidas» de la planilla vieja (enero de 2026). Esas
+hojas son una lectura automática con errores («Femet», «4,5 lts x 6» por seis botellas de 750 ml): se curaron a mano
+contra la carta de ese día y lo dudoso quedó escrito en la nota de cada ficha o de cada precio.
+
+- **68 insumos de barra nuevos**, desactivados en Compras (ver «Precios»): botellas que se sirven por medida (el
+  precio es el del pack, con cuántas trae y de cuánto), lo que se vende tal cual (cervezas, gaseosas, agua, Speed) y
+  28 vinos. Solo los que alguna ficha usa. Para lo demás se usan los insumos que ya estaban (hielo, limón, azúcar…).
+- **70 precios de referencia** «a confirmar», y uno corregido de la carga de comidas (el tabasco decía «0,15 ml»).
+- **94 fichas** y **99 productos** unidos: 30 tragos, 12 combos, 6 de la cocina (limonadas, pomeladas y dos
+  licuados) y 46 que se venden tal cual (rubro «Se vende tal cual»: una unidad del insumo).
+- Las cantidades son las de la planilla. Donde la planilla se contradice o parece mal (dos versiones del fernet con
+  Coca, la copa de vermut con 350 ml, 250 g de frutilla en un trago) se cargó lo que dice y la nota lo avisa. Cuatro
+  fichas no estaban y se armaron con otra de la planilla o con lo que dice su nombre (Beefeater gin, Caipiroska,
+  Caipirísima y Champán Salentein + 4 Speed): también lo dice su nota.
+- El almíbar de la casa va como renglón que no suma costo.
+
+Con eso las bebidas pasan a 92 % y el total a 86 % de lo vendido con costo.
+
+No entró, porque la planilla no trae su receta: toda la cafetería, Branca Menta y Soda, Bianco Tonic, Baileys coffee,
+los dos Jack Daniel’s, los daiquiris, la Margarita (está rota en la planilla), Candy Sour, Norton cosecha tardía, la
+Stella de 710 y la de 330, el vaso de jugo de naranja y el licuado Berry y Plátano.
+
+Cómo se cargó: `respaldos/costos/tools/cargar-bebidas.mjs <bar> [--dry]` con `datos/bebidas.mjs` (fuera del repo, en
+la carpeta de respaldos de la sesión). No pisa una ficha que alguien tocó; `--deshacer` saca solo lo que creó y nadie
+tocó.
 
 Lo que el documento no trae y quedó marcado en «Para completar»:
 
@@ -120,9 +157,7 @@ Lo que el documento no trae y quedó marcado en «Para completar»:
   braseado de la bondiola).
 - Cosas que no están en Compras › Insumos: lomo, vacío, pan de lomo, pan fino de los tostados, canelones, las tortas,
   mafalda, mozzarella sticks, salchicha alemana, panqueques, comino, cebolla en polvo, vinagre de manzana.
-- Las fichas de cafetería y de bebidas (el propio documento dice que faltan). Las bebidas, además, no existen como
-  insumos en Compras: la planilla vieja tiene 165 insumos de barra y unas 45 recetas de tragos (precios de enero), sin
-  cargar. Cargarlos suma filas a Compras › Insumos: lo decide el bar.
+- Las fichas de cafetería (el propio documento dice que faltan). Las de bebidas se cargaron aparte: ver abajo.
 - Las hamburguesas son de dos medallones: quedaron unidas a la «Doble». La «Simple» y la «Triple» se arman duplicando.
 
 Lo que se supuso (cada uno está en las notas de su ficha o de su insumo):

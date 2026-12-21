@@ -1,7 +1,7 @@
 import { costableKey, type Evaluation, type LineIssue, targetOf } from './engine'
 import { daysBetween } from './format'
 import { type Candidate, labelKey, type Suggestion, suggestTargets } from './suggest'
-import type { CostCatalog, LineTarget } from './types'
+import { type CostCatalog, type LineTarget, usableItems } from './types'
 import type { EquivField } from './units'
 
 /**
@@ -60,9 +60,10 @@ export function buildPending(catalog: CostCatalog, evaluation: Evaluation, today
     ...catalog.recipes
       .filter((r) => r.kind === 'prep')
       .map((r) => ({ target: { kind: 'recipe' as const, id: r.id }, name: r.name })),
-    ...catalog.items
-      .filter((i) => i.active)
-      .map((i) => ({ target: { kind: 'item' as const, id: i.id }, name: i.name })),
+    ...usableItems(catalog).map((i) => ({
+      target: { kind: 'item' as const, id: i.id },
+      name: i.name,
+    })),
   ]
 
   const unlinked = new Map<string, UnlinkedGroup & { labels: Map<string, number> }>()
