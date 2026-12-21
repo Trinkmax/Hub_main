@@ -1,16 +1,17 @@
 import { baseCents, costableKey, type Evaluation, hasKnownCost } from './engine'
 import { daysBetween } from './format'
 import { usageCounts } from './pending'
-import type {
-  BaseUnit,
-  CostCatalog,
-  CostItem,
-  Equiv,
-  ItemCost,
-  MenuProduct,
-  Recipe,
-  RecipeKind,
-  Unit,
+import {
+  type BaseUnit,
+  type CostCatalog,
+  type CostItem,
+  type Equiv,
+  type ItemCost,
+  type MenuProduct,
+  type Recipe,
+  type RecipeKind,
+  type Unit,
+  usableItems,
 } from './types'
 import { baseFromStockUnit, baseOf, formatNumber, formatQty, presentationText } from './units'
 
@@ -62,28 +63,26 @@ export function yieldText(
 
 export function targetOptions(catalog: CostCatalog, evaluation: Evaluation): TargetOption[] {
   const costByItem = new Map(catalog.costs.map((c) => [c.itemId, c]))
-  const items: TargetOption[] = catalog.items
-    .filter((item) => item.active)
-    .map((item) => {
-      const costable = evaluation.items.get(item.id)
-      const cost = costByItem.get(item.id)
-      const pack = cost
-        ? presentationText(cost.packQty, cost.contentQty, cost.contentUnit)
-        : item.packLabel
-      return {
-        key: costableKey({ kind: 'item', id: item.id }),
-        kind: 'item' as const,
-        id: item.id,
-        name: item.name,
-        hint: [item.supplierName, pack].filter(Boolean).join(' · ') || null,
-        base: costable?.base ?? baseFromStockUnit(item.unit),
-        unitCents: costable?.unitCents ?? null,
-        complete: costable?.complete ?? false,
-        empty: false,
-        equiv: costable?.equiv ?? { gPerU: null, mlPerU: null, kgPerL: null },
-        recipeKind: null,
-      }
-    })
+  const items: TargetOption[] = usableItems(catalog).map((item) => {
+    const costable = evaluation.items.get(item.id)
+    const cost = costByItem.get(item.id)
+    const pack = cost
+      ? presentationText(cost.packQty, cost.contentQty, cost.contentUnit)
+      : item.packLabel
+    return {
+      key: costableKey({ kind: 'item', id: item.id }),
+      kind: 'item' as const,
+      id: item.id,
+      name: item.name,
+      hint: [item.supplierName, pack].filter(Boolean).join(' · ') || null,
+      base: costable?.base ?? baseFromStockUnit(item.unit),
+      unitCents: costable?.unitCents ?? null,
+      complete: costable?.complete ?? false,
+      empty: false,
+      equiv: costable?.equiv ?? { gPerU: null, mlPerU: null, kgPerL: null },
+      recipeKind: null,
+    }
+  })
   const recipes: TargetOption[] = catalog.recipes.map((recipe) => {
     const cost = evaluation.recipes.get(recipe.id)
     return {
@@ -204,29 +203,27 @@ export function defaultPresentation(
 export function priceRows(catalog: CostCatalog, today: string): PriceRow[] {
   const costByItem = new Map(catalog.costs.map((c) => [c.itemId, c]))
   const uses = usageCounts(catalog)
-  return catalog.items
-    .filter((item) => item.active || costByItem.has(item.id))
-    .map((item) => {
-      const cost = costByItem.get(item.id) ?? null
-      const presentation = cost
-        ? { packQty: cost.packQty, contentQty: cost.contentQty, contentUnit: cost.contentUnit }
-        : defaultPresentation(item)
-      const status: PriceStatus =
-        !cost || cost.priceCents === null
-          ? 'missing'
-          : cost.needsReview
-            ? 'review'
-            : daysBetween(cost.pricedOn, today) > catalog.settings.priceStaleDays
-              ? 'stale'
-              : 'ok'
-      return {
-        item,
-        cost,
-        baseCents: baseCents(cost),
-        base: baseOf(presentation.contentUnit),
-        uses: uses.get(costableKey({ kind: 'item', id: item.id })) ?? 0,
-        status,
-        presentation,
-      }
-    })
+  return usableItems(catalog).map((item) => {
+    const cost = costByItem.get(item.id) ?? null
+    const presentation = cost
+      ? { packQty: cost.packQty, contentQty: cost.contentQty, contentUnit: cost.contentUnit }
+      : defaultPresentation(item)
+    const status: PriceStatus =
+      !cost || cost.priceCents === null
+        ? 'missing'
+        : cost.needsReview
+          ? 'review'
+          : daysBetween(cost.pricedOn, today) > catalog.settings.priceStaleDays
+            ? 'stale'
+            : 'ok'
+    return {
+      item,
+      cost,
+      baseCents: baseCents(cost),
+      base: baseOf(presentation.contentUnit),
+      uses: uses.get(costableKey({ kind: 'item', id: item.id })) ?? 0,
+      status,
+      presentation,
+    }
+  })
 }

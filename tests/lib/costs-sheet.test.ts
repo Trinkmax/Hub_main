@@ -489,6 +489,54 @@ function without(rows: Cell[][], title: string): Cell[][] {
 }
 
 describe('una ficha nueva', () => {
+  // HUB, 21/12/2026: las botellas de la barra están desactivadas en Compras (no se cuentan ni se piden) y tienen su
+  // precio en Costos. En la planilla valen como ingrediente; lo que el bar dejó de comprar (sin precio), no.
+  it('un insumo desactivado en Compras vale como ingrediente si Costos le tiene precio', async () => {
+    const input = seed()
+    const rows = await downloaded(input)
+    rows.push(
+      row({
+        Ficha: 'Fugazza',
+        Tipo: 'plato',
+        Rinde: 8,
+        'Unidad del rinde': 'Porciones',
+        Ingrediente: 'Orégano',
+        Cantidad: 5,
+        Unidad: 'g',
+      }),
+    )
+    const without = readRecipesSheet(rows, input)
+    expect(without.unlinked.map((u) => u.text)).toEqual(['Orégano'])
+
+    const priced = {
+      ...input,
+      catalog: {
+        ...input.catalog,
+        costs: [
+          {
+            itemId: I.oregano,
+            priceCents: 1_110_500,
+            packQty: 1,
+            contentQty: 120,
+            contentUnit: 'g' as const,
+            yieldPct: 100,
+            equiv: NO_EQUIV,
+            pricedOn: '2026-01-31',
+            needsReview: true,
+            source: 'import' as const,
+            note: null,
+          },
+        ],
+      },
+    }
+    const plan = readRecipesSheet(rows, priced)
+    expect(plan.unlinked).toEqual([])
+    expect(plan.problems).toEqual([])
+    expect(recipesSheetPayload(plan, newIds())[0]?.lines).toMatchObject([
+      { item_id: I.oregano, label: 'Orégano', qty: 5, unit: 'g' },
+    ])
+  })
+
   it('se arma con lo que dice la planilla; cada ingrediente se busca por nombre o por código', async () => {
     const input = seed()
     const rows = await downloaded(input)

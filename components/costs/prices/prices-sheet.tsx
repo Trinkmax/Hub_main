@@ -443,7 +443,10 @@ function PriceLine({
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_8.5rem] items-center gap-x-3 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1.5fr)_9rem_9.5rem_9rem_8.5rem] md:py-2">
       <div className="min-w-0">
-        <p className="truncate font-medium">{row.item.name}</p>
+        {/* Hasta dos renglones: en la barra el nombre se distingue al final («… lata 473 ml», «… Cabernet Sauvignon»). */}
+        <p className="line-clamp-2 font-medium leading-snug" title={row.item.name}>
+          {row.item.name}
+        </p>
         <p className="truncate text-xs text-muted-foreground">
           {row.uses > 0
             ? `En ${row.uses} ${row.uses === 1 ? 'ficha' : 'fichas'}`

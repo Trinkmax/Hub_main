@@ -43,6 +43,7 @@ import {
   type RecipeKind,
   type RecipeLine,
   type Unit,
+  usableItems,
 } from './types'
 import { formatNumber, formatQty, parseQty, round } from './units'
 import { KIND_NAME, yieldText } from './view'
@@ -124,7 +125,15 @@ export function isExampleName(name: string): boolean {
 }
 
 /** Lo que se necesita de Costos para leer o armar la planilla. */
-export type RecipeSheetCatalog = Pick<CostCatalog, 'items' | 'recipes' | 'products'>
+export type RecipeSheetCatalog = Pick<CostCatalog, 'items' | 'recipes' | 'products'> & {
+  /** Los precios: con ellos también valen como ingrediente los insumos que Compras tiene desactivados (la barra). */
+  costs?: CostCatalog['costs']
+}
+
+/** Los insumos que la planilla acepta como ingrediente (ver `usableItems`). */
+function sheetItems(catalog: RecipeSheetCatalog): CostItem[] {
+  return usableItems({ items: catalog.items, costs: catalog.costs ?? [] })
+}
 
 // ─── Nombres ─────────────────────────────────────────────────────────────────
 
@@ -1811,7 +1820,7 @@ export function readRecipesSheet(
     menuById,
     linksOf: (recipeId) => linksByRecipe.get(recipeId) ?? [],
     ownerOf,
-    activeItems: catalog.items.filter((item) => item.active),
+    activeItems: sheetItems(catalog),
   }
 
   const { groups, orphans, examples, read } = groupRows(rows, header.index + 1, reading)
@@ -2185,7 +2194,7 @@ export function recipesWorkbook(input: {
     ...new Set(
       [
         ...catalog.recipes.filter((recipe) => recipe.kind === 'prep').map((recipe) => recipe.name),
-        ...catalog.items.filter((item) => item.active).map((item) => item.name),
+        ...sheetItems(catalog).map((item) => item.name),
       ].map(collapse),
     ),
   ]

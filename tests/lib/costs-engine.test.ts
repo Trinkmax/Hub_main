@@ -19,6 +19,7 @@ import {
   type Recipe,
   type RecipeLine,
   type Unit,
+  usableItems,
 } from '@/lib/costs/types'
 import {
   baseFromStockUnit,
@@ -30,6 +31,7 @@ import {
   presentationText,
   prettyQty,
 } from '@/lib/costs/units'
+import { priceRows, targetOptions } from '@/lib/costs/view'
 
 const item = (id: string, name: string, unit = 'kg', over: Partial<CostItem> = {}): CostItem => ({
   id,
@@ -476,5 +478,64 @@ describe('costos · lo que falta completar', () => {
     expect(pending.stale).toBe(1)
     expect(pending.toConfirm).toBe(0)
     expect(pending.total).toBe(0)
+  })
+})
+
+// HUB, 21/12/2026: las bebidas no estaban en Compras. Se cargaron desactivadas allá (para no sumar filas a los conteos,
+// a los pedidos ni a los «datos para corregir» de la cocina) y Costos las tiene que usar igual.
+describe('costos · los insumos que Compras no cuenta (la barra)', () => {
+  const ml = (mlPerU: number) => ({ equiv: { ...NO_EQUIV, mlPerU } })
+  const catalog: CostCatalog = {
+    items: [
+      item('fernet', 'Fernet Branca 750 ml', 'unidad', { active: false }),
+      item('coca', 'Coca-Cola 1,5 L', 'unidad', { active: false }),
+      item('discontinuado', 'Salsa que ya no se compra', 'kg', { active: false }),
+      item('hielo', 'Hielo'),
+    ],
+    costs: [
+      cost('fernet', 169_920, 12, 750, 'ml', ml(750)),
+      cost('coca', 18_232, 6, 1500, 'ml', ml(1500)),
+      cost('hielo', 5_060, 1, 10, 'kg'),
+    ],
+    recipes: [
+      recipe('branca y cola', [
+        line({ item: 'fernet' }, 120, 'ml'),
+        line({ item: 'coca' }, 350, 'ml'),
+        line({ item: 'hielo' }, 150, 'g'),
+      ]),
+      recipe('fernet + 2 coca', [line({ item: 'fernet' }, 1, 'u'), line({ item: 'coca' }, 2, 'u')]),
+      recipe('trago nuevo', [line(null, 60, 'ml', { label: 'Fernet Branca' })]),
+    ],
+    products: [],
+    settings: DEFAULT_SETTINGS,
+  }
+  const evaluation = evaluate(catalog)
+
+  it('vale el desactivado que tiene precio; el que el bar dejó de comprar, no', () => {
+    expect(usableItems(catalog).map((i) => i.id)).toEqual(['fernet', 'coca', 'hielo'])
+  })
+
+  it('la ficha del trago calcula con la botella por medida, y el combo con la botella entera', () => {
+    const trago = evaluation.recipes.get('branca y cola')
+    // 120 ml de una caja de 12 × 750 ml a $ 169.920 + 350 ml de un pack de 6 × 1,5 L a $ 18.232 + 150 g de hielo.
+    expect(trago?.complete).toBe(true)
+    expect(Math.round(trago?.totalCents ?? 0)).toBe(226_560 + 70_902 + 7_590)
+    const combo = evaluation.recipes.get('fernet + 2 coca')
+    expect(combo?.complete).toBe(true)
+    expect(Math.round(combo?.totalCents ?? 0)).toBe(1_416_000 + 607_733)
+  })
+
+  it('se pueden elegir en un renglón y están en la lista de precios', () => {
+    const names = targetOptions(catalog, evaluation)
+      .filter((option) => option.kind === 'item')
+      .map((option) => option.name)
+    expect(names).toEqual(['Fernet Branca 750 ml', 'Coca-Cola 1,5 L', 'Hielo'])
+    expect(priceRows(catalog, '2026-12-21').map((row) => row.item.name)).toEqual(names)
+  })
+
+  it('un renglón suelto se sugiere unir con la botella desactivada', () => {
+    const pending = buildPending(catalog, evaluation, '2026-12-21')
+    expect(pending.unlinked).toHaveLength(1)
+    expect(pending.unlinked[0]?.suggestions[0]?.name).toBe('Fernet Branca 750 ml')
   })
 })
