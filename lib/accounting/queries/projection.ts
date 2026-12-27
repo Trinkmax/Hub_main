@@ -8,6 +8,7 @@ import {
   type PosSalesOfDay,
   type ProjectionSourceDay,
   type TargetOfDay,
+  withBranchParts,
   withPosSales,
 } from '@/lib/accounting/projection'
 import { TREASURY_KINDS, type TreasuryKind } from '@/lib/accounting/types'
@@ -65,10 +66,23 @@ export function parseProjectionRow(row: UnknownRecord): ProjectionSourceDay | nu
 export type SalesProjectionOptions = {
   /**
    * El bar tiene el punto de venta prendido y quien mira es dueño: los días sin cierre toman lo que
-   * cobró (`withPosSales`). Lo decide quien llama, con el acceso que ya resolvió la página; la base lo
-   * vuelve a decidir en `pos_sales_days`. Sin esto, la proyección sale solo de los cierres, como siempre.
+   * cobró y las señas que descontó cuentan como venta del día (`withPosSales`). Lo decide quien llama, con
+   * el acceso que ya resolvió la página; la base lo vuelve a decidir en `pos_sales_days`. Sin esto, la
+   * proyección sale solo de los cierres, como siempre.
    */
   pos?: boolean
+  /**
+   * Mirando «Todas», las sucursales que se suman: cada día trae lo de cada una (`withBranchParts`). Con menos
+   * de dos, o mirando una (`branchId`), no cambia nada.
+   */
+  branchIds?: readonly string[]
+}
+
+/** «Todas» y cada una de sus sucursales, con la misma lectura. */
+export type SalesProjectionByBranch = {
+  all: ProjectionSourceDay[]
+  /** Los renglones de cada sucursal pedida, por id. */
+  branches: Record<string, ProjectionSourceDay[]>
 }
 
 /**
@@ -76,8 +90,9 @@ export type SalesProjectionOptions = {
  * sucursal (sus objetivos, sus cierres, lo que entró en ella y lo que cobró su punto de venta); sin ella, todo el
  * bar: los objetivos y «lo que entró» sumados y los cierres contados entre sucursales.
  *
- * En «Todas», un día en que una sucursal ya cargó su cierre y otra no, suma lo del cierre (lo que cobró el punto de
- * venta de la otra entra con su cierre, o mirándola sola): es lo de siempre, y `closesDue` dice que falta uno.
+ * En «Todas» conviene pasar `branchIds`: un día en que una sucursal ya cargó su cierre y otra no suma el cierre de
+ * la primera y lo que cobró el punto de venta de la segunda, y «a hoy» cuenta el objetivo solo de la que ya tiene
+ * su venta. Sin ellas, ese día vale lo del cierre (`closesDue` dice que falta uno).
  */
 export async function getSalesProjection(
   tenantId: string,
@@ -85,18 +100,68 @@ export async function getSalesProjection(
   options: SalesProjectionOptions = {},
   branchId: string | null = null,
 ): Promise<ProjectionSourceDay[]> {
-  const { from, to } = requireRange(range.from, range.to)
-  const [raw, pos] = await Promise.all([
-    callRpcRows('acc_report_sales_projection', {
-      p_tenant_id: tenantId,
-      p_from: from,
-      p_to: to,
-      ...branchRpcParam(branchId),
-    }),
-    options.pos ? getPosSales(tenantId, { from, to }, branchId) : null,
+  const branchIds = branchId === null ? (options.branchIds ?? []) : []
+  if (branchIds.length > 1) {
+    return (await getSalesProjectionByBranch(tenantId, range, options, branchIds)).all
+  }
+  const [rows] = await readProjections(tenantId, range, options.pos === true, [branchId])
+  return rows ?? []
+}
+
+/**
+ * «Todas» y cada sucursal en la misma lectura, para quien muestra las dos cosas (el Resumen, que parte lo vendido
+ * por sucursal): pedirlas por separado sería leer lo mismo dos veces.
+ */
+export async function getSalesProjectionByBranch(
+  tenantId: string,
+  range: { from: string; to: string },
+  options: Pick<SalesProjectionOptions, 'pos'>,
+  branchIds: readonly string[],
+): Promise<SalesProjectionByBranch> {
+  const [total = [], ...rows] = await readProjections(tenantId, range, options.pos === true, [
+    null,
+    ...branchIds,
   ])
-  const rows = raw.map(parseProjectionRow).filter((row): row is ProjectionSourceDay => row !== null)
-  return pos ? withPosSales(rows, pos.days, pos.rates) : rows
+  const branches = branchIds.map((id, index) => ({ id, rows: rows[index] ?? [] }))
+  return {
+    all: withBranchParts(total, branches),
+    branches: Object.fromEntries(branches.map(({ id, rows: own }) => [id, own])),
+  }
+}
+
+/** Los renglones de cada alcance (`null` = todo el bar), en el orden pedido y todos juntos. */
+async function readProjections(
+  tenantId: string,
+  range: { from: string; to: string },
+  pos: boolean,
+  scopes: ReadonlyArray<string | null>,
+): Promise<ProjectionSourceDay[][]> {
+  const { from, to } = requireRange(range.from, range.to)
+  const [books, sales] = await Promise.all([
+    Promise.all(
+      scopes.map((branchId) =>
+        callRpcRows('acc_report_sales_projection', {
+          p_tenant_id: tenantId,
+          p_from: from,
+          p_to: to,
+          ...branchRpcParam(branchId),
+        }),
+      ),
+    ),
+    pos ? getPosSales(tenantId, { from, to }, scopes) : null,
+  ])
+  return books.map((raw, index) => {
+    const rows = raw
+      .map(parseProjectionRow)
+      .filter((row): row is ProjectionSourceDay => row !== null)
+    if (!sales) return rows
+    const branchId = scopes[index] ?? null
+    return withPosSales(
+      withCloseDeposits(rows, sales.closeDeposits, branchId),
+      sales.days[index] ?? [],
+      sales.rates,
+    )
+  })
 }
 
 // ─── Las ventas del punto de venta ───────────────────────────────────────────
@@ -146,8 +211,16 @@ export function posCommissionRates(
   return rates
 }
 
+type PosSalesRead = {
+  /** Lo de cada alcance pedido, en el mismo orden. */
+  days: PosSalesOfDay[][]
+  rates: PosCommissionRates
+  closeDeposits: CloseDeposit[]
+}
+
 /**
- * Lo que cobró el punto de venta en el rango y las comisiones de Ajustes para estimar su neto.
+ * Lo que cobró el punto de venta en el rango (en cada alcance pedido), las comisiones de Ajustes para estimar su
+ * neto y las señas que ya están en los cierres.
  *
  * `null` si no se pudo leer: la proyección sale de los cierres, como siempre, y queda anotado (sin
  * datos de nadie: la función y el código). Es un agregado a una pantalla que ya funciona; que falle
@@ -156,44 +229,52 @@ export function posCommissionRates(
 async function getPosSales(
   tenantId: string,
   range: { from: string; to: string },
-  branchId: string | null,
-): Promise<{ days: PosSalesOfDay[]; rates: PosCommissionRates } | null> {
+  scopes: ReadonlyArray<string | null>,
+): Promise<PosSalesRead | null> {
   const supabase = await readerClient()
   const keys = POS_METHODS.map((m) => POS_METHOD_SYSTEM_KEY[m]).filter(
     (k): k is string => k !== null,
   )
-  const [sales, methods] = await Promise.all([
-    supabase.rpc('pos_sales_days', {
-      p_tenant_id: tenantId,
-      p_from: range.from,
-      p_to: range.to,
-      ...branchRpcParam(branchId),
-    }),
+  const [sales, methods, closeDeposits] = await Promise.all([
+    Promise.all(
+      scopes.map((branchId) =>
+        supabase.rpc('pos_sales_days', {
+          p_tenant_id: tenantId,
+          p_from: range.from,
+          p_to: range.to,
+          ...branchRpcParam(branchId),
+        }),
+      ),
+    ),
     supabase
       .from('acc_sales_methods')
       .select('system_key, party_id')
       .eq('tenant_id', tenantId)
       .in('system_key', keys)
       .limit(20),
+    listCloseDeposits(tenantId, range),
   ])
-  if (sales.error) {
-    console.error('[acc.projection.pos] pos_sales_days', sales.error.code ?? 'sin-codigo')
+  const failed = sales.find((result) => result.error)
+  if (failed?.error) {
+    console.error('[acc.projection.pos] pos_sales_days', failed.error.code ?? 'sin-codigo')
     return null
   }
-  const days = asRecords(asRecord(sales.data).days)
-    .map(parsePosSalesDay)
-    .filter((day): day is PosSalesOfDay => day !== null)
-  if (days.length === 0) return { days, rates: {} }
+  const days = sales.map((result) =>
+    asRecords(asRecord(result.data).days)
+      .map(parsePosSalesDay)
+      .filter((day): day is PosSalesOfDay => day !== null),
+  )
+  if (days.every((list) => list.length === 0)) return { days, rates: {}, closeDeposits }
 
   if (methods.error) {
     console.error('[acc.projection.pos] acc_sales_methods', methods.error.code ?? 'sin-codigo')
-    return { days, rates: {} }
+    return { days, rates: {}, closeDeposits }
   }
   const methodRows = ((methods.data ?? []) as unknown[]).filter(isRecord)
   const partyIds = [
     ...new Set(methodRows.map((m) => strOrNull(m.party_id)).filter((id): id is string => !!id)),
   ]
-  if (partyIds.length === 0) return { days, rates: {} }
+  if (partyIds.length === 0) return { days, rates: {}, closeDeposits }
   const parties = await supabase
     .from('acc_parties')
     .select('id, commission_bp')
@@ -202,10 +283,102 @@ async function getPosSales(
     .limit(20)
   if (parties.error) {
     console.error('[acc.projection.pos] acc_parties', parties.error.code ?? 'sin-codigo')
-    return { days, rates: {} }
+    return { days, rates: {}, closeDeposits }
   }
   const partyRows = ((parties.data ?? []) as unknown[]).filter(isRecord)
-  return { days, rates: posCommissionRates(methodRows, partyRows) }
+  return { days, rates: posCommissionRates(methodRows, partyRows), closeDeposits }
+}
+
+/** Una seña cargada a mano en un cierre (el medio «Seña aplicada»). */
+export type CloseDeposit = {
+  documentId: string
+  day: string
+  branchId: string | null
+  cents: number
+}
+
+/** Una línea `advance` de un cierre → su seña. `null` si no dice de qué cierre es. */
+export function parseCloseDeposit(row: UnknownRecord): CloseDeposit | null {
+  const doc = asRecord(Array.isArray(row.document) ? row.document[0] : row.document)
+  const documentId = strOrNull(row.document_id)
+  const day = dayOrNull(doc.accounting_date)
+  if (!documentId || !day) return null
+  return {
+    documentId,
+    day,
+    branchId: strOrNull(doc.branch_id),
+    cents: Math.max(0, cents(row.amount_cents)),
+  }
+}
+
+/**
+ * Las señas que los cierres del rango ya traen por su medio «Seña aplicada», que viene apagado de fábrica: casi
+ * siempre, ninguna. Son las que no hay que volver a sumar desde el punto de venta. Si no se pueden leer queda
+ * anotado y sigue sin ellas: es un control, no puede dejar a la planilla sin lo que cobró el salón.
+ */
+async function listCloseDeposits(
+  tenantId: string,
+  range: { from: string; to: string },
+): Promise<CloseDeposit[]> {
+  const supabase = await readerClient()
+  const { data, error } = await supabase
+    .from('acc_document_lines')
+    .select(
+      'document_id, amount_cents, document:acc_documents!adl_doc_same_tenant!inner(accounting_date, branch_id)',
+    )
+    .eq('tenant_id', tenantId)
+    .eq('role', 'advance')
+    .eq('document.tenant_id', tenantId)
+    .eq('document.kind', 'sales_close')
+    .eq('document.status', 'posted')
+    .gte('document.accounting_date', range.from)
+    .lte('document.accounting_date', range.to)
+    .limit(1000)
+  if (error) {
+    console.error('[acc.projection.pos] acc_document_lines', error.code ?? 'sin-codigo')
+    return []
+  }
+  const deposits = ((data ?? []) as unknown[])
+    .filter(isRecord)
+    .map(parseCloseDeposit)
+    .filter((deposit): deposit is CloseDeposit => deposit !== null)
+  if (deposits.length === 0) return []
+
+  // Un cierre anulado con su contraasiento sigue «posted», y el reporte no lo cuenta: su seña tampoco.
+  const reversals = await supabase
+    .from('acc_documents')
+    .select('reverses_document_id')
+    .eq('tenant_id', tenantId)
+    .eq('status', 'posted')
+    .in('reverses_document_id', [...new Set(deposits.map((deposit) => deposit.documentId))])
+    .limit(1000)
+  if (reversals.error) {
+    console.error('[acc.projection.pos] acc_documents', reversals.error.code ?? 'sin-codigo')
+    return deposits
+  }
+  const reversed = new Set(
+    ((reversals.data ?? []) as unknown[])
+      .filter(isRecord)
+      .map((row) => strOrNull(row.reverses_document_id)),
+  )
+  return deposits.filter((deposit) => !reversed.has(deposit.documentId))
+}
+
+/** Le anota a cada día la seña que ya trae su cierre: con `branchId`, el de esa sucursal; sin ella, los de todas. */
+export function withCloseDeposits(
+  rows: readonly ProjectionSourceDay[],
+  deposits: readonly CloseDeposit[],
+  branchId: string | null,
+): ProjectionSourceDay[] {
+  const byDay = new Map<string, number>()
+  for (const deposit of deposits) {
+    if (branchId !== null && deposit.branchId !== branchId) continue
+    byDay.set(deposit.day, (byDay.get(deposit.day) ?? 0) + deposit.cents)
+  }
+  return rows.map((row) => {
+    const closeDepositCents = byDay.get(row.day) ?? 0
+    return closeDepositCents > 0 ? { ...row, closeDepositCents } : row
+  })
 }
 
 /**

@@ -197,6 +197,54 @@ Lo que faltaba antes de que abra el Cerro: el cierre del día, Ventas y el Resum
   Cerro debe cierres recién desde su primer cierre. Ojo: el Resumen muestra hasta 8 avisos; en el bar de ejemplo, en
   «Todas», los llenan los pagos vencidos y el de cierres no entra (igual que antes de la migración).
 
+## Ventas: las señas cuentan y el total compara los mismos días (27/12/2026)
+
+Dos pedidos de Franco (25/12/2026) sobre Ventas › Proyección:
+
+> «Las señas no la suma como ventas del día y debería.»
+>
+> «Ese 85 % es cuánto vamos del total de venta y lo que necesitamos es cómo venimos vs. el objetivo de los mismos días
+> que vamos sumando. Ponele que el objetivo del 1 de diciembre hasta hoy da 100 mil, y vamos 110 mil: debería decir
+> 10 %.»
+
+**Las señas.** Lo que se descontó de las cuentas como seña es venta de esa noche: la mesa lo consumió. La planilla la
+suma a la venta bar, con cierre o sin él.
+
+- **De dónde sale.** Del punto de venta (`pos_sales_days`, `deposit_cents`). El cierre no la trae a propósito: esa
+  plata entró otro día. Cobrado + señas = lo consumido, cuenta por cuenta.
+- **Qué día.** El día en que se descontó, no el que se pagó.
+- **Dos veces, nunca.** Si el bar prendió el medio «Seña aplicada» y la cargó en el cierre, vale la más grande de las
+  dos (`closeDepositCents`; se leen de los cierres vigentes, sin los anulados).
+- **«Ventas contra caja» la deja afuera**: no entró esa noche.
+- **Dónde se ve.** «Con señas: $ X» debajo de Venta bar, una columna en «Ver detalle» (solo si hay) y, en la noche
+  abierta, de qué está hecho el número.
+- **Quién.** Quien ya veía lo del punto de venta en Ventas (`projectionUsesPos`). La contadora, solo los cierres.
+
+**El total.** El renglón pasó a ser «Total al 26/12»: lo vendido hasta el último día terminado contra el objetivo de
+ESOS días. El porcentaje es la diferencia, con signo y palabras: «+14 % arriba del objetivo».
+
+- **Qué días entran** (`toDate` y `summary.pace` en `lib/accounting/projection.ts`): los que terminaron y tienen su
+  venta. La noche en curso, no. Un día sin cargar tampoco, y tampoco su objetivo: se dice cuál falta («falta el 26/12
+  de Alta Córdoba»). En «Todas» se mira sucursal por sucursal (`withBranchParts`).
+- **Un día con ventas y sin objetivo** suma igual a lo vendido, como en «Falta vender».
+- **Todo el renglón es de los mismos días**; el objetivo del mes entero va abajo, en chico.
+- **«Falta vender»** sigue siendo contra el mes, con una barra: el riel es el objetivo del mes y la marca, dónde había
+  que estar hoy.
+- **El porcentaje de cada día no cambió**: lo vendido sobre el objetivo de ese día (114 %, 97 %).
+- **Tex** contesta «¿cómo venimos?» con `contra_objetivo_a_hoy`; lo vendido sobre el mes entero va aparte
+  (`parte_vendida_del_objetivo_del_mes`).
+
+De paso se arregló «Ver cierre» en Ventas y la ficha del comprobante de un cierre, que daban error desde el 20/12: el
+ticket usaba `useBooks()` sin `'use client'`. Lo cuida `administracion-sin-contabilidad.test.ts`.
+
+**Smoke (27/12, bar de ejemplo, dueño de prueba):** Ventas en «Todas», Alta Córdoba y el Cerro, en la compu y en el
+celular: el total dice hasta qué día llega, qué falta y el porcentaje de los mismos días; Alta Córdoba + Cerro =
+«Todas», en Ventas y en el Resumen. «Ver detalle» muestra la columna Señas. Un día con cierre y señas abre y dice
+«$ X del cierre y $ Y de señas cobradas antes».
+
+Código: `lib/accounting/projection.ts` (las cuentas), `lib/accounting/queries/projection.ts` (las lecturas),
+`ventas/_lib/planilla.ts` (los textos). Pruebas: `administracion-proyeccion`, `administracion-ventas-*`.
+
 ## Sueldos por sucursal (30/11/2026)
 
 Pedido de Nacho: «que se separen las partes de los sueldos también». Sin migración: la base ya lo tenía

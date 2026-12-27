@@ -63,12 +63,36 @@ describe('ver_proyeccion', () => {
     expect(monthFigures(MONTH, NOV)).toMatchObject({
       vendido: '$ 260.000',
       objetivo: '$ 1.100.000',
-      cumplimiento: '24 %',
-      objetivo_a_hoy: '$ 400.000',
-      contra_objetivo_a_hoy: '65 % · 35 % abajo',
+      // El 3 tiene objetivo y no se cargó: 260 contra los 300 de los tres días que sí.
+      contra_objetivo_a_hoy: '87 % · 13 % abajo',
+      vendido_a_hoy: '$ 260.000',
+      objetivo_a_hoy: '$ 300.000',
+      a_hoy_llega_hasta: '04/11/2026',
+      a_hoy_no_cuenta: ['03/11/2026'],
+      parte_vendida_del_objetivo_del_mes: '24 %',
       falta: '$ 840.000',
       dias_con_cierre: 3,
     })
+  })
+
+  it('las señas están adentro de lo vendido, y dice cuánto son', () => {
+    const [day] = buildProjection(
+      [
+        source('2026-11-02', {
+          ...sold(90_000_00),
+          pos: { chargedCents: 90_000_00, depositCents: 15_000_00, commissionCents: 0 },
+        }),
+      ],
+      { serviceDay: TODAY },
+    ).days
+    if (!day) throw new Error('sin día')
+    expect(projectionDayRow(day, 'normal')).toMatchObject({
+      vendido: '$ 105.000',
+      senas_incluidas: '$ 15.000',
+      cumplimiento: '105 % · 5 % arriba',
+    })
+    // Tiene su cierre: no es un número provisorio.
+    expect(projectionDayRow(day, 'normal').origen).toBeUndefined()
   })
 
   it('un mes sin cierres no vendió cero', () => {
@@ -83,7 +107,8 @@ describe('ver_proyeccion', () => {
       }),
       NOV,
     )
-    expect(data.cumplimiento).toBeUndefined()
+    expect(data.parte_vendida_del_objetivo_del_mes).toBeUndefined()
+    expect(data.contra_objetivo_a_hoy).toBeUndefined()
     expect(data.objetivo).toBeUndefined()
     expect(data.vendido).toBe('$ 100')
   })

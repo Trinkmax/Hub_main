@@ -13,6 +13,7 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { useAccounting } from '@/components/administracion/accounting-provider'
+import { Meter } from '@/components/administracion/charts/meter'
 import { StatusPill } from '@/components/administracion/kit/status-pill'
 import {
   Planilla,
@@ -26,6 +27,7 @@ import {
 } from '@/components/administracion/planilla'
 import { Totalizer } from '@/components/administracion/planilla/totalizer'
 import { toastUndo } from '@/components/administracion/quick-actions'
+import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +49,6 @@ import { isPastedColumn } from '@/lib/accounting/paste'
 import {
   buildProjection,
   cashDiffText,
-  complianceTone,
   copyMonthTargets,
   type ProjectionDay,
   type ProjectionSourceDay,
@@ -60,7 +61,7 @@ import type {
 } from '@/lib/accounting/queries/projection'
 import { MAX_CENTS } from '@/lib/accounting/schemas'
 import { capitalizeFirst, monthName } from '@/lib/dates'
-import { formatCentsShort, NBSP } from '@/lib/money'
+import { formatCentsShort } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import {
   COMPLIANCE_CLASS,
@@ -72,17 +73,20 @@ import {
   compliancePercent,
   dayCell,
   dayExtra,
+  depositNote,
   liveTargets,
   longDay,
   missingClosesHint,
   nextCloseDay,
   type PendingTargets,
   planillaHref,
+  planillaTotal,
   planillaTotals,
   posDayHref,
   posNote,
   rowAction,
   savedTarget,
+  targetMeter,
   type VentasBranch,
   WHOLE_BAR_VENTAS,
 } from '../_lib/planilla'
@@ -156,6 +160,11 @@ function Money({ cents, show = true }: { cents: number; show?: boolean }) {
   return show && cents !== 0 ? formatCentsShort(cents) : <Dash />
 }
 
+/** La línea chica debajo de un número del total: lo que falta, o el objetivo del mes entero. */
+function TotalNote({ children }: { children: ReactNode }) {
+  return <small className="block text-xs font-normal text-muted-foreground">{children}</small>
+}
+
 function TypeTag({ type }: { type: DayType }) {
   if (type === 'none') {
     return <span className="text-xs text-muted-foreground">{DAY_TYPE_LABELS.none}</span>
@@ -167,6 +176,12 @@ function TypeTag({ type }: { type: DayType }) {
 const STICKY_HEAD =
   'sticky left-0 z-[2] bg-[color-mix(in_oklab,var(--color-secondary)_50%,var(--color-card))]'
 const STICKY_CELL = 'sticky left-0 z-[1] bg-card'
+/** Lo mismo en el celular, donde la planilla se desliza siempre: el total está del otro lado que el día. */
+const PHONE_STICKY_HEAD =
+  'max-sm:sticky max-sm:left-0 max-sm:z-[2] max-sm:bg-[color-mix(in_oklab,var(--color-secondary)_50%,var(--color-card))] max-sm:pr-2'
+const PHONE_STICKY_CELL = 'max-sm:sticky max-sm:left-0 max-sm:z-[1] max-sm:bg-card max-sm:pr-2'
+/** En el celular, al final del deslizamiento, entran el día, la venta total entera, el cumplimiento y el cierre. */
+const PHONE_TIGHT = 'max-sm:pl-1 max-sm:pr-2'
 const NOTE_LINK =
   'font-medium text-foreground underline-offset-4 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -235,6 +250,7 @@ export function MonthPlanilla({
   branch = WHOLE_BAR_VENTAS,
 }: MonthPlanillaProps) {
   const { tenantSlug } = useAccounting()
+  const branches = useBranchScope()
   // Mirando «Todas», el objetivo y la nota de cada día son la suma de las sucursales: se escriben mirando
   // una (o con «Pegar una lista», que pide la sucursal). «Lo que entró» sí se carga: el diálogo la pide.
   const editTargets = canWrite && !branch.summed
@@ -390,13 +406,13 @@ export function MonthPlanilla({
 
   const { days, totals, summary, cash } = projection
   const hasSales = days.some((d) => d.hasSales)
-  // Los días que tomaron la venta del punto de venta (no tienen cierre): van marcados y explicados.
-  const posDays = days.filter((d) => d.source === 'pos')
-  const posExplained = posNote({
-    days: posDays.length,
-    depositCents: posDays.reduce((sum, d) => sum + d.depositCents, 0),
-  })
+  // Los días que tomaron la venta del punto de venta (les falta el cierre): van marcados y explicados.
+  const posExplained = posNote(days.filter((d) => d.posCents > 0).length)
+  const deposits = totals.depositCents > 0
+  const depositsExplained = depositNote(totals.depositCents)
   const { hasTargets } = summary
+  const total = planillaTotal(projection, (id) => branches?.byId.get(id)?.name ?? null)
+  const meter = targetMeter(summary, hasSales)
   const name = capitalizeFirst(monthName(Number(month.slice(5, 7))))
   const nextClose = nextCloseDay(days, states)
   // Una sola acción llena por pantalla: en un mes sin objetivos es la de copiar.
@@ -502,7 +518,9 @@ export function MonthPlanilla({
       title={
         d.moment === 'today'
           ? 'Lo que lleva cobrado el punto de venta esta noche. Tocá para verla.'
-          : 'Del punto de venta: este día todavía no tiene cierre. Tocá para verlo.'
+          : d.hasClose
+            ? 'Una parte es del punto de venta: a una sucursal todavía le falta el cierre. Tocá para verlo.'
+            : 'Del punto de venta: este día todavía no tiene cierre. Tocá para verlo.'
       }
       className="inline-flex items-center gap-1.5 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -511,7 +529,9 @@ export function MonthPlanilla({
       <span className="sr-only">
         {d.moment === 'today'
           ? ' del punto de venta, la noche sigue abierta'
-          : ' del punto de venta, sin cierre'}
+          : d.hasClose
+            ? ', una parte del punto de venta, sin cierre'
+            : ' del punto de venta, sin cierre'}
       </span>
     </Link>
   )
@@ -540,7 +560,17 @@ export function MonthPlanilla({
 
   return (
     <>
-      <Totalizer items={planillaTotals(summary, { hasSales, totals })} />
+      <Totalizer
+        items={planillaTotals(summary, { hasSales, totals }).map((item, index, all) =>
+          index === all.length - 1
+            ? {
+                ...item,
+                wide: true,
+                below: meter ? <Meter {...meter} height={6} className="mt-2 mb-1" /> : null,
+              }
+            : item,
+        )}
+      />
 
       <Planilla>
         {!hasTargets ? (
@@ -572,25 +602,32 @@ export function MonthPlanilla({
           </div>
         ) : null}
 
-        <PTable minWidth={detail ? 1720 : 760} label={`Proyección de ${name}`}>
+        <PTable minWidth={detail ? (deposits ? 1830 : 1720) : 760} label={`Proyección de ${name}`}>
           <thead>
             <tr>
-              <PTh className={detail ? STICKY_HEAD : undefined}>Día</PTh>
+              <PTh className={detail ? STICKY_HEAD : PHONE_STICKY_HEAD}>Día</PTh>
               <PTh>Tipo</PTh>
               <PTh align="right">Objetivo</PTh>
-              <PTh align="right">Venta bar</PTh>
+              <PTh align="right">
+                <span title="Lo vendido en el salón, con las señas que se descontaron esa noche">
+                  Venta bar
+                </span>
+              </PTh>
               <PTh align="right">Venta delivery</PTh>
               <PTh align="right">
                 <span title="Lo que se compara con el objetivo: la venta neta, sin las comisiones estimadas">
                   Venta total
                 </span>
               </PTh>
-              <PTh align="right">Cumpl.</PTh>
+              <PTh align="right" className={PHONE_TIGHT}>
+                Cumpl.
+              </PTh>
               <PTh>
                 <span className="sr-only">Cierre</span>
               </PTh>
               {detail ? (
                 <>
+                  {deposits ? <PTh align="right">Señas</PTh> : null}
                   <PTh align="right">Comisión delivery</PTh>
                   <PTh align="right">Comisiones posnet</PTh>
                   <PTh align="right">Venta real</PTh>
@@ -617,7 +654,7 @@ export function MonthPlanilla({
                   <PTd
                     className={cn(
                       'whitespace-nowrap',
-                      detail && STICKY_CELL,
+                      detail ? STICKY_CELL : PHONE_STICKY_CELL,
                       // Hoy lleva la raya a la izquierda. Va en la celda: en un `tr` no todos la dibujan.
                       today && 'font-semibold shadow-[inset_3px_0_0_var(--color-primary)]',
                     )}
@@ -675,24 +712,34 @@ export function MonthPlanilla({
                     <Money cents={d.deliveryCents} show={d.hasSales} />
                   </PTd>
                   <PTd align="right" className="font-medium">
-                    {d.source === 'pos' ? (
-                      posAmount(d)
-                    ) : (
-                      <Money cents={d.netCents} show={d.hasSales} />
-                    )}
+                    {d.posCents > 0 ? posAmount(d) : <Money cents={d.netCents} show={d.hasSales} />}
                   </PTd>
-                  <PTd align="right">
+                  <PTd align="right" className={PHONE_TIGHT}>
                     {percent ? (
-                      <span className={cn('font-medium', COMPLIANCE_CLASS[percent.tone])}>
+                      <span
+                        // A medio cargar no se juzga: el objetivo es de todas las sucursales y la venta, no.
+                        className={cn(
+                          'font-medium',
+                          d.partial ? 'text-muted-foreground' : COMPLIANCE_CLASS[percent.tone],
+                        )}
+                        title={d.partial ? 'Falta lo de una sucursal' : undefined}
+                      >
                         {percent.text}
                       </span>
                     ) : (
                       <Dash />
                     )}
                   </PTd>
-                  <PTd className="w-[7.5rem] whitespace-nowrap text-right">{action(d)}</PTd>
+                  <PTd className={cn('w-[7.5rem] whitespace-nowrap text-right', PHONE_TIGHT)}>
+                    {action(d)}
+                  </PTd>
                   {detail ? (
                     <>
+                      {deposits ? (
+                        <PTd align="right">
+                          <Money cents={d.depositCents} show={d.hasSales} />
+                        </PTd>
+                      ) : null}
                       <PTd align="right">
                         <Money cents={d.deliveryCommissionCents} show={d.hasSales} />
                       </PTd>
@@ -736,51 +783,66 @@ export function MonthPlanilla({
           </tbody>
           <tfoot>
             <PTotalRow>
-              <PTd colSpan={2} className={detail ? 'sticky! left-0 z-[1]' : undefined}>
-                Total
+              <PTd
+                colSpan={2}
+                className={cn('align-top', detail ? 'sticky! left-0 z-[1]' : undefined)}
+              >
+                {total.label}
+                {total.missing ? <TotalNote>{total.missing}</TotalNote> : null}
               </PTd>
-              <PTd align="right">
-                <Money cents={totals.targetCents} />
+              <PTd align="right" className="align-top">
+                <Money cents={total.totals.targetCents} />
+                {total.monthTargetCents !== null ? (
+                  <TotalNote>mes: {formatCentsShort(total.monthTargetCents)}</TotalNote>
+                ) : null}
               </PTd>
-              <PTd align="right">
-                <Money cents={totals.barCents} show={hasSales} />
+              <PTd align="right" className="align-top">
+                <Money cents={total.totals.barCents} show={hasSales} />
               </PTd>
-              <PTd align="right">
-                <Money cents={totals.deliveryCents} show={hasSales} />
+              <PTd align="right" className="align-top">
+                <Money cents={total.totals.deliveryCents} show={hasSales} />
               </PTd>
-              <PTd align="right">
-                <Money cents={totals.netCents} show={hasSales} />
+              <PTd align="right" className="align-top">
+                <Money cents={total.totals.netCents} show={hasSales} />
               </PTd>
-              <PTd align="right">
-                {summary.monthPercent !== null && hasSales ? (
-                  <span className={COMPLIANCE_CLASS[complianceTone(summary.monthPercent)]}>
-                    {summary.monthPercent}
-                    {NBSP}%
-                  </span>
+              <PTd align="right" className={cn('align-top', PHONE_TIGHT)}>
+                {total.gap ? (
+                  <span className={COMPLIANCE_CLASS[total.gap.tone]}>{total.gap.text}</span>
                 ) : (
                   <Dash />
                 )}
               </PTd>
-              <PTd />
+              <PTd className={cn('align-top whitespace-nowrap', PHONE_TIGHT)}>
+                {total.gap ? (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {total.gap.words}
+                  </span>
+                ) : null}
+              </PTd>
               {detail ? (
                 <>
-                  <PTd align="right">
-                    <Money cents={totals.deliveryCommissionCents} />
+                  {deposits ? (
+                    <PTd align="right" className="align-top">
+                      <Money cents={total.totals.depositCents} />
+                    </PTd>
+                  ) : null}
+                  <PTd align="right" className="align-top">
+                    <Money cents={total.totals.deliveryCommissionCents} />
                   </PTd>
-                  <PTd align="right">
-                    <Money cents={totals.posnetCommissionCents} />
+                  <PTd align="right" className="align-top">
+                    <Money cents={total.totals.posnetCommissionCents} />
                   </PTd>
-                  <PTd align="right">
-                    <Money cents={totals.realCents} />
+                  <PTd align="right" className="align-top">
+                    <Money cents={total.totals.realCents} />
                   </PTd>
-                  <PTd align="right">
-                    <Money cents={totals.netCents} />
+                  <PTd align="right" className="align-top">
+                    <Money cents={total.totals.netCents} />
                   </PTd>
                   <PTd colSpan={2} />
-                  <PTd align="right">
+                  <PTd align="right" className="align-top">
                     <Money cents={cash.countedCents} show={cash.comparedDays > 0} />
                   </PTd>
-                  <PTd align="right">
+                  <PTd align="right" className="align-top">
                     {cash.comparedDays > 0 ? cashDiffText(cash.diffCents) : <Dash />}
                   </PTd>
                   <PTd />
@@ -866,6 +928,11 @@ export function MonthPlanilla({
                 : ''}
             </p>
             {commissionNote}
+            {depositsExplained ? (
+              <p>
+                <span className="font-medium text-foreground">Señas:</span> {depositsExplained}
+              </p>
+            ) : null}
             {posExplained ? (
               <p>
                 <span className="font-medium text-foreground">Punto de venta:</span> {posExplained}

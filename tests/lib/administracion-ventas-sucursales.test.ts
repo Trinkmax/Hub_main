@@ -82,11 +82,14 @@ import { getSalesRangeDefaults } from '@/lib/accounting/queries/forms'
 import {
   getPosCloseDay,
   getSalesProjection,
+  getSalesProjectionByBranch,
   groupCashCounts,
   listDailyCashCounts,
   listDayEvents,
   listSalesTargets,
+  parseCloseDeposit,
   sumTargetsByDay,
+  withCloseDeposits,
 } from '@/lib/accounting/queries/projection'
 import type { AccountRef, PostingContext, TreasuryRef } from '@/lib/accounting/types'
 import type { BranchRef, BranchScope } from '@/lib/branches/types'
@@ -311,13 +314,15 @@ describe('el mes día por día con closes_due (monthDays)', () => {
 describe('la planilla por sucursal', () => {
   it('qué sucursal mira Ventas: una, o «Todas» sumada', () => {
     const cerro = { id: CERRO, name: 'Cerro', slug: 'cerro' } as BranchScope['current']
-    expect(ventasBranchOf({ isAll: false, multi: true, current: cerro })).toEqual({
+    expect(ventasBranchOf({ isAll: false, multi: true, current: cerro, ids: [CERRO] })).toEqual({
       id: CERRO,
       summed: false,
     })
-    expect(ventasBranchOf({ isAll: true, multi: true, current: null })).toEqual({
+    // En «Todas» viaja cuáles se suman: cada día se resuelve de a una.
+    expect(ventasBranchOf({ isAll: true, multi: true, current: null, ids: [AC, CERRO] })).toEqual({
       id: null,
       summed: true,
+      parts: [AC, CERRO],
     })
     expect(ventasBranchFilter({ id: CERRO, summed: false })).toEqual({ ids: [CERRO] })
     expect(ventasBranchFilter({ id: null, summed: true })).toEqual({ ids: null })
@@ -647,6 +652,120 @@ describe('las lecturas de Ventas con la sucursal', () => {
       p_from: '2026-11-01',
       p_to: '2026-11-30',
     })
+  })
+
+  /** Lo que «devuelve la base» el 24/12: por sucursal, y la suma en «Todas». */
+  const answer = (books: Record<string, object>, pos: Record<string, object>) => {
+    db.rpc.mockImplementation(async (name: string, args: { p_branch_id?: string }) => {
+      const scope = args.p_branch_id ?? 'all'
+      if (name === 'pos_sales_days') {
+        return { data: { days: pos[scope] ? [pos[scope]] : [] }, error: null }
+      }
+      return { data: [{ day: '2026-12-24', ...books[scope] }], error: null }
+    })
+  }
+  const DEC = { from: '2026-12-01', to: '2026-12-31' }
+
+  it('«Todas» lee el bar y cada sucursal, y cada día trae la parte de cada una', async () => {
+    answer(
+      {
+        all: { target_cents: 1_700_00, closes: 1, closes_due: 2, salon_cents: 700_00 },
+        [AC]: { target_cents: 600_00, closes: 1, closes_due: 1, salon_cents: 700_00 },
+        [CERRO]: { target_cents: 1_100_00, closes: 0, closes_due: 1, salon_cents: 0 },
+      },
+      {
+        all: { day: '2026-12-24', by_method: { cash: 1_000_00 }, deposit_cents: 170_00 },
+        [CERRO]: { day: '2026-12-24', by_method: { cash: 1_000_00 }, deposit_cents: 170_00 },
+      },
+    )
+    const [day] = await getSalesProjection(TENANT, DEC, { pos: true, branchIds: [AC, CERRO] })
+    expect(day?.parts?.map((part) => [part.branchId, part.closes, part.pos?.depositCents])).toEqual(
+      [
+        [AC, 1, undefined],
+        [CERRO, 0, 170_00],
+      ],
+    )
+    // Una lectura del bar y una por sucursal, de cada informe: ninguna de más.
+    expect(db.rpc.mock.calls.map(([name, args]) => [name, args.p_branch_id ?? null])).toEqual([
+      ['acc_report_sales_projection', null],
+      ['acc_report_sales_projection', AC],
+      ['acc_report_sales_projection', CERRO],
+      ['pos_sales_days', null],
+      ['pos_sales_days', AC],
+      ['pos_sales_days', CERRO],
+    ])
+    // La que cerró con lo suyo y la otra con lo que cobró su salón y sus señas.
+    const { summary } = buildProjection(day ? [day] : [], { serviceDay: '2026-12-26' })
+    expect(summary).toMatchObject({
+      soldToDateCents: 1_870_00,
+      targetToDateCents: 1_700_00,
+      pace: { percent: 110 },
+    })
+  })
+
+  it('mirando una sola no lee de más, aunque le lleguen las demás', async () => {
+    answer({ [CERRO]: { closes: 1, salon_cents: 5_00 } }, {})
+    await getSalesProjection(TENANT, DEC, { pos: false, branchIds: [AC, CERRO] }, CERRO)
+    expect(db.rpc.mock.calls.map(([, args]) => args.p_branch_id)).toEqual([CERRO])
+  })
+
+  it('el Resumen pide el total y las partes en una sola lectura', async () => {
+    answer({ all: { salon_cents: 3 }, [AC]: { salon_cents: 1 }, [CERRO]: { salon_cents: 2 } }, {})
+    const { all, branches } = await getSalesProjectionByBranch(TENANT, DEC, {}, [AC, CERRO])
+    expect(all[0]?.parts).toHaveLength(2)
+    expect(branches[AC]?.[0]?.salonCents).toBe(1)
+    expect(branches[CERRO]?.[0]?.salonCents).toBe(2)
+    expect(db.rpc).toHaveBeenCalledTimes(3)
+  })
+
+  it('una seña cargada a mano en el cierre no se suma otra vez', async () => {
+    answer(
+      { [CERRO]: { closes: 1, salon_cents: 1_170_00 } },
+      { [CERRO]: { day: '2026-12-24', by_method: { cash: 1_000_00 }, deposit_cents: 170_00 } },
+    )
+    const line = (id: string, branch: string, cents: number) => ({
+      document_id: id,
+      amount_cents: cents,
+      document: { accounting_date: '2026-12-24', branch_id: branch },
+    })
+    // La del Cerro, una de otra sucursal y la de un cierre que se anuló (sigue «posted» con su contraasiento).
+    db.rows.acc_document_lines = [
+      line('cierre', CERRO, 170_00),
+      line('otro', AC, 50_00),
+      line('anulado', CERRO, 900_00),
+    ]
+    db.rows.acc_documents = [{ reverses_document_id: 'anulado' }]
+    const [row] = await getSalesProjection(TENANT, DEC, { pos: true }, CERRO)
+    expect(row?.closeDepositCents).toBe(170_00)
+    const [day] = buildProjection(row ? [row] : [], { serviceDay: '2026-12-26' }).days
+    expect(day).toMatchObject({ barCents: 1_170_00, depositCents: 170_00 })
+    // La lectura va filtrada por el bar en las dos tablas.
+    const lines = db.tables.find((t) => t.table === 'acc_document_lines')
+    expect(lines?.calls).toContainEqual(['eq', ['tenant_id', TENANT]])
+    expect(lines?.calls).toContainEqual(['eq', ['document.tenant_id', TENANT]])
+  })
+
+  it('sin punto de venta no se buscan señas: la planilla sale solo de los cierres', async () => {
+    answer({ all: { closes: 1, salon_cents: 5_00 } }, {})
+    await getSalesProjection(TENANT, DEC)
+    expect(db.tables).toEqual([])
+  })
+
+  it('una línea de seña sin cierre o sin día no inventa nada', () => {
+    const document = { accounting_date: '2026-12-24', branch_id: CERRO }
+    expect(parseCloseDeposit({ document_id: 'a', amount_cents: '500', document })).toEqual({
+      documentId: 'a',
+      day: '2026-12-24',
+      branchId: CERRO,
+      cents: 500,
+    })
+    // PostgREST puede mandar la relación como lista.
+    expect(
+      parseCloseDeposit({ document_id: 'a', amount_cents: 5, document: [document] }),
+    ).toMatchObject({ day: '2026-12-24' })
+    expect(parseCloseDeposit({ document_id: 'a', amount_cents: 5, document: null })).toBeNull()
+    expect(parseCloseDeposit({ amount_cents: 5, document })).toBeNull()
+    expect(withCloseDeposits([], [], null)).toEqual([])
   })
 
   it('el cierre precargado, los últimos números, lo que llegó y lo facturado: de esa sucursal', async () => {

@@ -12,7 +12,7 @@ import {
   type PosSalesOfDay,
   type ProjectionSourceDay,
   posDaySales,
-  projectionFigures,
+  withBranchParts,
   withPosSales,
 } from '@/lib/accounting/projection'
 import { dailyCashSchema, salesTargetsSchema } from '@/lib/accounting/projection-schemas'
@@ -141,6 +141,7 @@ describe('proyección de ventas: las cuentas de la planilla', () => {
     expect(projection.totals).toEqual({
       targetCents: p(6_000_000),
       barCents: p(2_450_000),
+      depositCents: 0,
       deliveryCents: p(300_000),
       deliveryCommissionCents: p(70_000),
       posnetCommissionCents: p(90_000),
@@ -150,27 +151,68 @@ describe('proyección de ventas: las cuentas de la planilla', () => {
     })
   })
 
-  it('«Objetivo a hoy» llega hasta el último día terminado: hoy entra recién con su cierre', () => {
+  it('«a hoy» suma los días terminados que ya tienen su venta, contra el objetivo de esos mismos días', () => {
     expect(projection.summary).toMatchObject({
       monthState: 'current',
       hasTargets: true,
       soldCents: p(2_590_000),
       monthTargetCents: p(6_000_000),
-      throughDay: '2026-10-04',
-      targetToDateCents: p(3_000_000),
-      pace: { percent: 86, side: 'below', gapPercent: 14 },
+      // El 04 tiene objetivo y no tiene cierre: no suma de ningún lado, y se dice que falta.
+      throughDay: '2026-10-03',
+      soldToDateCents: p(2_590_000),
+      targetToDateCents: p(2_000_000),
+      pace: { percent: 130, side: 'above', gapPercent: 30 },
+      pending: [{ day: '2026-10-04', branchIds: [] }],
       remainingCents: p(3_410_000),
       surplusCents: 0,
       monthPercent: 43,
     })
+    expect(projection.toDate).toEqual({ ...projection.totals, targetCents: p(2_000_000) })
+    // Hoy entra recién con su cierre: antes, su objetivo contaría contra una venta que no se cargó.
     const withToday = buildProjection(
       OCTOBER.map((r) =>
         r.day === '2026-10-05' ? { ...r, closes: 1, salonCents: p(1_000_000) } : r,
       ),
       { serviceDay: '2026-10-05' },
     )
-    expect(withToday.summary.throughDay).toBe('2026-10-05')
-    expect(withToday.summary.targetToDateCents).toBe(p(4_000_000))
+    expect(withToday.summary).toMatchObject({
+      throughDay: '2026-10-05',
+      soldToDateCents: p(3_590_000),
+      targetToDateCents: p(3_000_000),
+      pending: [{ day: '2026-10-04', branchIds: [] }],
+    })
+  })
+
+  it('el pedido de los socios: 100 de objetivo del 1 al 25 y 110 vendidos es «10 % arriba»', () => {
+    const december = Array.from({ length: 31 }, (_, i) =>
+      row(`2026-12-${String(i + 1).padStart(2, '0')}`, {
+        targetCents: p(4_000),
+        closes: i < 25 ? 1 : 0,
+        salonCents: i < 25 ? p(4_400) : 0,
+      }),
+    )
+    const { summary } = buildProjection(december, { serviceDay: '2026-12-26' })
+    expect(summary).toMatchObject({
+      throughDay: '2026-12-25',
+      targetToDateCents: p(100_000),
+      soldToDateCents: p(110_000),
+      pace: { percent: 110, side: 'above', gapPercent: 10 },
+      // Contra el mes entero (lo que decía antes) daba 89 %: parecía que venían mal.
+      monthPercent: 89,
+      remainingCents: p(14_000),
+    })
+  })
+
+  it('lo vendido un día sin objetivo suma igual: acerca al mes, como en «Falta vender»', () => {
+    const { toDate, summary } = buildProjection(
+      [
+        row('2026-12-24', { targetCents: p(1_000), closes: 1, salonCents: p(900) }),
+        row('2026-12-25', { closes: 1, salonCents: p(200) }),
+      ],
+      { serviceDay: '2026-12-26' },
+    )
+    expect(toDate).toMatchObject({ targetCents: p(1_000), netCents: p(1_100) })
+    expect(summary).toMatchObject({ pace: { percent: 110 }, pending: [], surplusCents: p(100) })
   })
 
   it('un objetivo en cero es un día sin objetivo', () => {
@@ -187,9 +229,15 @@ describe('proyección de ventas: las cuentas de la planilla', () => {
     const past = buildProjection(OCTOBER, { serviceDay: '2026-11-10' })
     expect(past.summary).toMatchObject({
       monthState: 'past',
-      throughDay: '2026-10-06',
-      targetToDateCents: p(6_000_000),
+      // Los tres últimos nunca se cargaron: el objetivo de esos días no cuenta.
+      throughDay: '2026-10-03',
+      targetToDateCents: p(2_000_000),
     })
+    expect(past.summary.pending.map((d) => d.day)).toEqual([
+      '2026-10-04',
+      '2026-10-05',
+      '2026-10-06',
+    ])
     expect(past.days.every((d) => d.moment === 'past')).toBe(true)
 
     const future = buildProjection(OCTOBER, { serviceDay: '2026-09-20' })
@@ -197,7 +245,9 @@ describe('proyección de ventas: las cuentas de la planilla', () => {
       monthState: 'future',
       throughDay: null,
       targetToDateCents: 0,
+      soldToDateCents: 0,
       pace: null,
+      pending: [],
     })
     expect(future.days.every((d) => d.compliance.kind === 'future')).toBe(true)
   })
@@ -255,57 +305,6 @@ describe('textos de la proyección', () => {
     expect(complianceText({ kind: 'no_close' })).toBe('Sin cierre')
     expect(complianceText({ kind: 'in_progress' })).toBe('En curso')
     expect(complianceText({ kind: 'future' })).toBeNull()
-  })
-
-  it('las tres cifras del mes en curso', () => {
-    const { summary } = buildProjection(OCTOBER, { serviceDay: '2026-10-05' })
-    expect(projectionFigures(summary)).toEqual({
-      sold: {
-        label: 'Vas vendiendo',
-        value: `$${NB}2.590.000`,
-        hint: 'Venta neta: sin las comisiones estimadas.',
-      },
-      target: {
-        label: 'Objetivo a hoy',
-        value: `$${NB}3.000.000`,
-        hint: 'Hasta el dom 04/10: vas 14 % abajo.',
-      },
-      remaining: {
-        label: 'Te falta vender',
-        value: `$${NB}3.410.000`,
-        hint: `Para llegar al objetivo del mes ($${NB}6.000.000).`,
-      },
-    })
-  })
-
-  it('mes terminado en pasado, objetivo cumplido y mes sin objetivos', () => {
-    const past = projectionFigures(buildProjection(OCTOBER, { serviceDay: '2026-11-10' }).summary)
-    expect(past.sold.label).toBe('Vendiste')
-    expect(past.target).toEqual({
-      label: 'Objetivo del mes',
-      value: `$${NB}6.000.000`,
-      hint: '43 % · 57 % abajo',
-    })
-    expect(past.remaining.label).toBe('Te faltó vender')
-
-    const done = projectionFigures(
-      buildProjection([row('2026-10-01', { targetCents: p(100), closes: 1, salonCents: p(130) })], {
-        serviceDay: '2026-10-05',
-      }).summary,
-    )
-    expect(done.remaining).toEqual({
-      label: 'Objetivo cumplido',
-      value: `$${NB}30`,
-      hint: `Por arriba del objetivo del mes ($${NB}100).`,
-    })
-
-    const none = projectionFigures(
-      buildProjection([row('2026-10-01', { closes: 1, salonCents: p(130) })], {
-        serviceDay: '2026-10-05',
-      }).summary,
-    )
-    expect(none.target.value).toBe('—')
-    expect(none.remaining.value).toBe('—')
   })
 })
 
@@ -565,7 +564,7 @@ describe('las ventas del punto de venta en la proyección', () => {
     expect(projection.summary.soldCents).toBe(p(493_720))
   })
 
-  it('con cierre manda el cierre: lo del punto de venta no se suma ni lo pisa', () => {
+  it('con cierre manda el cierre: lo cobrado en el punto de venta no se suma ni lo pisa', () => {
     const rows = withPosSales(
       [
         row('2026-11-10', {
@@ -575,16 +574,105 @@ describe('las ventas del punto de venta en la proyección', () => {
           salonCommissionCents: p(5_000),
         }),
       ],
-      [sales('2026-11-10', { byMethod: { cash: p(900_000) }, depositCents: p(50_000) })],
+      [sales('2026-11-10', { byMethod: { cash: p(900_000) } })],
       RATES,
     )
     const [day] = buildProjection(rows, { serviceDay: TODAY }).days
     expect(day).toMatchObject({
       hasClose: true,
       source: 'close',
+      posCents: 0,
       depositCents: 0,
       barCents: p(480_000),
       netCents: p(475_000),
+    })
+  })
+
+  describe('las señas son venta del día (pedido de los socios, 25/12/2026)', () => {
+    const closed = (over: Partial<ProjectionSourceDay> = {}) =>
+      row('2026-11-10', {
+        targetCents: p(500_000),
+        closes: 1,
+        salonCents: p(480_000),
+        salonCommissionCents: p(5_000),
+        cashCountedCents: p(475_000),
+        ...over,
+      })
+    const withDeposit = (base: ProjectionSourceDay, depositCents: number) =>
+      buildProjection(
+        withPosSales(
+          [base],
+          [sales('2026-11-10', { byMethod: { cash: p(480_000) }, depositCents })],
+          RATES,
+        ),
+        { serviceDay: TODAY },
+      )
+
+    it('el cierre no las trae: las suma lo que descontó el punto de venta esa noche', () => {
+      const projection = withDeposit(closed(), p(50_000))
+      expect(projection.days[0]).toMatchObject({
+        source: 'close',
+        // Con cierre no hay nada provisorio: la seña no es «del punto de venta, sin cierre».
+        posCents: 0,
+        depositCents: p(50_000),
+        barCents: p(530_000),
+        realCents: p(525_000),
+        netCents: p(525_000),
+        compliance: { kind: 'value', percent: 105, side: 'above', gapPercent: 5 },
+      })
+      expect(projection.totals).toMatchObject({ barCents: p(530_000), depositCents: p(50_000) })
+      expect(projection.summary).toMatchObject({
+        soldCents: p(525_000),
+        soldToDateCents: p(525_000),
+        pace: { percent: 105 },
+      })
+    })
+
+    it('en «ventas contra caja» no cuentan: esa plata había entrado antes', () => {
+      const projection = withDeposit(closed(), p(50_000))
+      expect(projection.days[0]?.cash).toEqual({ kind: 'compared', diffCents: 0 })
+      expect(projection.cash).toMatchObject({ salesCents: p(475_000), diffCents: 0 })
+    })
+
+    it('si el cierre ya las trae como «Seña aplicada», no se cuentan dos veces', () => {
+      // Las cargó todas: el cierre ya está completo.
+      const all = withDeposit(
+        closed({ salonCents: p(530_000), closeDepositCents: p(50_000) }),
+        p(50_000),
+      )
+      expect(all.days[0]).toMatchObject({ barCents: p(530_000), depositCents: p(50_000) })
+      // Cargó una parte: se completa con lo que falta.
+      const some = withDeposit(
+        closed({ salonCents: p(500_000), closeDepositCents: p(20_000) }),
+        p(50_000),
+      )
+      expect(some.days[0]).toMatchObject({ barCents: p(530_000), depositCents: p(50_000) })
+      // Cargó más de las que pasaron por el salón (una que se anotó en papel): vale el cierre.
+      const more = withDeposit(
+        closed({ salonCents: p(560_000), closeDepositCents: p(80_000) }),
+        p(50_000),
+      )
+      expect(more.days[0]).toMatchObject({ barCents: p(560_000), depositCents: p(80_000) })
+      // En los tres casos, a la caja no entró ninguna seña.
+      for (const projection of [all, some, more]) {
+        expect(projection.days[0]?.cash).toEqual({ kind: 'compared', diffCents: 0 })
+      }
+    })
+
+    it('una noche en la que solo se descontaron señas también es venta', () => {
+      const rows = withPosSales(
+        [row('2026-11-10', { targetCents: p(100_000) })],
+        [sales('2026-11-10', { depositCents: p(80_000) })],
+        RATES,
+      )
+      const [day] = buildProjection(rows, { serviceDay: TODAY }).days
+      expect(day).toMatchObject({
+        source: 'pos',
+        barCents: p(80_000),
+        posCents: p(80_000),
+        depositCents: p(80_000),
+        compliance: { kind: 'value', percent: 80 },
+      })
     })
   })
 
@@ -628,10 +716,12 @@ describe('las ventas del punto de venta en la proyección', () => {
     expect(today?.cash).toEqual({ kind: 'none' })
     expect(yesterday?.cash).toEqual({ kind: 'missing_count' })
     expect(projection.cash).toMatchObject({ missingCountDays: 1, missingCountPosDays: 1 })
+    expect([yesterday?.live, today?.live]).toEqual([false, true])
     // «Vas vendiendo» incluye lo de esta noche…
     expect(projection.summary.soldCents).toBe(p(670_000))
     // …pero «a hoy» llega hasta ayer, y compara ayer contra ayer: 550 sobre 500.
     expect(projection.summary.throughDay).toBe('2026-11-12')
+    expect(projection.summary.soldToDateCents).toBe(p(550_000))
     expect(projection.summary.targetToDateCents).toBe(p(500_000))
     expect(projection.summary.pace).toEqual({
       kind: 'value',
@@ -659,6 +749,8 @@ describe('las ventas del punto de venta en la proyección', () => {
     for (const day of plain.days) {
       expect(day.source).toBe(day.hasClose ? 'close' : null)
       expect(day.hasSales).toBe(day.hasClose)
+      expect(day.live).toBe(false)
+      expect(day.posCents).toBe(0)
       expect(day.depositCents).toBe(0)
     }
   })
@@ -670,6 +762,201 @@ describe('las ventas del punto de venta en la proyección', () => {
       RATES,
     )
     expect(rows).toEqual([row('2026-11-10')])
+  })
+})
+
+// ─── «Todas»: sucursal por sucursal ──────────────────────────────────────────
+
+describe('mirando «Todas», cada sucursal se resuelve sola', () => {
+  const TODAY = '2026-12-27'
+  const AC = 'alta-cordoba'
+  const CERRO = 'cerro'
+  const pos = (chargedCents: number, depositCents = 0) => ({
+    chargedCents,
+    depositCents,
+    commissionCents: 0,
+  })
+  /** Lo que devuelve la base para todo el bar: la suma de las sucursales. */
+  const wholeBar = (...parts: ProjectionSourceDay[]): ProjectionSourceDay => {
+    const sum = (of: (day: ProjectionSourceDay) => number) => parts.reduce((s, d) => s + of(d), 0)
+    const targets = parts.filter((d) => d.targetCents !== null)
+    const counted = parts.filter((d) => d.cashCountedCents !== null)
+    const charged = sum((d) => d.pos?.chargedCents ?? 0)
+    const deposits = sum((d) => d.pos?.depositCents ?? 0)
+    return row(parts[0]?.day ?? '', {
+      targetCents: targets.length > 0 ? sum((d) => d.targetCents ?? 0) : null,
+      closes: sum((d) => d.closes),
+      closesDue: parts.length,
+      salonCents: sum((d) => d.salonCents),
+      deliveryCents: sum((d) => d.deliveryCents),
+      salonCommissionCents: sum((d) => d.salonCommissionCents),
+      cashCountedCents: counted.length > 0 ? sum((d) => d.cashCountedCents ?? 0) : null,
+      ...(charged + deposits > 0 ? { pos: pos(charged, deposits) } : {}),
+    })
+  }
+  const together = (ac: ProjectionSourceDay[], cerro: ProjectionSourceDay[]) =>
+    buildProjection(
+      withBranchParts(
+        ac.map((day, i) => wholeBar(day, cerro[i] ?? row(day.day))),
+        [
+          { id: AC, rows: ac },
+          { id: CERRO, rows: cerro },
+        ],
+      ),
+      { serviceDay: TODAY },
+    )
+
+  it('el cierre de una y lo que cobró el punto de venta de la otra se suman', () => {
+    const projection = together(
+      [row('2026-12-26', { targetCents: p(400), closes: 1, salonCents: p(300) })],
+      [row('2026-12-26', { targetCents: p(350), pos: pos(p(620), p(20)) })],
+    )
+    expect(projection.days[0]).toMatchObject({
+      closes: 1,
+      closesDue: 2,
+      source: 'close',
+      targetCents: p(750),
+      barCents: p(940),
+      // Lo de la que todavía no cerró es provisorio, y se marca.
+      posCents: p(640),
+      depositCents: p(20),
+      partial: false,
+    })
+    // Las dos tienen su venta: cuentan los dos objetivos.
+    expect(projection.summary).toMatchObject({
+      soldToDateCents: p(940),
+      targetToDateCents: p(750),
+      pending: [],
+    })
+  })
+
+  it('si a una le falta el cierre de anoche, tampoco cuenta su objetivo', () => {
+    const projection = together(
+      [
+        row('2026-12-24', { targetCents: p(600), closes: 1, salonCents: p(700) }),
+        row('2026-12-26', { targetCents: p(400) }),
+      ],
+      [
+        row('2026-12-24', { targetCents: p(1_100), closes: 1, salonCents: p(1_170) }),
+        row('2026-12-26', { targetCents: p(350), pos: pos(p(385)) }),
+      ],
+    )
+    expect(projection.summary).toMatchObject({
+      throughDay: '2026-12-26',
+      soldToDateCents: p(700 + 1_170 + 385),
+      // 600 + 1.100 + 350: los 400 de la que no cargó quedan afuera hasta que cargue.
+      targetToDateCents: p(2_050),
+      pace: { percent: 110, side: 'above', gapPercent: 10 },
+      // Y se sabe cuál es la que falta, para decirlo con su nombre.
+      pending: [{ day: '2026-12-26', branchIds: [AC] }],
+    })
+    // Lo que se ve de ese día es una parte: su porcentaje no dice nada del día entero.
+    expect(projection.days.map((d) => d.partial)).toEqual([false, true])
+    // El objetivo del mes sigue siendo el de las dos, todos los días.
+    expect(projection.summary.monthTargetCents).toBe(p(2_450))
+  })
+
+  it('esta noche: la que ya cerró cuenta, la que sigue abierta se ve y no se mide', () => {
+    const projection = together(
+      [row(TODAY, { targetCents: p(270), closes: 1, salonCents: p(300) })],
+      [row(TODAY, { targetCents: p(250), pos: pos(p(90)) })],
+    )
+    expect(projection.days[0]).toMatchObject({
+      live: true,
+      netCents: p(390),
+      compliance: { kind: 'in_progress' },
+    })
+    expect(projection.summary).toMatchObject({
+      soldCents: p(390),
+      soldToDateCents: p(300),
+      targetToDateCents: p(270),
+    })
+  })
+
+  it('hoy, con una cerrada y la otra sin nada, tampoco se mide contra el objetivo de las dos', () => {
+    const projection = together(
+      [row(TODAY, { targetCents: p(270), closes: 1, salonCents: p(300) })],
+      [row(TODAY, { targetCents: p(250) })],
+    )
+    expect(projection.days[0]).toMatchObject({ live: false, compliance: { kind: 'in_progress' } })
+  })
+
+  it('«ventas contra caja» compara cada una con lo suyo', () => {
+    const projection = together(
+      [
+        row('2026-12-10', { closes: 1, salonCents: p(500), cashCountedCents: p(480) }),
+        row('2026-12-11', { closes: 1, salonCents: p(500) }),
+      ],
+      [
+        // Cerró y no anotó lo que entró: antes parecía que faltaban sus 900.
+        row('2026-12-10', { closes: 1, salonCents: p(900) }),
+        row('2026-12-11', { cashCountedCents: p(100) }),
+      ],
+    )
+    expect(projection.days.map((d) => d.cash)).toEqual([
+      { kind: 'compared', diffCents: -p(20) },
+      { kind: 'missing_count' },
+    ])
+    expect(projection.cash).toMatchObject({
+      comparedDays: 1,
+      salesCents: p(500),
+      countedCents: p(480),
+      diffCents: -p(20),
+      missingCountDays: 1,
+    })
+  })
+
+  it('nunca suma menos que la base: lo de una sucursal desactivada va como una parte más', () => {
+    const ac = row('2026-12-05', { targetCents: p(100), closes: 1, salonCents: p(90) })
+    const cerro = row('2026-12-05', { targetCents: p(50), closes: 1, salonCents: p(60) })
+    const total = row('2026-12-05', {
+      targetCents: p(180),
+      closes: 3,
+      salonCents: p(190),
+      salonCommissionCents: p(1),
+    })
+    const [merged] = withBranchParts(
+      [total],
+      [
+        { id: AC, rows: [ac] },
+        { id: CERRO, rows: [cerro] },
+      ],
+    )
+    expect(merged?.parts).toHaveLength(3)
+    // Lo que sobra no es de ninguna de las dos: no lleva nombre.
+    expect(merged?.parts?.map((part) => part.branchId)).toEqual([AC, CERRO, undefined])
+    expect(merged?.parts?.[2]).toMatchObject({
+      closes: 1,
+      targetCents: p(30),
+      salonCents: p(40),
+      salonCommissionCents: p(1),
+      cashCountedCents: null,
+      pos: null,
+    })
+    const projection = buildProjection(merged ? [merged] : [], { serviceDay: TODAY })
+    expect(projection.totals).toMatchObject({ targetCents: p(180), barCents: p(190) })
+    expect(projection.toDate).toEqual(projection.totals)
+  })
+
+  it('una mesa que se cobró entre una lectura y otra no deja un resto negativo', () => {
+    const part = row(TODAY, { pos: pos(p(120), p(10)) })
+    const [merged] = withBranchParts(
+      [row(TODAY, { pos: pos(p(100)) })],
+      [
+        { id: AC, rows: [part] },
+        { id: CERRO, rows: [row(TODAY)] },
+      ],
+    )
+    expect(merged?.parts).toEqual([
+      { ...part, branchId: AC },
+      { ...row(TODAY), branchId: CERRO },
+    ])
+  })
+
+  it('con una sola sucursal (o sin saber cuáles) la fila queda como vino', () => {
+    const rows = [row('2026-12-05', { closes: 1, salonCents: p(90) })]
+    expect(withBranchParts(rows, [])).toEqual(rows)
+    expect(withBranchParts(rows, [{ id: AC, rows }])).toEqual(rows)
   })
 })
 

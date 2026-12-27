@@ -937,7 +937,7 @@ export function monthPace(projection: Pick<Projection, 'summary' | 'days'>): Mon
   ).length
   // Lo que el punto de venta lleva cobrado de la noche abierta se ve en «vas vendiendo», pero para el
   // promedio por día no es un día: se saca de las dos puntas de la cuenta.
-  const live = days.find((d) => d.moment === 'today' && d.source === 'pos')
+  const live = days.find((d) => d.live)
   const finished = days.filter((d) => d.hasSales && d !== live)
   const loadedDays = finished.length
   const soldCents = summary.soldCents - (live?.netCents ?? 0)
@@ -948,7 +948,7 @@ export function monthPace(projection: Pick<Projection, 'summary' | 'days'>): Mon
     perDayCents: remainingCents > 0 && daysLeft > 0 ? Math.ceil(remainingCents / daysLeft) : null,
     loadedDays,
     averageCents: loadedDays > 0 ? Math.round(soldCents / loadedDays) : null,
-    fromPos: finished.some((d) => d.source === 'pos'),
+    fromPos: finished.some((d) => d.posCents > 0),
   }
 }
 
@@ -1414,7 +1414,7 @@ function closeFacts(input: TodayInput, multi = false): CloseFacts {
     if (state === null) continue
     known.set(d.day, {
       loaded: state === 'loaded',
-      // Lo vendido ese día por todos los canales (el bruto del cierre).
+      // Lo vendido ese día por todos los canales (el bruto, con las señas que se descontaron).
       cents: state === 'loaded' ? d.barCents + d.deliveryCents : null,
     })
   }

@@ -3,6 +3,7 @@ import {
   cashTitle,
   commissionGaps,
   joinNames,
+  nightParts,
   nightSentence,
 } from '@/app/(manager)/[tenantSlug]/administracion/ventas/_lib/planilla'
 import { closeTicketProps } from '@/app/(manager)/[tenantSlug]/administracion/ventas/cierre/_lib/close-ticket-props'
@@ -40,6 +41,26 @@ describe('nightSentence: de lo que se cargó al número de la planilla', () => {
     const sentence = nightSentence({ loadedCents: 12_345_678_900, netCents: 12_000_000_000 })
     expect(sentence).toContain(`$${NB}3.456.789`)
     expect(sentence).toContain(`$${NB}120.000.000`)
+  })
+})
+
+describe('nightParts: de qué está hecho lo vendido de la noche', () => {
+  it('con solo su cierre no hay nada que explicar', () => {
+    expect(nightParts({ closeCents: 90_000_000, depositCents: 0, posCents: 0 })).toBeNull()
+  })
+
+  it('las señas: la plata entró antes, la venta es de esa noche', () => {
+    expect(nightParts({ closeCents: 90_000_000, depositCents: 12_000_000, posCents: 0 })).toBe(
+      `$${NB}900.000 del cierre y $${NB}120.000 de señas cobradas antes.`,
+    )
+  })
+
+  it('en «Todas», lo que cobró la sucursal que todavía no cerró', () => {
+    expect(
+      nightParts({ closeCents: 90_000_000, depositCents: 12_000_000, posCents: 30_000_000 }),
+    ).toBe(
+      `$${NB}900.000 del cierre, $${NB}300.000 del punto de venta de la sucursal que falta cerrar y $${NB}120.000 de señas cobradas antes.`,
+    )
   })
 })
 

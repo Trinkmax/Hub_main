@@ -191,8 +191,8 @@ describe('ver_resumen', () => {
     expect(resumenData(facts()).ventas_del_mes).toMatchObject({
       vendido: '$ 200.000',
       objetivo: '$ 400.000',
-      cumplimiento: '50 %',
       objetivo_a_hoy: '$ 200.000',
+      parte_vendida_del_objetivo_del_mes: '50 %',
       falta: '$ 200.000',
     })
   })

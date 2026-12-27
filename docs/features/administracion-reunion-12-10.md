@@ -59,7 +59,9 @@ se construyó, las decisiones y cómo probarlo.
 - **«Sin factura» es solo `sin_comprobante`.** `otro_comprobante` lleva número y entra al Libro IVA.
 - **Las comisiones de la proyección son estimadas**, con los porcentajes de Ajustes. Venta real = venta
   del bar menos comisiones del posnet; venta neta = venta real más delivery menos su comisión;
-  cumplimiento = venta neta sobre objetivo. Son las cuentas de la planilla de los socios.
+  cumplimiento = venta neta sobre objetivo. Son las cuentas de la planilla de los socios. Desde el 27/12/2026 la
+  venta bar suma las señas que se descontaron esa noche, y el porcentaje del total compara los mismos días
+  (`administracion-simple.md` › Ventas).
 - **«Ventas contra caja» compara contra la venta real**, como la columna «Sistema» de esa planilla.
 - **El objetivo vive en Ventas**, no en el calendario de reservas: las cifras quedan detrás del acceso a
   Administración. La columna «Evento» lee los eventos programados; la contadora no los ve (ve las notas).

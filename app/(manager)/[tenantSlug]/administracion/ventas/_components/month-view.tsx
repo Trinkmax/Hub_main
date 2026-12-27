@@ -133,7 +133,9 @@ export function loadMonth(input: {
   const before = lookbackRange(range, serviceDay)
   return {
     calendar: settleQuery(getDailyCloseCalendar(tenantId, range.month, { serviceDay, branchId })),
-    projection: settleQuery(getSalesProjection(tenantId, period, { pos: input.pos }, branchId)),
+    projection: settleQuery(
+      getSalesProjection(tenantId, period, { pos: input.pos, branchIds: branch.parts }, branchId),
+    ),
     lookback: before ? settleQuery(getSalesProjection(tenantId, before, {}, branchId)) : null,
     events: input.canReadCalendar ? settleQuery(listDayEvents(tenantId, period, branchId)) : null,
     counts: canWrite ? settleQuery(listDailyCashCounts(tenantId, period, branchId)) : null,
