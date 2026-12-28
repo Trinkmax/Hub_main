@@ -19,9 +19,9 @@ import { weekdayWords } from './words'
 const money = (cents: number) => formatCentsShort(cents)
 
 /**
- * La pizarra de arriba: lo COMANDADO (lo que pidieron las mesas), y una barra que lo parte en lo que
- * ya se cobró, lo que falta en las mesas abiertas, los descuentos e invitaciones y las señas. Es la
- * respuesta a «¿cuánto vendimos y cuánto está en la caja?» de un vistazo.
+ * La pizarra de arriba: lo COMANDADO (lo que pidieron las mesas, ya sin los descuentos), y una barra que
+ * lo parte en lo que ya se cobró, lo que falta en las mesas abiertas y las señas. Es la respuesta a
+ * «¿cuánto vendimos y cuánto está en la caja?» de un vistazo.
  *
  * Cuando lo comandado sube mientras se mira, el número cuenta hasta el nuevo y asoma un «+ $ 12.500».
  */
@@ -127,12 +127,7 @@ const PART_LOOK: Record<
         'repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in oklch, var(--adm-hero-fg) 22%, transparent) 4px 7px)',
     },
   },
-  discount: {
-    label: 'Descuentos e invitaciones',
-    fill: 'bg-adm-hero-fg/16',
-    ink: 'text-adm-hero-fg',
-  },
-  deposit: { label: 'Señas', fill: 'bg-adm-hero-fg/8', ink: 'text-adm-hero-fg' },
+  deposit: { label: 'Señas', fill: 'bg-adm-hero-fg/16', ink: 'text-adm-hero-fg' },
   other: {
     label: 'Cuentas de otro día',
     fill: 'bg-transparent',
@@ -151,7 +146,8 @@ function partLabel(key: MoneyPartKey, isToday: boolean): string {
 
 /**
  * Lo comandado, partido: una barra alta (cada parte con su porcentaje adentro si entra) y debajo la
- * leyenda, que es la tabla. Las propinas y el recargo no son comandado: van aparte, en una línea.
+ * leyenda, que es la tabla. Lo que no es comandado va aparte, en una línea: los descuentos que ya se
+ * restaron, las propinas y el recargo.
  */
 function MoneyBridge({ money: m, isToday }: { money: LiveMoney; isToday: boolean }) {
   const parts = moneyParts(m)
@@ -197,8 +193,8 @@ function MoneyBridge({ money: m, isToday }: { money: LiveMoney; isToday: boolean
         </div>
       ) : (
         <div className="flex h-9 w-full items-center justify-center rounded-[5px] border border-dashed border-adm-hero-fg/25 text-xs text-adm-hero-muted">
-          {m.orderedCents > 0
-            ? 'Nada de lo comandado se cobró'
+          {m.discountCents > 0
+            ? 'Todo lo que salió está bonificado'
             : isToday
               ? 'Todavía no hay nada comandado'
               : 'Ese día no hubo comandas'}
@@ -206,17 +202,15 @@ function MoneyBridge({ money: m, isToday }: { money: LiveMoney; isToday: boolean
       )}
 
       <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
-        {(['collected', 'open', 'discount', 'deposit', 'other'] as const).map((key) => {
+        {(['collected', 'open', 'deposit', 'other'] as const).map((key) => {
           const cents = {
             collected: m.collectedCents,
             open: m.openCents,
-            discount: m.discountCents,
             deposit: m.depositCents,
             other: m.otherCents,
           }[key]
           // Cobrado y abiertas van siempre (en cero también dicen algo); lo demás, si hubo.
-          if (cents <= 0 && (key === 'discount' || key === 'deposit' || key === 'other'))
-            return null
+          if (cents <= 0 && (key === 'deposit' || key === 'other')) return null
           if (key === 'open' && !isToday && cents === 0) return null
           const look = PART_LOOK[key]
           return (
@@ -247,8 +241,11 @@ function MoneyBridge({ money: m, isToday }: { money: LiveMoney; isToday: boolean
         })}
       </dl>
 
-      {extras.length > 0 || m.otherCents !== 0 ? (
+      {m.discountCents > 0 || extras.length > 0 || m.otherCents !== 0 ? (
         <p className="mt-4 border-t border-adm-hero-fg/12 pt-3 text-xs text-adm-hero-muted text-pretty">
+          {m.discountCents > 0
+            ? `Lo comandado ya va sin ${money(m.discountCents)} de descuentos e invitaciones. `
+            : ''}
           {extras.length > 0 ? `Además entraron ${extras.join(' y ')}.` : ''}
           {m.otherCents > 0
             ? ' «Cuentas de otro día»: mesas que se comandaron antes de las 5 y se cobraron después.'

@@ -19,12 +19,13 @@ import type { MenuProduct, Recipe, RecipeProduct, SaleKind, SalesByDay, SalesRow
  * Puro. Lo pidió un socio así (video del 17/12/2026): «que yo pueda saber más o menos cuánto estamos ganando y no solo
  * cuánto estamos facturando […] facturación, costo, ganancia: las tres cosas así, rápidamente».
  *
- *   vendido   = lo que «En vivo» llama comandado (los renglones vivos de las comandas del día de servicio)
+ *   vendido   = los renglones vivos de las comandas del día de servicio, a precio de carta («En vivo» llama comandado a
+ *               lo mismo, ya sin los descuentos)
  *   mercadería = unidades vendidas × lo que cuesta hacer una (la ficha del producto × las porciones que lleva)
  *   ganancia  = vendido con costo − mercadería − lo que no se cobró (descuentos e invitaciones)
  *
  * Los descuentos se restan enteros de la ganancia (no se reparten con lo que no tiene costo): es la cuenta más
- * prudente, y el número de descuentos es el mismo que muestra «En vivo».
+ * prudente, y con las mesas cerradas el número de descuentos es el mismo que «En vivo» le saca a lo comandado.
  *
  * Un producto sin ficha no tiene costo: lo que vendió no entra en la ganancia y se muestra aparte («sin costo
  * todavía»), para no inventar un margen. Los costos son los de hoy: mirar un día viejo dice cuánto dejaría con los

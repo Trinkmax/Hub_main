@@ -64,12 +64,14 @@ const open = (over: Partial<TodayOpenTable>): TodayOpenTable => ({
   label: `${seq}`,
   partySize: 2,
   totalCents: 0,
+  discountCents: 0,
   paidCents: 0,
   openedAt: '2026-11-13T22:00:00.000Z',
   billRequestedAt: null,
   ...over,
 })
 const line = (over: Partial<TodayLine>): TodayLine => ({
+  id: `l${++seq}`,
   branchId: C,
   sessionId: 's1',
   ticketId: `k${++seq}`,
@@ -77,6 +79,7 @@ const line = (over: Partial<TodayLine>): TodayLine => ({
   name: 'Mojito',
   quantity: 1,
   totalCents: 800000,
+  netCents: over.totalCents ?? 800000,
   cancelled: false,
   at: '2026-11-13T23:00:00.000Z',
   firedAt: '2026-11-13T23:00:00.000Z',

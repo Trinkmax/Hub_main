@@ -843,14 +843,28 @@ Arriba dice «En vivo · hace 4 s», «Conectando», «Sin conexión, reintentan
 usan la página y la acción.
 
 **Las palabras:**
-- **Comandado:** lo que pidieron las mesas (renglones vivos de las comandas mandadas en el día, antes de
-  descuentos). Es el número grande.
+- **Comandado:** lo que pidieron las mesas (renglones vivos de las comandas mandadas en el día), **ya sin los
+  descuentos ni las invitaciones y con las señas adentro**. Es el número grande.
 - **Cobrado:** lo que bajó de las cuentas (sin recargo ni propina), lo mismo que ve la caja.
 - **Lo que los separa** (la barra de la pizarra, que suma lo comandado): lo que falta en **mesas abiertas** (por
   cada mesa abierta, lo que se le comandó en el día menos lo que pagó en el día; un día que ya pasó: «mesas que
-  siguen abiertas»), **descuentos e invitaciones** y **señas** de las mesas que cerraron. Si algo no cierra
-  (una mesa que se comandó antes de las 5 y se cobró después) va como «Cuentas de otro día»: casi siempre cero.
-  Probado con la noche real del 27/11: $ 7.214.900 comandados = $ 6.836.980 cobrados + $ 377.920 de descuentos.
+  siguen abiertas») y las **señas** de las mesas que cerraron. Si algo no cierra (una mesa que se comandó antes de
+  las 5 y se cobró después) va como «Cuentas de otro día»: casi siempre cero. Los descuentos que se le sacaron van
+  dichos abajo, en una línea, con las propinas y el recargo.
+
+**Los descuentos salen de lo comandado; las señas no** (pedido del 28/12/2026: «cuando vemos el dato de comandado,
+descontar los descuentos pero no las señas»). Hasta ese día el número era a precio de carta y los descuentos eran una
+parte más de la barra. Con la noche cerrada, comandado = cobrado + señas, lo mismo que Ventas muestra «con las señas».
+- **Cómo:** `lib/pos/today/net.ts` (puro, `tests/lib/pos-today-net.test.ts`) reparte el descuento de cada cuenta entre
+  sus renglones (`netCents`), en pesos enteros y sumando exacto: el de unos productos (una promo, un 2x1) baja lo de
+  esos productos y el de toda la mesa, parejo lo que queda. Así suman lo mismo el número grande, cada hora, la comida y
+  la bebida, los productos, el equipo, cada sucursal y la comparación con la semana anterior.
+- **De dónde sale el descuento:** en una cuenta cerrada, el que quedó escrito (`pos_closed_bills`); en una mesa
+  abierta, el que tiene puesto ahora, con la misma cuenta que `private.pos_bill`. Si cambia esa fórmula, cambia acá.
+- «Lo último» sigue mostrando cada comanda a precio de carta (el descuento es de la cuenta, no de la comanda), y
+  Ganancia también: ahí los descuentos se restan aparte.
+- Probado con las noches reales de HUB del 22/11 al 27/12: comandado = cobrado + señas en todas, al peso, y la fórmula
+  de la mesa abierta dio lo mismo que quedó escrito en cada cuenta ya cerrada, sin una diferencia.
 
 **Los turnos son dos**, como trabaja el bar: **Mañana y mediodía** (desayuno y almuerzo, de 5 a 15) y **Tarde y
 noche** (merienda y cena, de 15 a 5). Los cortes son los de Reservas (`SEGMENT_CUTS` en `lib/salon/segments.ts`).

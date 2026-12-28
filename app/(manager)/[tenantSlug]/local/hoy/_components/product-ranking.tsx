@@ -59,7 +59,7 @@ export function ProductRanking({ report }: { report: LiveReport }) {
   return (
     <Panel
       title="Lo que más salió"
-      description="Comida por un lado y bebida por el otro: en todo el día o en cada turno."
+      description="Comida por un lado y bebida por el otro, en todo el día o en cada turno. La plata, ya sin los descuentos."
     >
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         <fieldset className="-mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">

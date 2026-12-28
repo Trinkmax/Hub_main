@@ -71,8 +71,10 @@ export type TodayOpenTable = {
   label: string
   counter?: boolean
   partySize: number | null
-  /** Lo comandado y vivo en la mesa (sin descuentos). */
+  /** Lo comandado y vivo en la mesa, a precio de carta. */
   totalCents: number
+  /** Lo que bajan los descuentos que tiene puestos ahora. */
+  discountCents: number
   /** Lo que ya se cobró de esa mesa (una parte de la cuenta), sin recargo ni propina. */
   paidCents: number
   openedAt: string
@@ -87,6 +89,7 @@ export type LineKind = 'food' | 'drink' | 'other'
 
 /** Un renglón de una comanda del día (vivo o dado de baja). */
 export type TodayLine = {
+  id: string
   branchId: string
   sessionId: string
   /** Se vendió en el mostrador. */
@@ -95,7 +98,10 @@ export type TodayLine = {
   menuItemId: string
   name: string
   quantity: number
+  /** A precio de carta. */
   totalCents: number
+  /** Lo mismo, menos su parte de los descuentos de la cuenta (`net.ts`): es lo comandado. Cero si se dio de baja. */
+  netCents: number
   cancelled: boolean
   /** Cuándo se mandó la comanda: decide la hora y el turno en que se vendió. */
   at: string
@@ -116,7 +122,7 @@ export type TodayStation = { id: string; name: string; kind: LineKind }
 /** Alguien del equipo, para nombrarlo. */
 export type TodayPerson = { id: string; name: string }
 
-/** Un renglón vivo del día con el que se compara (el mismo día de la semana anterior). */
+/** Un renglón vivo del día con el que se compara (el mismo día de la semana anterior), ya sin los descuentos. */
 export type CompareLine = { branchId: string; at: string; cents: number }
 
 /** Todo lo leído, de una vez. */

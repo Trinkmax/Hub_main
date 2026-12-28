@@ -242,7 +242,8 @@ const SALE_KINDS: ReadonlySet<string> = new Set<SaleKind>(['food', 'drink', 'oth
 
 /**
  * Lo vendido día por día y producto por producto, entre dos días de servicio (`YYYY-MM-DD`), en una sucursal o en
- * todas las que ve quien mira. Cuenta lo mismo que «En vivo» llama comandado. Solo los dueños, con el punto de venta.
+ * todas las que ve quien mira. Son los mismos renglones que cuenta «En vivo», a precio de carta: los descuentos van
+ * aparte. Solo los dueños, con el punto de venta.
  */
 export async function getSalesByDay(
   tenantId: string,

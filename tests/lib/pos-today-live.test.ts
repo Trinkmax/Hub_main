@@ -42,6 +42,7 @@ const money = (cents: number) => `$ ${Math.round(cents / 100).toLocaleString('es
 
 let seq = 0
 const line = (over: Partial<TodayLine>): TodayLine => ({
+  id: `l${++seq}`,
   branchId: C,
   sessionId: 's1',
   ticketId: `k${++seq}`,
@@ -49,6 +50,8 @@ const line = (over: Partial<TodayLine>): TodayLine => ({
   name: 'Fernet',
   quantity: 1,
   totalCents: 1_000_000,
+  // Sin descuentos, lo comandado es el precio de carta.
+  netCents: over.totalCents ?? 1_000_000,
   cancelled: false,
   at: at('22:30'),
   firedAt: at('22:30'),
@@ -93,6 +96,7 @@ const open = (over: Partial<TodayOpenTable>): TodayOpenTable => ({
   label: '12',
   partySize: 2,
   totalCents: 0,
+  discountCents: 0,
   paidCents: 0,
   openedAt: at('21:00'),
   billRequestedAt: null,
@@ -162,15 +166,15 @@ describe('los dos turnos', () => {
 })
 
 describe('comandado y cobrado', () => {
-  it('lo comandado es el cobro, lo que falta en las mesas abiertas, los descuentos y las señas', () => {
+  it('lo comandado va sin los descuentos y con las señas: es el cobro, lo que falta en las mesas y las señas', () => {
     const r = report({
       lines: [
-        // Mesa 12, cerrada: $ 30.000 comandados, $ 3.000 de descuento y $ 5.000 de seña.
-        line({ sessionId: 's1', totalCents: 3_000_000 }),
-        // Mesa 30, abierta: $ 20.000 comandados, ya pagaron una parte de $ 5.000.
-        line({ sessionId: 's2', totalCents: 2_000_000 }),
+        // Mesa 12, cerrada: $ 30.000 a precio de carta, $ 3.000 de descuento y $ 5.000 de seña.
+        line({ sessionId: 's1', totalCents: 3_000_000, netCents: 2_700_000 }),
+        // Mesa 30, abierta: $ 20.000 a precio de carta con el 10 %, y ya pagaron una parte de $ 5.000.
+        line({ sessionId: 's2', totalCents: 2_000_000, netCents: 1_800_000 }),
         // Lo dado de baja no es comandado.
-        line({ sessionId: 's2', totalCents: 900_000, cancelled: true }),
+        line({ sessionId: 's2', totalCents: 900_000, netCents: 0, cancelled: true }),
       ],
       bills: [
         bill({
@@ -187,26 +191,77 @@ describe('comandado y cobrado', () => {
         pay({ sessionId: 's2', amountCents: 999_900, status: 'voided' }),
       ],
       openTables: [
-        open({ sessionId: 's2', label: '30', totalCents: 2_000_000, paidCents: 500_000 }),
+        open({
+          sessionId: 's2',
+          label: '30',
+          totalCents: 2_000_000,
+          discountCents: 200_000,
+          paidCents: 500_000,
+        }),
       ],
     })
     expect(r.money).toMatchObject({
-      orderedCents: 5_000_000,
+      orderedCents: 4_500_000,
       collectedCents: 2_700_000,
       tipCents: 100_000,
-      openCents: 1_500_000,
-      discountCents: 300_000,
+      openCents: 1_300_000,
+      discountCents: 500_000,
       depositCents: 500_000,
       otherCents: 0,
     })
-    expect(moneyParts(r.money).map((part) => part.key)).toEqual([
-      'collected',
-      'open',
-      'discount',
-      'deposit',
+    expect(r.openTables.map((table) => [table.label, table.pendingCents])).toEqual([
+      ['30', 1_300_000],
     ])
+    // Los descuentos no son una parte de lo comandado: las partes suman el número grande.
+    const parts = moneyParts(r.money)
+    expect(parts.map((part) => part.key)).toEqual(['collected', 'open', 'deposit'])
+    expect(parts.reduce((sum, part) => sum + part.cents, 0)).toBe(r.money.orderedCents)
     expect(moneySentence(r, money)).toBe(
-      'Ya se cobró $ 27.000 (el 54 %) y faltan $ 15.000 en 1 mesa abierta.',
+      'Ya se cobró $ 27.000 (el 60 %) y faltan $ 13.000 en 1 mesa abierta.',
+    )
+  })
+
+  it('todo lo que la pantalla llama comandado suma lo mismo, y «Lo último» muestra el precio de carta', () => {
+    const r = report({
+      lines: [
+        line({ ticketId: 't1', at: at('13:00'), kind: 'food', netCents: 800_000, branchId: A }),
+        line({ ticketId: 't2', at: at('21:00'), netCents: 500_000, byUserId: 'beto' }),
+        line({ ticketId: 't3', at: at('22:00'), kind: 'other', netCents: 0, menuItemId: 'e' }),
+      ],
+      bills: [bill({ subtotalCents: 3_000_000, discountCents: 1_700_000, dueCents: 1_300_000 })],
+      payments: [pay({ amountCents: 1_300_000 })],
+    })
+    const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+    expect(r.money).toMatchObject({
+      orderedCents: 1_300_000,
+      discountCents: 1_700_000,
+      otherCents: 0,
+    })
+    expect(sum(r.hours.map((hour) => hour.foodCents + hour.drinkCents + hour.otherCents))).toBe(
+      1_300_000,
+    )
+    for (const totals of [[r.kinds.all], [r.kinds.am, r.kinds.pm]]) {
+      expect(sum(totals.flatMap((kinds) => Object.values(kinds).map((kind) => kind.cents)))).toBe(
+        1_300_000,
+      )
+    }
+    expect(sum(r.products.map((product) => product.cents))).toBe(1_300_000)
+    expect(sum(r.team.map((person) => person.cents))).toBe(1_300_000)
+    expect(sum(r.branches.map((branch) => branch.orderedCents))).toBe(1_300_000)
+    // Lo que salió bonificado salió igual: cuenta en las unidades.
+    expect(r.money.orderedUnits).toBe(3)
+    expect(r.feed.filter((event) => event.kind === 'order').map((event) => event.cents)).toEqual([
+      1_000_000, 1_000_000, 1_000_000,
+    ])
+  })
+
+  it('si todo salió bonificado, no dice que no se comandó nada', () => {
+    const over = { lines: [line({ totalCents: 4_600_000, netCents: 0 })] }
+    expect(moneySentence(report(over), money)).toBe(
+      'Por ahora, todo lo que salió está bonificado: $ 46.000.',
+    )
+    expect(moneySentence(report({ ...over, isToday: false }), money)).toBe(
+      'Todo lo que salió ese día estuvo bonificado: $ 46.000.',
     )
   })
 

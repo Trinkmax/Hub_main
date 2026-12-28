@@ -73,7 +73,7 @@ export function MethodsPanel({ report }: { report: LiveReport }) {
 
 // ─── Quién comandó ───────────────────────────────────────────────────────────
 
-/** Lo que mandó cada persona del equipo desde su comanda (sin lo dado de baja). */
+/** Lo que mandó cada persona del equipo desde su comanda (sin lo dado de baja ni los descuentos). */
 export function TeamPanel({ report }: { report: LiveReport }) {
   const first = report.team[0]
   return (
@@ -81,7 +81,7 @@ export function TeamPanel({ report }: { report: LiveReport }) {
       title={
         first && report.team.length > 1 ? `El que más comandó: ${first.name}` : 'Quién comandó'
       }
-      description="Lo que mandó cada uno desde su comanda, sin lo que se dio de baja."
+      description="Lo que mandó cada uno desde su comanda, sin lo que se dio de baja ni los descuentos."
     >
       {report.team.length === 0 ? (
         <p className="text-sm text-muted-foreground">
