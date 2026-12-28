@@ -66,7 +66,9 @@ export function PrintSheet({
               </span>
               <span className="caja-purpose-text">
                 <b>{sending ? 'Mandando…' : 'El comprobante, en la comandera'}</b>
-                <small>Sale en {branchName}: lo contado, lo que queda y lo que se retira.</small>
+                <small>
+                  Sale en {branchName}: lo cobrado por cada medio, lo contado y lo que se retira.
+                </small>
               </span>
             </button>
             <button

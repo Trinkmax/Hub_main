@@ -1,9 +1,9 @@
 /**
  * El cierre de caja por la comandera de la red (`sendCloseToComandera`, docs/features/impresoras-wifi.md).
  * Lo que se fija: pide el permiso de la caja; el navegador dice solo qué turno y el papel lo arma el servidor con lo
- * que dice la base; por ese canal, que escucha todo el salón, va siempre el comprobante y nunca el resumen; quien no
- * es socio imprime solo el turno que cerró; y si el canal no responde, lo dice (la pantalla usa la impresora de la
- * compu).
+ * que dice la base; lleva lo cobrado por cada medio (28/12/2026) y lo contado, y por ese canal, que escucha todo el
+ * salón, no va nunca cuánto tenía que haber, la diferencia ni el resto del resumen; quien no es socio imprime solo el
+ * turno que cerró; y si el canal no responde, lo dice (la pantalla usa la impresora de la compu).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -92,7 +92,35 @@ const CLOSED = {
   closing_note: null,
   expected_cash_cents: 98_765_400,
   difference_cents: -92_315_400,
-  summary: { sales_cents: 123_456_700 },
+  summary: {
+    by_method: [
+      method('cash', 11, 35_290_000),
+      method('qr', 21, 64_130_000),
+      method('credit', 2, 4_950_000, 450_000),
+    ],
+    payments_count: 34,
+    sales_cents: 103_920_000,
+    surcharge_cents: 450_000,
+    tip_cents: 0,
+    collected_cents: 104_370_000,
+    expected_cash_cents: 98_765_400,
+    difference_cents: -92_315_400,
+    consumption_cents: 123_456_700,
+    per_person_cents: 1_633_200,
+    invoiced_cents: 71_717_100,
+  },
+}
+
+/** Un medio como lo guarda la base: lo consumido, el recargo y todo lo que entró por ahí. */
+function method(name: string, count: number, total: number, surcharge = 0) {
+  return {
+    method: name,
+    count,
+    amount_cents: total - surcharge,
+    surcharge_cents: surcharge,
+    tip_cents: 0,
+    total_cents: total,
+  }
 }
 
 const printed = () =>
@@ -150,14 +178,45 @@ describe('el cierre de caja por la comandera de la red', () => {
     expect(state.sent).toEqual([])
   })
 
-  it('lo que viaja es el comprobante: ni lo vendido, ni lo esperado, ni la diferencia, tampoco si lo pide un socio', async () => {
+  // 28/12/2026, los socios: «debe mostrar cobros en distintos medios de pago (actualmente muestra el conteo)».
+  it('lleva lo cobrado por cada medio, también cuando lo cierra quien no es socio', async () => {
+    await expect(sendCloseToComandera('hub', state.SHIFT)).resolves.toEqual({ ok: true })
+    const rows = (state.sent[0]?.doc.lines ?? []) as Array<{ left?: string; right?: string }>
+    const right = (left: string) => rows.find((entry) => entry.left === left)?.right
+    expect(right('Efectivo · 11 cobros')).toBe('$ 352.900')
+    expect(right('QR · 21 cobros')).toBe('$ 641.300')
+    expect(right('Crédito · 2 cobros')).toBe('$ 49.500')
+    expect(right('Total cobrado')).toBe('$ 1.043.700')
+    expect(printed()).toContain('Incluye $ 4.500 de recargo de crédito.')
+  })
+
+  it('un turno viejo, sin los medios guardados, sale igual con lo que se contó', async () => {
+    for (const summary of [null, {}]) {
+      state.sent = []
+      state.row = { ...CLOSED, summary }
+      await expect(sendCloseToComandera('hub', state.SHIFT)).resolves.toEqual({ ok: true })
+      expect(printed()).toContain('64.500')
+      expect(printed()).not.toContain('Cobros por medio de pago')
+    }
+  })
+
+  it('no viaja lo esperado, la diferencia ni el resto del resumen, tampoco si lo pide un socio', async () => {
     state.role = 'owner'
     state.partner = true
     // Un socio imprime el de cualquiera.
     state.row = { ...CLOSED, closed_by: 'otra-persona' }
     await expect(sendCloseToComandera('hub', state.SHIFT)).resolves.toEqual({ ok: true })
     expect(printed()).toContain('64.500')
-    for (const secret of ['987.654', '923.154', '1.234.567', 'Arqueo', 'Tenía que haber']) {
+    for (const secret of [
+      '987.654',
+      '923.154',
+      '1.234.567',
+      '16.332',
+      '717.171',
+      'Arqueo',
+      'Tenía que haber',
+      'factura',
+    ]) {
       expect(printed(), secret).not.toContain(secret)
     }
   })

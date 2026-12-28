@@ -9,6 +9,7 @@ import {
   seesSalonNumbers,
 } from '@/lib/pos/cash/blind'
 import { pickPartners } from '@/lib/pos/cash/partners'
+import { shiftTakings } from '@/lib/pos/cash/takings'
 import type { CloseShiftResult, OpenShiftResult, ShiftSnapshot } from '@/lib/pos/cash/types'
 import { sampleLive, sampleNightClosed } from './pos-cashbox-samples'
 
@@ -201,18 +202,54 @@ describe('cerrar a ciegas', () => {
     summary: sampleNightClosed().shift?.summary as CloseShiftResult['summary'],
   }
 
-  it('vuelve lo que se contó, lo que queda y lo que se retira; ni el esperado ni la diferencia', () => {
+  it('vuelve lo que dice el ticket: lo cobrado por cada medio y lo que se contó; ni el esperado ni la diferencia', () => {
     const blind = blindCloseResult(result)
     expect(blind).toEqual({
       blind: true,
       shift_id: 's1',
       already_closed: false,
+      takings: shiftTakings(result.summary),
       counted_cash_cents: 5_500_000,
       leave_float_cents: 1_500_000,
       withdrawn_cents: 4_000_000,
     })
+    expect(blind.takings?.methods.length).toBeGreaterThan(1)
     expect(isBlindClose(blind)).toBe(true)
     expect(isBlindClose(result)).toBe(false)
+  })
+
+  it('del resumen no viaja nada más: ni lo consumido, ni por persona, ni con y sin factura', () => {
+    const text = JSON.stringify(blindCloseResult(result))
+    const summary = result.summary
+    const takings = shiftTakings(summary)
+    const told = new Set([
+      takings?.totalCents,
+      ...(takings?.methods.map((row) => row.cents) ?? []),
+      result.counted_cash_cents,
+      result.leave_float_cents,
+      result.withdrawn_cents,
+    ])
+    for (const cents of [
+      result.expected_cash_cents,
+      summary.expected_cash_cents,
+      summary.consumption_cents,
+      summary.per_person_cents,
+      summary.invoiced_cents,
+      summary.not_invoiced_cents,
+    ]) {
+      if (cents && !told.has(cents)) expect(text).not.toContain(String(cents))
+    }
+    expect(text).not.toContain('difference')
+    expect(text).not.toContain('expected')
+  })
+
+  it('un cierre viejo que contesta sin su foto no rompe: vuelve sin los medios', () => {
+    const blind = blindCloseResult({
+      ...result,
+      summary: null as unknown as CloseShiftResult['summary'],
+    })
+    expect(blind.takings).toBeNull()
+    expect(blind.counted_cash_cents).toBe(5_500_000)
   })
 })
 

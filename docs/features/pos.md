@@ -595,11 +595,18 @@ esto nos lo mande a nosotros y que no manipule la información el encargado?».
 - **Cerrar a ciegas:** se cuentan los billetes y se dice cuánto queda de cambio. No hay paso de comparar. Para
   que un fajo mal contado no sea una falsa alarma, antes de seguir se le pregunta UNA cosa a la base
   (`checkShiftCount`: ¿coincide?, sí o no) y, si no coincide, se pide contar de nuevo una sola vez, sin decir
-  cuánto ni para qué lado. Queda «Turno cerrado», lo que contó, y el comprobante para imprimir y firmar
-  (`closeSlipDoc`). Desde el 18/12 el comprobante sale por la comandera de la red, la de las cuentas, y sale solo al
+  cuánto ni para qué lado. Queda «Turno cerrado», lo que contó, y el ticket para imprimir y firmar
+  (`closeSlipDoc`). Desde el 18/12 el ticket sale por la comandera de la red, la de las cuentas, y sale solo al
   cerrar (ver `impresoras-wifi.md`). Cuando no coincide, y otra vez en la confirmación, dice qué
   billetes se contaron («Son 52 de $ 2.000 y 46 de $ 1.000») y avisa si nadie cargó ninguno grande y hubo cobros que los traen
   (`bigBillsMissing`): la noche del 17/12 se cerró contando $ 150.000 de $ 3.254.460.
+- **El ticket del cierre dice lo cobrado por cada medio (28/12/2026).** Pedido: «debe mostrar cobros en distintos medios
+  de pago (actualmente muestra el conteo)». Arriba va cada medio con cuántos cobros y cuánta plata (con propinas y recargo
+  adentro: es lo que se compara con el posnet) y el total; abajo, el cajón: lo que se contó, lo que queda de cambio y lo
+  que se retira. Sale en el papel y en la pantalla de quien cerró, **recién con el turno cerrado**
+  (`lib/pos/cash/takings.ts`, de la foto que `pos_close_shift` guarda en `pos_shifts.summary`). Afloja lo que se había
+  pedido el 22/11, pero no el arqueo: se sigue contando sin ver nada, y ni el papel ni esa pantalla dicen cuánto tenía que
+  haber, la diferencia ni la nota.
 - **Los números no viajan:** la capa de servidor le saca a la lectura todo lo que no hace falta para operar
   (`blindSnapshot`, `blindCloseResult`) antes de mandarla al navegador. No es un candado de la base: quien
   cobra ve cada cobro que hace, y un usuario con rol de dueño puede leer las tablas. Es no ponerle el

@@ -52,6 +52,7 @@ import {
   shiftTitle,
   staleWords,
 } from '@/lib/pos/cash/screen'
+import { methodWords, type ShiftTakings, shiftTakings, takingsNote } from '@/lib/pos/cash/takings'
 import { buildTape, type TapeFilter } from '@/lib/pos/cash/tape'
 import {
   type CashMovement,
@@ -99,7 +100,8 @@ import './cash.css'
  * **A ciegas** (`snapshot.blind`): quien atiende la caja sin ser socio la opera igual, pero no ve
  * cuánto entró, por qué medio, ni cuánto tiene que haber en el cajón; cuenta y cierra sin ver el
  * arqueo, y el resumen del turno les llega a los socios. Los números ni siquiera viajan a este
- * navegador (`lib/pos/cash/blind.ts`): acá solo se elige qué dibujar.
+ * navegador (`lib/pos/cash/blind.ts`): acá solo se elige qué dibujar. Recién con el turno cerrado
+ * recibe lo cobrado por cada medio, que es lo que dice el ticket que sale por la comandera.
  */
 
 type Props = {
@@ -128,6 +130,39 @@ type Props = {
 /** Qué se le pide a la base: el carril (de verdad o práctica) y, si no es el de siempre, qué turno. */
 type Lane = { practice: boolean; shiftId: string | null }
 type Mode = 'main' | 'closing' | 'summary'
+
+/** Lo cobrado por cada medio, con las mismas palabras que el papel (`closeSlipDoc`). */
+function TakingsSection({ takings }: { takings: ShiftTakings }) {
+  const note = takingsNote(takings, (cents) => formatCentsShort(cents))
+  return (
+    <section data-testid="cierre-medios">
+      <h3>Cobros por medio de pago</h3>
+      {takings.methods.length > 0 ? (
+        <dl>
+          {takings.methods.map((row) => {
+            const words = methodWords(row)
+            return (
+              <div key={row.method} className="caja-report-line">
+                <dt>
+                  {words.label}
+                  <small>{words.count}</small>
+                </dt>
+                <dd>{formatCentsShort(row.cents)}</dd>
+              </div>
+            )
+          })}
+          <div className="caja-report-line is-strong">
+            <dt>Total cobrado</dt>
+            <dd>{formatCentsShort(takings.totalCents)}</dd>
+          </div>
+        </dl>
+      ) : (
+        <p className="caja-report-foot">No hubo cobros en este turno.</p>
+      )}
+      {note ? <p className="caja-report-foot">{note}</p> : null}
+    </section>
+  )
+}
 
 /** El monto sin el signo de pesos, que en el número grande va aparte y más chico. */
 function digitsOf(cents: number): string {
@@ -205,10 +240,11 @@ export function CashScreen({
   useEffect(() => {
     void reload()
   }, [])
-  // Lo que contó quien acaba de cerrar a ciegas. Llega una vez, en la respuesta de su cierre, y se guarda
+  // Lo que dice el ticket de quien acaba de cerrar a ciegas. Llega una vez, en la respuesta de su cierre, y se guarda
   // acá: la lectura de la caja ya no lo trae (quien abre el turno siguiente tiene que contar sin saberlo).
   const [blindDone, setBlindDone] = useState<{
     shiftId: string
+    takings: ShiftTakings | null
     countedCents: number
     leaveFloatCents: number
     note: string | null
@@ -398,13 +434,14 @@ export function CashScreen({
     if (isBlindClose(data)) {
       setBlindDone({
         shiftId: closing.id,
+        takings: data.takings,
         countedCents: data.counted_cash_cents,
         leaveFloatCents: data.leave_float_cents,
         note: input.note ?? null,
       })
     }
     if (!fresh && isBlindClose(data)) {
-      // A ciegas, el cierre contesta solo lo que se contó: con eso alcanza para decir «listo».
+      // A ciegas, el cierre contesta solo lo que dice el ticket: con eso alcanza para decir «listo».
       setSnapshot((current) => ({
         ...current,
         shift: {
@@ -456,10 +493,10 @@ export function CashScreen({
   }
 
   /**
-   * El comprobante del cierre sale solo por la comandera, como en cualquier caja. Pedido de HUB (18/12/2026):
-   * «no sé qué tocaron que se cerró y no lo imprimió». Lleva lo que se contó, lo que queda y lo que se retira,
-   * nunca los números del salón: sale igual lo cierre quien lo cierre. Si no se pudo mandar, no se abre solo
-   * el cuadro de imprimir de la compu: se avisa y queda el botón.
+   * El ticket del cierre sale solo por la comandera, como en cualquier caja. Pedido de HUB (18/12/2026):
+   * «no sé qué tocaron que se cerró y no lo imprimió». Lleva lo cobrado por cada medio, lo que se contó, lo que queda
+   * y lo que se retira, nunca cuánto tenía que haber: sale igual lo cierre quien lo cierre. Si no se pudo mandar, no
+   * se abre solo el cuadro de imprimir de la compu: se avisa y queda el botón.
    */
   const printOnClose = async (shiftId: string) => {
     setPrinting(true)
@@ -627,8 +664,8 @@ export function CashScreen({
       : null
 
   /**
-   * El comprobante del cierre: lo que se contó, lo que queda y lo que se retira, para firmar. A quien cerró a ciegas
-   * la lectura de la caja no le trae lo que contó: sale de la respuesta de su cierre (`blindDone`).
+   * El ticket del cierre: lo cobrado por cada medio, lo que se contó, lo que queda y lo que se retira, para firmar. A
+   * quien cerró a ciegas la lectura de la caja no le trae nada de eso: sale de la respuesta de su cierre (`blindDone`).
    */
   const slipDoc = (): PrintDoc | null => {
     if (!shift) return null
@@ -637,6 +674,7 @@ export function CashScreen({
         ? blindDone
         : shift.counted_cash_cents !== null && shift.leave_float_cents !== null
           ? {
+              takings: shiftTakings(shift.summary),
               countedCents: shift.counted_cash_cents,
               leaveFloatCents: shift.leave_float_cents,
             }
@@ -649,6 +687,7 @@ export function CashScreen({
         service_day: shift.service_day,
         closed_by_name: shift.closed_by_name,
         closed_at: shift.closed_at,
+        takings: done.takings,
         countedCents: done.countedCents,
         leaveFloatCents: done.leaveFloatCents,
       },
@@ -966,7 +1005,7 @@ export function CashScreen({
               </div>
             ) : null}
           </section>
-          {/* El comprobante, como va a salir en papel: lo único que sabe quien cerró. */}
+          {/* El ticket, como sale en papel: lo único que sabe quien cerró. */}
           <section className="caja-roll" aria-label="El comprobante del cierre" hidden={!done}>
             <article className="caja-report caja-slip" data-testid="cierre-comprobante">
               <header className="caja-report-top">
@@ -985,6 +1024,7 @@ export function CashScreen({
                   Cerrado
                 </span>
               </header>
+              {done?.takings ? <TakingsSection takings={done.takings} /> : null}
               <section>
                 <h3>El cajón</h3>
                 <dl>
@@ -1010,7 +1050,7 @@ export function CashScreen({
               ) : null}
               <section>
                 <p className="caja-report-foot">
-                  Cuánto entró, cómo dio el arqueo y todo lo demás lo ven los socios.
+                  Cómo dio el arqueo y el resto del resumen lo ven los socios.
                 </p>
               </section>
             </article>
