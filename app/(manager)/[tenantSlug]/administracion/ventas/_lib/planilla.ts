@@ -10,7 +10,8 @@
  */
 
 import { hrefWith } from '@/components/administracion/cajas-ventas/periods'
-import type { TotalizerItem } from '@/components/administracion/planilla/totalizer'
+import type { MeterProps } from '@/components/administracion/charts/meter'
+import type { TotalizerItem, TotalizerTone } from '@/components/administracion/planilla/totalizer'
 import type { PostingCatalog } from '@/lib/accounting/context'
 import type { MonthDay, MonthDayState } from '@/lib/accounting/home'
 import type {
@@ -18,6 +19,8 @@ import type {
   CashTotals,
   Compliance,
   ComplianceTone,
+  PendingDay,
+  Projection,
   ProjectionDay,
   ProjectionSummary,
   ProjectionTotals,
@@ -34,7 +37,7 @@ import {
   weekdayName,
   weekdayOf,
 } from '@/lib/dates'
-import { formatCents, formatCentsShort, NBSP } from '@/lib/money'
+import { formatCents, formatCentsShort, MINUS_SIGN, NBSP } from '@/lib/money'
 
 // ─── La sucursal ─────────────────────────────────────────────────────────────
 
@@ -47,17 +50,21 @@ export type VentasBranch = {
   id: string | null
   /** Mirando «Todas» con varias sucursales: el objetivo y lo que entró son sumas, y se cargan eligiendo una. */
   summed: boolean
+  /** Las sucursales que se suman mirando «Todas»: cada día se resuelve de a una. Mirando una sola, ninguna. */
+  parts?: readonly string[]
 }
 
 /** Todo el bar, como antes de las sucursales (y lo que ven las pruebas sin sucursal). */
 export const WHOLE_BAR_VENTAS: VentasBranch = { id: null, summed: false }
 
 export function ventasBranchOf(
-  scope: Pick<BranchScope, 'isAll' | 'multi' | 'current'>,
+  scope: Pick<BranchScope, 'isAll' | 'multi' | 'current' | 'ids'>,
 ): VentasBranch {
+  const summed = scope.isAll && scope.multi
   return {
     id: scope.isAll ? null : (scope.current?.id ?? null),
-    summed: scope.isAll && scope.multi,
+    summed,
+    ...(summed ? { parts: scope.ids } : {}),
   }
 }
 
@@ -252,6 +259,40 @@ export function openNight(
 
 // ─── Los números ─────────────────────────────────────────────────────────────
 
+type Pace = Extract<Compliance, { kind: 'value' }>
+
+/** El tono de los números de arriba que le toca a cada cumplimiento. */
+const PACE_TONE: Readonly<Record<ComplianceTone, TotalizerTone>> = {
+  good: 'ok',
+  warn: 'warn',
+  bad: 'bad',
+}
+
+/**
+ * Cómo viene lo vendido contra el objetivo de los MISMOS días (pedido de los socios, 25/12/2026: «si el
+ * objetivo hasta hoy da 100 mil y vamos 110 mil, debería decir 10 %»). Va siempre con su signo y sus palabras:
+ * un «10 %» pelado no dice para qué lado.
+ */
+export function paceGap(pace: Pace): { text: string; words: string; tone: ComplianceTone } {
+  const tone = complianceTone(pace.percent)
+  if (pace.side === 'on') return { text: `0${NBSP}%`, words: 'justo en el objetivo', tone }
+  const above = pace.side === 'above'
+  return {
+    text: `${above ? '+' : MINUS_SIGN}${pace.gapPercent}${NBSP}%`,
+    words: above ? 'arriba del objetivo' : 'abajo del objetivo',
+    tone,
+  }
+}
+
+/** Lo mismo, de corrido y corto, debajo de «Falta vender»: «A hoy, 14 % arriba». */
+function paceHint(pace: Pace, current: boolean): string {
+  const words =
+    pace.side === 'on'
+      ? 'justo en el objetivo'
+      : `${pace.gapPercent}${NBSP}% ${pace.side === 'above' ? 'arriba' : 'abajo'}`
+  return current ? `A hoy, ${words}` : capitalizeFirst(words)
+}
+
 /**
  * «Objetivo del mes · Vendido · Falta vender». Lo que no se sabe va con «—», nunca con un «$ 0» que
  * afirme algo: un mes sin objetivos no tiene objetivo cero. Con el objetivo pasado, el tercer número
@@ -266,18 +307,28 @@ export function planillaTotals(
   opts: { hasSales: boolean; totals?: ProjectionTotals },
 ): TotalizerItem[] {
   const { hasTargets, monthState } = summary
+  // Corto: en el celular la celda es media pantalla, y el número no se puede cortar.
   const toDate =
     monthState === 'current' && hasTargets && summary.targetToDateCents > 0
-      ? `Objetivo a hoy ${formatCentsShort(summary.targetToDateCents)}`
+      ? `A hoy ${formatCentsShort(summary.targetToDateCents)}`
       : undefined
-  const remaining: TotalizerItem = !hasTargets
-    ? { label: 'Falta vender', cents: null }
-    : summary.surplusCents > 0
-      ? { label: 'Arriba del objetivo', cents: summary.surplusCents, tone: 'ok' }
-      : {
-          label: monthState === 'past' ? 'Faltó vender' : 'Falta vender',
-          cents: summary.remainingCents,
+  const pace = opts.hasSales ? summary.pace : null
+  const remaining: TotalizerItem = {
+    ...(!hasTargets
+      ? { label: 'Falta vender', cents: null }
+      : summary.surplusCents > 0
+        ? { label: 'Arriba del objetivo', cents: summary.surplusCents, tone: 'ok' as const }
+        : {
+            label: monthState === 'past' ? 'Faltó vender' : 'Falta vender',
+            cents: summary.remainingCents,
+          }),
+    ...(pace
+      ? {
+          hint: paceHint(pace, monthState === 'current'),
+          hintTone: PACE_TONE[complianceTone(pace.percent)],
         }
+      : {}),
+  }
   const sold = (cents: number): number | null => (opts.hasSales ? cents : null)
   // «Venta bar · Venta delivery · Venta total» (pedido de los socios, 16/11/2026). La total es lo
   // que se compara con el objetivo: la venta neta, sin las comisiones estimadas. Si hay comisiones,
@@ -287,7 +338,15 @@ export function planillaTotals(
     : 0
   const split: TotalizerItem[] = opts.totals
     ? [
-        { label: 'Venta bar', cents: sold(opts.totals.barCents) },
+        {
+          label: 'Venta bar',
+          cents: sold(opts.totals.barCents),
+          // Las señas son venta de la noche en que se descontaron: se dice, para que se vea que están.
+          hint:
+            opts.hasSales && opts.totals.depositCents > 0
+              ? `Con señas: ${formatCentsShort(opts.totals.depositCents)}`
+              : undefined,
+        },
         { label: 'Venta delivery', cents: sold(opts.totals.deliveryCents) },
       ]
     : []
@@ -309,6 +368,99 @@ export function planillaTotals(
     },
     remaining,
   ]
+}
+
+const METER_TONE: Readonly<Record<ComplianceTone, MeterProps['tone']>> = {
+  good: 'in',
+  warn: 'gold',
+  bad: 'out',
+}
+
+/**
+ * La barra de «Falta vender»: el riel es el objetivo del mes, lo lleno es lo vendido y la marca, dónde había que
+ * estar hoy. Lo que queda vacío es, justo, lo que falta vender. `null` sin objetivo o sin ventas: no hay nada que
+ * medir.
+ */
+export function targetMeter(
+  summary: ProjectionSummary,
+  hasSales: boolean,
+): Pick<MeterProps, 'valueCents' | 'totalCents' | 'markerCents' | 'tone' | 'ariaLabel'> | null {
+  if (!summary.hasTargets || !hasSales || summary.monthState === 'future') return null
+  const markerCents =
+    summary.monthState === 'current' && summary.targetToDateCents > 0
+      ? summary.targetToDateCents
+      : null
+  return {
+    valueCents: summary.soldCents,
+    totalCents: summary.monthTargetCents,
+    markerCents,
+    tone: summary.pace ? METER_TONE[complianceTone(summary.pace.percent)] : 'in',
+    ariaLabel: `Vendido ${formatCentsShort(summary.soldCents)} de los ${formatCentsShort(summary.monthTargetCents)} del mes.${
+      markerCents === null ? '' : ` El objetivo a hoy es ${formatCentsShort(markerCents)}.`
+    }`,
+  }
+}
+
+// ─── El total ────────────────────────────────────────────────────────────────
+
+/** Lo que ya terminó y el total todavía no cuenta: «falta el 26/12 de Alta Córdoba». `null` si está todo. */
+export function pendingText(
+  pending: readonly PendingDay[],
+  nameOf: (branchId: string) => string | null,
+): string | null {
+  const [first] = pending
+  if (!first) return null
+  // De quién faltan, si son siempre las mismas.
+  const key = (day: PendingDay) => day.branchIds.join(' ')
+  const same = pending.every((day) => key(day) === key(first))
+  const names = same
+    ? first.branchIds.map(nameOf).filter((name): name is string => name !== null)
+    : []
+  const of = names.length > 0 ? ` de ${joinNames(names)}` : ''
+  return pending.length === 1
+    ? `falta el ${formatDayMonth(first.day)}${of}`
+    : `faltan ${pending.length} días${of}`
+}
+
+export type PlanillaTotal = {
+  /** «Total al 26/12» mientras el mes corre; «Total» con el mes entero. */
+  label: string
+  /** Lo que terminó y no entra todavía (`pendingText`). */
+  missing: string | null
+  /** Los números del renglón: los del objetivo y los de la venta son SIEMPRE de los mismos días. */
+  totals: ProjectionTotals
+  /** El objetivo del mes entero, si el del renglón es solo el de los días que pasaron. */
+  monthTargetCents: number | null
+  /** El porcentaje del final; `null` si no hay con qué comparar. */
+  gap: ReturnType<typeof paceGap> | null
+}
+
+/**
+ * El renglón del total: lo vendido hasta el último día terminado contra el objetivo de ESOS días. Antes comparaba
+ * lo que iba del mes con el objetivo del mes entero, y un mes que venía bien se veía en rojo hasta el último día.
+ *
+ * Lo que va de esta noche está en su renglón y en los números de arriba: entra acá cuando termina. Sin nada que
+ * comparar (un mes que no empezó, o sin objetivos) suma el mes entero, sin porcentaje.
+ */
+export function planillaTotal(
+  projection: Pick<Projection, 'summary' | 'totals' | 'toDate'>,
+  nameOf: (branchId: string) => string | null = () => null,
+): PlanillaTotal {
+  const { summary, totals, toDate } = projection
+  if (!summary.pace || !summary.throughDay) {
+    return { label: 'Total', missing: null, totals, monthTargetCents: null, gap: null }
+  }
+  const whole = toDate.targetCents === totals.targetCents && toDate.netCents === totals.netCents
+  return {
+    label:
+      whole || summary.monthState === 'past'
+        ? 'Total'
+        : `Total al ${formatDayMonth(summary.throughDay)}`,
+    missing: pendingText(summary.pending, nameOf),
+    totals: toDate,
+    monthTargetCents: toDate.targetCents === totals.targetCents ? null : totals.targetCents,
+    gap: paceGap(summary.pace),
+  }
 }
 
 /**
@@ -403,19 +555,21 @@ export function posDayHref(tenantSlug: string, day: string): string {
 
 /**
  * La oración que explica los días marcados: de dónde sale el número y qué manda. `null` si ningún día
- * tomó la venta del punto de venta. `depositCents` son las señas descontadas de esos días.
+ * tomó la venta del punto de venta.
  */
-export function posNote(input: { days: number; depositCents: number }): string | null {
-  if (input.days <= 0) return null
+export function posNote(days: number): string | null {
+  if (days <= 0) return null
   const head =
-    input.days === 1
-      ? '1 día todavía no tiene cierre y toma lo que cobró el punto de venta.'
-      : `${input.days} días todavía no tienen cierre y toman lo que cobró el punto de venta.`
-  const deposits =
-    input.depositCents > 0
-      ? ` Incluye ${formatCentsShort(input.depositCents)} de señas cobradas antes: cuentan como venta de esa noche, pero no en «ventas contra caja».`
-      : ''
-  return `${head} Sirve para seguir el mes: lo que queda es el cierre, y cuando lo cargás manda él.${deposits}`
+    days === 1
+      ? 'A 1 día le falta el cierre y toma lo que cobró el punto de venta.'
+      : `A ${days} días les falta el cierre y toman lo que cobró el punto de venta.`
+  return `${head} Sirve para seguir el mes: lo que queda es el cierre, y cuando lo cargás manda él.`
+}
+
+/** Por qué las señas están en la venta y no en «Ventas contra caja». `null` si no se descontó ninguna. */
+export function depositNote(depositCents: number): string | null {
+  if (depositCents <= 0) return null
+  return `la venta bar suma ${formatCentsShort(depositCents)} de señas que se descontaron de las cuentas. Cuentan en la noche en que se usaron, aunque se hayan cobrado antes: por eso no entran en «Ventas contra caja».`
 }
 
 // ─── Las comisiones ──────────────────────────────────────────────────────────
@@ -455,7 +609,30 @@ export function commissionGaps(
 // ─── La noche ────────────────────────────────────────────────────────────────
 
 /**
- * La oración de la noche abierta: el puente entre lo que se cargó esa noche y el número de la planilla.
+ * De qué está hecho lo vendido de una noche cuando no es solo su cierre: las señas que se descontaron (la plata
+ * ya había entrado, por eso el cierre no las trae) y, mirando «Todas», lo que cobró el punto de venta de la
+ * sucursal que todavía no cerró. `null`: es lo del cierre y nada más.
+ */
+export function nightParts(input: {
+  closeCents: number
+  depositCents: number
+  posCents: number
+}): string | null {
+  if (input.depositCents <= 0 && input.posCents <= 0) return null
+  const parts = [`${formatCentsShort(input.closeCents)} del cierre`]
+  if (input.posCents > 0) {
+    parts.push(
+      `${formatCentsShort(input.posCents)} del punto de venta de la sucursal que falta cerrar`,
+    )
+  }
+  if (input.depositCents > 0) {
+    parts.push(`${formatCentsShort(input.depositCents)} de señas cobradas antes`)
+  }
+  return `${joinNames(parts)}.`
+}
+
+/**
+ * La oración de la noche abierta: el puente entre lo que se vendió esa noche y el número de la planilla.
  * Sin comisión estimada no hay nada que explicar.
  */
 export function nightSentence(input: { loadedCents: number; netCents: number }): string | null {
@@ -463,8 +640,6 @@ export function nightSentence(input: { loadedCents: number; netCents: number }):
   if (!Number.isFinite(commission) || commission <= 0) return null
   return `Sacando lo que se quedan las tarjetas y las apps (unos ${formatCentsShort(commission)}, estimado), cuenta ${formatCentsShort(input.netCents)} para el mes: es el número de la planilla.`
 }
-
-type Pace = Extract<Compliance, { kind: 'value' }>
 
 /**
  * La pastilla de la noche contra su objetivo: dice UNA cosa («16 % abajo del objetivo»). «84 % · 16 %

@@ -152,7 +152,7 @@ describe('posCloseWords: lo que dice la pantalla', () => {
     if (!fill) throw new Error('tenía que haber algo')
     expect(posCloseWords(fill).notes).toEqual([
       `Lo cobrado por «Otro» ($${NB}3.500) no tiene un medio en este cierre: cargalo a mano donde corresponda.`,
-      `Se descontaron $${NB}20.000 de señas que ya se habían cobrado: no están en estos importes.`,
+      `Se descontaron $${NB}20.000 de señas que ya se habían cobrado: no hace falta cargarlas, Ventas las suma sola.`,
       `Las propinas ($${NB}1.200) no son venta: no están incluidas.`,
     ])
   })

@@ -855,7 +855,13 @@ describe('las lecturas de Ventas usan la sucursal que se mira', () => {
     expect(getSalesProjection).toHaveBeenLastCalledWith(TENANT, OCT, { pos: false }, CERRO.id)
     expect(cerro).toMatchObject({ kind: 'data', data: { sucursal: 'Cerro' } })
     const all = await runTool(ventasReadTools, 'ver_proyeccion', {}, as(viewingAll()))
-    expect(getSalesProjection).toHaveBeenLastCalledWith(TENANT, OCT, { pos: false }, null)
+    // En «Todas» se resuelve de a una sucursal, como en la pantalla: van las dos.
+    expect(getSalesProjection).toHaveBeenLastCalledWith(
+      TENANT,
+      OCT,
+      { pos: false, branchIds: [ALTA.id, CERRO.id] },
+      null,
+    )
     expect(all).toMatchObject({ kind: 'data', data: { sucursal: 'Todas' } })
   })
 

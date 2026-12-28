@@ -34,7 +34,11 @@ import {
 } from '@/lib/accounting/queries/integrations'
 import { getOnboarding, type OnboardingOverview } from '@/lib/accounting/queries/onboarding'
 import { getPayrollReport, getPayrollSchedule } from '@/lib/accounting/queries/payroll'
-import { getSalesProjection } from '@/lib/accounting/queries/projection'
+import {
+  getSalesProjection,
+  getSalesProjectionByBranch,
+  type SalesProjectionByBranch,
+} from '@/lib/accounting/queries/projection'
 import { listRecurringPayments } from '@/lib/accounting/queries/recurring'
 import { getWeekPlan } from '@/lib/accounting/queries/week-plan'
 import type { RecurringPaymentFacts } from '@/lib/accounting/recurring-status'
@@ -129,11 +133,27 @@ export function loadHome(input: {
     })),
   )
   const settings = settleQuery(getAccountingSettings(tenantId))
-  const projection = settleQuery(
-    getSalesProjection(tenantId, monthRange(today), { pos: input.pos }, branchId).then((rows) =>
-      buildProjection(rows, { serviceDay }),
-    ),
-  )
+  // «Todas» con más de una sucursal: la parte de cada una en los números del panel.
+  const splitIds =
+    branch?.scope.isAll && branch.scope.multi ? branch.scope.branches.map((b) => b.id) : null
+  // Lo vendido de todas y el de cada una salen de la misma lectura: se pide una vez y se reparte.
+  const soldByBranch = splitIds
+    ? settleQuery(
+        getSalesProjectionByBranch(tenantId, monthRange(today), { pos: input.pos }, splitIds),
+      )
+    : null
+  const projection = soldByBranch
+    ? soldByBranch.then(
+        (outcome): QueryOutcome<Projection> =>
+          outcome.ok
+            ? { ok: true, data: buildProjection(outcome.data.all, { serviceDay }) }
+            : outcome,
+      )
+    : settleQuery(
+        getSalesProjection(tenantId, monthRange(today), { pos: input.pos }, branchId).then((rows) =>
+          buildProjection(rows, { serviceDay }),
+        ),
+      )
   // Con los inactivos: un gasto en cuotas que terminó este mes se apaga solo, pero lo que
   // se pagó sigue contando (así el número coincide con el de la pestaña Gastos fijos).
   const recurring = settleQuery(
@@ -160,15 +180,14 @@ export function loadHome(input: {
   const integration = canWrite ? settleQuery(getIntegrationAttention(tenantId)) : null
   // Solo para la puesta en marcha, que quien solo lee no recibe con acciones.
   const suppliers = canWrite ? settleQuery(getSupplierCategoryCount(tenantId)) : null
-  // «Todas» con más de una sucursal: la parte de cada una en los números del panel.
   const splits =
-    branch?.scope.isAll && branch.scope.multi
+    splitIds && soldByBranch
       ? loadSplits({
           tenantId,
           today,
           serviceDay,
-          pos: input.pos,
-          branchIds: branch.scope.branches.map((b) => b.id),
+          branchIds: splitIds,
+          sold: soldByBranch,
           recurring,
           payments,
           payrollReport,
@@ -249,39 +268,38 @@ async function loadSplits(input: {
   tenantId: string
   today: string
   serviceDay: string
-  pos: boolean
   branchIds: readonly string[]
+  /** Lo vendido en el mes, de a una sucursal: la misma lectura del total. */
+  sold: Settled<SalesProjectionByBranch>
   recurring: Settled<RecurringExpenseRow[]>
   payments: Settled<Map<string, RecurringPaymentFacts>>
   payrollReport: Settled<PayrollReport>
 }): Promise<HeroSplits | null> {
   const { tenantId, today, serviceDay } = input
-  const range = monthRange(today)
-  const [perBranch, recurring, payments, payroll] = await Promise.all([
+  const [debts, sold, recurring, payments, payroll] = await Promise.all([
     Promise.all(
-      input.branchIds.map(async (id) => {
-        const [debts, sold] = await Promise.all([
-          settleQuery(
-            listPartyBalances(tenantId, { group: 'payables', asOf: today, branchId: id }),
-          ),
-          settleQuery(
-            getSalesProjection(tenantId, range, { pos: input.pos }, id).then((rows) =>
-              buildProjection(rows, { serviceDay }),
-            ),
-          ),
-        ])
-        return { id, debts: debts.ok ? debts.data : null, sold: sold.ok ? sold.data : null }
-      }),
+      input.branchIds.map((id) =>
+        settleQuery(listPartyBalances(tenantId, { group: 'payables', asOf: today, branchId: id })),
+      ),
     ),
+    input.sold,
     input.recurring,
     input.payments,
     input.payrollReport,
   ])
+  const debtsOf = (index: number) => {
+    const outcome = debts[index]
+    return outcome?.ok ? outcome.data : null
+  }
+  const soldOf = (id: string) => {
+    const rows = sold.ok ? sold.data.branches[id] : undefined
+    return rows ? buildProjection(rows, { serviceDay }) : null
+  }
   return heroSplits({
     branchIds: input.branchIds,
     today,
-    debts: Object.fromEntries(perBranch.map((b) => [b.id, b.debts])),
-    sold: Object.fromEntries(perBranch.map((b) => [b.id, b.sold])),
+    debts: Object.fromEntries(input.branchIds.map((id, index) => [id, debtsOf(index)])),
+    sold: Object.fromEntries(input.branchIds.map((id) => [id, soldOf(id)])),
     recurring: recurring.ok ? recurring.data : null,
     payments: payments.ok ? payments.data : null,
     employees: payroll.ok ? payroll.data.employees : null,

@@ -23,18 +23,29 @@ export function BarSkeleton({ aside = true }: { aside?: boolean }) {
   )
 }
 
-/** Los números de arriba, en una sola tira. */
-export function TotalizerSkeleton({ items = 3 }: { items?: number }) {
+/** Los números de arriba, en una sola tira. `meter`: con su línea chica, y la barra en el último (la del mes). */
+export function TotalizerSkeleton({
+  items = 3,
+  meter = false,
+}: {
+  items?: number
+  meter?: boolean
+}) {
   return (
     <div
       className={cn(SHEET, 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]')}
     >
-      {keys(items, 'numero').map((key) => (
-        <div key={key} className="space-y-2 px-4 py-2.5">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-6 w-28" />
-        </div>
-      ))}
+      {keys(items, 'numero').map((key, index) => {
+        const last = meter && index === items - 1
+        return (
+          <div key={key} className={cn('space-y-2 px-4 py-2.5', last && 'max-sm:col-span-2')}>
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-6 w-28" />
+            {meter ? <Skeleton className="h-3 w-20" /> : null}
+            {last ? <Skeleton className="h-1.5 w-full rounded-full" /> : null}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -65,13 +76,13 @@ export function SheetSkeleton({ rows = 8, columns = 4 }: { rows?: number; column
   )
 }
 
-/** La planilla del mes: el mes, sus tres números y un renglón por día. */
+/** La planilla del mes: el mes, sus cinco números con la barra del objetivo y un renglón por día. */
 export function MonthSkeleton() {
   return (
     <>
       <span className="sr-only">Cargando el mes…</span>
       <BarSkeleton />
-      <TotalizerSkeleton />
+      <TotalizerSkeleton items={5} meter />
       <SheetSkeleton rows={14} columns={5} />
     </>
   )

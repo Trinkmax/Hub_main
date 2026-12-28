@@ -930,21 +930,23 @@ salía solo de los cierres del día que alguien carga a mano en Administración.
 - **Comisiones.** Se estiman igual que en los cierres: cada medio × el porcentaje de Ajustes › Partícipes. El
   par de cada medio sale del `system_key` del medio de Administración (efectivo, transferencia, QR →
   `qr_mp`, débito, crédito); «Otro» va entero.
-- **La noche abierta** suma en «Vas vendiendo», pero todavía no se mide contra su objetivo ni entra en
-  «Objetivo a hoy» (compararía una noche a medias contra un objetivo entero), y no se le reclama la caja.
+- **Las señas son venta del día** (pedido de los socios, 25/12/2026). Lo que se descontó de las cuentas como
+  seña suma a la venta bar de esa noche, con cierre o sin él: el cierre no la trae, porque esa plata entró
+  antes, así que sale siempre del punto de venta. Ver `administracion-simple.md` › Ventas.
+- **La noche abierta** suma en los números de arriba, pero todavía no se mide contra su objetivo ni entra en el
+  total «a hoy» (compararía una noche a medias contra un objetivo entero), y no se le reclama la caja.
 - **Quién lo ve.** El dueño de un bar con `pos` (`projectionUsesPos`). La contadora no: está aislada de todo
   lo que no es Administración, y para ella sale de los cierres, como siempre. Un bar sin `pos` no pide nada:
   queda exactamente como estaba (lo fija una prueba).
 
-**Decisiones mías, a confirmar con Nacho:**
+**Decisiones:**
 
 1. **Las señas descontadas cuentan como venta de la noche del consumo** (la mesa consumió eso), pero quedan
-   afuera de «ventas contra caja» porque esa plata entró antes. Si en la planilla de los socios la seña se
-   cuenta el día que se cobra, hay que darlo vuelta.
-2. **La contadora no ve estas ventas.** Si tiene que verlas, hace falta una función que las lea con su
-   permiso de lectura.
-3. **Es del bar entero**, las dos sucursales juntas, igual que los objetivos. Una proyección por sucursal
-   necesita objetivos por sucursal.
+   afuera de «ventas contra caja» porque esa plata entró antes. Lo confirmaron los socios el 25/12/2026.
+2. **La contadora no ve estas ventas**, ni las señas: para ella Ventas sale solo de los cierres. Si tiene que
+   verlas, hace falta una función que las lea con su permiso de lectura. (Mía, a confirmar con Nacho.)
+3. **Es por sucursal** desde el 26/11, igual que los objetivos. En «Todas», cada día se resuelve de a una
+   sucursal: suma el cierre de la que cerró y lo que cobró el punto de venta de la que todavía no.
 
 ### El cierre del día arranca precargado
 
@@ -959,7 +961,8 @@ arranca en blanco: cada medio trae lo que se cobró por su par del salón ese d�
 - El par de cada medio sale de su `system_key` (el bar puede haberlo renombrado). Lo cobrado por un medio
   sin par activo («Otro», o uno desactivado en Ajustes) no se reparte: se dice cuánto es.
 - **Las señas y las propinas no entran:** las señas ya se habían cobrado y las propinas no son venta. La
-  nota lo dice cuando las hay.
+  nota lo dice cuando las hay. No hace falta cargar las señas a mano: Ventas las suma sola desde el punto de
+  venta (si el bar prende el medio «Seña aplicada» y las carga igual, no se cuentan dos veces).
 - Solo el **primer cierre del día**: si ese día ya tiene uno, no se precarga (lo del punto de venta es del
   día entero y se contaría dos veces).
 - Si después de escribir a mano se pide «Traer lo del punto de venta», pregunta antes de pisar.

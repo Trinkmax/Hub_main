@@ -394,7 +394,9 @@ describe('la planilla del mes', () => {
     // Las tres columnas de la venta, sin abrir el detalle: bar, delivery y la total (la neta).
     const row = text(`<tr${rowOf(markup, 'lu 05')}`)
     expect(row).toContain('$ 900.000 $ 100.000 $ 955.000 64 %')
-    expect(read).toContain('Objetivo a hoy')
+    // Los 11 días que se cargaron: el 12 no tiene cierre y no cuenta de ningún lado.
+    expect(read).toContain('A hoy $ 16.500.000')
+    expect(read).toContain('A hoy, 36 % abajo')
     // Lo que había antes ya no está: ni la hoja verde, ni el almanaque, ni el ticket al costado.
     expect(markup).not.toContain('adm-hero')
     for (const gone of ['Noche por noche', 'Vas vendiendo', 'Armar el objetivo', 'almanaque']) {
@@ -466,6 +468,46 @@ describe('la planilla del mes', () => {
     // 31 días de $ 1.500.000 y 11 noches de $ 955.000.
     expect(markup).toContain('$ 46.500.000')
     expect(markup).toContain('$ 10.505.000')
+  })
+
+  it('el total compara los mismos días que suma, y dice cuánto arriba o abajo va', async () => {
+    const markup = await renderMonth({ targetCents: 150_000_000 })
+    const total = text(`<tr${rowOf(markup, 'Total al 11/10')}`)
+    // 11 noches de $ 955.000 contra 11 días de $ 1.500.000. El objetivo del mes va chico, debajo.
+    expect(total).toContain('$ 16.500.000')
+    expect(total).toContain('mes: $ 46.500.000')
+    expect(total).toContain('$ 10.505.000')
+    expect(total).toContain('−36 %')
+    expect(total).toContain('abajo del objetivo')
+    // El 12 ya pasó y no se cargó: no cuenta, y lo dice.
+    expect(total).toContain('falta el 12/10')
+    // Contra el mes entero daba 23 %, en rojo hasta el último día aunque viniera bien.
+    expect(total).not.toContain('23 %')
+  })
+
+  it('las señas suman a la noche en que se descontaron, aunque el cierre no las traiga', async () => {
+    const withDeposit = (rows: ProjectionSourceDay[]) =>
+      rows.map((row) =>
+        row.day === '2026-10-05'
+          ? {
+              ...row,
+              pos: { chargedCents: 90_000_000, depositCents: 20_000_000, commissionCents: 0 },
+            }
+          : row,
+      )
+    const markup = await renderMonth({ targetCents: 150_000_000, rows: withDeposit })
+    // $ 900.000 del cierre más $ 200.000 de señas: de 64 % a 77 %.
+    expect(text(`<tr${rowOf(markup, 'lu 05')}`)).toContain('$ 1.100.000 $ 100.000 $ 1.155.000 77 %')
+    expect(text(markup)).toContain('Con señas: $ 200.000')
+    // El detalle las abre en su columna, y explica dónde cuentan.
+    const detail = text(
+      await renderMonth({ targetCents: 150_000_000, rows: withDeposit }, { detail: true }),
+    )
+    expect(detail).toContain('Cuentan en la noche en que se usaron')
+    expect(detail).toContain('Cierre Señas Comisión delivery')
+    // Un bar sin señas no ve una columna vacía.
+    const without = text(await renderMonth({ targetCents: 150_000_000 }, { detail: true }))
+    expect(without).not.toContain('Señas')
   })
 
   it('el evento del calendario va chiquito debajo del día', async () => {

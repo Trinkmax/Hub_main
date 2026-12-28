@@ -73,15 +73,24 @@ export function monthFigures(projection: Pick<Projection, 'summary' | 'days'>, m
   const pace = monthPace(projection)
   // Con cierre o, en un bar con punto de venta, con lo que cobró.
   const anySales = days.some((day) => day.hasSales)
-  const fromPos = days.filter((day) => day.source === 'pos').length
+  const fromPos = days.filter((day) => day.posCents > 0).length
   return compact({
     titulo: plain(monthTitle(summary, monthName(Number(month.slice(5, 7))))),
     oracion: plain(monthSentence(projection)),
     vendido: anySales ? money(summary.soldCents) : null,
     objetivo: summary.hasTargets ? money(summary.monthTargetCents) : null,
-    cumplimiento: summary.monthPercent === null ? null : `${summary.monthPercent} %`,
-    objetivo_a_hoy: summary.pace ? money(summary.targetToDateCents) : null,
+    // «¿Cómo venimos?» es esto: lo vendido contra el objetivo de los MISMOS días, los que ya terminaron.
     contra_objetivo_a_hoy: summary.pace ? plain(complianceText(summary.pace) ?? '') : null,
+    vendido_a_hoy: summary.pace ? money(summary.soldToDateCents) : null,
+    objetivo_a_hoy: summary.pace ? money(summary.targetToDateCents) : null,
+    a_hoy_llega_hasta: summary.pace && summary.throughDay ? dayText(summary.throughDay) : null,
+    a_hoy_no_cuenta:
+      summary.pace && summary.pending.length > 0
+        ? summary.pending.map((pending) => dayText(pending.day))
+        : null,
+    // Contra el mes entero: es cuánto se lleva del total, no cómo viene.
+    parte_vendida_del_objetivo_del_mes:
+      summary.monthPercent === null ? null : `${summary.monthPercent} %`,
     falta: moneyIf(summary.remainingCents),
     por_arriba: moneyIf(summary.surplusCents),
     por_dia_para_llegar: moneyIf(pace.perDayCents),
@@ -92,7 +101,7 @@ export function monthFigures(projection: Pick<Projection, 'summary' | 'days'>, m
     dias_tomados_del_punto_de_venta: fromPos || null,
     nota_punto_de_venta:
       fromPos > 0
-        ? 'Esos días todavía no tienen cierre: el número es lo que cobró el punto de venta. A los libros va el cierre.'
+        ? 'A esos días les falta el cierre: el número es lo que cobró el punto de venta. A los libros va el cierre.'
         : null,
   })
 }
@@ -119,12 +128,16 @@ export function projectionDayRow(day: ProjectionDay, type: DayType) {
     objetivo: day.targetCents === null ? null : money(day.targetCents),
     // Un día sin cargar no es un cero.
     vendido: day.hasSales ? money(day.netCents) : null,
+    // Ya están adentro de lo vendido: son de la noche en que se descontaron, aunque se cobraron antes.
+    senas_incluidas: moneyIf(day.depositCents),
     // Sin cierre, lo vendido es lo que cobró el punto de venta: provisorio hasta que se cargue.
     origen:
-      day.source === 'pos'
+      day.posCents > 0
         ? day.moment === 'today'
           ? 'punto de venta, la noche sigue abierta'
-          : 'punto de venta, sin cierre todavía'
+          : day.hasClose
+            ? 'una parte es del punto de venta: a una sucursal le falta el cierre'
+            : 'punto de venta, sin cierre todavía'
         : null,
     // Un día que no debía cierre (la sucursal todavía no los hacía) no está «sin cierre».
     cumplimiento:
@@ -159,11 +172,10 @@ export function daysThatMatter(days: readonly ProjectionDay[]): Array<{
     'hoy',
   )
   // Los días terminados con ventas: con cierre, o los que tomaron lo del punto de venta. Un día al que le
-  // falta el cierre de otra sucursal («Todas») suma a medias: no compite.
-  const partial = (day: ProjectionDay) => day.closes > 0 && (dayMissingCloses(day) ?? 0) > 0
-  const closed = days.filter(
-    (day) => day.hasSales && !(day.moment === 'today' && day.source === 'pos') && !partial(day),
-  )
+  // falta la venta de otra sucursal («Todas») suma a medias: no compite.
+  const partial = (day: ProjectionDay) =>
+    day.partial || (day.closes > 0 && day.posCents === 0 && (dayMissingCloses(day) ?? 0) > 0)
+  const closed = days.filter((day) => day.hasSales && !day.live && !partial(day))
   const bySales = [...closed].sort((a, b) => b.netCents - a.netCents)
   pick(bySales[0], 'el que más vendió')
   const measured = closed.filter((day) => day.compliance.kind === 'value')
@@ -205,6 +217,7 @@ export function projectionData(projection: Projection, month: string, summaryOnl
     ...monthFigures(projection, month),
     totales: compact({
       venta_bar: money(totals.barCents),
+      senas_incluidas_en_venta_bar: moneyIf(totals.depositCents),
       venta_delivery: moneyIf(totals.deliveryCents),
       comision_delivery: moneyIf(totals.deliveryCommissionCents),
       comision_posnet: moneyIf(totals.posnetCommissionCents),
@@ -510,7 +523,7 @@ export const ventasReadTools = [
   defineTool({
     name: 'ver_proyeccion',
     description:
-      'Ventas de un mes contra el objetivo: cuánto se vendió, cuánto falta y, por día, objetivo, tipo (Flojo, Normal, Fuerte), vendido y cumplimiento. Con resumen, solo los días que importan. De la sucursal que se mira; en «Todas», sumadas.',
+      'Cómo vienen las ventas del mes contra el objetivo de los mismos días, cuánto se vendió (con señas), cuánto falta y, por día, objetivo, tipo, vendido y cumplimiento. Con resumen, solo los días que importan. En «Todas», suma las sucursales.',
     input: z.object({
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
       resumen: z
@@ -527,8 +540,14 @@ export const ventasReadTools = [
       const rows = await getSalesProjection(
         ctx.tenantId,
         monthRange(month.month),
-        // Como en la pantalla: en un bar con punto de venta, los días sin cierre toman lo que cobró.
-        { pos: ctx.role === 'owner' && ctx.features.pos === true },
+        {
+          // Como en la pantalla: en un bar con punto de venta, los días sin cierre toman lo que cobró y las
+          // señas cuentan; en «Todas», cada día se resuelve de a una sucursal.
+          pos: ctx.role === 'owner' && ctx.features.pos === true,
+          ...(isAllBranches(ctx.branch)
+            ? { branchIds: ctx.branch.branches.map((branch) => branch.id) }
+            : {}),
+        },
         branchReadId(ctx.branch),
       )
       const projection = buildProjection(rows, { serviceDay: serviceDayInCordoba() })

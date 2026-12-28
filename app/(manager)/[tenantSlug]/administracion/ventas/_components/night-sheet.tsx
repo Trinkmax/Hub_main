@@ -17,6 +17,7 @@ import {
   longDay,
   longDayTitle,
   nightPaceText,
+  nightParts,
   nightSentence,
   type VentasBranch,
   WHOLE_BAR_VENTAS,
@@ -84,8 +85,9 @@ function TargetLine({
 }) {
   const target = projectionDay?.targetCents ?? null
   const compliance = projectionDay?.compliance
-  // Una sola cosa en la pastilla: «16 % abajo del objetivo» (no «84 % · 16 % abajo»).
-  const pace = compliance?.kind === 'value' ? compliance : null
+  // Una sola cosa en la pastilla: «16 % abajo del objetivo» (no «84 % · 16 % abajo»). Si falta lo de una
+  // sucursal no se juzga: el objetivo es de todas y la venta, no.
+  const pace = compliance?.kind === 'value' && !projectionDay?.partial ? compliance : null
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <span className="text-sm text-muted-foreground">Objetivo de esa noche</span>
@@ -150,11 +152,19 @@ export function NightSheet(props: NightSheetProps) {
   const branch = props.branch ?? WHOLE_BAR_VENTAS
   // El objetivo y la nota se escriben mirando una sucursal (en «Todas» son sumas).
   const editTargets = canWrite && !branch.summed
-  const loadedCents = props.closes.reduce((sum, close) => sum + close.totalCents, 0)
-  const netCents = projectionDay?.netCents ?? loadedCents
-  const sentence = nightSentence({ loadedCents, netCents })
+  const closeCents = props.closes.reduce((sum, close) => sum + close.totalCents, 0)
   const bar = projectionDay?.barCents ?? 0
   const delivery = projectionDay?.deliveryCents ?? 0
+  // Lo vendido es el número de la planilla: lo del cierre, las señas que se descontaron (el cierre no las trae:
+  // esa plata ya había entrado) y, en «Todas», lo que cobró el punto de venta de la que todavía no cerró.
+  const soldCents = projectionDay ? bar + delivery : closeCents
+  const posCents = projectionDay?.posCents ?? 0
+  const depositCents = Math.max(0, soldCents - closeCents - posCents)
+  const parts = nightParts({ closeCents, depositCents, posCents })
+  const sentence = nightSentence({
+    loadedCents: soldCents,
+    netCents: projectionDay?.netCents ?? soldCents,
+  })
   const cash = projectionDay?.cash
   // Mirando «Todas»: la noche tiene el cierre de una sucursal y le falta el de otra.
   const missing =
@@ -177,8 +187,13 @@ export function NightSheet(props: NightSheetProps) {
         <div>
           <p className="text-xs text-muted-foreground">Vendido esa noche</p>
           <p className="text-2xl leading-tight font-semibold tracking-tight tabular-nums">
-            {formatCents(loadedCents, { decimals: loadedCents % 100 === 0 ? 0 : 2 })}
+            {formatCents(soldCents, { decimals: soldCents % 100 === 0 ? 0 : 2 })}
           </p>
+          {parts ? (
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground text-pretty">
+              {parts}
+            </p>
+          ) : null}
           {sentence ? (
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground text-pretty">
               {sentence}
@@ -191,9 +206,11 @@ export function NightSheet(props: NightSheetProps) {
           ) : null}
           {missing > 0 ? (
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-warning-text text-pretty">
-              {missing === 1
-                ? 'Falta el cierre de 1 sucursal: lo de arriba es lo que ya se cargó.'
-                : `Falta el cierre de ${missing} sucursales: lo de arriba es lo que ya se cargó.`}
+              {`Falta el cierre de ${missing === 1 ? '1 sucursal' : `${missing} sucursales`}: ${
+                posCents > 0
+                  ? 'por ahora cuenta lo que cobró el punto de venta.'
+                  : 'lo de arriba es lo que ya se cargó.'
+              }`}
               {canWrite ? (
                 <PanelLink href={`${base}/ventas/cierre?fecha=${day}`}>
                   <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -268,12 +285,16 @@ export function NightSheet(props: NightSheetProps) {
             counts={props.counts}
             branchId={branch.id}
             summed={branch.summed}
-            salesCents={projectionDay.hasClose ? projectionDay.realCents : null}
+            salesCents={
+              projectionDay.hasClose ? projectionDay.realCents - projectionDay.depositCents : null
+            }
             countedCents={projectionDay.cashCountedCents}
           />
         ) : null}
         <p className="text-xs leading-relaxed text-muted-foreground text-pretty">
-          Compara lo vendido en el salón con la plata que entró ese día. No cambia ningún saldo.
+          Compara lo vendido en el salón
+          {(projectionDay?.depositCents ?? 0) > 0 ? ', sin las señas (ya habían entrado),' : null}{' '}
+          con la plata que entró ese día. No cambia ningún saldo.
         </p>
       </section>
     </div>

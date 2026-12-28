@@ -142,7 +142,7 @@ export function posCloseWords(fill: PosCloseFill): PosCloseWords {
   }
   if (fill.depositCents > 0) {
     notes.push(
-      `Se descontaron ${formatCentsShort(fill.depositCents)} de señas que ya se habían cobrado: no están en estos importes.`,
+      `Se descontaron ${formatCentsShort(fill.depositCents)} de señas que ya se habían cobrado: no hace falta cargarlas, Ventas las suma sola.`,
     )
   }
   if (fill.tipCents > 0) {

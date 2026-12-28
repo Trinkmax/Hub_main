@@ -13,6 +13,10 @@ export type TotalizerItem = {
   tone?: TotalizerTone
   /** Debajo del número, en gris. */
   hint?: ReactNode
+  /** Si lo de abajo dice cómo viene (bien, cerca, mal), con su color. El texto siempre lo dice también. */
+  hintTone?: TotalizerTone
+  /** En el celular ocupa las dos columnas: para la que queda sola al final de una tira impar. */
+  wide?: boolean
   /** Lo último de la celda: la parte de cada sucursal mirando «Todas» (`MoneyBranchSplit`). */
   below?: ReactNode
 }
@@ -53,7 +57,10 @@ export function Totalizer({
       {items.map((item) => (
         <div
           key={item.label}
-          className="min-w-0 border-border/70 px-4 py-2.5 not-first:border-l max-sm:nth-[2n+1]:border-l-0 max-sm:nth-[n+3]:border-t"
+          className={cn(
+            'min-w-0 border-border/70 px-4 py-2.5 not-first:border-l max-sm:nth-[2n+1]:border-l-0 max-sm:nth-[n+3]:border-t',
+            item.wide && 'max-sm:col-span-2',
+          )}
         >
           <div className="truncate text-xs text-muted-foreground">{item.label}</div>
           <div
@@ -71,7 +78,14 @@ export function Totalizer({
             )}
           </div>
           {item.hint ? (
-            <div className="truncate text-xs text-muted-foreground">{item.hint}</div>
+            <div
+              className={cn(
+                'truncate text-xs',
+                item.hintTone ? ['font-medium', TONE[item.hintTone]] : 'text-muted-foreground',
+              )}
+            >
+              {item.hint}
+            </div>
           ) : null}
           {item.below ?? null}
         </div>

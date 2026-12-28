@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ROOM_KEYS, roomKeys } from '@/app/(manager)/[tenantSlug]/administracion/ajustes/_lib/rooms'
 import { backLinkFor } from '@/app/(manager)/[tenantSlug]/administracion/comprobantes/_lib/document-view'
@@ -131,5 +134,29 @@ describe('ninguna puerta lleva a una pantalla apagada', () => {
     expect(backLinkFor('purchase', '/bar/administracion', '2026-12-18', false).href).toContain(
       '/compras',
     )
+  })
+})
+
+describe('las piezas que preguntan por los libros se dibujan en el navegador', () => {
+  const ROOT = fileURLToPath(new URL('../../', import.meta.url))
+  /** `useBooks` y `useAccounting` leen el contexto de la sección: solo existen en el navegador. */
+  const IMPORTS_HOOK =
+    /import \{[^}]*\buse(?:Books|Accounting|AccountingOptional)\b[^}]*\} from '[^']*accounting-provider'/
+
+  it('cada una empieza con «use client»: si no, la pantalla que la dibuja desde el servidor se cae', () => {
+    // Pasó del 20 al 27/12/2026 con el ticket del cierre: «Ver cierre» en Ventas daba error.
+    const callers = ['app', 'components']
+      .flatMap((dir) =>
+        readdirSync(join(ROOT, dir), { recursive: true, encoding: 'utf8' }).map((file) =>
+          join(dir, file),
+        ),
+      )
+      .filter((file) => /\.tsx?$/.test(file))
+      .map((file) => ({ file, code: readFileSync(join(ROOT, file), 'utf8') }))
+      .filter(({ code }) => IMPORTS_HOOK.test(code))
+    expect(callers.length).toBeGreaterThan(20)
+    expect(
+      callers.filter(({ code }) => !code.startsWith("'use client'")).map((c) => c.file),
+    ).toEqual([])
   })
 })
