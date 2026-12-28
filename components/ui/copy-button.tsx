@@ -21,6 +21,7 @@ export function CopyButton({
   size = 'sm',
   className,
   iconOnly = false,
+  failedMessage = 'No pudimos copiar. Copialo a mano desde la barra.',
 }: {
   value: string
   label?: string
@@ -29,6 +30,8 @@ export function CopyButton({
   size?: React.ComponentProps<typeof Button>['size']
   className?: string
   iconOnly?: boolean
+  /** Qué hacer si no se pudo copiar. Lo de siempre es para un link, que está en la barra del navegador. */
+  failedMessage?: string
 }) {
   const [copied, setCopied] = useState(false)
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -46,7 +49,7 @@ export function CopyButton({
     } catch {
       // Sin permiso de portapapeles (http, WebView): al menos que el texto se
       // pueda seleccionar a mano en vez de fallar en silencio.
-      toast.error('No pudimos copiar. Copialo a mano desde la barra.')
+      toast.error(failedMessage)
     }
   }
 

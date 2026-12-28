@@ -280,6 +280,8 @@ export type DocumentDetail = {
   number: number | null
   partyId: string | null
   partyName: string | null
+  /** Cómo lo llama el bar, si en su ficha tiene un nombre de fantasía (`partyName` es la razón social). */
+  partyTradeName?: string | null
   partyDocNumber: string | null
   partyIvaCondition: string | null
   issueDate: string
@@ -1457,7 +1459,8 @@ export async function getDocument(
     namesById(
       tenantId,
       'acc_parties',
-      docLines.map((l) => l.party_id),
+      [doc.party_id, ...docLines.map((l) => l.party_id)],
+      'id, name, trade_name',
     ),
     namesById(
       tenantId,
@@ -1524,6 +1527,7 @@ export async function getDocument(
     number: docBase.number,
     partyId: docBase.partyId,
     partyName: docBase.partyName,
+    partyTradeName: strOrNull(parties.get(str(doc.party_id))?.trade_name),
     partyDocNumber: strOrNull(doc.party_doc_number_snapshot),
     partyIvaCondition: strOrNull(doc.party_iva_condition_snapshot),
     issueDate: docBase.issueDate,

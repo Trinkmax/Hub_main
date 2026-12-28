@@ -72,7 +72,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
   {
     id: 'compras.nueva',
     label: 'Cargar una compra',
-    what: 'El formulario de la compra, con forma de factura.',
+    what: 'El formulario de la compra, con forma de factura. Al guardarla ofrece «Copiar mensaje» (proveedor, monto y fecha) para mandarlo por WhatsApp.',
     path: '/compras/nueva',
   },
   {
@@ -92,7 +92,7 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
   {
     id: 'comprobante',
     label: 'Un comprobante',
-    what: 'El comprobante con su asiento, sus adjuntos y cómo anularlo.',
+    what: 'El comprobante con su asiento, sus adjuntos y cómo anularlo. En una compra, «Copiar mensaje» para mandarla por WhatsApp.',
     path: '/comprobantes/:id',
     params: ['id'],
   },

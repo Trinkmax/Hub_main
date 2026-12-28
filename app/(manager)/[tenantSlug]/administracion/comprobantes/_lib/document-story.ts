@@ -24,6 +24,7 @@
  * decidiendo `documentActions` (`document-view.ts`), sin cambios.
  */
 
+import type { PurchaseMessageFacts } from '@/app/(manager)/[tenantSlug]/administracion/compras/_lib/purchase-message'
 import { documentActions } from '@/app/(manager)/[tenantSlug]/administracion/comprobantes/_lib/document-view'
 import { attachmentsBlock } from '@/app/(manager)/[tenantSlug]/administracion/comprobantes/[id]/_lib/attachments-view'
 import { ivaSummary } from '@/app/(manager)/[tenantSlug]/administracion/libros/_lib/iva'
@@ -1813,6 +1814,56 @@ export function documentPaper(
           : { extra: null, notes: detail.notes },
     note: paperNote(doc, ctx.books !== false),
     footer: paperFooter(doc),
+  }
+}
+
+// ─── El mensaje para WhatsApp ────────────────────────────────────────────────
+
+const MESSAGE_KINDS: Partial<Record<DocumentKind, PurchaseMessageFacts['kind']>> = {
+  purchase: 'purchase',
+  expense: 'expense',
+  purchase_credit_note: 'credit_note',
+  purchase_debit_note: 'debit_note',
+}
+
+/**
+ * Lo que dice el mensaje de WhatsApp de una compra o un gasto (`purchaseMessage`). La sucursal la pone la pantalla.
+ * `null` si no es una compra o si está anulada: no hay nada que contarle a nadie.
+ */
+export function documentMessageFacts(
+  doc: Pick<
+    DocumentDetail,
+    | 'kind'
+    | 'status'
+    | 'reversedBy'
+    | 'partyName'
+    | 'partyTradeName'
+    | 'lines'
+    | 'totalCents'
+    | 'issueDate'
+    | 'notes'
+    | 'title'
+    | 'description'
+  >,
+): PurchaseMessageFacts | null {
+  const kind = MESSAGE_KINDS[doc.kind]
+  if (!kind || !isLive(doc)) return null
+  const category = mainCategory(doc)?.name ?? null
+  // El nombre con que lo conocen, como en la carga: la razón social en un grupo de WhatsApp no le dice nada a nadie.
+  const supplier = doc.partyTradeName ?? doc.partyName
+  // Lo que escribió la persona: en un gasto queda en la descripción (que también nombra al proveedor); en una compra,
+  // en la nota.
+  const written = (descriptionExtra(doc)?.split(' · ') ?? []).filter(
+    (segment) => norm(segment) !== norm(doc.partyTradeName ?? ''),
+  )
+  return {
+    // Un gasto con proveedor es una compra que se pagó en el momento.
+    kind: kind === 'expense' && supplier ? 'purchase' : kind,
+    supplier,
+    category: category === null ? null : categoryShortName(category),
+    totalCents: doc.totalCents,
+    date: doc.issueDate,
+    note: [...written, doc.notes?.trim()].filter(Boolean).join(' · ') || null,
   }
 }
 
