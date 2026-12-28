@@ -121,7 +121,12 @@ export function ProfitProducts({
         <span aria-hidden />
         {header('name', 'Producto', 'left')}
         {header('units', 'Vendidos')}
-        {header('revenue', 'Vendió', 'right', 'Lo que entró por este producto (lo comandado)')}
+        {header(
+          'revenue',
+          'Vendió',
+          'right',
+          'Lo que se pidió de este producto, a precio de carta',
+        )}
         {header('cost', 'Costó', 'right', 'La mercadería de todas las unidades vendidas')}
         {header('profit', 'Ganancia', 'right', 'Lo que vendió menos lo que costó')}
         {header(

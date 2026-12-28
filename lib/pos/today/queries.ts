@@ -6,6 +6,7 @@ import { stationKind } from '@/lib/pos/kitchen/station-kind'
 import { placeTitle } from '@/lib/pos/place'
 import { promoLostByDiscount } from '@/lib/pos/unsold/report'
 import { createClient } from '@/lib/supabase/server'
+import { type NetDiscount, netOfDiscounts, type SessionTotal } from './net'
 import { serviceDayWindow, shiftDay } from './summary'
 import type {
   CompareLine,
@@ -133,7 +134,10 @@ type OpenRow = {
   opened_at: string
   bill_requested_at: string | null
 }
-type TicketSession = Placed & { branch_id: string }
+/** La cuenta como quedó al cerrar la mesa; `null` si sigue abierta. */
+type ClosedBillEmbed = { subtotal_cents: unknown; discount_cents: unknown }
+type ClosedEmbed = { closed: ClosedBillEmbed | ClosedBillEmbed[] | null }
+type TicketSession = Placed & ClosedEmbed & { branch_id: string }
 type TicketRow = {
   id: string
   session_id: string
@@ -142,6 +146,7 @@ type TicketRow = {
   created_by_user_id: string | null
   session: TicketSession | TicketSession[] | null
   items: Array<{
+    id: string
     menu_item_id: string
     quantity: number
     line_total_cents: unknown
@@ -158,10 +163,12 @@ type SoldItemRow = {
   category: { pos_only: boolean } | Array<{ pos_only: boolean }> | null
 }
 type StationRow = { id: string; name: string; kind: string | null }
+type CompareSession = ClosedEmbed & { branch_id: string }
 type CompareTicketRow = {
+  session_id: string
   submitted_at: string
-  session: { branch_id: string } | Array<{ branch_id: string }> | null
-  items: Array<{ line_total_cents: unknown; cancelled_at: string | null }> | null
+  session: CompareSession | CompareSession[] | null
+  items: Array<{ id: string; line_total_cents: unknown; cancelled_at: string | null }> | null
 }
 type DiscountRow = {
   id: string
@@ -174,9 +181,37 @@ type DiscountRow = {
   created_at: string
   /** Los renglones a los que va; null = toda la mesa. */
   item_ids: string[] | null
+  /** El porcentaje de esos renglones (puntos básicos); null = 2x1. */
+  item_bp: number | null
+  /** La regla de la promo, si salió de una. `lines`: cuántos renglones arman el combo. */
+  promo_rule: { lines?: unknown } | null
   /** De qué promo salió (docs/features/promos.md); null = lo puso alguien. */
   promo_id: string | null
 }
+
+/**
+ * Una mesa que sigue abierta y viene de antes, entera: en la ventana del día no están todos sus renglones, ni sus
+ * descuentos, ni sus cobros, y sin eso no se sabe cuánto baja su descuento.
+ */
+type OlderRow = {
+  id: string
+  tickets: Array<{
+    status: string
+    items: Array<{
+      id: string
+      quantity: number
+      line_total_cents: unknown
+      cancelled_at: string | null
+    }> | null
+  }> | null
+  discounts: Array<Omit<NetDiscountRow, 'session_id'> & { status: string }> | null
+  payments: Array<{ status: string; promo_lost: unknown }> | null
+}
+/** De un descuento, lo que hace falta para saber cuánto baja. */
+type NetDiscountRow = Pick<
+  DiscountRow,
+  'id' | 'session_id' | 'kind' | 'value' | 'item_ids' | 'item_bp' | 'promo_rule'
+>
 
 /** Un descuento se pone antes de cerrar la mesa: se leen desde un día y medio antes de la ventana. */
 const DISCOUNT_LOOKBACK_MS = 36 * 60 * 60 * 1000
@@ -191,6 +226,47 @@ function tableLabelOf(session: Placed | null) {
   if (session?.kind === 'quick') return placeTitle(session)
   const alias = session?.alias?.trim()
   return alias ? alias : null
+}
+
+/** Las cuentas que ya cerraron, por mesa. */
+function closedTotals(
+  tickets: ReadonlyArray<{ session_id: string; session: ClosedEmbed | ClosedEmbed[] | null }>,
+): Map<string, SessionTotal> {
+  const out = new Map<string, SessionTotal>()
+  for (const ticket of tickets) {
+    const closed = one(one(ticket.session)?.closed)
+    if (!closed) continue
+    out.set(ticket.session_id, {
+      subtotalCents: num(closed.subtotal_cents),
+      discountCents: num(closed.discount_cents),
+    })
+  }
+  return out
+}
+
+/** Lo comandado el día con el que se compara, sin los descuentos con los que cerró cada cuenta. */
+function compareLines(tickets: ReadonlyArray<CompareTicketRow>): CompareLine[] {
+  const { lines } = netOfDiscounts({
+    lines: tickets.flatMap((ticket) => {
+      const branchId = one(ticket.session)?.branch_id
+      if (!branchId) return []
+      return (ticket.items ?? []).map((item) => ({
+        id: item.id,
+        sessionId: ticket.session_id,
+        branchId,
+        at: ticket.submitted_at,
+        quantity: 1,
+        totalCents: num(item.line_total_cents),
+        cancelled: item.cancelled_at !== null,
+      }))
+    }),
+    discounts: [],
+    closed: closedTotals(tickets),
+    openTotals: new Map(),
+  })
+  return lines.flatMap((line) =>
+    line.cancelled ? [] : [{ branchId: line.branchId, at: line.at, cents: line.netCents }],
+  )
 }
 
 /**
@@ -249,6 +325,7 @@ export async function getToday(
     billRows,
     shiftRows,
     openRows,
+    olderRows,
     ticketRows,
     discountRows,
     stationRows,
@@ -333,11 +410,26 @@ export async function getToday(
         .order('id')
         .range(from, to),
     ),
+    // De esas, las que vienen de antes, enteras (casi siempre ninguna). En un día que ya pasó, todas las que ya estaban
+    // abiertas: el descuento se les pudo poner después.
+    readAll<OlderRow>('older tables', (from, to) =>
+      supabase
+        .from('table_sessions')
+        .select(
+          'id, tickets!tickets_session_id_fkey(status, items:ticket_items!ticket_items_ticket_id_fkey(id, quantity, line_total_cents, cancelled_at)), discounts:pos_discounts!pos_discounts_session_id_fkey(id, status, kind, value, item_ids, item_bp, promo_rule), payments:pos_payments!pos_payments_session_id_fkey(status, promo_lost)',
+        )
+        .eq('tenant_id', tenantId)
+        .eq('status', 'open')
+        .eq('is_practice', false)
+        .lt('opened_at', isToday ? since : until)
+        .order('id')
+        .range(from, to),
+    ),
     readAll<TicketRow>('tickets', (from, to) =>
       supabase
         .from('tickets')
         .select(
-          'id, session_id, submitted_at, fired_at, created_by_user_id, session:table_sessions!inner(branch_id, alias, kind, counter_number, physical_tables(label)), items:ticket_items(menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, station_id, ready_at, item:menu_items(name, category:menu_categories(pos_only)))',
+          'id, session_id, submitted_at, fired_at, created_by_user_id, session:table_sessions!inner(branch_id, alias, kind, counter_number, physical_tables(label), closed:pos_closed_bills!pos_closed_bills_session_id_fkey(subtotal_cents, discount_cents)), items:ticket_items(id, menu_item_id, quantity, line_total_cents, cancelled_at, cancellation_reason, prep_status, station_id, ready_at, item:menu_items(name, category:menu_categories(pos_only)))',
         )
         .eq('tenant_id', tenantId)
         .eq('is_practice', false)
@@ -347,12 +439,12 @@ export async function getToday(
         .order('id')
         .range(from, to),
     ),
-    // Los descuentos vigentes de las mesas que cerraron en el día (se cruzan abajo por mesa).
+    // Los descuentos vigentes de las mesas del día, cerradas o abiertas (se cruzan abajo por mesa).
     readAll<DiscountRow>('discounts', (from, to) =>
       supabase
         .from('pos_discounts')
         .select(
-          'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at, item_ids, promo_id',
+          'id, session_id, kind, value, reason, created_by_name, approved_by_name, created_at, item_ids, item_bp, promo_id, promo_rule',
         )
         .eq('tenant_id', tenantId)
         .eq('status', 'active')
@@ -371,13 +463,13 @@ export async function getToday(
         .order('id')
         .range(from, to),
     ),
-    // El mismo día de la semana anterior: solo hace falta lo comandado y su hora. Si no se puede leer,
-    // la pantalla va sin comparación (no es motivo para no mostrar el día).
+    // El mismo día de la semana anterior: solo hace falta lo comandado (con el descuento de cada cuenta) y su hora.
+    // Si no se puede leer, la pantalla va sin comparación (no es motivo para no mostrar el día).
     readAll<CompareTicketRow>('compare', (from, to) =>
       supabase
         .from('tickets')
         .select(
-          'submitted_at, session:table_sessions!inner(branch_id), items:ticket_items(line_total_cents, cancelled_at)',
+          'session_id, submitted_at, session:table_sessions!inner(branch_id, closed:pos_closed_bills!pos_closed_bills_session_id_fkey(subtotal_cents, discount_cents)), items:ticket_items(id, line_total_cents, cancelled_at)',
         )
         .eq('tenant_id', tenantId)
         .eq('is_practice', false)
@@ -475,19 +567,7 @@ export async function getToday(
     })),
     paidBySession,
   )
-  const openTables: TodayOpenTable[] = openRows
-    .filter((row) => !armed.has(row.id))
-    .map((row) => ({
-      sessionId: row.id,
-      branchId: row.branch_id,
-      label: tableLabelOf(row) ?? 'Mesa',
-      counter: row.kind === 'quick',
-      partySize: row.party_size,
-      totalCents: num(row.total_cents),
-      paidCents: paidBySession.get(row.id) ?? 0,
-      openedAt: row.opened_at,
-      billRequestedAt: row.bill_requested_at,
-    }))
+  const openNow = openRows.filter((row) => !armed.has(row.id))
 
   const stations: TodayStation[] = stationRows.map((row) => ({
     id: row.id,
@@ -496,10 +576,11 @@ export async function getToday(
   }))
   const kindOf = new Map<string, LineKind>(stations.map((station) => [station.id, station.kind]))
 
-  const lines: TodayLine[] = ticketRows.flatMap((ticket) => {
+  const listed = ticketRows.flatMap((ticket): Array<Omit<TodayLine, 'netCents'>> => {
     const branchId = one(ticket.session)?.branch_id
     if (!branchId || armed.has(ticket.session_id)) return []
     return (ticket.items ?? []).map((item) => ({
+      id: item.id,
       branchId,
       sessionId: ticket.session_id,
       counter: one(ticket.session)?.kind === 'quick',
@@ -519,6 +600,71 @@ export async function getToday(
     }))
   })
 
+  // Lo que se perdió de una promo por pagar con otro medio no bajó nada: se resta de lo que decía su regla.
+  const older = olderRows.filter((row) => !armed.has(row.id))
+  const isOlder = new Set(older.map((row) => row.id))
+  const lostByDiscount = promoLostByDiscount([
+    ...paymentRows.filter((row) => !isOlder.has(row.session_id)),
+    ...older.flatMap((row) => row.payments ?? []),
+  ])
+  const ofTheDay = new Set(listed.map((line) => line.id))
+  const inForce: NetDiscountRow[] = [
+    ...discountRows.filter((row) => !isOlder.has(row.session_id)),
+    ...older.flatMap((row) =>
+      (row.discounts ?? [])
+        .filter((discount) => discount.status === 'active')
+        .map((discount) => ({ ...discount, session_id: row.id })),
+    ),
+  ]
+  const { lines, openDiscounts } = netOfDiscounts({
+    lines: listed,
+    otherDays: older.flatMap((row) =>
+      (row.tickets ?? [])
+        .filter((ticket) => ticket.status !== 'cancelled')
+        .flatMap((ticket) => ticket.items ?? [])
+        .filter((item) => !ofTheDay.has(item.id))
+        .map((item) => ({
+          id: item.id,
+          sessionId: row.id,
+          quantity: item.quantity,
+          totalCents: num(item.line_total_cents),
+          cancelled: item.cancelled_at !== null,
+        })),
+    ),
+    discounts: inForce.flatMap((row): NetDiscount[] =>
+      row.kind === 'percent' || row.kind === 'amount'
+        ? [
+            {
+              sessionId: row.session_id,
+              kind: row.kind,
+              value: num(row.value),
+              itemIds: row.item_ids,
+              itemBp: row.item_bp,
+              promo: row.promo_rule
+                ? { lines: typeof row.promo_rule.lines === 'number' ? row.promo_rule.lines : null }
+                : null,
+              lostCents: lostByDiscount.get(row.id) ?? 0,
+            },
+          ]
+        : [],
+    ),
+    closed: closedTotals(ticketRows),
+    openTotals: new Map(openNow.map((row) => [row.id, num(row.total_cents)])),
+  })
+
+  const openTables: TodayOpenTable[] = openNow.map((row) => ({
+    sessionId: row.id,
+    branchId: row.branch_id,
+    label: tableLabelOf(row) ?? 'Mesa',
+    counter: row.kind === 'quick',
+    partySize: row.party_size,
+    totalCents: num(row.total_cents),
+    discountCents: openDiscounts.get(row.id) ?? 0,
+    paidCents: paidBySession.get(row.id) ?? 0,
+    openedAt: row.opened_at,
+    billRequestedAt: row.bill_requested_at,
+  }))
+
   const tableLabels: Record<string, string> = {}
   for (const ticket of ticketRows) {
     const label = tableLabelOf(one(ticket.session))
@@ -535,20 +681,10 @@ export async function getToday(
       ? null
       : {
           day: compareDay,
-          lines: compareRows.flatMap((ticket): CompareLine[] => {
-            const branchId = one(ticket.session)?.branch_id
-            if (!branchId) return []
-            return (ticket.items ?? []).flatMap((item) =>
-              item.cancelled_at === null
-                ? [{ branchId, at: ticket.submitted_at, cents: num(item.line_total_cents) }]
-                : [],
-            )
-          }),
+          lines: compareLines(compareRows),
         }
 
-  // Lo que salió sin venderse: las cuentas cerradas, sus descuentos y los renglones con su motivo. Una promo que se pagó con
-  // otro medio no bajó nada: lo que se perdió se resta de lo que decía su regla.
-  const lostByDiscount = promoLostByDiscount(paymentRows)
+  // Lo que salió sin venderse: las cuentas cerradas, sus descuentos y los renglones con su motivo.
   const closedSessions = new Set(billRows.map((row) => row.session_id))
   const unsold: TodayData['unsold'] = {
     bills: billRows.map((row) => ({

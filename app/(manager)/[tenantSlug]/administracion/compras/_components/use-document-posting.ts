@@ -33,6 +33,7 @@ import type { WarningCopy } from '@/lib/accounting/errors'
 import type { EntryPreview, WarningKey } from '@/lib/accounting/types'
 import { formatDayMonth } from '@/lib/dates'
 import { newClientRef } from '../_lib/client-ref'
+import { copyPurchaseMessage } from './purchase-message-buttons'
 
 export type PostingBanner = {
   tone: 'error' | 'warning' | 'info'
@@ -52,6 +53,9 @@ type Attempt<V> = { values: V; hash: string; key: string }
 type Override = { key: string; preview: EntryPreview[]; hash: string }
 
 const REVIEW_MESSAGE = 'Revisá lo marcado en rojo.'
+
+/** Cuánto queda el aviso con «Copiar mensaje»: el de siempre se va antes de llegar a tocarlo. */
+const MESSAGE_MS = 12_000
 
 export function useDocumentPosting<V>(opts: {
   tenantSlug: string
@@ -213,12 +217,22 @@ export function useDocumentPosting<V>(opts: {
     [override],
   )
 
-  /** El «Deshacer» de lo que se acaba de guardar (6 s; la base lo acepta 10 minutos). */
+  /**
+   * El «Deshacer» de lo que se acaba de guardar (6 s; la base lo acepta 10 minutos). `whatsapp` es el mensaje de esa
+   * compra, cuando se sale de la pantalla: quien no puede deshacer (los encargados) lo copia desde el aviso.
+   */
   const undoToast = useCallback(
-    (message: string, saved: SavedState) => {
+    (message: string, saved: SavedState, whatsapp: string | null = null) => {
       const documentId = saved.result.documents[0]?.id
       if (!documentId || !canUndo) {
-        toast.success(message)
+        if (whatsapp === null) {
+          toast.success(message)
+          return
+        }
+        toast.success(message, {
+          duration: MESSAGE_MS,
+          action: { label: 'Copiar mensaje', onClick: () => void copyPurchaseMessage(whatsapp) },
+        })
         return
       }
       const slug = optsRef.current.tenantSlug

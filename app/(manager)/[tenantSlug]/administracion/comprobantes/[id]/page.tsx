@@ -31,6 +31,7 @@ import { loadFirstOpenDate } from '@/lib/accounting/server/document-context'
 import { getArcaVoucherCard } from '@/lib/arca/emit-queries'
 import { maxIsoDay, todayInCordoba } from '@/lib/dates'
 import { cn } from '@/lib/utils'
+import { DocumentMessageButtons } from '../../compras/_components/purchase-message-buttons'
 import { supplierHref } from '../../compras/_lib/links'
 import { BackLink } from '../../libros/_components/book-page'
 import { ReimputationList, ReimputeBlock } from '../../libros/_components/reimpute-form'
@@ -41,6 +42,7 @@ import {
   documentHeading,
   documentHero,
   documentLinks,
+  documentMessageFacts,
   type HeadingPart,
   linksTitle,
   recurringCandidates,
@@ -406,6 +408,7 @@ export default async function ComprobantePage({
 
   const back = backLinkFor(doc.kind, base, doc.accountingDate, books)
   const internalNumber = internalVoucherNumber(doc)
+  const message = documentMessageFacts(doc)
   const targets = catalog?.ok
     ? reimputeTargets(
         doc,
@@ -438,22 +441,30 @@ export default async function ComprobantePage({
           branchId={doc.branchId ?? null}
           canMove={canWrite && doc.status === 'posted' && doc.period?.status === 'open'}
         />
-        {internalNumber !== null ? (
+        {internalNumber !== null || message !== null ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-            <span className="font-medium tabular-nums">
-              Comprobante interno N.º {internalNumber}
-            </span>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 gap-1.5 md:pointer-fine:h-8"
-            >
-              <Link href={`/print/comprobante-interno/${tenantSlug}/${doc.id}`}>
-                <Printer className="size-3.5" aria-hidden />
-                Imprimir
-              </Link>
-            </Button>
+            {internalNumber !== null ? (
+              <>
+                <span className="font-medium tabular-nums">
+                  Comprobante interno N.º {internalNumber}
+                </span>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-11 gap-1.5 md:pointer-fine:h-8"
+                >
+                  <Link href={`/print/comprobante-interno/${tenantSlug}/${doc.id}`}>
+                    <Printer className="size-3.5" aria-hidden />
+                    Imprimir
+                  </Link>
+                </Button>
+              </>
+            ) : null}
+            {/* A quién, cuánto y cuándo, para mandarlo por WhatsApp: el mismo mensaje que se ofrece al cargarla. */}
+            {message !== null ? (
+              <DocumentMessageButtons facts={message} branchId={doc.branchId ?? null} />
+            ) : null}
           </div>
         ) : null}
       </div>

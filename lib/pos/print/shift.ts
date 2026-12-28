@@ -9,6 +9,7 @@
  */
 import { type ShiftReport, shiftPlace } from '@/lib/pos/cash/report'
 import { dayLabel } from '@/lib/pos/cash/screen'
+import { methodWords, type ShiftTakings, takingsNote } from '@/lib/pos/cash/takings'
 import type { Shift } from '@/lib/pos/cash/types'
 import { type PrintDoc, type PrintLine, p, ticketDateTime, ticketMoney } from './doc'
 
@@ -83,9 +84,12 @@ export function shiftDoc(report: ShiftReport, context: ShiftPrintContext): Print
 }
 
 /**
- * El comprobante de un cierre a ciegas: lo que firma quien cerró sin ver los números del turno.
- * Dice lo único que esa persona sabe (cuánto contó, cuánto dejó de cambio y cuánto retira) y deja
- * lugar para las firmas. El resumen del turno no va en este papel: les llega a los socios.
+ * El ticket del cierre: sale solo por la comandera, lo cierre quien lo cierre.
+ *
+ * Arriba, lo que se cobró por cada medio de pago (28/12/2026: «debe mostrar cobros en distintos medios de pago,
+ * actualmente muestra el conteo»): es lo que se compara con el posnet. Abajo, lo que se contó, lo que queda de cambio y
+ * lo que se retira, que es lo que se firma. Cuánto tenía que haber y cómo dio el arqueo NO van en este papel: quien
+ * cierra a ciegas no lo sabe, y lo ven los socios en el resumen.
  */
 export function closeSlipDoc(
   input: {
@@ -95,6 +99,8 @@ export function closeSlipDoc(
     day: string
     closedBy: string | null
     closedAt: string | null
+    /** Lo que entró por cada medio. `null` en un turno que no guardó sus números: el ticket sale sin esa parte. */
+    takings: ShiftTakings | null
     countedCents: number
     leaveFloatCents: number
   },
@@ -119,6 +125,11 @@ export function closeSlipDoc(
   if (input.closedBy) lines.push(p.center(`Cerró ${input.closedBy}`, { size: 'sm' }))
   if (context.practice) lines.push(p.banner(PRACTICE))
   lines.push(p.rule('double'))
+  if (input.takings) {
+    lines.push(...takingsLines(input.takings))
+    lines.push(p.rule('solid'))
+    lines.push(p.text('El cajón', { bold: true, upper: true }))
+  }
   lines.push(p.row('Se contó', ticketMoney(input.countedCents), { bold: true, dots: true }))
   lines.push(p.row('Queda de cambio', ticketMoney(input.leaveFloatCents), { dots: true }))
   lines.push(
@@ -132,23 +143,42 @@ export function closeSlipDoc(
   lines.push(p.blank('Recibió'))
   lines.push(p.space())
   lines.push(
-    p.center('El resumen del turno lo ven los socios.', { size: 'sm' }),
+    p.center('El resumen completo lo ven los socios.', { size: 'sm' }),
     p.center(`Impreso ${ticketDateTime(context.printedAt, context.timeZone)}`, { size: 'sm' }),
   )
   return { title: 'Cierre de caja', lines }
 }
 
-/** Lo que hace falta de un turno cerrado para su comprobante. */
+/** Lo que se cobró por cada medio, con el total en grande. */
+function takingsLines(takings: ShiftTakings): PrintLine[] {
+  const lines: PrintLine[] = [p.text('Cobros por medio de pago', { bold: true, upper: true })]
+  if (takings.methods.length === 0) {
+    lines.push(p.text('No hubo cobros en este turno.'))
+    return lines
+  }
+  for (const row of takings.methods) {
+    const words = methodWords(row)
+    lines.push(p.row(`${words.label} · ${words.count}`, ticketMoney(row.cents), { dots: true }))
+  }
+  lines.push(p.rule('dashed'))
+  lines.push(p.row('Total cobrado', ticketMoney(takings.totalCents), { bold: true, size: 'lg' }))
+  const note = takingsNote(takings, ticketMoney)
+  if (note) lines.push(p.text(note, { size: 'sm' }))
+  return lines
+}
+
+/** Lo que hace falta de un turno cerrado para su ticket. */
 export type ClosedShift = Pick<
   Shift,
   'register' | 'label' | 'service_day' | 'closed_by_name' | 'closed_at'
-> & { countedCents: number; leaveFloatCents: number }
+> & { takings: ShiftTakings | null; countedCents: number; leaveFloatCents: number }
 
 /**
- * El comprobante de ese turno (`closeSlipDoc`). Es el ÚNICO papel del cierre que viaja por el canal de las comanderas:
- * ese canal lo tienen abierto todos los del salón, así que por ahí no va nunca lo vendido, lo esperado ni la
- * diferencia. La nota del cierre tampoco: es para los socios, y con una diferencia grande dice cuánto faltó. Lo arma
- * igual la pantalla (para el cuadro de imprimir) que el servidor (para la comandera).
+ * El ticket de ese turno (`closeSlipDoc`). Es el ÚNICO papel del cierre que viaja por el canal de las comanderas, y ese
+ * canal lo tienen abierto todas las pantallas del salón: desde el 28/12/2026 lleva lo cobrado por cada medio, porque lo
+ * pidieron los socios, pero por ahí no va nunca cuánto tenía que haber en el cajón ni la diferencia. La nota del cierre
+ * tampoco: es para los socios, y con una diferencia grande dice cuánto faltó. Lo arma igual la pantalla (para el cuadro
+ * de imprimir) que el servidor (para la comandera).
  */
 export function closedShiftSlip(
   shift: ClosedShift,
@@ -161,6 +191,7 @@ export function closedShiftSlip(
       day: day.charAt(0).toUpperCase() + day.slice(1),
       closedBy: shift.closed_by_name,
       closedAt: shift.closed_at,
+      takings: shift.takings,
       countedCents: shift.countedCents,
       leaveFloatCents: shift.leaveFloatCents,
     },

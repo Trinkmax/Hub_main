@@ -166,7 +166,7 @@ export type SalesRow = {
 /** De qué lado sale un producto: la estación que lo prepara dice si es comida o bebida. Sin estación, `other` (los eventos). */
 export type SaleKind = 'food' | 'drink' | 'other'
 
-/** Lo vendido de un producto en un día de servicio (lo que «En vivo» llama comandado). */
+/** Lo vendido de un producto en un día de servicio, a precio de carta. */
 export type DaySale = {
   day: string
   menuItemId: string

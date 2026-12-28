@@ -103,8 +103,9 @@ export function ProfitHero({
           <div className="mt-3">
             <Explain label="¿Qué cuenta y qué no?">
               <p>
-                <strong>Vendido</strong> es lo comandado {when}
-                {where}: el mismo número que muestra «En vivo».
+                <strong>Vendido</strong> es lo que pidieron las mesas {when}
+                {where}, a precio de carta. «En vivo» lo muestra ya sin los descuentos e
+                invitaciones, que acá van aparte.
               </p>
               <p>
                 <strong>Mercadería</strong> es lo que cuesta hacer cada cosa que se vendió, según su

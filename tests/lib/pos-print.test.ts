@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { buildShiftReport, type ShiftReport } from '@/lib/pos/cash/report'
+import { type ShiftTakings, shiftTakings } from '@/lib/pos/cash/takings'
 import type { Shift, ShiftSnapshot, ShiftSummary } from '@/lib/pos/cash/types'
 import { buildCards } from '@/lib/pos/kitchen/cards'
 import { billDoc } from '@/lib/pos/print/bill'
@@ -119,6 +120,9 @@ const textOf = (doc: PrintDoc): string =>
     })
     .filter(Boolean)
     .join('\n')
+
+/** La plata de la pantalla lleva un espacio que no se corta; la del papel, uno común. */
+const plain = (text: string) => text.replaceAll(String.fromCharCode(160), ' ')
 
 const CONTEXT = { branch: 'Cerro', timeZone: TIME_ZONE, stationLabel: null }
 
@@ -719,14 +723,28 @@ describe('el cierre de caja en papel', () => {
     expect(text).toContain('Impreso 17/11/2026 02:10 por Caro')
   })
 
-  /** Lo que sabe quien cierra a ciegas: lo que contó. Nada de lo que entró ni de cómo dio el arqueo. */
-  const slip = (over: { practice?: boolean } = {}) =>
+  const TAKINGS: ShiftTakings = {
+    methods: [
+      { method: 'cash', count: 11, cents: pesos(352_900) },
+      { method: 'transfer', count: 1, cents: pesos(18_000) },
+      { method: 'qr', count: 21, cents: pesos(641_300) },
+      { method: 'debit', count: 4, cents: pesos(96_400) },
+      { method: 'credit', count: 2, cents: pesos(49_500) },
+    ],
+    totalCents: pesos(1_158_100),
+    tipCents: pesos(3_000),
+    surchargeCents: pesos(4_500),
+  }
+
+  /** El ticket que sale solo al cerrar: lo cobrado por cada medio y lo que se contó. Nada de cómo dio el arqueo. */
+  const slip = (over: { practice?: boolean; takings?: ShiftTakings | null } = {}) =>
     closeSlipDoc(
       {
         place: 'Cerro, mañana y mediodía',
         day: 'Jueves 3/12',
         closedBy: 'Simón Delucchi',
         closedAt: '2026-12-03T19:51:53.000Z',
+        takings: over.takings === undefined ? TAKINGS : over.takings,
         countedCents: pesos(64500),
         leaveFloatCents: pesos(40000),
       },
@@ -738,7 +756,59 @@ describe('el cierre de caja en papel', () => {
       },
     )
 
-  it('a ciegas: cuánto se contó, cuánto queda, cuánto se retira y lugar para firmar', () => {
+  // 28/12/2026: «debe mostrar cobros en distintos medios de pago (actualmente muestra el conteo)».
+  it('lo primero es lo cobrado por cada medio, con su total, y después lo que se contó', () => {
+    const lines = textOf(slip()).split('\n')
+    const at = (start: string) => lines.findIndex((entry) => entry.startsWith(start))
+    expect(lines).toContain('Efectivo · 11 cobros | $ 352.900')
+    expect(lines).toContain('Transferencia · 1 cobro | $ 18.000')
+    expect(lines).toContain('QR · 21 cobros | $ 641.300')
+    expect(lines).toContain('Débito · 4 cobros | $ 96.400')
+    expect(lines).toContain('Crédito · 2 cobros | $ 49.500')
+    expect(lines).toContain('Total cobrado | $ 1.158.100')
+    expect(lines).toContain('Incluye $ 3.000 de propinas y $ 4.500 de recargo de crédito.')
+    expect(at('Cobros por medio de pago')).toBeGreaterThan(0)
+    expect(at('Efectivo')).toBeGreaterThan(at('Cobros por medio de pago'))
+    expect(at('Total cobrado')).toBeGreaterThan(at('Crédito'))
+    expect(at('Se contó')).toBeGreaterThan(at('Total cobrado'))
+  })
+
+  it('un turno sin cobros lo dice, y uno que no guardó sus números sale con lo que se contó', () => {
+    const none = textOf(
+      slip({ takings: { methods: [], totalCents: 0, tipCents: 0, surchargeCents: 0 } }),
+    )
+    expect(none).toContain('No hubo cobros en este turno.')
+    expect(none).not.toContain('Total cobrado')
+    expect(none).toContain('Se contó | $ 64.500')
+    const old = textOf(slip({ takings: null }))
+    expect(old).not.toContain('Cobros por medio de pago')
+    expect(old).not.toContain('No hubo cobros')
+    expect(old).toContain('Se contó | $ 64.500')
+  })
+
+  it('los medios de pago son los mismos que lee el socio en el resumen de ese turno', () => {
+    const snapshot = sampleNightClosed()
+    const text = textOf(slip({ takings: shiftTakings(snapshot.shift?.summary) }))
+    const section = reportOf(snapshot).sections.find((candidate) => candidate.key === 'in')
+    const rows = section?.lines.filter((entry) => entry.inline) ?? []
+    expect(rows.length).toBeGreaterThan(1)
+    for (const row of rows) {
+      expect(text).toContain(`${row.label} · ${row.detail} | ${plain(row.value ?? '')}`)
+    }
+    const total = section?.lines.find((entry) => entry.label === 'Total')
+    expect(text).toContain(`Total cobrado | ${plain(total?.value ?? '—')}`)
+  })
+
+  it('no dice cuánto tenía que haber ni cómo dio el arqueo', () => {
+    const snapshot = sampleNightClosed()
+    const text = textOf(slip({ takings: shiftTakings(snapshot.shift?.summary) }))
+    for (const secret of ['Arqueo', 'Tenía que haber', 'Faltó', 'Faltaron', 'Sobró', 'Sobraron']) {
+      expect(text, secret).not.toContain(secret)
+    }
+    expect(text).not.toContain(ticketMoney(snapshot.shift?.expected_cash_cents ?? 0))
+  })
+
+  it('cuánto se contó, cuánto queda, cuánto se retira y lugar para firmar', () => {
     const text = textOf(slip())
     expect(text).toContain('Se contó | $ 64.500')
     expect(text).toContain('Queda de cambio | $ 40.000')
@@ -749,9 +819,15 @@ describe('el cierre de caja en papel', () => {
     expect(text).toContain('Recibió: ____')
   })
 
-  it('los renglones de la cabecera entran en el ancho del rollo (no se parten al medio)', () => {
+  it('los renglones entran en el ancho del rollo (no se parten al medio)', () => {
     for (const entry of slip().lines) {
-      if (entry.kind === 'text') expect(entry.text.length).toBeLessThanOrEqual(48)
+      // La única oración larga es la de las propinas y el recargo: esa puede ocupar dos renglones.
+      if (entry.kind === 'text' && !entry.text.startsWith('Incluye')) {
+        expect(entry.text.length).toBeLessThanOrEqual(48)
+      }
+      if (entry.kind === 'row') {
+        expect(entry.left.length + 1 + entry.right.length).toBeLessThanOrEqual(48)
+      }
     }
   })
 

@@ -5,10 +5,10 @@
  * filas (un sábado son cientos de renglones, y la pantalla se relee cada pocos segundos).
  *
  * Las palabras, como las usa el salón:
- *   · **comandado**: lo que pidieron las mesas (renglones vivos de las comandas mandadas en el día);
+ *   · **comandado**: lo que pidieron las mesas (renglones vivos de las comandas mandadas en el día), ya sin los
+ *     descuentos ni las invitaciones (`netCents`, `net.ts`). Las señas quedan adentro (pedido del 28/12/2026);
  *   · **cobrado**: lo que bajó de las cuentas (sin recargo ni propina: lo mismo que ve la caja);
- *   · lo que separa uno del otro: lo que falta cobrar en las mesas abiertas, los descuentos e
- *     invitaciones y las señas de las mesas que cerraron.
+ *   · lo que separa uno del otro: lo que falta cobrar en las mesas abiertas y las señas de las mesas que cerraron.
  *
  * Los turnos son DOS, como trabaja el bar: «Mañana y mediodía» (desayuno y almuerzo, de 5 a 15) y
  * «Tarde y noche» (merienda y cena, de 15 a 5). Los cortes son los mismos de Reservas
@@ -102,7 +102,7 @@ export function serviceHourIndex(hour: number): number {
 
 /** Comandado y cobrado, y lo que los separa. Todo en centavos. */
 export type LiveMoney = {
-  /** Lo que pidieron las mesas: renglones vivos, antes de descuentos. */
+  /** Lo que pidieron las mesas: renglones vivos, ya sin los descuentos. */
   orderedCents: number
   orderedUnits: number
   /** Lo que bajó de las cuentas (sin recargo ni propina). */
@@ -116,7 +116,7 @@ export type LiveMoney = {
   /** En cuántas mesas abiertas está `openCents`, y en cuántas ventas de mostrador sin cobrar. */
   openTables: number
   openSales: number
-  /** Descuentos e invitaciones de las mesas que cerraron (lo comandado que no se cobra). */
+  /** Descuentos e invitaciones de lo que se pidió en el día. Ya están afuera de `orderedCents`: no es una parte. */
   discountCents: number
   /** Señas que se descontaron al cerrar: plata que entró otro día. */
   depositCents: number
@@ -334,9 +334,11 @@ function moneyAndFloor(
   const lines = scope.mine(data.lines).filter((line) => !line.cancelled)
   let orderedCents = 0
   let orderedUnits = 0
+  let discountCents = 0
   for (const line of lines) {
-    orderedCents += line.totalCents
+    orderedCents += line.netCents
     orderedUnits += line.quantity
+    discountCents += line.totalCents - line.netCents
   }
 
   // Lo que falta cobrar de lo comandado EN ESTE DÍA: por cada mesa que sigue abierta, lo que se le
@@ -347,7 +349,7 @@ function moneyAndFloor(
   const dayLines = new Map<string, number>()
   for (const line of lines) {
     if (!openIds.has(line.sessionId)) continue
-    dayLines.set(line.sessionId, (dayLines.get(line.sessionId) ?? 0) + line.totalCents)
+    dayLines.set(line.sessionId, (dayLines.get(line.sessionId) ?? 0) + line.netCents)
   }
   const dayPaid = new Map<string, number>()
   for (const payment of scope.mine(data.payments)) {
@@ -395,18 +397,15 @@ function moneyAndFloor(
       counter: table.counter === true,
       partySize: table.partySize,
       openedAt: table.openedAt,
-      pendingCents: Math.max(0, table.totalCents - table.paidCents),
+      pendingCents: Math.max(0, table.totalCents - table.discountCents - table.paidCents),
       billRequested: table.billRequestedAt !== null,
     }))
     .sort((a, b) => b.pendingCents - a.pendingCents || a.openedAt.localeCompare(b.openedAt))
 
-  // Las mesas cerradas: TODAS (también las invitaciones), porque lo que consumieron se comandó.
-  const bills = scope.mine(data.bills)
-  const discountCents = bills.reduce((sum, bill) => sum + bill.discountCents, 0)
-  const depositCents = bills.reduce((sum, bill) => sum + bill.depositCents, 0)
+  const depositCents = scope.mine(data.bills).reduce((sum, bill) => sum + bill.depositCents, 0)
 
   const collectedCents = summary.salesCents
-  const otherCents = orderedCents - collectedCents - openCents - discountCents - depositCents
+  const otherCents = orderedCents - collectedCents - openCents - depositCents
 
   let oldest: LiveFloor['oldest'] = null
   for (const table of active) {
@@ -497,9 +496,9 @@ export function buildLiveReport(
   for (const line of alive) {
     const slot = hourOf(line.at)
     if (!slot) continue
-    if (line.kind === 'food') slot.foodCents += line.totalCents
-    else if (line.kind === 'drink') slot.drinkCents += line.totalCents
-    else slot.otherCents += line.totalCents
+    if (line.kind === 'food') slot.foodCents += line.netCents
+    else if (line.kind === 'drink') slot.drinkCents += line.netCents
+    else slot.otherCents += line.netCents
     slot.units += line.quantity
   }
   for (const line of compareLines) {
@@ -549,14 +548,14 @@ export function buildLiveReport(
       pm: { units: 0, cents: 0 },
     }
     entry.units += line.quantity
-    entry.cents += line.totalCents
+    entry.cents += line.netCents
     entry[shift].units += line.quantity
-    entry[shift].cents += line.totalCents
+    entry[shift].cents += line.netCents
     products.set(key, entry)
     for (const bucket of ['all', shift] as const) {
       const total = kinds[bucket][line.kind]
       total.units += line.quantity
-      total.cents += line.totalCents
+      total.cents += line.netCents
       if (!seen[bucket].has(key)) {
         seen[bucket].add(key)
         total.products += 1
@@ -595,7 +594,7 @@ export function buildLiveReport(
       sessionIds: new Set<string>(),
       saleIds: new Set<string>(),
     }
-    entry.cents += line.totalCents
+    entry.cents += line.netCents
     entry.units += line.quantity
     entry.ticketIds.add(line.ticketId)
     if (line.counter) entry.saleIds.add(line.sessionId)
@@ -645,7 +644,7 @@ export function buildLiveReport(
     ),
   }
 
-  // ── Lo último: cada comanda (con lo que pidió) y cada cobro.
+  // ── Lo último: cada comanda (con lo que pidió, a precio de carta: el descuento es de la cuenta) y cada cobro.
   const tickets = new Map<string, TodayLine[]>()
   for (const line of alive) {
     const list = tickets.get(line.ticketId) ?? []
@@ -802,18 +801,17 @@ export function kindShares(totals: KindTotals): Record<LineKind, number> {
   return { food: floors[0] as number, drink: floors[1] as number, other: floors[2] as number }
 }
 
-export type MoneyPartKey = 'collected' | 'open' | 'discount' | 'deposit' | 'other'
+export type MoneyPartKey = 'collected' | 'open' | 'deposit' | 'other'
 
 /**
  * Las partes de lo comandado, para la barra de arriba: lo cobrado, lo que falta en las mesas abiertas,
- * los descuentos, las señas y, si queda algo sin explicar (cuentas que cruzaron de un día al otro), eso
- * también. Solo las que suman.
+ * las señas y, si queda algo sin explicar (cuentas que cruzaron de un día al otro), eso también. Solo las
+ * que suman.
  */
 export function moneyParts(money: LiveMoney): Array<{ key: MoneyPartKey; cents: number }> {
   return [
     { key: 'collected' as const, cents: money.collectedCents },
     { key: 'open' as const, cents: money.openCents },
-    { key: 'discount' as const, cents: money.discountCents },
     { key: 'deposit' as const, cents: money.depositCents },
     { key: 'other' as const, cents: money.otherCents },
   ].filter((part) => part.cents > 0)
@@ -826,6 +824,9 @@ export function moneySentence(
 ): string {
   const { money: m, floor } = report
   if (m.orderedCents === 0 && m.collectedCents === 0) {
+    if (m.discountCents > 0) {
+      return `${report.isToday ? 'Por ahora, todo lo que salió está' : 'Todo lo que salió ese día estuvo'} bonificado: ${money(m.discountCents)}.`
+    }
     if (!report.isToday) return 'Ese día el salón no comandó nada.'
     return floor.openTables > 0
       ? `Hay ${count(floor.openTables, 'mesa abierta', 'mesas abiertas')} y todavía no se comandó nada.`

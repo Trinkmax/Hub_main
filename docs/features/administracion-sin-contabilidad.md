@@ -60,6 +60,31 @@ factura entera sigue como estaba, campo por campo.
 Si se toca «Cargar» antes de que llegue lo que el sistema recuerda de ese proveedor, espera y guarda apenas llega (4 segundos como
 mucho). Si mientras tanto se cambia algo, o llega una foto, no se guarda: hay que volver a tocarlo.
 
+### El mensaje para WhatsApp (28/12/2026)
+
+Pedido: «al momento de cargar una compra, dar la posibilidad de copiar mensaje con el detalle: a qué proveedor, qué monto,
+fecha. La idea es copiar el mensaje y que el encargado lo envíe por WhatsApp para nosotros darle seguimiento a lo que no
+llegó». Es eso y nada más (`compras/_lib/purchase-message.ts`, puro):
+
+    *Compra cargada · Cerro*
+    Proveedor: Distribuidora Sur
+    Monto: $ 125.400
+    Fecha: 28/12/2026
+    Nota: faltaron 2 cajones
+
+La sucursal va si el bar tiene más de una; la nota, solo si la persona escribió algo (ahí se anota lo que faltó). Sin proveedor
+dice «Concepto» y la categoría. La fecha es la del papel, no la de hoy.
+
+- **Con «Cargar otra»:** «Copiar mensaje» y «WhatsApp» en el aviso de lo recién cargado, arriba del formulario vacío. En el celular
+  la pantalla vuelve arriba y no enfoca nada: antes saltaba al proveedor y el aviso quedaba tapado.
+- **Con «Cargar»**, que sale de la pantalla: el aviso de abajo trae «Copiar mensaje» para quien no puede deshacer (los encargados).
+  Quien sí puede ve «Deshacer», como siempre.
+- **Después, o de una compra vieja:** los mismos dos botones en la ficha del comprobante (`documentMessageFacts`), para cualquiera
+  que la pueda ver. Una anulada no los tiene.
+- «WhatsApp» abre la app con el texto escrito y ahí se elige a quién: un sistema no puede escribir solo en un grupo.
+- El nombre es el de fantasía del proveedor, el mismo que se ve en la lista: la foto del comprobante guarda la razón social, y en
+  el grupo nadie la conoce.
+
 ### Pagar
 
 El mismo orden para todos: **¿Cuánto le pagás?** (con «Todo» y «Lo vencido» de un toque) **· ¿De dónde sale la plata? · ¿Qué le

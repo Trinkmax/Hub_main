@@ -143,11 +143,12 @@ el comprobante para firmar no salía por ningún lado.
   compu o celular: `sendCloseToComandera` (`lib/pos/cash/actions.ts`) → `sendDocToComandera`, el mismo mensaje
   que la cuenta (`kind: 'bill'`), así que **no hay que actualizar nada en el bar**. Sale por la sucursal del
   turno. Después de mandarlo queda «¿No salió el papel? Probá con otra impresora» (el cuadro de imprimir).
-- **Por la comandera va SOLO el comprobante** (lo contado, lo que queda y lo que se retira), también cuando lo pide un
-  socio, y lo arma el servidor con lo que dice la base: el navegador manda nada más que qué turno. El canal
-  `pos:<sucursal>` lo tienen abierto todas las pantallas del salón, así que por ahí no puede pasar lo vendido, lo
-  esperado ni la diferencia, y tampoco la nota del cierre: es para los socios y, con una diferencia grande, cuenta qué
-  pasó. Quien no es socio imprime solo el turno que cerró.
+- **Por la comandera va SOLO el ticket del cierre** (lo cobrado por cada medio, lo contado, lo que queda y lo que se
+  retira), también cuando lo pide un socio, y lo arma el servidor con lo que dice la base: el navegador manda nada más que
+  qué turno. El canal `pos:<sucursal>` lo tienen abierto todas las pantallas del salón, así que por ahí no puede pasar
+  cuánto tenía que haber en el cajón ni la diferencia, y tampoco la nota del cierre: es para los socios y, con una
+  diferencia grande, cuenta qué pasó. Lo cobrado por medio va desde el 28/12/2026 porque lo pidieron para ese papel (ver
+  «El ticket del cierre» en `pos.md`). Quien no es socio imprime solo el turno que cerró.
 - El papel sí dice **cuánto quedó de cambio**, que es justo lo que quien abre el turno siguiente tiene que contar sin
   saberlo: va firmado con el retiro, no se deja en la caja.
 - **«Imprimir»** (un socio) **pregunta qué**: el comprobante, en la comandera, o el resumen completo, con la impresora

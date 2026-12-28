@@ -536,12 +536,16 @@ export function FooterSummary({
  * Con «Cargar otro después» la hoja se vacía y sigue abierta: arriba queda lo
  * último que se cargó, con el tilde que se dibuja. El toast con «Deshacer»
  * sigue saliendo igual; esto es para no perder el hilo cuando se cargan varios.
+ * `action`: qué se puede hacer con lo que se acaba de cargar (mandar su mensaje).
  */
-export function SavedNote({ children }: { children: ReactNode }) {
-  return (
+export function SavedNote({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  const said = (
     <p
       role="status"
-      className="flex items-center gap-2.5 rounded-xl bg-secondary/50 px-3.5 py-2.5 text-sm"
+      className={cn(
+        'flex items-center gap-2.5 text-sm',
+        action ? 'min-w-0 flex-1 basis-60' : 'rounded-xl bg-secondary/50 px-3.5 py-2.5',
+      )}
     >
       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="size-3.5">
@@ -557,5 +561,13 @@ export function SavedNote({ children }: { children: ReactNode }) {
       </span>
       <span className="min-w-0 text-pretty">{children}</span>
     </p>
+  )
+  if (!action) return said
+  // Los botones van afuera de lo que se anuncia: un lector de pantalla lee qué se cargó, no los botones.
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl bg-secondary/50 px-3.5 py-2.5">
+      {said}
+      {action}
+    </div>
   )
 }

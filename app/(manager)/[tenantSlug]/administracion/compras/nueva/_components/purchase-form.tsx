@@ -96,6 +96,10 @@ import {
   RadioChips,
   WarningsDialog,
 } from '../../_components/form-feedback'
+import {
+  PurchaseMessageButtons,
+  useMessageBranch,
+} from '../../_components/purchase-message-buttons'
 import { SEGMENT_LIST, segmentOption } from '../../_components/segment'
 import {
   RememberAccountCheckbox,
@@ -131,6 +135,7 @@ import {
   type PurchaseParty,
   purchaseTotal,
 } from '../../_lib/purchase'
+import { purchaseMessage } from '../../_lib/purchase-message'
 import {
   asksDue,
   asksPaper,
@@ -432,7 +437,8 @@ type Carried = {
   lastSaved: LastSaved
 }
 
-type LastSaved = { text: string; count: number }
+/** `message`: el de esa compra, para pegar en WhatsApp (`_lib/purchase-message.ts`). */
+type LastSaved = { text: string; count: number; message: string | null }
 
 /** Lo que sigue vivo mientras se cargan varias seguidas. */
 type PurchaseSession = {
@@ -609,6 +615,7 @@ function PurchaseEntry({
   /** Carga corta: con un retiro, el día en que salió la plata ya se sabe, diga lo que diga el papel. */
   const moneyDay = simple && posCashId !== null ? cashDate : null
   const [branchError, setBranchError] = useState<string | null>(null)
+  const messageBranch = useMessageBranch(branchId)
   const branchTreasuries = useMemo(
     () => treasuriesForBranch(data.treasuries, branchId),
     [data.treasuries, branchId],
@@ -713,6 +720,8 @@ function PurchaseEntry({
   // «Cargar otra» tal como estaba al tocar «Guardar». Un ref: la respuesta de la acción lo tiene que
   // ver aunque llegue antes del próximo dibujo.
   const stayAfterSave = useRef(false)
+  /** El aviso de la que se acaba de cargar, arriba de la que sigue. */
+  const savedNoteRef = useRef<HTMLDivElement>(null)
   const [defaults, setDefaults] = useState<SheetPartyDefaults | null>(carried?.defaults ?? null)
   const [duplicate, setDuplicate] = useState<SheetDuplicate | null>(null)
   const [relatedOptions, setRelatedOptions] = useState<RelatedOption[]>(() =>
@@ -1048,11 +1057,15 @@ function PurchaseEntry({
     if (party?.kind === 'existing' && !carried?.defaults) void applyDefaults(party.id)
   }, [])
 
-  // La que sigue a otra arranca por lo primero que falta: el importe, o el proveedor si no quedó.
+  // La que sigue a otra arranca arriba de todo, con lo que se acaba de cargar a la vista (y su mensaje para WhatsApp), y
+  // el cursor en lo primero que falta: el importe, o el proveedor si no quedó. En el celular no se enfoca nada: la foto va
+  // antes que el proveedor, y el teclado o el salto hasta ese campo tapaban el aviso.
   // biome-ignore lint/correctness/useExhaustiveDependencies: solo al arrancar
   useEffect(() => {
     if (!carried) return
     const frame = requestAnimationFrame(() => {
+      savedNoteRef.current?.scrollIntoView({ block: 'center' })
+      if (window.matchMedia('(pointer: coarse)').matches) return
       document.getElementById(`${uid}-${carried.partyId ? 'total' : 'party'}`)?.focus()
     })
     return () => cancelAnimationFrame(frame)
@@ -1399,7 +1412,30 @@ function PurchaseEntry({
         void saveCardInstallments(tenantSlug, saved.result.bundle_id, installments)
       }
     }
-    posting.undoToast(saved.message, saved)
+    // Lo que se guardó, como mensaje para WhatsApp: con «Cargar otra» queda arriba, con lo recién cargado; si se sale
+    // de la pantalla, en el aviso.
+    const savedWith = party?.kind === 'new' ? party.name.trim() : existing ? supplierName : null
+    const message =
+      total !== null && formState.issueDate
+        ? purchaseMessage(
+            {
+              kind: isCreditNote
+                ? 'credit_note'
+                : docKind === 'purchase_debit_note'
+                  ? 'debit_note'
+                  : savedWith
+                    ? 'purchase'
+                    : 'expense',
+              supplier: savedWith,
+              category: accountName ? categoryShortName(accountName) : null,
+              totalCents: total,
+              date: formState.issueDate,
+              note: formState.notes,
+            },
+            messageBranch,
+          )
+        : null
+    posting.undoToast(saved.message, saved, stayAfterSave.current ? null : message)
     const remember = rememberOnSave.current
     rememberOnSave.current = null
     const picked = files
@@ -1423,13 +1459,14 @@ function PurchaseEntry({
     // «Cargar otra» (o ⇧⌘↵): queda vacía para cargar otra. En una compra sigue el mismo proveedor (uno
     // nuevo ya quedó creado: se vuelve a elegir de la lista para no crearlo dos veces). En una compra y
     // pago, como en «Nuevo gasto», se conserva la caja; en la factura entera, también la fecha.
-    const savedText = [
-      total !== null ? exactAmountText(total) : null,
-      party?.kind === 'new' ? party.name.trim() : existing ? supplierName : null,
-    ]
+    const savedText = [total !== null ? exactAmountText(total) : null, savedWith]
       .filter((part) => part)
       .join(' · ')
-    const justSaved: LastSaved = { text: savedText, count: (lastSaved?.count ?? 0) + 1 }
+    const justSaved: LastSaved = {
+      text: savedText,
+      count: (lastSaved?.count ?? 0) + 1,
+      message,
+    }
     if (simple) {
       const same = existing !== null && !paying
       session.next(
@@ -2453,11 +2490,18 @@ function PurchaseEntry({
       {posCashId ? <PosCashNote posCash={posCash} notice={null} /> : null}
 
       {lastSaved ? (
-        // Con `key`, el tilde se vuelve a dibujar con cada una que se carga.
-        <SavedNote key={lastSaved.count}>
-          Cargada{lastSaved.text ? `: ${lastSaved.text}` : ''}.
-          {lastSaved.count > 1 ? ` Llevás ${lastSaved.count}.` : null}
-        </SavedNote>
+        <div ref={savedNoteRef}>
+          {/* Con `key`, el tilde se vuelve a dibujar con cada una que se carga. */}
+          <SavedNote
+            key={lastSaved.count}
+            action={
+              lastSaved.message ? <PurchaseMessageButtons message={lastSaved.message} /> : null
+            }
+          >
+            Cargada{lastSaved.text ? `: ${lastSaved.text}` : ''}.
+            {lastSaved.count > 1 ? ` Llevás ${lastSaved.count}.` : null}
+          </SavedNote>
+        </div>
       ) : null}
     </>
   )

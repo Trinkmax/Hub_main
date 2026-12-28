@@ -19,6 +19,7 @@
  * el resumen adelante a quien no le corresponde.
  */
 import type { AccountingAccess, TenantRole } from '@/lib/tenant/types'
+import { type ShiftTakings, shiftTakings } from './takings'
 import type {
   CloseShiftResult,
   OpenShiftResult,
@@ -160,11 +161,16 @@ export function openingMatches(
   return leftCents === countedCents
 }
 
-/** Lo que vuelve de cerrar el turno para quien cerró a ciegas: lo que contó, y nada más. */
+/**
+ * Lo que vuelve de cerrar el turno para quien cerró a ciegas: lo que dice el ticket que le sale por la comandera, y nada
+ * más. Desde el 28/12/2026 el ticket lleva lo cobrado por cada medio de pago (lo pidieron los socios): se ve recién
+ * con la caja cerrada, así que el conteo sigue siendo a ciegas. Cuánto tenía que haber y la diferencia no vuelven.
+ */
 export type BlindCloseResult = {
   blind: true
   shift_id: string
   already_closed: boolean
+  takings: ShiftTakings | null
   counted_cash_cents: number
   leave_float_cents: number
   withdrawn_cents: number
@@ -175,6 +181,7 @@ export function blindCloseResult(result: CloseShiftResult): BlindCloseResult {
     blind: true,
     shift_id: result.shift_id,
     already_closed: result.already_closed,
+    takings: shiftTakings(result.summary),
     counted_cash_cents: result.counted_cash_cents,
     leave_float_cents: result.leave_float_cents,
     withdrawn_cents: result.withdrawn_cents,

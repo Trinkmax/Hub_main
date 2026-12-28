@@ -170,7 +170,7 @@ export const negocioScreens: readonly TexScreenDef[] = [
   {
     id: 'local.hoy',
     label: 'Resumen › En vivo',
-    what: 'Cómo va el día en el salón, en vivo: lo comandado contra lo cobrado (y lo que falta en las mesas abiertas), el ritmo hora por hora, los productos que más salen (comida y bebida por separado, en todo el día o por turno: mañana y mediodía / tarde y noche), quién comandó, cuánto tarda la cocina, los medios de pago, las mesas abiertas, los turnos de caja y lo que conviene mirar (descuentos, bajas, cobros corregidos). Por sucursal o todas, y se puede mirar un día anterior.',
+    what: 'Cómo va el día en el salón, en vivo: lo comandado (ya sin los descuentos, con las señas adentro) contra lo cobrado (y lo que falta en las mesas abiertas), el ritmo hora por hora, los productos que más salen (comida y bebida por separado, en todo el día o por turno: mañana y mediodía / tarde y noche), quién comandó, cuánto tarda la cocina, los medios de pago, las mesas abiertas, los turnos de caja y lo que conviene mirar (descuentos, bajas, cobros corregidos). Por sucursal o todas, y se puede mirar un día anterior.',
     path: '/local/hoy',
     root: true,
     feature: 'pos',

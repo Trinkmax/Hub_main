@@ -44,13 +44,14 @@ sucursal que se mira arriba). Las fichas, las preparaciones y los precios de com
 
 `lib/costs/profit.ts` (`tests/lib/costs-profit.test.ts`). Para un período:
 
-    vendido    = lo que «En vivo» llama comandado (mismo número, al peso)
+    vendido    = lo que pidieron las mesas, a precio de carta (el comandado de «En vivo» + los descuentos)
     mercadería = unidades vendidas × lo que cuesta hacer una (su ficha × las porciones que lleva)
     ganancia   = vendido con costo − mercadería − descuentos e invitaciones
 
 - Lo vendido de un producto sin ficha no entra en la ganancia: va aparte, «sin costo todavía», rayado en la barra. No
   se le inventa un margen.
-- Los descuentos se restan enteros (la cuenta prudente; es el mismo número de «En vivo»).
+- Los descuentos se restan enteros (la cuenta prudente; con las mesas cerradas, es lo mismo que «En vivo» ya le sacó a
+  lo comandado desde el 28/12/2026).
 - Los costos son los de hoy: un día viejo dice cuánto dejaría con los precios de compra actuales.
 - Es ganancia **bruta**: no descuenta sueldos, alquiler ni servicios (lo dice la pantalla).
 

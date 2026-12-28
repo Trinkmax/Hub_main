@@ -31,6 +31,7 @@ import { toCashError } from './errors'
 import { SHIFT_CLOSED_JOB } from './notice-job'
 import { getApprovalsInbox, getBill, getShiftSnapshot } from './queries'
 import { countTotal } from './shift'
+import { shiftTakings } from './takings'
 import { CASH_PURPOSES, type CashTargets, isIsoDay, moveProblem, parseCashTargets } from './targets'
 import type {
   ApprovalsInbox,
@@ -47,6 +48,7 @@ import type {
   RequestVoidResult,
   SessionResult,
   ShiftSnapshot,
+  ShiftSummary,
   VoidPaymentResult,
 } from './types'
 
@@ -1187,7 +1189,7 @@ export async function closeShift(
       )
     }
   }
-  // Quien no es socio recibe solo lo que contó: el resumen les llega a los socios.
+  // Quien no es socio recibe solo lo que dice su ticket: el resumen les llega a los socios.
   if (access.numbers) return { ok: true, data: result.data }
   return { ok: true, data: blindCloseResult(result.data) }
 }
@@ -1197,9 +1199,10 @@ export async function closeShift(
  * (`sendBillToComandera`). Hasta el 18/12/2026 salía solo por la impresora de la compu: en el Cerro no hay
  * ninguna enchufada, así que se cerraba el turno y el papel para firmar no salía por ningún lado.
  *
- * El navegador manda solo QUÉ turno: el papel se arma acá con lo que dice la base, y es siempre el comprobante
- * (lo contado, lo que queda y lo que se retira), nunca el resumen. El canal de las comanderas lo escuchan todas las
- * pantallas del salón, también las de quien cierra a ciegas. Quien no es socio imprime solo el turno que cerró.
+ * El navegador manda solo QUÉ turno: el papel se arma acá con lo que dice la base, y es siempre el ticket (lo cobrado
+ * por cada medio, lo contado, lo que queda y lo que se retira), nunca el resumen. El canal de las comanderas lo escuchan
+ * todas las pantallas del salón, también las de quien cierra a ciegas: por ahí no va cuánto tenía que haber ni la
+ * diferencia. Quien no es socio imprime solo el turno que cerró.
  */
 export async function sendCloseToComandera(slug: string, shiftId: string): Promise<ActionResult> {
   const access = await authorize(slug, 'cash')
@@ -1213,7 +1216,7 @@ export async function sendCloseToComandera(slug: string, shiftId: string): Promi
   const { data, error } = await access.supabase
     .from('pos_shifts')
     .select(
-      'id, branch_id, register_id, service_day, label, is_practice, closed_at, closed_by, closed_by_name, counted_cash_cents, leave_float_cents',
+      'id, branch_id, register_id, service_day, label, is_practice, closed_at, closed_by, closed_by_name, counted_cash_cents, leave_float_cents, summary',
     )
     .eq('id', shiftId)
     .eq('tenant_id', access.tenantId)
@@ -1247,6 +1250,7 @@ export async function sendCloseToComandera(slug: string, shiftId: string): Promi
       service_day: row.service_day,
       closed_at: row.closed_at,
       closed_by_name: row.closed_by_name,
+      takings: shiftTakings(row.summary),
       countedCents: Number(row.counted_cash_cents ?? 0),
       leaveFloatCents: Number(row.leave_float_cents ?? 0),
     },
@@ -1284,4 +1288,6 @@ type ClosedShiftRow = {
   closed_by_name: string | null
   counted_cash_cents: number | null
   leave_float_cents: number | null
+  /** La foto que quedó al cerrar: de acá salen solo los medios de pago. */
+  summary: ShiftSummary | null
 }
