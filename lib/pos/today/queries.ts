@@ -189,6 +189,30 @@ type DiscountRow = {
   promo_id: string | null
 }
 
+/**
+ * Una mesa que sigue abierta y viene de antes, entera: en la ventana del día no están todos sus renglones, ni sus
+ * descuentos, ni sus cobros, y sin eso no se sabe cuánto baja su descuento.
+ */
+type OlderRow = {
+  id: string
+  tickets: Array<{
+    status: string
+    items: Array<{
+      id: string
+      quantity: number
+      line_total_cents: unknown
+      cancelled_at: string | null
+    }> | null
+  }> | null
+  discounts: Array<Omit<NetDiscountRow, 'session_id'> & { status: string }> | null
+  payments: Array<{ status: string; promo_lost: unknown }> | null
+}
+/** De un descuento, lo que hace falta para saber cuánto baja. */
+type NetDiscountRow = Pick<
+  DiscountRow,
+  'id' | 'session_id' | 'kind' | 'value' | 'item_ids' | 'item_bp' | 'promo_rule'
+>
+
 /** Un descuento se pone antes de cerrar la mesa: se leen desde un día y medio antes de la ventana. */
 const DISCOUNT_LOOKBACK_MS = 36 * 60 * 60 * 1000
 
@@ -301,6 +325,7 @@ export async function getToday(
     billRows,
     shiftRows,
     openRows,
+    olderRows,
     ticketRows,
     discountRows,
     stationRows,
@@ -382,6 +407,21 @@ export async function getToday(
         .eq('status', 'open')
         .eq('is_practice', false)
         .order('opened_at')
+        .order('id')
+        .range(from, to),
+    ),
+    // De esas, las que vienen de antes, enteras (casi siempre ninguna). En un día que ya pasó, todas las que ya estaban
+    // abiertas: el descuento se les pudo poner después.
+    readAll<OlderRow>('older tables', (from, to) =>
+      supabase
+        .from('table_sessions')
+        .select(
+          'id, tickets!tickets_session_id_fkey(status, items:ticket_items!ticket_items_ticket_id_fkey(id, quantity, line_total_cents, cancelled_at)), discounts:pos_discounts!pos_discounts_session_id_fkey(id, status, kind, value, item_ids, item_bp, promo_rule), payments:pos_payments!pos_payments_session_id_fkey(status, promo_lost)',
+        )
+        .eq('tenant_id', tenantId)
+        .eq('status', 'open')
+        .eq('is_practice', false)
+        .lt('opened_at', isToday ? since : until)
         .order('id')
         .range(from, to),
     ),
@@ -561,10 +601,37 @@ export async function getToday(
   })
 
   // Lo que se perdió de una promo por pagar con otro medio no bajó nada: se resta de lo que decía su regla.
-  const lostByDiscount = promoLostByDiscount(paymentRows)
+  const older = olderRows.filter((row) => !armed.has(row.id))
+  const isOlder = new Set(older.map((row) => row.id))
+  const lostByDiscount = promoLostByDiscount([
+    ...paymentRows.filter((row) => !isOlder.has(row.session_id)),
+    ...older.flatMap((row) => row.payments ?? []),
+  ])
+  const ofTheDay = new Set(listed.map((line) => line.id))
+  const inForce: NetDiscountRow[] = [
+    ...discountRows.filter((row) => !isOlder.has(row.session_id)),
+    ...older.flatMap((row) =>
+      (row.discounts ?? [])
+        .filter((discount) => discount.status === 'active')
+        .map((discount) => ({ ...discount, session_id: row.id })),
+    ),
+  ]
   const { lines, openDiscounts } = netOfDiscounts({
     lines: listed,
-    discounts: discountRows.flatMap((row): NetDiscount[] =>
+    otherDays: older.flatMap((row) =>
+      (row.tickets ?? [])
+        .filter((ticket) => ticket.status !== 'cancelled')
+        .flatMap((ticket) => ticket.items ?? [])
+        .filter((item) => !ofTheDay.has(item.id))
+        .map((item) => ({
+          id: item.id,
+          sessionId: row.id,
+          quantity: item.quantity,
+          totalCents: num(item.line_total_cents),
+          cancelled: item.cancelled_at !== null,
+        })),
+    ),
+    discounts: inForce.flatMap((row): NetDiscount[] =>
       row.kind === 'percent' || row.kind === 'amount'
         ? [
             {

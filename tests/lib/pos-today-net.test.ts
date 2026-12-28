@@ -37,9 +37,11 @@ const run = (
   discounts: NetDiscount[] = [],
   closed: Record<string, [subtotal: number, discount: number]> = {},
   openTotals: Record<string, number> = {},
+  otherDays: NetLine[] = [],
 ) => {
   const out = netOfDiscounts({
     lines,
+    otherDays,
     discounts,
     closed: new Map(
       Object.entries(closed).map(([id, [subtotalCents, discountCents]]) => [
@@ -222,6 +224,50 @@ describe('una mesa abierta', () => {
         expect(cents).toBeLessThanOrEqual((lines[index] as NetLine).totalCents)
       })
     }
+  })
+})
+
+describe('una mesa abierta que viene de otro día', () => {
+  const today = [line('hoy', 1_000_000)]
+  const before = [line('ayer', 3_000_000)]
+
+  it('su porcentaje sale de la mesa entera, y de hoy solo se devuelve lo de hoy', () => {
+    expect(run(today, [off({ value: 1000 })], {}, { s1: 4_000_000 }, before)).toEqual({
+      net: [900_000],
+      open: { s1: 400_000 },
+    })
+  })
+
+  it('el descuento de un producto de ayer no baja lo de hoy', () => {
+    const promo = off({
+      kind: 'amount',
+      value: 500_000,
+      itemIds: ['ayer'],
+      promo: { lines: null },
+    })
+    expect(run(today, [promo], {}, { s1: 4_000_000 }, before)).toEqual({
+      net: [1_000_000],
+      open: { s1: 500_000 },
+    })
+    // Con un 10 % a la mesa encima: va sobre lo que queda ($ 35.000), y a lo de hoy le toca su parte.
+    expect(run(today, [promo, off({ value: 1000 })], {}, { s1: 4_000_000 }, before)).toEqual({
+      net: [900_000],
+      open: { s1: 850_000 },
+    })
+  })
+
+  it('si hoy no pidió nada, igual se sabe cuánto baja', () => {
+    expect(run([], [off({ value: 1000 })], {}, { s1: 3_000_000 }, before)).toEqual({
+      net: [],
+      open: { s1: 300_000 },
+    })
+  })
+
+  it('un renglón dado de baja otro día no cuenta', () => {
+    const cancelled = line('baja', 2_000_000, { cancelled: true })
+    expect(
+      run(today, [off({ value: 1000 })], {}, { s1: 4_000_000 }, [...before, cancelled]),
+    ).toEqual({ net: [900_000], open: { s1: 400_000 } })
   })
 })
 

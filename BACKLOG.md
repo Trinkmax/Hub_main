@@ -2215,3 +2215,8 @@ con lo que mide la cartelera (`docs/features/pixel.md`). Falta:
   vez hace falta uno compartido, el mismo cambio que pide `lib/rate-limit.ts` (Upstash o similar).
 - **`nueva-sucursal` sigue midiéndose con el píxel.** No se sabe si es para clientes o para socios: si es interna, apagarla en
   sus Ajustes.
+
+## Visto al probar los tres cambios del 28/12/2026
+
+- **En el celular, el selector de sucursal tapa el título de la barra de arriba.** En Compras › Comprobantes, al bajar, se lee
+  «Comprobant…» debajo de «Cerro». Falta que el título ceda lugar (o se corte antes) cuando está el selector.

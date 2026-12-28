@@ -861,10 +861,12 @@ parte más de la barra. Con la noche cerrada, comandado = cobrado + señas, lo m
   la bebida, los productos, el equipo, cada sucursal y la comparación con la semana anterior.
 - **De dónde sale el descuento:** en una cuenta cerrada, el que quedó escrito (`pos_closed_bills`); en una mesa
   abierta, el que tiene puesto ahora, con la misma cuenta que `private.pos_bill`. Si cambia esa fórmula, cambia acá.
+  Una mesa que sigue abierta desde otro día se lee entera: en la ventana del día faltan renglones y descuentos suyos.
 - «Lo último» sigue mostrando cada comanda a precio de carta (el descuento es de la cuenta, no de la comanda), y
   Ganancia también: ahí los descuentos se restan aparte.
-- Probado con las noches reales de HUB del 22/11 al 27/12: comandado = cobrado + señas en todas, al peso, y la fórmula
-  de la mesa abierta dio lo mismo que quedó escrito en cada cuenta ya cerrada, sin una diferencia.
+- Probado con las noches reales de HUB del 22/11 al 27/12: comandado = cobrado + señas, al peso, salvo una mesa que cruzó
+  las 5 entre el 04 y el 05/12 (va como «Cuentas de otro día» en los dos días). La fórmula de la mesa abierta dio lo mismo
+  que quedó escrito en cada cuenta ya cerrada, sin una diferencia.
 
 **Los turnos son dos**, como trabaja el bar: **Mañana y mediodía** (desayuno y almuerzo, de 5 a 15) y **Tarde y
 noche** (merienda y cena, de 15 a 5). Los cortes son los de Reservas (`SEGMENT_CUTS` en `lib/salon/segments.ts`).

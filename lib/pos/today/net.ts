@@ -157,13 +157,17 @@ function groupBySession<T extends { sessionId: string }>(rows: readonly T[]): Ma
  */
 export function netOfDiscounts<L extends NetLine>(input: {
   lines: readonly L[]
+  /** Los renglones de otros días de una mesa que sigue abierta: cuentan para repartir su descuento, y no se devuelven. */
+  otherDays?: readonly NetLine[]
   discounts: readonly NetDiscount[]
   /** Las cuentas cerradas, como quedaron escritas. */
   closed: ReadonlyMap<string, SessionTotal>
-  /** Lo consumido en cada mesa abierta: si viene de otro día, acá no están todos sus renglones. */
+  /** Lo consumido en cada mesa abierta. */
   openTotals: ReadonlyMap<string, number>
 }): { lines: Array<L & { netCents: number }>; openDiscounts: Map<string, number> } {
-  const linesOf = groupBySession(input.lines.filter(isLive))
+  const linesOf = groupBySession<NetLine>(
+    [...input.lines, ...(input.otherDays ?? [])].filter(isLive),
+  )
   const discountsOf = groupBySession(input.discounts)
   const net = new Map<string, number>()
   const openDiscounts = new Map<string, number>()
@@ -178,7 +182,7 @@ export function netOfDiscounts<L extends NetLine>(input: {
       openDiscounts.set(sessionId, whole.discountCents)
     }
     netOfSession(lines, whole, discounts).forEach((cents, index) => {
-      net.set((lines[index] as L).id, cents)
+      net.set((lines[index] as NetLine).id, cents)
     })
   }
   return {
