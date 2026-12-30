@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Explain } from '@/components/administracion/kit/explain'
 import { HeroPanel, MoneyHero } from '@/components/administracion/kit/hero'
 import type { ProfitPeriod, ProfitTotals } from '@/lib/costs/profit'
-import { periodPhrase } from '@/lib/costs/profit'
+import { periodPhrase, profitSentence } from '@/lib/costs/profit'
 import { formatCents, formatCentsShort } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
@@ -59,23 +59,6 @@ export function ProfitHero({
   const when = periodPhrase(period)
   const where = branchName ? ` en ${branchName}` : ''
 
-  let sentence: ReactNode
-  if (sold <= 0) {
-    sentence = period.live
-      ? period.single
-        ? 'Todavía no hay nada comandado.'
-        : 'Todavía no hay ventas en este período.'
-      : period.single
-        ? 'Ese día no hubo ventas.'
-        : 'En ese período no hubo ventas.'
-  } else if (!hasCost) {
-    sentence = `Se vendieron ${money(sold)}, pero ningún producto vendido tiene su ficha con costo: todavía no se puede decir cuánto quedó.`
-  } else if (totals.uncoveredCents <= 0) {
-    sentence = `Se vendieron ${money(sold)} y hacer eso costó ${money(totals.costCents)} de mercadería: de cada $ 100, quedaron $ ${Math.round((totals.marginPct ?? 0) * 100)}.`
-  } else {
-    sentence = `De los ${money(sold)} vendidos, ${money(totals.coveredCents)} son de productos con ficha: hacerlos costó ${money(totals.costCents)} de mercadería, y de cada $ 100 de esos quedaron $ ${Math.round((totals.marginPct ?? 0) * 100)}. Del resto todavía no se sabe.`
-  }
-
   const shownProfit = Math.max(profit ?? 0, 0)
   const parts: Array<{ key: PartKey; cents: number }> = [
     { key: 'profit', cents: shownProfit },
@@ -95,7 +78,7 @@ export function ProfitHero({
         <MoneyHero
           cents={profit}
           label={`Ganancia bruta${where}`}
-          sentence={sentence}
+          sentence={profitSentence(totals, period)}
           size="xl"
           tone="onHero"
         />

@@ -18,6 +18,7 @@ const TOPBAR_PX = 56
  *   con un borde que se desvanece (lo dibuja `[data-app-topbar]::before` en mobile.css).
  * - A la izquierda va la marca del bar. Cuando el título grande de la página (su `h1`) se va por debajo de
  *   la barra, la marca se funde con ese mismo título, chico y centrado, como los títulos grandes de iOS.
+ *   Un `h1` largo o que cambia dice cómo se llama acá con `data-bar-title`.
  */
 export function MobileTopbarTitle({
   homeHref,
@@ -73,7 +74,8 @@ export function MobileTopbarTitle({
         setCollapsed(false)
         return
       }
-      setTitle(h1.textContent?.replace(/\s+/g, ' ').trim() || null)
+      const text = h1.getAttribute('data-bar-title') ?? h1.textContent
+      setTitle(text?.replace(/\s+/g, ' ').trim() || null)
       io = new IntersectionObserver(
         ([entry]) => {
           if (!entry) return
@@ -131,11 +133,13 @@ export function MobileAccountButton({
   roleLabel,
   tenantName,
   tutorialsHref = null,
+  claudeHref = null,
 }: {
   email: string
   roleLabel: string
   tenantName: string
   tutorialsHref?: string | null
+  claudeHref?: string | null
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -160,6 +164,7 @@ export function MobileAccountButton({
           roleLabel={roleLabel}
           tenantName={tenantName}
           tutorialsHref={tutorialsHref}
+          claudeHref={claudeHref}
           onDone={() => setOpen(false)}
         />
       </AppSheet>

@@ -110,9 +110,10 @@ function topCustomerRow(row: TopCustomerRow) {
 }
 
 /** Un evento de «Lo que viene», como lo muestra el Resumen. */
-function upcomingRow(event: UpcomingEvent) {
+function upcomingRow(event: UpcomingEvent, branch: string | null) {
   return compact({
     evento: event.name,
+    sucursal: branch,
     fecha: dayText(event.date),
     hora: event.time,
     anotados: event.reserved,
@@ -141,6 +142,8 @@ export function homeData(input: {
   club: Pick<Kpis, 'visits_30d' | 'revenue_30d_cents'>
   upcoming: readonly UpcomingEvent[]
   setup: SetupStatus
+  /** De qué sucursal es un evento, si hay que decirlo. */
+  branchOf?: (branchId: string) => string | null
 }) {
   const { current, previous } = input.pulse
   return compact({
@@ -157,7 +160,9 @@ export function homeData(input: {
       consumos_con_puntos: input.club.visits_30d,
       cargado_en_el_club: pesos(input.club.revenue_30d_cents),
     }),
-    lo_que_viene: input.upcoming.map(upcomingRow),
+    lo_que_viene: input.upcoming.map((event) =>
+      upcomingRow(event, input.branchOf?.(event.branchId) ?? null),
+    ),
     falta_configurar: pendingSetupTitles(input.setup),
   })
 }

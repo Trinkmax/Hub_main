@@ -48,7 +48,7 @@ function allowed(tool: TexTool, ctx: TexToolContext): boolean {
 /** Las áreas que ve esta persona, con su resumen y su manual como son en este bar. */
 export function texAreasFor(ctx: TexToolContext): TexArea[] {
   return TEX_AREAS.filter((area) => area.visible(ctx)).map((area) =>
-    area.forBar ? { ...area, ...area.forBar(ctx) } : area,
+    area.forPerson ? { ...area, ...area.forPerson(ctx) } : area,
   )
 }
 

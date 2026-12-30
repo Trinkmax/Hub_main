@@ -3,6 +3,32 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **HUB en Claude: lo que quedó afuera (30/12/2026; docs/features/claude.md).**
+  1. La contadora no lo puede conectar: su rol no lleva permisos y este es uno. Si Silvia lo pide, hay que decidir si se le
+     da por acceso a Administración, como Tex.
+  2. Tex no sabe las ventas en vivo del salón; en Claude las da «Hoy en el bar» (`lib/mcp/today-tool.ts`). Pasarla a Tex es
+     sumarla a su área de Administración o Negocio, sin la tarjeta.
+  3. Quien entra por primera vez con la contraseña que le dieron, si llegó desde «Conectar» en Claude, elige la suya y termina
+     en el panel: tiene que volver a tocar «Conectar». Llevar el destino por `/auth/update-password` lo arregla.
+  4. Los avisos en vivo (Realtime) no pasan por la puerta de las apps conectadas: con el token suelto se podrían escuchar los
+     de esa persona hasta que venza, una hora como mucho. Cerrarlo es una regla en `realtime.messages`.
+- **[ALTA] Un botón puede quedar en «Guardando…» para siempre, aunque ya guardó (visto el 30/12/2026).** Es un error de React
+  que viene adentro de Next 16.2 (HUB usa la 16.2.4): si el aviso de que llegó la página nueva cae mientras React está
+  dibujando, se pierde. Pasa de a ratos y solo en la versión compilada, con una acción que hace `revalidatePath` adentro de
+  `startTransition`, `useActionState` o un `<form action>`. Medido: 1 de cada 4 veces en Enlaces › «Guardar encabezado»; hay 104
+  archivos con ese patrón. Se destraba al tocar otra cosa o recargar. Next 16.3 ya trae la corrección (`pingSuspendedRoot`,
+  leída en su código): actualizarlo es otra tarea, con prueba de lo que cobra. Mientras tanto,
+  `components/claude/use-server-call.ts` lo esquiva en una pantalla. Más gente con lo mismo:
+  https://github.com/vercel/next.js/discussions/88767
+- **⌘K no pone primero lo que se escribió (visto el 30/12/2026).** «tutoriales» muestra «Impuestos» arriba de «Tutoriales»;
+  con «mensajeria» pasa lo mismo. `value` junta el nombre con las palabras clave en un solo texto y cmdk puntúa letras
+  salteadas. Separarlas (`keywords`) y un `filter` propio que prefiera el nombre que empieza igual lo arregla.
+- **En el celular, el selector de sucursal tapa el título chico de la barra (visto el 30/12/2026).** Al correr la página, el
+  título va centrado en la pantalla y «Todo el bar» arranca justo ahí: «Clientes» y «Estadísticas» quedan cortados a la mitad.
+  Con selector, alinearlo a la izquierda, donde estaba la marca (`.app-topbar-title` en `components/shell/mobile/mobile.css`).
+- **Dos tablas de Costos dejan escribir por la API (visto el 30/12/2026, bajo).** En producción `authenticated` tiene INSERT,
+  UPDATE y DELETE en `cst_item_costs` y `cst_price_changes`, que las migraciones dejan de solo lectura. La RLS no tiene
+  políticas de escritura, así que hoy no pasa nada; sacar el permiso en la próxima migración de Costos.
 - **Costos: tres cosas que aparecieron al cargar las bebidas (21/12/2026).** (1) En Ganancia, el atajo «Copiar «…»» de
   un producto sin ficha elige por parecido del nombre y a veces propone cualquier cosa («Clasica SIMPLE» → «Clásica
   tortilla rústica»): debería preferir una ficha del mismo rubro de la carta. (2) En Precios, los insumos de barra
@@ -1593,9 +1619,6 @@ Lo que quedó afuera de la primera versión (ver `docs/features/entradas-online.
 - **«Confirmar transferencia» no mira la cuenta.** Lo confirma un dueño o la anfitriona (desde el
   06/11, después de preguntarles a los socios), y por el monto completo. No se cruza con los
   movimientos de Mercado Pago ni admite un pago parcial.
-- **Tex todavía no le lee las ventas a la anfitriona.** Desde el 06/11 ella ve Ventas online y Tex
-  la puede llevar ahí, pero `ver_ventas_entradas` sigue siendo solo del dueño. Abrírselo es pasar
-  `need.roles` a `TICKET_SALES_ROLES` y ajustar el test «no mira … las ventas de entradas».
 - **La función de la entrada solo está en la muestra.** Para la compra real falta: pasarle
   `show` desde `OrderView`, celebrar también al volver de Mercado Pago con el pago ya aprobado
   (hoy `firstStatus` aprobado no anima), un resguardo para que el QR no quede oculto si fallan

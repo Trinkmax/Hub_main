@@ -153,6 +153,7 @@ import { quickMessageCreateSchema, quickMessageUpdateSchema } from '@/lib/quick-
 import { createServiceClient } from '@/lib/supabase/service'
 import { mensajeriaScreens } from '@/lib/tex/area-screens/mensajeria'
 import { mensajeriaArea } from '@/lib/tex/areas/mensajeria'
+import { texAreasFor } from '@/lib/tex/registry'
 import { texScreenAllowed, texScreenHref } from '@/lib/tex/screens'
 import {
   audienceCondition,
@@ -1042,12 +1043,27 @@ function readdir(dir: string): string[] {
 // ─── Los permisos ────────────────────────────────────────────────────────────
 
 describe('los permisos', () => {
-  it('de fábrica, el área la ve solo el dueño; quien tiene Mensajería por su rol, también', () => {
-    expect(mensajeriaArea.visible({ ...CTX, ...viewerAs('owner') })).toBe(true)
-    for (const role of ['editor', 'host', 'accountant', 'cashier', 'waiter', 'kitchen'] as const) {
+  it('la ve quien tiene Mensajería o las tareas: de fábrica, el dueño, Contenido y la reservista', () => {
+    for (const role of ['owner', 'editor', 'host'] as const) {
+      expect(mensajeriaArea.visible({ ...CTX, ...viewerAs(role) }), role).toBe(true)
+    }
+    for (const role of ['accountant', 'cashier', 'waiter', 'kitchen'] as const) {
       expect(mensajeriaArea.visible({ ...CTX, ...viewerAs(role) }), role).toBe(false)
     }
     expect(mensajeriaArea.visible({ ...CTX, ...viewerAs('editor', ['messaging']) })).toBe(true)
+  })
+
+  it('a quien solo tiene las tareas se le cuenta lo suyo: ni chats, ni difusiones', () => {
+    const areaOf = (viewer: ReturnType<typeof viewerAs>) =>
+      texAreasFor({ ...CTX, ...viewer }).find((area) => area.id === 'mensajeria')
+    const tasks = areaOf(viewerAs('editor', ['tasks']))
+    expect(tasks?.label).toBe('Tareas de marketing')
+    expect(`${tasks?.summary} ${tasks?.manual}`).not.toMatch(/whatsapp|difusi|audiencia|bandeja/i)
+    expect(tasks?.manual).toContain('## Tareas de marketing')
+    const whole = areaOf(viewerAs('editor', ['tasks', 'messaging']))
+    expect(whole?.label).toBe('Mensajería y Marketing')
+    // Las tareas se explican una sola vez, con las mismas palabras.
+    expect(whole?.manual).toContain(tasks?.manual.split('\n\n')[0] ?? 'falta')
   })
 
   /** Cada herramienta, con la página que la respalda. */

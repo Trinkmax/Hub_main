@@ -6,6 +6,7 @@ import {
   periodPhrase,
   periodTitle,
   profitSearch,
+  profitSentence,
   rangeWords,
   resolveProfitPeriod,
   salesTotals,
@@ -547,5 +548,33 @@ describe('el período de «Ganancia»', () => {
       'en lo que va de diciembre',
     )
     expect(periodPhrase(resolveProfitPeriod({ ver: 'mes-pasado' }, today))).toBe('en noviembre')
+  })
+})
+
+describe('la oración del período', () => {
+  const DAY = { live: false, single: true }
+  const said = (rows: DaySale[], period = DAY) =>
+    profitSentence(build({ rows, discounts: [] }).totals, period).replace(/\u00a0/g, ' ')
+  const burgers = sale('2026-12-16', 'p-burger', 'food', 10, 100_000)
+  const water = sale('2026-12-16', 'p-agua', 'drink', 5, 10_000)
+
+  it('con todo cargado dice cuánto quedó de cada $ 100', () => {
+    expect(said([burgers])).toBe(
+      'Se vendieron $ 100.000 y hacer eso costó $ 20.000 de mercadería: de cada $ 100, quedaron $ 80.',
+    )
+  })
+
+  it('con algo sin ficha separa lo que se sabe de lo que no', () => {
+    expect(said([burgers, water])).toBe(
+      'De los $ 110.000 vendidos, $ 100.000 son de productos con ficha: hacerlos costó $ 20.000 de mercadería, y de cada $ 100 de esos quedaron $ 80. Del resto todavía no se sabe.',
+    )
+    expect(said([water])).toContain('todavía no se puede decir cuánto quedó')
+  })
+
+  it('sin ventas depende de si el período sigue abierto', () => {
+    expect(said([])).toBe('Ese día no hubo ventas.')
+    expect(said([], { live: true, single: true })).toBe('Todavía no hay nada comandado.')
+    expect(said([], { live: false, single: false })).toBe('En ese período no hubo ventas.')
+    expect(said([], { live: true, single: false })).toBe('Todavía no hay ventas en este período.')
   })
 })

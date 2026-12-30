@@ -340,7 +340,7 @@ export async function getRangeReservationTotals(opts: {
   tenantId: string
   from: string
   to: string
-  /** Sin decir, todo el bar (Tex). */
+  /** Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<RangeTotals> {
   const supabase = (await createClient()) as SBAny
@@ -512,7 +512,7 @@ export async function getSalonReservation(opts: {
   id: string
   /**
    * Las sucursales que la persona puede ver (`clampBranchFilter(null, scope)`), no la que está mirando: un link a
-   * una reserva del Cerro se abre igual mirando Alta Córdoba. Sin decir, todo el bar (Tex).
+   * una reserva del Cerro se abre igual mirando Alta Córdoba. Sin decir, todo el bar.
    */
   branch?: BranchFilter
 }): Promise<ReservationWithJoins | null> {
@@ -549,7 +549,7 @@ export type TodaySalonOverview = {
 export async function getTodaySalonOverview(opts: {
   tenantId: string
   date: string
-  /** Sin decir, todo el bar (Tex). */
+  /** Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<TodaySalonOverview> {
   const supabase = (await createClient()) as SBAny
@@ -611,7 +611,7 @@ export async function getTodaySalonOverview(opts: {
 export async function listTimelineForDate(opts: {
   tenantId: string
   date: string // YYYY-MM-DD
-  /** Sin decir, todo el bar (Tex). */
+  /** Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<ReservationWithJoins[]> {
   const supabase = (await createClient()) as SBAny
@@ -681,7 +681,7 @@ export async function listScheduledEventsForDateRange(opts: {
   tenantId: string
   from: string
   to: string
-  /** Sin decir, todo el bar (Tex, difusiones). */
+  /** Sin decir, todo el bar (las difusiones). */
   branch?: BranchFilter
 }): Promise<ScheduledEventWithTemplate[]> {
   const supabase = (await createClient()) as SBAny
@@ -709,7 +709,7 @@ export async function listScheduledEventsForDateRange(opts: {
 export async function listScheduledEventsForDate(opts: {
   tenantId: string
   date: string
-  /** Sin decir, todo el bar (Tex). */
+  /** Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<ScheduledEventWithTemplate[]> {
   return listScheduledEventsForDateRange({
@@ -723,7 +723,7 @@ export async function listScheduledEventsForDate(opts: {
 export async function getScheduledEvent(opts: {
   tenantId: string
   id: string
-  /** Las sucursales que la persona puede ver (no la que mira). Sin decir, todo el bar (Tex). */
+  /** Las sucursales que la persona puede ver (no la que mira). Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<ScheduledEventWithTemplate | null> {
   const supabase = (await createClient()) as SBAny
@@ -959,7 +959,7 @@ export async function listCommissionSummary(opts: {
   tenantId: string
   from: string
   to: string
-  /** Por la sucursal de la reserva. Sin decir, todo el bar (Tex). */
+  /** Por la sucursal de la reserva. Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<{ rows: CommissionSummaryRow[]; truncated: boolean }> {
   const supabase = (await createClient()) as SBAny
@@ -1053,7 +1053,7 @@ export async function listCommissionBreakdown(opts: {
   managerId: string
   from: string
   to: string
-  /** Por la sucursal de la reserva. Sin decir, todo el bar (Tex). */
+  /** Por la sucursal de la reserva. Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<{ entries: CommissionBreakdownEntry[]; truncated: boolean }> {
   const supabase = (await createClient()) as SBAny
@@ -1190,7 +1190,7 @@ export async function listMyCommissionEntries(opts: {
   from: string
   /** `yyyy-MM-dd` inclusive. */
   to: string
-  /** Por la sucursal de la reserva. Sin decir, todo el bar (Tex). */
+  /** Por la sucursal de la reserva. Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<{ entries: CommissionBreakdownEntry[]; truncated: boolean }> {
   const { entries, truncated } = await listCommissionBreakdown({
@@ -1341,7 +1341,7 @@ export async function getDepositsByDay(opts: {
   from: string
   /** `yyyy-MM-dd` inclusive, calendario del bar. */
   to: string
-  /** Por la sucursal de la reserva. Sin decir, todo el bar (Tex). */
+  /** Por la sucursal de la reserva. Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<DepositsReport> {
   const supabase = (await createClient()) as SBAny
@@ -1542,7 +1542,7 @@ export async function getLastUsdArsRate(opts: {
 export async function getDayReport(opts: {
   tenantId: string
   day: string
-  /** Sin decir, todo el bar (Tex, la exportación vieja). */
+  /** Sin decir, todo el bar (la exportación vieja). */
   branch?: BranchFilter
 }): Promise<DayReportWithMarketing> {
   const supabase = (await createClient()) as SBAny
@@ -1698,7 +1698,7 @@ export async function getMonthMarketingReport(opts: {
   ym: string
   /** Hoy en el calendario del bar: define qué edición ya pasó. */
   today: string
-  /** Sin decir, todo el bar (Tex). */
+  /** Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<WithPrivateGroups<MonthMarketingReport>> {
   if (!YM_RE.test(opts.ym)) throw new Error('invalid_ym')
@@ -1764,7 +1764,7 @@ export async function listRecentReservationDays(opts: {
   /** No mira más allá de este día (normalmente hoy en Córdoba). */
   until: string
   limit?: number
-  /** Sin decir, todo el bar (Tex). */
+  /** Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<Array<{ day: string; reservations: number }>> {
   const supabase = (await createClient()) as SBAny
@@ -1822,7 +1822,7 @@ export async function listEventTemplateOptions(opts: {
   tenantId: string
   /** Hoy en el calendario del bar: define qué edición ya terminó. */
   today: string
-  /** Las fechas y la gente de estas sucursales (los formatos son de todo el bar). Sin decir, todo el bar (Tex). */
+  /** Las fechas y la gente de estas sucursales (los formatos son de todo el bar). Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<{ options: EventTemplateOption[]; truncated: boolean }> {
   const supabase = (await createClient()) as SBAny

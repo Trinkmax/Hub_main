@@ -10,8 +10,8 @@ marketing y anfitriona en todas las secciones. Los mozos, la caja y la cocina us
 | Rol | Ve y hace |
 |---|---|
 | `owner` | Todo el panel. En Administración, según su acceso (leer, cargar). |
-| `editor` (Contenido) | Solo la carta. |
-| `host` (anfitriona) | Reservas, eventos, el tablero del día y sus números. |
+| `editor` (Contenido) | La carta y, desde el 30/12/2026, las tareas de marketing. |
+| `host` (anfitriona) | Reservas, eventos, el tablero del día y sus números. Desde el 30/12/2026, también las ventas online y las tareas, que ya veía en sus pantallas. |
 | `cashier` (encargado) | Desde el 01/12/2026: reservas, eventos y el tablero del día (sin comisiones, señas, entradas, cupos ni formatos). De Administración, nada: Compras y pagos lo carga en su pantalla. |
 | `waiter` (mozo) | Desde el 01/12/2026, lo mismo que el encargado en reservas. De Administración, nada. |
 | `accountant` (contadora) | Solo Administración: reimputa y hace asientos; no carga compras, pagos ni ventas. |
@@ -38,6 +38,26 @@ proveedor en Compras y pagos: `preparar_asiento` ahora avisa que no es para eso.
 `administracion-simple.md` › Saldos iniciales por sucursal. Ese día también: `ver_gastos_fijos` y `ver_sueldos` dicen
 cuándo vencen los sueldos y `preparar_empleado` acepta el día en que cobra cada uno (`administracion-simple.md` › Sueldos:
 cuándo vencen).
+
+**Reservas por sucursal (30/12/2026).** Hasta ese día las herramientas de Reservas no miraban la sucursal: leían las dos
+mezcladas sin decirlo, avisaban que la mesa «12» estaba ocupada cuando lo estaba en la otra y, en «Todas», una reserva
+nueva rebotaba al confirmar. Ahora (`lib/tex/tools/agenda/_branch.ts`): se lee la que se mira; en «Todas» la gente se
+cuenta junta, cada fila dice de cuál es y el cupo va sucursal por sucursal (nunca sumado); lo que se busca por nombre se
+busca en todas y gana la que se mira; y lo que se prepara lleva su sucursal: la del evento, la que dijo la persona o la
+que mira, y si no se pregunta. Donde no hay plantas se elige el sector del plano. Pasar una reserva a otra sucursal le
+saca la mesa y el sector, y no se puede con la gente adentro.
+
+**La carta por sucursal (30/12/2026).** La carta es una para todo el bar, y cada sucursal dice qué vende y a qué precio
+(`carta-por-sucursal.md`). `ver_carta` y `buscar_producto` ahora lo cuentan (`en_sucursales`), y «se terminó el pastrami en el
+Cerro» se prepara con `preparar_disponibilidad`, que usa la misma acción que la pantalla: antes solo podía sacarlo de todas.
+Un precio propio avisa que el cambio en la carta ahí no llega, aunque hoy los dos digan lo mismo.
+
+**El Resumen y «Cómo nos fue», por sucursal (30/12/2026).** `ver_inicio` y `ver_como_nos_fue` siguen a la sucursal que se mira,
+como sus pantallas, y dicen de cuál son. Lo que es siempre de todo el bar (los clientes, los puntos, las reseñas) lo aclaran.
+
+**Lo mismo, desde Claude (30/12/2026).** Las herramientas de Tex son también las del conector: cada persona las usa desde su
+propio Claude, con sus permisos (`claude.md`). Una herramienta nueva aparece en los dos lados; pide su nombre en
+`lib/mcp/titles.ts`.
 
 ## Cómo se prende
 

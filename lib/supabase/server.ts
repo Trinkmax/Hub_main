@@ -1,9 +1,15 @@
 import 'server-only'
 import { createServerClient } from '@supabase/ssr'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { cookies } from 'next/headers'
 import { getSupabaseClientEnv } from '@/lib/env'
+import { acting } from './acting'
 
-export async function createClient() {
+export async function createClient(): Promise<SupabaseClient> {
+  // Un pedido de Claude no trae la cookie: trabaja con el token de la persona (lib/supabase/acting.ts).
+  const session = acting()
+  if (session) return session.client
+
   const cookieStore = await cookies()
   const { url, anonKey } = getSupabaseClientEnv()
 

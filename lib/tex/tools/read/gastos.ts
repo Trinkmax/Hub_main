@@ -303,6 +303,7 @@ export const gastosReadTools = [
       mes: monthField('Este mes o el que viene, yyyy-MM. Si no se dice, este.').optional(),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando los gastos fijos',
     done: () => 'Miré los gastos fijos',
     run: async (input, ctx) => {
@@ -376,6 +377,7 @@ export const gastosReadTools = [
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando los sueldos',
     done: () => 'Miré los sueldos',
     run: async (input, ctx) => {

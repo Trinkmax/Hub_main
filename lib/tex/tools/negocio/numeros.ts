@@ -25,6 +25,7 @@ import {
   getTopCustomersBySpent,
 } from '@/lib/stats/queries'
 import { requireTenantAccess } from '@/lib/tenant'
+import { isMultiBranch, rowBranchTag, withViewedBranch } from '../../branch'
 import { texMonth } from '../read/common'
 import {
   dayField,
@@ -62,6 +63,18 @@ const REVIEWS_MAX = 40
 
 const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 
+/** Lo de la sucursal que se mira, como en la pantalla, y dice de cuál es. */
+const viewed = (data: object, ctx: TexToolContext): TexToolResult => ({
+  kind: 'data',
+  data: withViewedBranch(data, ctx.branch),
+})
+
+/** El club y las reseñas no se separan por sucursal: con más de una, lo dice. */
+const wholeBar = (data: object, ctx: TexToolContext): TexToolResult => ({
+  kind: 'data',
+  data: isMultiBranch(ctx.branch) ? { sucursal: 'Todo el bar', ...data } : data,
+})
+
 /** Los primeros pasos del bar (`lib/onboarding`): la misma lectura que hace el Resumen. */
 async function setupFacts(ctx: TexToolContext): Promise<SetupStatus> {
   const { tenant } = await requireTenantAccess(ctx.slug)
@@ -79,22 +92,47 @@ export const numerosTools = [
       'El Resumen del dueño: cómo viene hoy, la gente que vino en 30 días contra los 30 anteriores, la asistencia, los clientes nuevos, los consumos con puntos, los eventos de la semana con sus anotados y lo que falta configurar.',
     input: noInput,
     need: { can: 'owner' },
+    byBranch: true,
     doing: () => 'Mirando el resumen',
     done: () => 'Miré el resumen',
     run: async (_input, ctx) => {
+      const branch = ctx.branch.filter
       const since = new Date(Date.now() - HOME_WINDOW_DAYS * 86_400_000).toISOString()
       const [pulse, customers, club, upcoming, today, setup] = await Promise.all([
-        getBarPulse({ tenantId: ctx.tenantId, today: ctx.today, windowDays: HOME_WINDOW_DAYS }),
+        getBarPulse({
+          tenantId: ctx.tenantId,
+          today: ctx.today,
+          windowDays: HOME_WINDOW_DAYS,
+          branch,
+        }),
         getCustomerGrowth({ tenantId: ctx.tenantId, since }),
         getKpis(ctx.tenantId),
-        listUpcomingEvents({ tenantId: ctx.tenantId, today: ctx.today, days: UPCOMING_DAYS }),
-        getTodaySalonOverview({ tenantId: ctx.tenantId, date: ctx.today }),
+        listUpcomingEvents({
+          tenantId: ctx.tenantId,
+          today: ctx.today,
+          days: UPCOMING_DAYS,
+          branch,
+        }),
+        getTodaySalonOverview({ tenantId: ctx.tenantId, date: ctx.today, branch }),
         setupFacts(ctx),
       ])
-      return {
-        kind: 'data',
-        data: homeData({ today, pulse, customers, club, upcoming, setup }),
-      }
+      return viewed(
+        {
+          ...homeData({
+            today,
+            pulse,
+            customers,
+            club,
+            upcoming,
+            setup,
+            branchOf: rowBranchTag(ctx.branch, ctx.branch.isAll),
+          }),
+          ...(isMultiBranch(ctx.branch)
+            ? { aclaracion: 'Los clientes y los consumos con puntos son siempre de todo el bar.' }
+            : {}),
+        },
+        ctx,
+      )
     },
   }),
 
@@ -120,22 +158,22 @@ export const numerosTools = [
             getTopCustomersBySpent(ctx.tenantId, max),
             getChurnRisk(ctx.tenantId, CHURN_READ),
           ])
-          return { kind: 'data', data: customerStats(top, churn, max) }
+          return wholeBar(customerStats(top, churn, max), ctx)
         }
         case 'eventos':
-          return {
-            kind: 'data',
-            data: eventStats(await getEventsRanking(ctx.tenantId, EVENTS_READ), ctx.today),
-          }
+          return wholeBar(
+            eventStats(await getEventsRanking(ctx.tenantId, EVENTS_READ), ctx.today),
+            ctx,
+          )
         case 'comunicacion':
-          return { kind: 'data', data: commsStats(await getCommunicationStats(ctx.tenantId)) }
+          return wholeBar(commsStats(await getCommunicationStats(ctx.tenantId)), ctx)
         default: {
           const [kpis, daily, heat] = await Promise.all([
             getKpis(ctx.tenantId),
             getDailyMetrics(ctx.tenantId, STATS_DAYS),
             getHeatmap(ctx.tenantId),
           ])
-          return { kind: 'data', data: overviewStats({ kpis, daily, heat }) }
+          return wholeBar(overviewStats({ kpis, daily, heat }), ctx)
         }
       }
     },
@@ -160,15 +198,16 @@ export const numerosTools = [
       mes: monthField('En pauta y cumpleaños, yyyy-MM. Sin esto, el actual.').optional(),
     }),
     need: { can: 'event_results' },
+    byBranch: true,
     doing: () => 'Mirando cómo nos fue',
     done: () => 'Miré cómo nos fue',
     run: async (input, ctx) => {
-      const tenantId = ctx.tenantId
-      const { today } = ctx
+      const { tenantId, today } = ctx
+      const branch = ctx.branch.filter
       switch (input.vista ?? 'dia') {
         case 'evento': {
-          const { options, truncated } = await listEventTemplateOptions({ tenantId, today })
-          if (!input.evento) return { kind: 'data', data: templateOptionsData(options, truncated) }
+          const { options, truncated } = await listEventTemplateOptions({ tenantId, today, branch })
+          if (!input.evento) return viewed(templateOptionsData(options, truncated), ctx)
           const found = pickNamed(options, input.evento, {
             option: (option) => `${option.name} (id ${option.id})`,
             none: `No encontré el evento «${input.evento}». Mirá la lista con ver_como_nos_fue, vista evento.`,
@@ -178,36 +217,40 @@ export const numerosTools = [
             tenantId,
             templateId: found.value.id,
             today,
+            branch,
           })
           if (!report) return fail('Ese evento ya no está.')
-          return { kind: 'data', data: templateReportData(report) }
+          return viewed(templateReportData(report), ctx)
         }
         case 'pauta': {
           const month = texMonth(input.mes, today)
           if (!month.ok) return fail(month.message)
-          return {
-            kind: 'data',
-            data: monthPautaData(
-              await getMonthMarketingReport({ tenantId, ym: month.month, today }),
+          return viewed(
+            monthPautaData(
+              await getMonthMarketingReport({ tenantId, ym: month.month, today, branch }),
             ),
-          }
+            ctx,
+          )
         }
         case 'cumples': {
           const month = texMonth(input.mes, today)
           if (!month.ok) return fail(month.message)
-          return {
-            kind: 'data',
-            data: birthdaysData(await getMonthBirthdayReport({ tenantId, ym: month.month, today })),
-          }
+          return viewed(
+            birthdaysData(
+              await getMonthBirthdayReport({ tenantId, ym: month.month, today, branch }),
+            ),
+            ctx,
+          )
         }
         default: {
           if (input.fecha && !isRealIsoDay(input.fecha)) return fail('Esa fecha no existe.')
           // Como la pantalla: abre en la última noche con reservas en pie.
           const day =
             input.fecha ??
-            (await listRecentReservationDays({ tenantId, until: today, limit: 1 }))[0]?.day ??
+            (await listRecentReservationDays({ tenantId, until: today, limit: 1, branch }))[0]
+              ?.day ??
             today
-          return { kind: 'data', data: dayReportData(await getDayReport({ tenantId, day }), today) }
+          return viewed(dayReportData(await getDayReport({ tenantId, day, branch }), today), ctx)
         }
       }
     },
@@ -240,7 +283,7 @@ export const numerosTools = [
           limit: input.cantidad ?? REVIEWS_DEFAULT,
         }),
       ])
-      return { kind: 'data', data: reviewsData(insights, reviews, input.estrellas) }
+      return wholeBar(reviewsData(insights, reviews, input.estrellas), ctx)
     },
   }),
 ]

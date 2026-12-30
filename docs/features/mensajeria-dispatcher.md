@@ -54,7 +54,7 @@ ruta legacy `/api/cron/process-jobs` (que queda para invocación manual).
 
 | Var | Dónde | Para qué |
 |-----|-------|----------|
-| `CRON_SECRET` | Vercel env | Bearer que valida `/api/cron/dispatch`. Debe coincidir con el secreto `cron_secret` de Vault. |
+| `CRON_SECRET` | Vercel env | Bearer que valida `/api/cron/dispatch`. Debe coincidir con el secreto `cron_secret` de Vault. Con los dos se identifica también el conector de Claude (`claude.md`): si se cambia uno, cambiar el otro. |
 | `JOB_QUEUE_LIMIT` | opcional (default 100) | jobs por tick. |
 | `FLOW_TICK_LIMIT` | opcional (default 100) | ejecuciones de flow por tick. |
 | Vault `app_url` | Supabase Vault | base URL de producción (ej. `https://hub.vercel.app`). |

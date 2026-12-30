@@ -55,6 +55,20 @@ describe('isPublicPath', () => {
     expect(isMachinePath('/api/stats')).toBe(false)
   })
 
+  it('el conector de Claude entra con su token, sin la sesión del navegador', () => {
+    // Un redirect al login acá se lee como «no hay conector»: tiene que contestar 401 (lib/mcp/gate.ts).
+    for (const path of ['/mcp/hub', '/.well-known/oauth-protected-resource/mcp/hub']) {
+      expect(isPublicPath(path), path).toBe(true)
+      expect(isMachinePath(path), path).toBe(true)
+    }
+    expect(RESERVED_SLUGS.has('mcp')).toBe(true)
+    // El permiso sí es de una persona con sesión: sin ella pasa por el login y vuelve.
+    expect(isPublicPath('/oauth/consent')).toBe(false)
+    expect(RESERVED_SLUGS.has('oauth')).toBe(true)
+    // La pantalla «Claude» del panel, como cualquier otra.
+    expect(isPublicPath('/hub/claude')).toBe(false)
+  })
+
   it('las rutas de tenant NO son públicas', () => {
     expect(isPublicPath('/acme/clientes')).toBe(false)
     expect(isPublicPath('/acme/mensajeria/difusiones')).toBe(false)

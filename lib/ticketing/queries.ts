@@ -1648,20 +1648,31 @@ async function withUndos<T extends Omit<AdminOrder, 'undo'>>(
   return orders.map((o) => ({ ...o, undo: undos.get(o.id) ?? null }))
 }
 
-/** Las últimas compras (pagadas, en curso y caídas): lo que lee Tex. */
-export async function listRecentOrders(tenantId: string, limit = 60): Promise<AdminOrder[]> {
+/** Las últimas compras (pagadas, en curso y caídas) de la sucursal que se mira: lo que lee Tex. */
+export async function listRecentOrders(
+  tenantId: string,
+  limit = 60,
+  branch: BranchFilter = WHOLE_BAR,
+): Promise<Array<AdminOrder & Pick<SalesOrder, 'branch_id'>>> {
   const supabase = (await createClient()) as SBAny
-  const { data, error } = await supabase
-    .from('ticket_orders')
-    .select(ADMIN_ORDER_COLUMNS)
-    .eq('tenant_id', tenantId)
+  const { data, error } = await applyBranchFilter(
+    supabase
+      .from('ticket_orders')
+      .select(`branch_id, ${ADMIN_ORDER_COLUMNS}`)
+      .eq('tenant_id', tenantId),
+    branch,
+  )
     .order('created_at', { ascending: false })
     .limit(limit)
   if (error) {
     console.error('[ticketing.listRecentOrders]', { tenantId, code: error.code })
     throw new Error('No pudimos cargar las ventas.')
   }
-  return withUndos(supabase, tenantId, (data as Omit<AdminOrder, 'undo'>[] | null) ?? [])
+  return withUndos(
+    supabase,
+    tenantId,
+    (data as Array<Omit<AdminOrder, 'undo'> & Pick<SalesOrder, 'branch_id'>> | null) ?? [],
+  )
 }
 
 /** Una compra de Ventas online: la de siempre, con la sucursal de su función. */

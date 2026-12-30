@@ -1,6 +1,13 @@
 import { cache } from 'react'
+import { acting } from '@/lib/supabase/acting'
 import { createClient } from '@/lib/supabase/server'
-import { claimForTenantId, readActiveTenantId, readTenantClaims, type TenantClaim } from './claims'
+import {
+  claimForTenantId,
+  isConnectedAppToken,
+  readActiveTenantId,
+  readTenantClaims,
+  type TenantClaim,
+} from './claims'
 import { readPermissions } from './permissions'
 import type { MembershipWithTenant, TenantRole } from './types'
 
@@ -41,6 +48,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const { data, error } = await supabase.auth.getClaims()
   if (error || !data?.claims) return null
   const claims = data.claims
+  // El pase de Claude vale adentro del conector y en ningún otro lado.
+  if (isConnectedAppToken(claims) && !acting()) return null
   const id = typeof claims.sub === 'string' ? claims.sub : null
   if (!id) return null
   return {

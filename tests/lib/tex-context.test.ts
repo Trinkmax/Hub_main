@@ -71,8 +71,22 @@ function stubAccess(role: TenantRole, branches: BranchRef[], cookie: BranchCooki
   )
 }
 
-const PLAIN_ALTA = { id: ALTA.id, name: 'Alta Córdoba', shortName: 'AC', isDefault: true }
-const PLAIN_CERRO = { id: CERRO.id, name: 'Cerro', shortName: null, isDefault: false }
+const PLAIN_ALTA = {
+  id: ALTA.id,
+  name: 'Alta Córdoba',
+  shortName: 'AC',
+  slug: 'alta-córdoba',
+  isDefault: true,
+  seatCapacity: null,
+}
+const PLAIN_CERRO = {
+  id: CERRO.id,
+  name: 'Cerro',
+  shortName: null,
+  slug: 'cerro',
+  isDefault: false,
+  seatCapacity: null,
+}
 
 beforeEach(() => vi.clearAllMocks())
 

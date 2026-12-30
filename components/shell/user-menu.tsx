@@ -1,6 +1,6 @@
 'use client'
 
-import { CirclePlay, Eye, KeyRound, Loader2, LogOut, Undo2 } from 'lucide-react'
+import { CirclePlay, Eye, IdCardLanyard, KeyRound, Loader2, LogOut, Undo2 } from 'lucide-react'
 import Link from 'next/link'
 import { useTransition } from 'react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -22,11 +22,14 @@ export function UserMenu({
   email,
   role,
   tutorialsHref = null,
+  claudeHref = null,
 }: {
   email: string
   role: string
   /** Los videos de cómo se usa. `null`: a esta persona no le tocan (la contadora). */
   tutorialsHref?: string | null
+  /** Conectar su Claude a HUB. `null`: no le toca, o el bar no lo tiene prendido. */
+  claudeHref?: string | null
 }) {
   const [isPending, startTransition] = useTransition()
   const viewAs = useViewAs()
@@ -111,6 +114,14 @@ export function UserMenu({
             <Link href={tutorialsHref}>
               <CirclePlay className="size-4" />
               Tutoriales
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {claudeHref ? (
+          <DropdownMenuItem asChild className="gap-2">
+            <Link href={claudeHref}>
+              <IdCardLanyard className="size-4" />
+              HUB en Claude
             </Link>
           </DropdownMenuItem>
         ) : null}

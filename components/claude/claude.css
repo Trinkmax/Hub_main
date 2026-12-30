@@ -1,0 +1,54 @@
+/* HUB en Claude (docs/features/claude.md): la credencial que se le presta. */
+
+/* La cinta de la que cuelga. Entra por la ranura de la credencial y sube hasta perderse arriba de la pantalla. */
+.claude-lanyard {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 16px);
+  width: 30px;
+  height: 100vh;
+  translate: -50% 0;
+  z-index: 1;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.22), transparent 18% 82%, rgb(0 0 0 / 0.22)),
+    repeating-linear-gradient(135deg, rgb(255 255 255 / 0.07) 0 2px, transparent 2px 5px),
+    var(--credential-color);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
+}
+
+/* Se mece al llegar, como recién colgada, y se queda quieta. */
+.claude-hanging {
+  transform-origin: 50% -240px;
+  animation: claude-swing 1500ms cubic-bezier(0.36, 0, 0.3, 1) both;
+}
+@media (min-width: 1024px) {
+  .claude-hanging-lg {
+    transform-origin: 50% -240px;
+    animation: claude-swing 1500ms cubic-bezier(0.36, 0, 0.3, 1) both;
+  }
+}
+
+@keyframes claude-swing {
+  0% {
+    transform: rotate(-4.5deg);
+  }
+  28% {
+    transform: rotate(2.6deg);
+  }
+  52% {
+    transform: rotate(-1.3deg);
+  }
+  74% {
+    transform: rotate(0.6deg);
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .claude-hanging,
+  .claude-hanging-lg {
+    animation: none;
+  }
+}

@@ -26,6 +26,7 @@ import {
   transitionStatusSchema,
   updateSalonReservationSchema,
 } from '@/lib/salon/schemas'
+import { sectorFill } from '@/lib/salon/sectors'
 import {
   hhmmSchema,
   segmentConfigSaveSchema,
@@ -40,7 +41,7 @@ import {
   mealTypeForSegment,
   mealTypeToSave,
   projectReservation,
-  type ReservationCandidate,
+  type ReservationCandidateAnyZone,
   resolveSegmentSettings,
   type SegmentEventInput,
   type SegmentLoad,
@@ -73,8 +74,10 @@ import {
   STATUS_LABELS,
 } from '@/lib/salon/types'
 import { fullUpdatePayload } from '@/lib/salon/update-payload'
+import { sucursalField } from '../../branch'
 import type { TexTicketRow, TexTicketWarning } from '../../protocol'
 import { dayText, money, pesosToCents, type TexTicketDraft, zodIssuesText } from '../types'
+import { type ReservationPlace, WHOLE_BAR_PLACE } from './_branch'
 import {
   ALERT_OF_WORD,
   ALERT_WORDS,
@@ -133,7 +136,9 @@ export const reservationCandidateSchema = z.object({
   meal_type: mealTypeEnum,
   reservation_time_local: z.string(),
   scheduled_event_id: z.string().nullable(),
-  zone: salonZoneEnum,
+  /** `null` en una sucursal sin plantas. */
+  zone: salonZoneEnum.nullable(),
+  area_id: z.string().nullable().optional(),
   guests: z.number(),
   kind: reservationKindEnum,
   cake_count: z.number(),
@@ -162,7 +167,9 @@ export type CapacityCheck = {
 
 export function capacityCheck(
   snapshot: DaySegmentsSnapshot | null,
-  candidate: ReservationCandidate,
+  candidate: ReservationCandidateAnyZone,
+  /** El sector donde queda: pasarse de sus lugares se avisa, no frena (como el formulario). */
+  sector: ReservationPlace['sector'] = null,
 ): CapacityCheck {
   if (!snapshot) {
     return {
@@ -187,6 +194,14 @@ export function capacityCheck(
       key: 'event_over',
       title: `${event.name} quedaría ${event.used}/${event.capacity}`,
       body: null,
+    })
+  }
+  const inSector = sector ? sectorFill(after.byArea[sector.id] ?? 0, sector.seats) : null
+  if (sector && inSector?.tone === 'over') {
+    warnings.push({
+      key: 'sector_over',
+      title: `${sector.name} quedaría con ${inSector.people} para ${inSector.seats} lugares`,
+      body: 'Se puede guardar igual.',
     })
   }
   return {
@@ -225,7 +240,17 @@ export const newReservationInput = z.object({
     .min(1)
     .optional()
     .describe('Cumple o especial que pide un formato que ese día no está programado.'),
+  sucursal: sucursalField,
   planta: z.enum(FLOOR_WORDS).optional().describe('Sin planta: alta, o «sin ubicar» en un evento.'),
+  sector: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe(
+      'En una sucursal sin plantas, el sector del plano, por su nombre. Sin esto, sin ubicar.',
+    ),
   tipo: z.enum(KIND_WORDS).optional(),
   tortas: z.number().int().min(0).max(2).optional(),
   torta: z.string().trim().min(1).optional().describe('Cuál del menú: nombre o id.'),
@@ -281,12 +306,18 @@ export type NewReservationFacts = {
   customer: CustomerChoice | null
   /** El flow «Se acerca un evento» prendido en el bar. */
   eventFlow: { name: string; hoursBefore: number } | null
+  /** La sucursal y el sector. Sin decir, un bar con plantas y sin sucursales a la vista. */
+  place?: ReservationPlace
 }
+
+/** La sucursal cuyo cupo se vuelve a mirar al confirmar. Los tiques de antes no la traen. */
+const payloadBranch = z.uuid().nullable().default(null)
 
 export const newReservationPayload = z.object({
   values: z.record(z.string(), z.unknown()),
   candidate: reservationCandidateSchema,
   capacityAck: z.boolean(),
+  branchId: payloadBranch,
 })
 export type NewReservationPayload = z.infer<typeof newReservationPayload>
 
@@ -303,6 +334,7 @@ export function newReservationDraft(
   facts: NewReservationFacts,
 ): Draft<{ payload: NewReservationPayload; ticket: TexTicketDraft }> {
   const { date, event, template, manager, assistant, cake, customer } = facts
+  const place = facts.place ?? WHOLE_BAR_PLACE
   const name = (input.nombre ?? customer?.name ?? '').trim()
   if (!name) return fail('Preguntale a nombre de quién va la reserva.')
   if (!isRealIsoDay(date)) return fail('Esa fecha no existe: revisala.')
@@ -336,11 +368,13 @@ export function newReservationDraft(
   const time = input.hora ?? defaults.initialValues.reservation_time_local
   const { segment } = defaults
   const meal: MealType = mealTypeForSegment(segment)
-  const zone: SalonZone = input.planta
-    ? ZONE_OF_WORD[input.planta]
-    : event || template
-      ? 'event_floating'
-      : 'planta_alta'
+  const zone: SalonZone | null = !place.floors
+    ? null
+    : input.planta
+      ? ZONE_OF_WORD[input.planta]
+      : event || template
+        ? 'event_floating'
+        : 'planta_alta'
   const kind = input.tipo ? KIND_OF_WORD[input.tipo] : template ? 'special' : 'normal'
   const cakes = input.tortas ?? (input.torta ? 1 : 0)
   const phone = input.telefono ? normalizedPhone(input.telefono) : (customer?.phone ?? undefined)
@@ -353,6 +387,7 @@ export function newReservationDraft(
     input.sena_medio && depositCents > 0 ? DEPOSIT_METHOD_OF_WORD[input.sena_medio] : null
 
   const values: Record<string, unknown> = {
+    ...(place.branchId ? { branch_id: place.branchId } : {}),
     ...(customer ? { customer_id: customer.id } : {}),
     guest_name: name,
     ...(phone ? { guest_phone: phone } : {}),
@@ -365,6 +400,7 @@ export function newReservationDraft(
       ? { reservation_end_time_local: defaults.initialValues.reservation_end_time_local }
       : {}),
     zone,
+    ...(place.floors ? {} : { area_id: place.sector?.id ?? null }),
     scheduled_event_id: event?.id ?? null,
     requested_template_id: template?.id ?? null,
     estimated_guests: input.personas,
@@ -392,6 +428,7 @@ export function newReservationDraft(
       reservation_time_local: time,
       scheduled_event_id: event?.id ?? null,
       zone,
+      area_id: place.sector?.id ?? null,
       estimated_guests: input.personas,
       kind,
       cake_count: cakes,
@@ -401,7 +438,7 @@ export function newReservationDraft(
     templates: template ? [template] : [],
     eventsForDate: [],
   })
-  const capacity = capacityCheck(facts.snapshot, candidate)
+  const capacity = capacityCheck(facts.snapshot, candidate, place.sector)
 
   const warnings: TexTicketWarning[] = [...capacity.warnings]
   if (date < facts.today) {
@@ -460,7 +497,7 @@ export function newReservationDraft(
     {
       label: 'Dónde',
       value: placeLabel(
-        { zone, scheduled_event_id: event?.id ?? template?.id ?? null },
+        { zone, scheduled_event_id: event?.id ?? template?.id ?? null, area: place.sector },
         event ? eventDisplayName(event) : (template?.name ?? null),
       ),
     },
@@ -487,7 +524,7 @@ export function newReservationDraft(
 
   return {
     ok: true,
-    payload: { values, candidate, capacityAck: capacity.over },
+    payload: { values, candidate, capacityAck: capacity.over, branchId: place.branchId },
     ticket: {
       kind: 'reserva',
       title: 'Nueva reserva',
@@ -523,6 +560,20 @@ export const changeReservationInput = z.object({
   reemplazar_nota: z.boolean().optional(),
   destacar: z.boolean().optional(),
   planta: z.enum(FLOOR_WORDS).optional(),
+  sector: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe('En una sucursal sin plantas, el sector del plano. «Sin ubicar» se lo saca.'),
+  sucursal: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe('Solo para pasarla a otra sucursal: a cuál.'),
   evento: z.string().trim().min(1).optional().describe('Pasarla a un evento de ese día.'),
   sacar_del_evento: z.boolean().optional(),
   sena: pesos.optional().describe('En pesos.'),
@@ -553,6 +604,10 @@ export type ChangeReservationFacts = {
   occupied: ReadonlyMap<string, string>
   /** El flow «Se acerca un evento» prendido en el bar. */
   eventFlow?: NewReservationFacts['eventFlow']
+  /** Dónde queda: la sucursal (la suya, la del evento al que pasa o la que dijeron) y el sector pedido. */
+  place?: ReservationPlace
+  /** Si cambia de sucursal: los nombres, para el tique. */
+  moves?: { from: string; to: string } | null
 }
 
 export const changeReservationPayload = z.object({
@@ -565,15 +620,18 @@ export const changeReservationPayload = z.object({
   appendNote: z.string().nullable().default(null),
   candidate: reservationCandidateSchema.nullable(),
   capacityAck: z.boolean(),
+  branchId: payloadBranch,
 })
 export type ChangeReservationPayload = z.infer<typeof changeReservationPayload>
 
 /** Los campos que mueven el cupo: el resto no hace falta proyectarlo. */
 const CAPACITY_FIELDS = [
+  'branch_id',
   'reservation_date',
   'reservation_time_local',
   'meal_type',
   'zone',
+  'area_id',
   'scheduled_event_id',
   'estimated_guests',
   'actual_guests',
@@ -586,6 +644,8 @@ export function changeNeedsCapacity(input: ChangeReservationInput): boolean {
       input.servicio ||
       input.personas ||
       input.planta ||
+      input.sector ||
+      input.sucursal ||
       input.evento ||
       input.sacar_del_evento,
   )
@@ -605,17 +665,24 @@ export function changeReservationDraft(
   }
   if (input.fecha && !isRealIsoDay(input.fecha)) return fail('Esa fecha no existe: revisala.')
   const { targetEvent: target } = facts
+  const place = facts.place ?? WHOLE_BAR_PLACE
+  const moves = facts.moves ?? null
+  if (moves && isHere(r.status)) {
+    return fail(
+      `${r.guest_name} ya figura como «${STATUS_LABELS[r.status]}» en ${moves.from}: no se pasa a otra sucursal con la gente adentro.`,
+    )
+  }
   const currentName = joinedEventName(r)
   const date = input.fecha ?? r.reservation_date
   const dateChanged = date !== r.reservation_date
   const time0 = hhmm(r.reservation_time_local)
 
   let eventId = r.scheduled_event_id
-  let zone: SalonZone = r.zone
+  let zone: SalonZone | null = place.floors ? r.zone : null
   if (input.sacar_del_evento) {
     if (target) return fail('Dijo que sale del evento y también a qué evento va: preguntale.')
     eventId = null
-    if (r.zone === 'event_floating' && !input.planta) {
+    if (place.floors && r.zone === 'event_floating' && !input.planta) {
       return fail('Sin evento tiene que tener planta: preguntale en cuál se sienta.')
     }
   }
@@ -625,8 +692,13 @@ export function changeReservationDraft(
         `${eventDisplayName(target)} es del ${dayText(target.event_date)} y la reserva queda para el ${dayText(date)}: tienen que coincidir.`,
       )
     }
-    if (target.id !== r.scheduled_event_id) zone = 'event_floating'
+    if (target.id !== r.scheduled_event_id) zone = place.floors ? 'event_floating' : null
     eventId = target.id
+  }
+  if (moves && eventId && eventId === r.scheduled_event_id) {
+    return fail(
+      `Está adentro de ${currentName ?? 'un evento'}, que es de ${moves.from}. Para pasarla a ${moves.to}, decime a qué evento de ahí va, o que salga del evento.`,
+    )
   }
   if (dateChanged && eventId && eventId === r.scheduled_event_id) {
     return fail(
@@ -635,6 +707,14 @@ export function changeReservationDraft(
   }
   if (input.planta) zone = ZONE_OF_WORD[input.planta]
   const eventChanged = eventId !== r.scheduled_event_id
+  // Viene de una sucursal sin plantas a una que tiene: sin evento, hay que elegirla.
+  if (place.floors && zone === null) {
+    if (!eventId) return fail(`En ${moves?.to ?? 'esa sucursal'} se elige planta: preguntale cuál.`)
+    zone = 'event_floating'
+  }
+  // El sector es del plano de su sucursal: al cambiar de sucursal, el que tenía se pierde.
+  const area0 = r.area ?? null
+  const area = place.floors ? null : input.sector || moves ? place.sector : area0
   if (input.servicio && eventId) {
     return fail('El servicio lo define el evento: se cambia la hora del evento o se saca de ahí.')
   }
@@ -661,6 +741,10 @@ export function changeReservationDraft(
   const patch: Record<string, unknown> = {}
   const rows: TexTicketRow[] = []
   const warnings: TexTicketWarning[] = []
+  if (moves) {
+    patch.branch_id = place.branchId
+    rows.push(change('Sucursal', moves.from, moves.to))
+  }
   if (dateChanged) {
     patch.reservation_date = date
     rows.push(change('Día', dayText(r.reservation_date) ?? '', dayText(date) ?? date))
@@ -679,15 +763,17 @@ export function changeReservationDraft(
       ),
     )
   }
-  if (zone !== r.zone || eventChanged) {
+  const areaChanged = (area?.id ?? null) !== (area0?.id ?? null)
+  if (zone !== r.zone || eventChanged || areaChanged) {
     patch.zone = zone
     patch.scheduled_event_id = eventId
+    if (areaChanged) patch.area_id = area?.id ?? null
     rows.push(
       change(
         'Dónde',
         placeLabel(r, currentName),
         placeLabel(
-          { zone, scheduled_event_id: eventId },
+          { zone, scheduled_event_id: eventId, area },
           target ? eventDisplayName(target) : eventId ? currentName : null,
         ),
       ),
@@ -729,6 +815,11 @@ export function changeReservationDraft(
         }
       }
     }
+  }
+  // Su mesa era del plano de la otra sucursal.
+  if (moves && r.table_label && input.mesa === undefined) {
+    patch.table_label = null
+    rows.push(change('Mesa', r.table_label, 'Sin mesa'))
   }
 
   let appendNote: string | null = null
@@ -867,6 +958,7 @@ export function changeReservationDraft(
           reservation_time_local: time,
           scheduled_event_id: eventId,
           zone,
+          area_id: area?.id ?? null,
           estimated_guests: estimated,
           kind: r.kind,
           cake_count: cakes,
@@ -876,7 +968,9 @@ export function changeReservationDraft(
         eventsForDate: [],
       })
     : null
-  const capacity = candidate ? capacityCheck(facts.snapshot, candidate) : null
+  const capacity = candidate
+    ? capacityCheck(facts.snapshot, candidate, areaChanged ? place.sector : null)
+    : null
   if (capacity) {
     warnings.unshift(...capacity.warnings)
     rows.push(...capacity.rows)
@@ -894,7 +988,15 @@ export function changeReservationDraft(
 
   return {
     ok: true,
-    payload: { id: r.id, save, patch, appendNote, candidate, capacityAck: capacity?.over ?? false },
+    payload: {
+      id: r.id,
+      save,
+      patch,
+      appendNote,
+      candidate,
+      capacityAck: capacity?.over ?? false,
+      branchId: place.branchId,
+    },
     ticket: {
       kind: 'cambio_reserva',
       title: 'Cambiar la reserva',
@@ -1131,6 +1233,7 @@ export const eventInput = z.object({
     .optional()
     .describe('Para cambiar uno: nombre o id. Sin esto, es uno nuevo.'),
   de_la_fecha: realDay('La fecha que tiene hoy, si hay más de uno con ese nombre.').optional(),
+  sucursal: sucursalField,
   formato: z.string().trim().min(1).optional().describe('Nombre o id. En uno nuevo, obligatorio.'),
   fecha: realDay('yyyy-MM-dd. En uno nuevo, obligatoria.').optional(),
   hora: hhmmSchema.optional().describe('HH:MM. Sin esto, la del servicio del formato.'),
@@ -1155,6 +1258,8 @@ export type EventFacts = {
   dayEvents: readonly ScheduledEventWithTemplate[]
   /** Del evento que se cambia: reservas en pie y gente. */
   active: { reservations: number; people: number }
+  /** En uno nuevo, la sucursal. Uno que ya está no se muda desde acá. */
+  branchId?: string | null
 }
 
 export const eventPayload = z.object({
@@ -1229,7 +1334,7 @@ export function eventDraft(
   const endTime = input.hora_fin ?? (existing?.ends_at_local ? hhmm(existing.ends_at_local) : null)
   const privateGroup = input.grupo_privado
   const values: Record<string, unknown> = {
-    ...(existing ? { id: existing.id } : {}),
+    ...(existing ? { id: existing.id } : facts.branchId ? { branch_id: facts.branchId } : {}),
     template_id: templateId,
     name_override: input.nombre ?? existing?.name_override ?? null,
     event_date: date,
@@ -1521,6 +1626,7 @@ export function templateDraft(
 // ─── Los cupos ───────────────────────────────────────────────────────────────
 
 export const specialCapacityInput = z.object({
+  sucursal: sucursalField,
   fecha: realDay('El día, yyyy-MM-dd.'),
   servicio: z.enum(CONFIGURABLE_SERVICE_WORDS),
   cupo: z.number().int().min(0).max(999).optional().describe('0 cierra el servicio ese día.'),
@@ -1532,8 +1638,8 @@ export type SpecialCapacityInput = z.infer<typeof specialCapacityInput>
 
 export function specialCapacityDraft(
   input: SpecialCapacityInput,
-  /** El servicio ese día, como está ahora. */
-  current: { segment: SegmentLoad | null; isoDow: IsoDow },
+  /** El servicio ese día, como está ahora en esa sucursal. */
+  current: { segment: SegmentLoad | null; isoDow: IsoDow; branchId?: string | null },
 ):
   | Draft<{
       remove: false
@@ -1548,11 +1654,13 @@ export function specialCapacityDraft(
   const segmentKey = CONFIGURABLE_SEGMENT_OF_WORD[input.servicio]
   const label = SEGMENT_WITH_ARTICLE[segmentKey]
   const { segment, isoDow } = current
+  const branch = current.branchId ? { branch_id: current.branchId } : {}
   const subtitle = `${SEGMENT_LABELS[segmentKey]} · ${dayText(input.fecha)}`
   if (!isRealIsoDay(input.fecha)) return fail('Esa fecha no existe: revisala.')
 
   if (input.quitar) {
     const parsed = segmentOverrideKeySchema.safeParse({
+      ...branch,
       override_date: input.fecha,
       segment: segmentKey,
     })
@@ -1582,6 +1690,7 @@ export function specialCapacityDraft(
 
   if (input.cupo === undefined) return fail('Preguntale de cuánto es el cupo.')
   const parsed = segmentOverrideSchema.safeParse({
+    ...branch,
     override_date: input.fecha,
     segment: segmentKey,
     capacity: input.cupo,
@@ -1626,6 +1735,7 @@ export function specialCapacityDraft(
 }
 
 export const weeklyCapacityInput = z.object({
+  sucursal: sucursalField,
   dia: z.enum(WEEKDAY_WORDS),
   servicio: z.enum(CONFIGURABLE_SERVICE_WORDS),
   cupo: z.number().int().min(0).max(999).optional().describe('0 lo cierra todos esos días.'),
@@ -1636,7 +1746,7 @@ export type WeeklyCapacityInput = z.infer<typeof weeklyCapacityInput>
 
 export function weeklyCapacityDraft(
   input: WeeklyCapacityInput,
-  facts: { current: SegmentWeeklyCapRow | null; fallbackTotal: number },
+  facts: { current: SegmentWeeklyCapRow | null; fallbackTotal: number; branchId?: string | null },
 ): Draft<{ payload: z.output<typeof segmentConfigSaveSchema>; ticket: TexTicketDraft }> {
   const { current, fallbackTotal } = facts
   const segment = CONFIGURABLE_SEGMENT_OF_WORD[input.servicio]
@@ -1651,12 +1761,15 @@ export function weeklyCapacityDraft(
       ? null
       : (input.aviso ?? (keptWarn !== null && keptWarn <= capacity ? keptWarn : null))
   const parsed = segmentConfigSaveSchema.safeParse({
+    ...(facts.branchId ? { branch_id: facts.branchId } : {}),
     weekly: [{ segment, iso_dow, capacity, warn_at: warn }],
     settings: [],
   })
   if (!parsed.success) return fail(zodIssuesText(parsed.error))
-  const before = current ? String(current.capacity) : `El general (${fallbackTotal})`
-  const after = capacity === null ? `El general (${fallbackTotal})` : String(capacity)
+  // Una sucursal con su cupo general sin cargar: sin tope.
+  const general = fallbackTotal > 0 ? `El general (${fallbackTotal})` : 'Sin tope'
+  const before = current ? String(current.capacity) : general
+  const after = capacity === null ? general : String(capacity)
   if (before === after && warn === keptWarn) {
     return fail('Ya está así: no hay nada para cambiar.')
   }

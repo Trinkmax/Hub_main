@@ -7,7 +7,8 @@ import { defineTool, type TexTool } from './types'
  * recorrido. No toca la base. Las rutas salen de la lista cerrada de `screens.ts`.
  */
 
-const screenParams = {
+/** Lo que acepta la dirección de una pantalla. Lo usa también el link que da el conector de Claude. */
+export const screenParams = {
   id: z
     .string()
     .optional()
@@ -37,6 +38,7 @@ const ANYONE = 'anyone'
 
 /** Las herramientas de pantalla, con las pantallas que ve esta persona. */
 export function uiToolsFor(screens: readonly TexScreenDef[]): TexTool[] {
+  if (screens.length === 0) return []
   const screenId = z
     .enum(screens.map((screen) => screen.id) as [string, ...string[]])
     .describe('La pantalla, de la lista «Pantallas».')

@@ -155,7 +155,7 @@ async function readZoneCaps(supabase: SBAny, tenantId: string): Promise<ZoneCaps
  * - `scope.capacity` = null («Todas»): sin cupo (cada servicio sin tope); viajan
  *   igual los ajustes y el cupo de cada planta de la sucursal con plantas, para
  *   las horas sugeridas y el filtro de planta.
- * - sin `scope`: el de siempre, todo el bar con PA + PB (Tex y las tareas). Hasta
+ * - sin `scope`: el de siempre, todo el bar con PA + PB (las tareas programadas). Hasta
  *   que haya una segunda sucursal con cupo propio da lo mismo que la principal.
  */
 async function readSegmentConfig(opts: {
@@ -255,7 +255,7 @@ export async function getSegmentConfig(opts: {
   tenantId: string
   from: string
   to: string
-  /** De qué sucursal es el cupo (ver `readSegmentConfig`). Sin decir, todo el bar (Tex). */
+  /** De qué sucursal es el cupo (ver `readSegmentConfig`). Sin decir, todo el bar. */
   scope?: SegmentBranchScope
 }): Promise<SegmentConfig> {
   return readSegmentConfig({
@@ -270,7 +270,7 @@ export async function getSegmentConfig(opts: {
 export async function getDaySegmentCaps(opts: {
   tenantId: string
   date: string
-  /** Sin decir, todo el bar (Tex). En «Todas» cada servicio queda sin tope. */
+  /** Sin decir, todo el bar. En «Todas» cada servicio queda sin tope. */
   scope?: SegmentBranchScope
 }): Promise<DaySegmentCaps> {
   const config = await getSegmentConfig({
@@ -295,7 +295,7 @@ export async function getDaySegmentCaps(opts: {
 export async function getDaySegmentsSnapshot(opts: {
   tenantId: string
   date: string
-  /** Las reservas, los eventos y el cupo de qué sucursal. Sin decir, todo el bar (Tex). */
+  /** Las reservas, los eventos y el cupo de qué sucursal. Sin decir, todo el bar. */
   scope?: SegmentBranchScope
 }): Promise<DaySegmentsSnapshot> {
   const supabase = (await createClient()) as SBAny
@@ -342,7 +342,7 @@ export async function getDaySegmentsSnapshot(opts: {
 export async function getDayOverview(opts: {
   tenantId: string
   date: string
-  /** Sin decir, todo el bar (Tex). En «Todas» el día se ve sin cupo. */
+  /** Sin decir, todo el bar. En «Todas» el día se ve sin cupo. */
   scope?: SegmentBranchScope
 }): Promise<DayOverview> {
   const branch: BranchFilter = opts.scope?.filter ?? WHOLE_BAR
@@ -437,7 +437,7 @@ export async function getMonthSegments(opts: {
 
 /**
  * Lo que muestra el editor: la grilla semanal, los ajustes y los especiales desde hoy, de UNA sucursal (el editor
- * nunca mira «Todas»). Sin decir, todo el bar (Tex).
+ * nunca mira «Todas»). Sin decir, todo el bar.
  */
 export async function getSegmentEditorData(opts: {
   tenantId: string
@@ -471,7 +471,7 @@ export async function searchReservationsByGuest(opts: {
   tenantId: string
   q: string
   limit?: number
-  /** Sin decir, todo el bar (Tex). */
+  /** Sin decir, todo el bar. */
   branch?: BranchFilter
 }): Promise<ReservationSearchResult[]> {
   const { name, digits } = searchTerms(opts.q)

@@ -1,0 +1,662 @@
+@import "./base.css";
+
+/* Los números, con la letra de HUB. J, j, 2, 4 y 7 son de Literata: las de Fraunces se leen raras. */
+@font-face {
+  font-family: "HUB";
+  font-weight: 600;
+  src: url("./fonts/fraunces-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "HUB";
+  font-weight: 600;
+  src: url("./fonts/literata-600.woff2") format("woff2");
+  unicode-range: U+4A, U+6A, U+32, U+34, U+37;
+}
+
+/* La pizarra es de noche en los dos temas. */
+body {
+  --board: light-dark(#0d2d21, #07281c);
+  --board-deep: light-dark(oklch(0.21 0.04 165), oklch(0.185 0.035 165));
+  --chalk: #faf3e3;
+  --dust: #c1c7b2;
+  --gold: #e5bf6d;
+  --wood: light-dark(#8d6539, #67492a);
+  --wood-light: light-dark(#a87c4a, #7d5b37);
+  --wood-dark: light-dark(#6d4c29, #4b341d);
+  --serif: "HUB", Georgia, "Times New Roman", serif;
+}
+#root {
+  padding: calc(2px + var(--safe-top, 0px)) calc(2px + var(--safe-right, 0px))
+    calc(8px + var(--safe-bottom, 0px)) calc(2px + var(--safe-left, 0px));
+}
+[data-mode="fullscreen"] #root {
+  max-width: 68rem;
+  margin-inline: auto;
+  padding: calc(16px + var(--safe-top, 0px)) calc(16px + var(--safe-right, 0px))
+    calc(24px + var(--safe-bottom, 0px)) calc(16px + var(--safe-left, 0px));
+}
+
+/* El marco y la repisa */
+.frame {
+  position: relative;
+  z-index: 1;
+  padding: 8px 8px 0;
+  border-radius: 14px;
+  background:
+    repeating-linear-gradient(
+      91deg,
+      rgb(255 255 255 / 0.05) 0 2px,
+      transparent 2px 7px,
+      rgb(0 0 0 / 0.05) 7px 8px,
+      transparent 8px 19px
+    ),
+    linear-gradient(var(--wood-light), var(--wood));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 -1px 0 rgb(0 0 0 / 0.25),
+    0 1px 2px rgb(20 20 19 / 0.25),
+    0 9px 9px -8px rgb(20 20 19 / 0.4);
+}
+.board {
+  position: relative;
+  container: board / inline-size;
+  overflow: hidden;
+  padding: 14px 16px 16px;
+  border-radius: 7px;
+  color: var(--chalk);
+  background:
+    radial-gradient(60% 45% at 22% 30%, rgb(250 243 227 / 0.07), transparent),
+    radial-gradient(50% 40% at 80% 75%, rgb(250 243 227 / 0.06), transparent),
+    linear-gradient(170deg, var(--board), var(--board-deep));
+  box-shadow:
+    inset 0 2px 8px rgb(0 0 0 / 0.45),
+    inset 0 0 0 1px rgb(0 0 0 / 0.35);
+}
+.ledge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 2px;
+  color: #fffaf0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 6px;
+  border-radius: 6px;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.4);
+}
+.tool:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tool .icon {
+  width: 1em;
+  height: 1em;
+}
+.eraser {
+  width: 34px;
+  height: 16px;
+  flex: none;
+  transition: transform 160ms;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.4));
+}
+.tool:hover .eraser {
+  transform: rotate(-6deg) translateY(-1px);
+}
+.wood {
+  fill: #d8b483;
+}
+.felt {
+  fill: #3a3f3a;
+}
+.felt-line {
+  stroke: rgb(250 243 227 / 0.35);
+  stroke-width: 1;
+  fill: none;
+}
+.chalks {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 7px;
+}
+.chalks i {
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(#fff, #d9d3c4);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.4);
+}
+.chalks i + i {
+  width: 14px;
+  background: linear-gradient(#f3d58e, #cfa54c);
+  rotate: -7deg;
+}
+
+/* Lo escrito */
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+h1 {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.when {
+  font-size: 13px;
+  color: var(--dust);
+  font-variant-numeric: tabular-nums;
+}
+.when b {
+  font-weight: 500;
+  color: var(--gold);
+}
+.live::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+.rule {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 4px 0 12px;
+  filter: url(#tiza);
+}
+.rule path {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dust);
+}
+
+.top {
+  display: grid;
+  gap: 16px 28px;
+}
+.number {
+  display: flex;
+  align-items: baseline;
+  margin-top: 2px;
+  font-family: var(--serif);
+  font-size: clamp(34px, 15cqi, 46px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums;
+  white-space: nowrap;
+}
+.peso {
+  margin-right: 0.18em;
+  font-family: var(--sans);
+  font-size: 0.42em;
+  font-weight: 500;
+  color: var(--dust);
+}
+.pace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--gold);
+}
+.pace.down,
+.pace.even {
+  color: var(--chalk);
+}
+.arrow {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.down .arrow {
+  transform: scaleY(-1);
+}
+.sentence {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--dust);
+  text-wrap: pretty;
+}
+.empty {
+  font-family: var(--serif);
+  font-size: 18px;
+  text-wrap: balance;
+}
+.notice {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--gold);
+}
+
+/* Cobrado, en mesas y señas: tres maneras de pasar la tiza. */
+.parts {
+  margin-top: 12px;
+}
+.split {
+  display: flex;
+  gap: 3px;
+  height: 13px;
+  filter: url(#tiza);
+}
+.split i {
+  border-radius: 3px;
+  min-width: 8px;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--dust);
+}
+.keys b {
+  font-weight: 500;
+  color: var(--chalk);
+  font-variant-numeric: tabular-nums;
+}
+.keys i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.collected {
+  background: var(--chalk);
+}
+.open {
+  background: repeating-linear-gradient(-55deg, var(--gold) 0 2.5px, transparent 2.5px 6px);
+}
+.deposit {
+  background: radial-gradient(circle, var(--chalk) 1.3px, transparent 1.6px) 0 0 / 5px 5px;
+}
+.other {
+  background: rgb(250 243 227 / 0.35);
+}
+
+/* La semana */
+.days {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+.day {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 56px auto auto;
+  justify-items: center;
+  align-items: end;
+  padding: 2px 0 4px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--dust);
+}
+.day:hover:not(:disabled) {
+  background: rgb(250 243 227 / 0.07);
+}
+.day span:last-child {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.stroke {
+  width: 58%;
+  max-width: 24px;
+  height: max(3px, var(--n));
+  margin-bottom: 4px;
+  border-radius: 3px 3px 1px 1px;
+  background: rgb(250 243 227 / 0.62);
+  filter: url(#tiza);
+  transform-origin: bottom;
+}
+.stroke.none {
+  height: 2px;
+  background: rgb(250 243 227 / 0.35);
+}
+.day:hover:not(:disabled) .stroke {
+  background: var(--chalk);
+}
+.day[aria-pressed="true"] {
+  color: var(--gold);
+  font-weight: 600;
+}
+.day[aria-pressed="true"] .stroke {
+  background: var(--gold);
+}
+.told {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 12px;
+  color: var(--chalk);
+}
+
+/* Los renglones, como en la carta: nombre, puntitos y valor. */
+.lists {
+  display: grid;
+  gap: 10px 28px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgb(250 243 227 / 0.22);
+}
+.menu {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(10px, 1fr) max-content;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 2px 0;
+}
+.name {
+  overflow-wrap: anywhere;
+}
+.name b {
+  margin-right: 4px;
+  font-weight: 600;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.menu small {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--dust);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.value small {
+  margin-left: 8px;
+}
+.dots {
+  height: 2px;
+  translate: 0 -3px;
+  background:
+    radial-gradient(circle at 1px 1px, rgb(250 243 227 / 0.45) 0.9px, transparent 1.2px) 0 0 / 6px
+    2px repeat-x;
+}
+.value {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.event .value {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--dust);
+}
+.meter {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  filter: url(#tiza);
+  background:
+    linear-gradient(var(--gold), var(--gold)) 0 / var(--n) 100% no-repeat,
+    rgb(250 243 227 / 0.16);
+}
+/* Si el nombre o la aclaración no entran, siguen debajo del nombre, no del punto ni de la hora. */
+.branch .name,
+.event .name {
+  position: relative;
+  padding-left: 17px;
+}
+.event .name {
+  padding-left: 3.2em;
+}
+.event .name b {
+  position: absolute;
+  left: 0;
+}
+.name span:not(:last-child) {
+  margin-right: 8px;
+}
+.dot {
+  position: absolute;
+  top: 0.42em;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--c) 45%, #fff);
+}
+.people {
+  color: var(--chalk);
+  text-wrap: pretty;
+}
+.lists .more {
+  font-size: 12px;
+  color: var(--dust);
+}
+
+.extras {
+  display: grid;
+  gap: 18px 28px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed rgb(250 243 227 / 0.22);
+}
+.extras .label {
+  margin-bottom: 4px;
+  color: var(--gold);
+}
+
+@container board (min-width: 540px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 250px);
+    align-items: start;
+  }
+  .number {
+    font-size: 50px;
+  }
+  .day {
+    grid-template-rows: 78px auto auto;
+  }
+}
+@container board (min-width: 580px) {
+  .lists {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lists > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+@container board (min-width: 460px) {
+  .extras {
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
+}
+[data-mode="fullscreen"] .board {
+  padding: 20px 24px 24px;
+}
+[data-mode="fullscreen"] .number {
+  font-size: clamp(40px, 12cqi, 64px);
+}
+@media (pointer: coarse) {
+  .tool,
+  .ledge {
+    min-height: 44px;
+  }
+  .ask {
+    min-height: 44px;
+  }
+}
+
+/* El tique que asoma debajo de la repisa. La sombra va en el de afuera: la máscara de los dientes se la comería. */
+.printer {
+  margin: -6px 18px 0;
+  filter: drop-shadow(0 1px 1px rgb(25 37 31 / 0.2)) drop-shadow(0 3px 3px rgb(25 37 31 / 0.12));
+}
+.waiting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 21rem;
+  padding: 15px 14px 18px;
+  color: #19251f;
+  background: light-dark(#fffdf9, #eeebe2);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  -webkit-mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
+  transition: transform 160ms;
+}
+.waiting:hover {
+  transform: translateY(3px);
+}
+
+/* Para seguir */
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ask {
+  min-height: 34px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid
+    var(--color-border-secondary, light-dark(rgb(20 20 19 / 0.3), rgb(250 249 245 / 0.3)));
+  font-size: 13px;
+  color: var(--color-text-primary, light-dark(#141413, #faf9f5));
+}
+.ask:hover {
+  background: var(--color-background-secondary, light-dark(#f5f4ed, #262624));
+}
+
+/* Se escribe renglón por renglón; al cambiar de día pasa el borrador. */
+.writes .w {
+  animation: write 420ms ease-out both;
+  animation-delay: calc(var(--i) * 45ms);
+}
+@keyframes write {
+  from {
+    clip-path: inset(-4px 100% -4px -4px);
+  }
+  to {
+    clip-path: inset(-4px -4px -4px -4px);
+  }
+}
+.writes .stroke {
+  animation: rise 380ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation-delay: calc(120ms + var(--i) * 40ms);
+}
+@keyframes rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+.writes .split {
+  animation: write 520ms ease-out 200ms both;
+}
+.sweep {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: 120px;
+  height: 56px;
+  opacity: 0;
+  pointer-events: none;
+}
+.wiping > :not(.sweep) {
+  opacity: 0.12;
+  filter: blur(3px);
+  transition:
+    opacity 420ms ease-in,
+    filter 420ms ease-in;
+}
+/* El borrador que pasa es el de la repisa: mientras tanto, ahí no está. */
+.frame:has(.wiping) .tool .eraser {
+  opacity: 0;
+}
+.wiping .sweep {
+  animation: sweep 520ms cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+@keyframes sweep {
+  0% {
+    opacity: 0;
+    transform: translate(-40%, 10%) rotate(-12deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  34% {
+    transform: translate(420%, 40%) rotate(-6deg);
+  }
+  62% {
+    transform: translate(10%, 190%) rotate(-14deg);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(440%, 260%) rotate(-4deg);
+  }
+}
+
+/* Mientras llega: la pizarra recién borrada. */
+.ghost {
+  display: block;
+  border-radius: 4px;
+  background: rgb(250 243 227 / 0.13);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Quien pidió menos movimiento ve el resultado, sin el recorrido. */
+@media (prefers-reduced-motion: reduce) {
+  #root *,
+  #root *::before,
+  #root *::after {
+    animation: none;
+    transition: none;
+  }
+}

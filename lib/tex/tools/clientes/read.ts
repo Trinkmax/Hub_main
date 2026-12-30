@@ -159,7 +159,7 @@ export const clientesReadTools = [
   defineTool({
     name: 'ver_cliente',
     description:
-      'La ficha de un cliente: sus puntos canjeables y de categoría, su nivel y cuánto le falta para el próximo, qué le vence, visitas, cuánto gastó, última visita, etiquetas, canjes, movimientos de puntos y tarjetas de sellos. El teléfono completo, las notas y los avisos no salen de la pantalla: para verlos, llevalo a su ficha.',
+      'La ficha de un cliente: sus puntos canjeables y de categoría, su nivel y cuánto le falta para el próximo, qué le vence, visitas, cuánto gastó, última visita, etiquetas, canjes, movimientos de puntos y tarjetas de sellos. El teléfono completo, las notas y los avisos no salen de la pantalla: se ven en su ficha.',
     input: z.object({ cliente: clienteField }),
     need: { can: 'customers' },
     doing: () => 'Mirando la ficha del cliente',

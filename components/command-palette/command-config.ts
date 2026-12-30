@@ -18,6 +18,7 @@ import {
   FilePlus2,
   Gift,
   HandCoins,
+  IdCardLanyard,
   Inbox,
   Landmark,
   LayoutDashboard,
@@ -1344,6 +1345,17 @@ export const commandEntries: CommandEntry[] = [
     type: 'navigate',
     href: (s) => `/${s}/tutoriales`,
     keywords: ['tutorial', 'video', 'videos', 'ayuda', 'como se usa', 'cómo se usa', 'aprender'],
+  },
+  {
+    // Usar HUB desde su Claude y confirmar lo que dejó preparado (docs/features/claude.md).
+    id: 'claude',
+    label: 'HUB en Claude',
+    icon: IdCardLanyard,
+    group: 'Ir a',
+    type: 'navigate',
+    href: (s) => `/${s}/claude`,
+    keywords: ['ia', 'asistente', 'conector', 'conectar', 'mcp', 'tique', 'tiques', 'confirmar'],
+    feature: 'claude',
   },
   {
     id: 'settings',

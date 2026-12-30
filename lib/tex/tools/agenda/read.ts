@@ -39,17 +39,22 @@ import {
   eventDisplayName,
   eventLoadsById,
 } from '@/lib/salon/segments'
+import type { ReservationWithJoins } from '@/lib/salon/types'
 import { nowLocalIn } from '@/lib/ticketing/dates'
 import { getTicketingSettings, listRecentOrders } from '@/lib/ticketing/queries'
+import { isAllBranches, rowBranchTag, withViewedBranch } from '../../branch'
 import { cappedBySize, periodFields, texPeriod } from '../read/common'
 import { capped, defineTool, type TexToolContext, type TexToolResult } from '../types'
+import { agendaParts, anyBranchTag, type RowTag } from './_branch'
 import { readFilmTitles, readLoadedReservations } from './_carga'
 import { readCartelera } from './_entradas'
 import {
   agendaRange,
   BOARD_WORDS,
   type BoardWord,
+  type BranchDay,
   boardData,
+  branchesCapacityData,
   cakeRow,
   commissionEntriesData,
   commissionSummaryData,
@@ -66,6 +71,7 @@ import {
   monthsOfRange,
   ORDER_FILTERS,
   ordersData,
+  type RangeDays,
   rangeReservationsData,
   rateTierData,
   reservationCard,
@@ -89,6 +95,9 @@ import {
 /**
  * Lo que Tex puede mirar de Reservas, Calendario y Entradas. Todo con la sesión de la persona y con las
  * mismas consultas de las pantallas; los permisos son los de cada página.
+ *
+ * Cada lectura es de la sucursal que se mira, como su pantalla. En «Todas» la gente se cuenta junta, cada fila dice de
+ * cuál es y el cupo va sucursal por sucursal (`_branch.ts`). Lo que se busca por nombre se busca en todas.
  */
 
 /** El cálculo por servicio es de a meses. Los 60 días que se miran por defecto pueden tocar cuatro. */
@@ -98,31 +107,84 @@ const ORDERS_READ = 60
 
 const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 
-/** Los días y los eventos de un rango, con la misma cuenta que el calendario. */
+/** Mirando «Todas», de qué sucursal es cada fila. Mirando una sola no hace falta: lo dice arriba. */
+const tagOf = (ctx: TexToolContext): RowTag => rowBranchTag(ctx.branch, isAllBranches(ctx.branch))
+
+type BranchRange = {
+  /** Cómo se llama la sucursal, si hay más de una. */
+  name: string | null
+  days: DaySegments[]
+  events: ScheduledEventWithTemplate[]
+}
+
+/** Los días y los eventos de un rango, sucursal por sucursal, con la misma cuenta que el calendario. */
 async function segmentsOfRange(
   ctx: TexToolContext,
   from: string,
   to: string,
-): Promise<{ days: DaySegments[]; events: ScheduledEventWithTemplate[] } | null> {
+): Promise<BranchRange[] | null> {
   const months = monthsOfRange(from, to)
   if (months.length > MAX_SEGMENT_MONTHS) return null
-  const perMonth = await Promise.all(
-    months.map(async (ym) => {
-      const range = monthRange(ym)
-      const events = await listScheduledEventsForDateRange({ tenantId: ctx.tenantId, ...range })
-      const month = await getMonthSegments({ tenantId: ctx.tenantId, ym, events })
-      return { events, days: Object.values(month.days) }
+  return Promise.all(
+    agendaParts(ctx.branch).map(async ({ name, scope }) => {
+      const perMonth = await Promise.all(
+        months.map(async (ym) => {
+          const events = await listScheduledEventsForDateRange({
+            tenantId: ctx.tenantId,
+            ...monthRange(ym),
+            branch: scope?.filter,
+          })
+          const month = await getMonthSegments({ tenantId: ctx.tenantId, ym, events, scope })
+          return { events, days: Object.values(month.days) }
+        }),
+      )
+      return {
+        name,
+        days: perMonth
+          .flatMap((m) => m.days)
+          .filter((d) => d.date >= from && d.date <= to)
+          .sort((a, b) => (a.date < b.date ? -1 : 1)),
+        events: perMonth
+          .flatMap((m) => m.events)
+          .filter((e) => e.event_date >= from && e.event_date <= to),
+      }
     }),
   )
-  return {
-    days: perMonth
-      .flatMap((m) => m.days)
-      .filter((d) => d.date >= from && d.date <= to)
-      .sort((a, b) => (a.date < b.date ? -1 : 1)),
-    events: perMonth
-      .flatMap((m) => m.events)
-      .filter((e) => e.event_date >= from && e.event_date <= to),
-  }
+}
+
+function rangeDays(parts: readonly BranchRange[] | null): RangeDays | null {
+  if (!parts) return null
+  const [only] = parts
+  if (only && parts.length === 1) return only.days
+  return { branches: parts.map(({ name, days }) => ({ sucursal: name ?? '', days })) }
+}
+
+/** Un día entero: la gente de todas las que se miran, y el cupo de cada una. */
+async function readDay(
+  ctx: TexToolContext,
+  date: string,
+): Promise<{ rows: ReservationWithJoins[]; day: DaySegments | BranchDay[] }> {
+  const parts = await Promise.all(
+    agendaParts(ctx.branch).map(async ({ name, scope }) => {
+      const overview = await getDayOverview({ tenantId: ctx.tenantId, date, scope })
+      return {
+        sucursal: name ?? '',
+        rows: overview.reservations,
+        day: computeDaySegments({
+          date,
+          reservations: overview.reservations,
+          events: overview.events,
+          caps: overview.caps,
+        }),
+      }
+    }),
+  )
+  const [only] = parts
+  if (only && parts.length === 1) return { rows: only.rows, day: only.day }
+  const rows = parts
+    .flatMap((part) => part.rows)
+    .sort((a, b) => a.reservation_time_local.localeCompare(b.reservation_time_local))
+  return { rows, day: parts }
 }
 
 const COMMISSION_PERIOD_HINT = 'Sin período, el mes en curso.'
@@ -146,6 +208,7 @@ export const agendaReadTools = [
       buscar: z.string().trim().min(2).max(60).optional().describe('Parte del nombre.'),
     }),
     need: { can: 'reservations' },
+    byBranch: true,
     doing: () => 'Mirando las reservas',
     done: () => 'Miré las reservas',
     run: async (input, ctx) => {
@@ -157,34 +220,40 @@ export const agendaReadTools = [
         gestorId = found.value.id
       }
 
+      const tag = tagOf(ctx)
       const isRange = Boolean(input.mes || input.desde || input.hasta)
       if (!isRange) {
         const date = input.fecha ?? ctx.today
-        const overview = await getDayOverview({ tenantId: ctx.tenantId, date })
-        const day = computeDaySegments({
-          date,
-          reservations: overview.reservations,
-          events: overview.events,
-          caps: overview.caps,
-        })
+        const { rows, day } = await readDay(ctx, date)
         return {
           kind: 'data',
-          data: dayReservationsData({
-            date,
-            rows: overview.reservations,
-            filtered: filterDayRows(overview.reservations, { ...input, gestorId }),
-            day,
-            note: dawnNote(serviceDayInCordoba(), ctx.today, Boolean(input.fecha)),
-          }),
+          data: withViewedBranch(
+            dayReservationsData({
+              date,
+              rows,
+              filtered: filterDayRows(rows, { ...input, gestorId }),
+              day,
+              note: dawnNote(serviceDayInCordoba(), ctx.today, Boolean(input.fecha)),
+              tag,
+            }),
+            ctx.branch,
+          ),
         }
       }
 
       const period = agendaRange(input, ctx.today)
       if (!period.ok) return fail(period.message)
+      const branch = ctx.branch.filter
       const [totals, list, segments] = await Promise.all([
-        getRangeReservationTotals({ tenantId: ctx.tenantId, from: period.from, to: period.to }),
+        getRangeReservationTotals({
+          tenantId: ctx.tenantId,
+          from: period.from,
+          to: period.to,
+          branch,
+        }),
         listSalonReservations({
           tenantId: ctx.tenantId,
+          branch,
           dateFrom: period.from,
           dateTo: period.to,
           ...(input.estado
@@ -203,13 +272,17 @@ export const agendaReadTools = [
       ])
       return {
         kind: 'data',
-        data: rangeReservationsData({
-          label: period.label,
-          totals,
-          days: segments?.days ?? null,
-          rows: list.rows,
-          total: list.total,
-        }),
+        data: withViewedBranch(
+          rangeReservationsData({
+            label: period.label,
+            totals,
+            days: rangeDays(segments),
+            rows: list.rows,
+            total: list.total,
+            tag,
+          }),
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -231,7 +304,14 @@ export const agendaReadTools = [
     done: () => 'Busqué la reserva',
     run: async (input, ctx) => {
       const rows = await searchReservations(ctx, input.buscar)
-      return { kind: 'data', data: capped(rows.map(searchRow), 20) }
+      const tag = anyBranchTag(ctx.branch)
+      return {
+        kind: 'data',
+        data: capped(
+          rows.map((row) => searchRow(row, tag(row.branchId))),
+          20,
+        ),
+      }
     },
   }),
 
@@ -244,6 +324,7 @@ export const agendaReadTools = [
       de_la_fecha: realDay('Su fecha, si hay más de una con ese nombre.').optional(),
     }),
     need: { can: 'reservations' },
+    byBranch: true,
     doing: () => 'Mirando la reserva',
     done: () => 'Miré la reserva',
     run: async (input, ctx) => {
@@ -251,28 +332,43 @@ export const agendaReadTools = [
         orCancelled: true,
       })
       if (!found.ok) return fail(found.message)
-      return { kind: 'data', data: reservationCard(found.value) }
+      const tag = anyBranchTag(ctx.branch)
+      return { kind: 'data', data: reservationCard(found.value, tag(found.value.branch_id)) }
     },
   }),
 
   defineTool({
     name: 'ver_cupo',
     description:
-      'El cupo de un día: cuánta gente hay y cuántos lugares quedan en el almuerzo, la merienda y la cena, con lo que aparta cada evento. Usala para «¿hay lugar para 8 el sábado?», «¿cómo viene la cena?». `libres` es lo que queda para reservas normales.',
+      'El cupo de un día: cuánta gente hay y cuántos lugares quedan en el almuerzo, la merienda y la cena, con lo que aparta cada evento. Usala para «¿hay lugar para 8 el sábado?», «¿cómo viene la cena?». `libres` es lo que queda para reservas normales. Cada sucursal tiene su cupo: no se suman.',
     input: z.object({ fecha: realDay('Un día, yyyy-MM-dd. Sin nada, hoy.').optional() }),
     need: { can: 'reservations' },
+    byBranch: true,
     doing: () => 'Mirando el cupo',
     done: () => 'Miré el cupo',
     run: async (input, ctx) => {
       const date = input.fecha ?? ctx.today
-      const snapshot = await getDaySegmentsSnapshot({ tenantId: ctx.tenantId, date })
+      const parts = await Promise.all(
+        agendaParts(ctx.branch).map(async ({ name, scope }) => ({
+          sucursal: name ?? '',
+          day: computeDaySegments(
+            await getDaySegmentsSnapshot({ tenantId: ctx.tenantId, date, scope }),
+          ),
+        })),
+      )
       const note = dawnNote(serviceDayInCordoba(), ctx.today, Boolean(input.fecha))
+      const [only] = parts
       return {
         kind: 'data',
-        data: {
-          ...dayCapacityData(computeDaySegments(snapshot)),
-          ...(note ? { nota: note } : {}),
-        },
+        data: withViewedBranch(
+          {
+            ...(only && parts.length === 1
+              ? dayCapacityData(only.day)
+              : branchesCapacityData(date, parts)),
+            ...(note ? { nota: note } : {}),
+          },
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -290,31 +386,31 @@ export const agendaReadTools = [
       fecha: realDay('Otro día, yyyy-MM-dd. Sin nada, la noche de hoy.').optional(),
     }),
     need: { can: 'reservations' },
+    byBranch: true,
     doing: () => 'Mirando el tablero',
     done: () => 'Miré el tablero',
     run: async (input, ctx) => {
       const now = new Date()
       const serviceDay = serviceDayInCordoba(now)
       const date = input.fecha ?? serviceDay
-      const overview = await getDayOverview({ tenantId: ctx.tenantId, date })
+      const { rows, day } = await readDay(ctx, date)
       return {
         kind: 'data',
-        data: boardData({
-          date,
-          serviceDay,
-          rows: overview.reservations,
-          day: computeDaySegments({
+        data: withViewedBranch(
+          boardData({
             date,
-            reservations: overview.reservations,
-            events: overview.events,
-            caps: overview.caps,
+            serviceDay,
+            rows,
+            day,
+            clock: boardClockMinutes(date, now),
+            nowText: nowHHMMInCordoba(now),
+            afterMidnight: isAfterMidnightOf(date, now),
+            ver: input.ver ?? 'por_llegar',
+            buscar: input.buscar,
+            tag: tagOf(ctx),
           }),
-          clock: boardClockMinutes(date, now),
-          nowText: nowHHMMInCordoba(now),
-          afterMidnight: isAfterMidnightOf(date, now),
-          ver: input.ver ?? 'por_llegar',
-          buscar: input.buscar,
-        }),
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -328,33 +424,44 @@ export const agendaReadTools = [
       formato: z.string().trim().min(1).optional().describe('Solo los de un formato: su nombre.'),
     }),
     need: { can: 'reservations' },
+    byBranch: true,
     doing: () => 'Mirando los eventos',
     done: () => 'Miré los eventos',
     run: async (input, ctx) => {
       const period = agendaRange(input, ctx.today)
       if (!period.ok) return fail(period.message)
-      const segments = await segmentsOfRange(ctx, period.from, period.to)
-      if (!segments) return fail('Pedí hasta 4 meses de eventos de una vez.')
-      const days = Object.fromEntries(segments.days.map((d) => [d.date, d]))
-      const loads = eventLoadsById(days)
+      const parts = await segmentsOfRange(ctx, period.from, period.to)
+      if (!parts) return fail('Pedí hasta 4 meses de eventos de una vez.')
+      // Los días de cada sucursal por separado: con la misma fecha, uno pisaría al otro.
+      const loads = Object.assign(
+        {},
+        ...parts.map((part) =>
+          eventLoadsById(Object.fromEntries(part.days.map((d) => [d.date, d]))),
+        ),
+      ) as ReturnType<typeof eventLoadsById>
+      const events = parts.flatMap((part) => part.events)
       const key = input.formato ? normalizeText(input.formato) : null
       const shown = key
-        ? segments.events.filter(
+        ? events.filter(
             (e) =>
               normalizeText(eventDisplayName(e)).includes(key) ||
               normalizeText(e.template?.name ?? '').includes(key),
           )
-        : segments.events
+        : events
+      const tag = tagOf(ctx)
       const sorted = [...shown].sort((a, b) =>
         `${a.event_date}${a.starts_at_local}` < `${b.event_date}${b.starts_at_local}` ? -1 : 1,
       )
       const { filas, hay_mas } = cappedBySize(
-        sorted.map((e) => eventRow(e, loads[e.id])),
+        sorted.map((e) => eventRow(e, loads[e.id], tag(e.branch_id))),
         40,
       )
       return {
         kind: 'data',
-        data: { periodo: period.label, cuantos: shown.length, filas, hay_mas },
+        data: withViewedBranch(
+          { periodo: period.label, cuantos: shown.length, filas, hay_mas },
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -368,6 +475,7 @@ export const agendaReadTools = [
       de_la_fecha: realDay('Su fecha, si hay más de uno con ese nombre.').optional(),
     }),
     need: { can: 'reservations' },
+    byBranch: true,
     doing: () => 'Mirando el evento',
     done: () => 'Miré el evento',
     run: async (input, ctx) => {
@@ -378,7 +486,8 @@ export const agendaReadTools = [
         scheduledEventId: found.value.id,
         pageSize: 200,
       })
-      return { kind: 'data', data: eventCard(found.value, rows) }
+      const tag = anyBranchTag(ctx.branch)
+      return { kind: 'data', data: eventCard(found.value, rows, tag(found.value.branch_id)) }
     },
   }),
 
@@ -406,6 +515,7 @@ export const agendaReadTools = [
         .describe('Solo los primeros N eventos del período («los próximos 3»).'),
     }),
     need: { can: 'reservations' },
+    byBranch: true,
     doing: () => 'Contando cuándo se cargaron las reservas',
     done: () => 'Conté cuándo se cargaron las reservas',
     run: async (input, ctx) => {
@@ -416,6 +526,7 @@ export const agendaReadTools = [
           tenantId: ctx.tenantId,
           from: period.from,
           to: period.to,
+          branch: ctx.branch.filter,
         }),
         readFilmTitles(ctx),
       ])
@@ -450,7 +561,17 @@ export const agendaReadTools = [
       }`
       return {
         kind: 'data',
-        data: loadSplitData({ events: shown, rows, cut: input.corte, label, films }),
+        data: withViewedBranch(
+          loadSplitData({
+            events: shown,
+            rows,
+            cut: input.corte,
+            label,
+            films,
+            tag: tagOf(ctx),
+          }),
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -514,6 +635,7 @@ export const agendaReadTools = [
       gestor: z.string().trim().min(1).optional().describe('Para ver el detalle: nombre o id.'),
     }),
     need: { can: 'stats' },
+    byBranch: true,
     doing: () => 'Mirando las comisiones',
     done: () => 'Miré las comisiones',
     run: async (input, ctx) => {
@@ -526,10 +648,14 @@ export const agendaReadTools = [
           tenantId: ctx.tenantId,
           from: period.from,
           to: period.to,
+          branch: ctx.branch.filter,
         })
         return {
           kind: 'data',
-          data: commissionSummaryData(period, summary.rows, summary.truncated),
+          data: withViewedBranch(
+            commissionSummaryData(period, summary.rows, summary.truncated, tagOf(ctx)),
+            ctx.branch,
+          ),
         }
       }
       const managers = await listManagers({ tenantId: ctx.tenantId, onlyActive: false })
@@ -540,16 +666,21 @@ export const agendaReadTools = [
         managerId: found.value.id,
         from: period.from,
         to: period.to,
+        branch: ctx.branch.filter,
       })
       return {
         kind: 'data',
-        data: commissionEntriesData({
-          period,
-          manager: found.value.display_name,
-          entries,
-          truncated,
-          today: ctx.today,
-        }),
+        data: withViewedBranch(
+          commissionEntriesData({
+            period,
+            manager: found.value.display_name,
+            entries,
+            truncated,
+            today: ctx.today,
+            tag: tagOf(ctx),
+          }),
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -559,6 +690,7 @@ export const agendaReadTools = [
     description: `Lo que va ganando quien habla con las reservas que gestiona: a cobrar, cobrado y el detalle. Usala para «¿cuánto llevo?», «mis comisiones», «¿me pagaron?». ${COMMISSION_PERIOD_HINT}`,
     input: z.object(periodFields),
     need: { can: 'own_numbers' },
+    byBranch: true,
     doing: () => 'Mirando tus números',
     done: () => 'Miré tus números',
     run: async (input, ctx) => {
@@ -581,16 +713,21 @@ export const agendaReadTools = [
         managerId: manager.id,
         from: period.from,
         to: period.to,
+        branch: ctx.branch.filter,
       })
       return {
         kind: 'data',
-        data: commissionEntriesData({
-          period,
-          manager: manager.display_name,
-          entries,
-          truncated,
-          today: ctx.today,
-        }),
+        data: withViewedBranch(
+          commissionEntriesData({
+            period,
+            manager: manager.display_name,
+            entries,
+            truncated,
+            today: ctx.today,
+            tag: tagOf(ctx),
+          }),
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -626,6 +763,7 @@ export const agendaReadTools = [
         ),
     }),
     need: { can: 'stats' },
+    byBranch: true,
     doing: () => 'Mirando las señas',
     done: () => 'Miré las señas',
     run: async (input, ctx) => {
@@ -637,8 +775,12 @@ export const agendaReadTools = [
         basis,
         from: period.from,
         to: period.to,
+        branch: ctx.branch.filter,
       })
-      return { kind: 'data', data: depositsData(report, period.label, basis) }
+      return {
+        kind: 'data',
+        data: withViewedBranch(depositsData(report, period.label, basis), ctx.branch),
+      }
     },
   }),
 
@@ -650,6 +792,7 @@ export const agendaReadTools = [
       pelicula: z.string().trim().min(1).optional().describe('Solo una: parte del título.'),
     }),
     need: { can: 'owner' },
+    byBranch: true,
     doing: () => 'Mirando las entradas',
     done: () => 'Miré las entradas',
     run: async (input, ctx) => {
@@ -661,16 +804,20 @@ export const agendaReadTools = [
       const now = new Date()
       return {
         kind: 'data',
-        data: entradasData({
-          experiences: cartelera.experiences,
-          events: cartelera.events,
-          counts: seatCounts(cartelera.reservations, cartelera.orders, now),
-          nowLocal: nowLocalIn(undefined, now),
-          canSell: Boolean(settings.mp_connected_at),
-          publicUrl: `${appUrl}/entradas/${ctx.slug}`,
-          wanted: input.pelicula,
-          paused: cartelera.paused,
-        }),
+        data: withViewedBranch(
+          entradasData({
+            experiences: cartelera.experiences,
+            events: cartelera.events,
+            counts: seatCounts(cartelera.reservations, cartelera.orders, now),
+            nowLocal: nowLocalIn(undefined, now),
+            canSell: Boolean(settings.mp_connected_at),
+            publicUrl: `${appUrl}/entradas/${ctx.slug}`,
+            wanted: input.pelicula,
+            paused: cartelera.paused,
+            tag: tagOf(ctx),
+          }),
+          ctx.branch,
+        ),
       }
     },
   }),
@@ -683,20 +830,26 @@ export const agendaReadTools = [
       estado: z.enum(ORDER_FILTERS).optional(),
       pelicula: z.string().trim().min(1).optional().describe('Parte del título.'),
     }),
-    need: { can: 'owner' },
+    // El de Ventas online: también las ve quien confirma las transferencias.
+    need: { can: 'online_sales' },
+    byBranch: true,
     doing: () => 'Mirando las ventas',
     done: () => 'Miré las ventas',
     run: async (input, ctx) => {
-      const orders = await listRecentOrders(ctx.tenantId, ORDERS_READ)
+      const orders = await listRecentOrders(ctx.tenantId, ORDERS_READ, ctx.branch.filter)
       return {
         kind: 'data',
-        data: ordersData({
-          orders,
-          now: new Date(),
-          estado: input.estado,
-          pelicula: input.pelicula,
-          read: ORDERS_READ,
-        }),
+        data: withViewedBranch(
+          ordersData({
+            orders,
+            now: new Date(),
+            estado: input.estado,
+            pelicula: input.pelicula,
+            read: ORDERS_READ,
+            tag: tagOf(ctx),
+          }),
+          ctx.branch,
+        ),
       }
     },
   }),

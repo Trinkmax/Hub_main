@@ -52,6 +52,8 @@ export async function readCartelera(ctx: TexToolContext): Promise<CarteleraRead>
       tenantId: ctx.tenantId,
       from: today,
       to: addDays(today, FUNCTIONS_LOOKAHEAD_DAYS),
+      // Las de la sucursal que se mira, como la pantalla.
+      branch: ctx.branch.filter,
     }),
   ])
   if (error) throw Object.assign(new Error(error.message), { code: error.code })

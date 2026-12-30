@@ -532,6 +532,7 @@ export const ventasReadTools = [
         .describe('Solo hoy, lo que viene, lo que falta cargar, el mejor y el peor día.'),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando la proyección',
     done: () => 'Miré la proyección',
     run: async (input, ctx) => {
@@ -569,6 +570,7 @@ export const ventasReadTools = [
       mes: monthField('Mes yyyy-MM. Si no se dice, el actual.').optional(),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando los cierres',
     done: () => 'Miré los cierres',
     run: async (input, ctx) => {
@@ -592,6 +594,7 @@ export const ventasReadTools = [
       'Lo que te deben las tarjetas, las plataformas y los clientes, y cuándo llega. Lo de una billetera no está atrasado: falta contarla. De la sucursal que se mira; en «Todas», de todas.',
     input: noInput,
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando lo que te deben',
     done: () => 'Miré lo que te deben',
     run: async (_input, ctx) => {
@@ -616,6 +619,7 @@ export const ventasReadTools = [
       'De cada medio de cobro en un período: cuánto se vendió, cuánto llegó, cuánto se quedaron en comisiones y retenciones y cuánto sigue en camino. De la sucursal que se mira; en «Todas», de todas.',
     input: z.object(periodFields),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando lo que llegó',
     done: () => 'Miré lo que llegó',
     run: async (input, ctx) => {
@@ -636,6 +640,7 @@ export const ventasReadTools = [
       'Los medios de cobro del bar con su id, en el orden del cierre del día, y a dónde va cada uno. Hacen falta para cargar un cierre. El efectivo va a la caja en efectivo de la sucursal del cierre.',
     input: noInput,
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando los medios de cobro',
     done: () => 'Miré los medios de cobro',
     run: async (_input, ctx) => {

@@ -71,6 +71,7 @@ vi.mock('@/lib/accounting/server/post-document', () => ({
   runPostDocument: vi.fn(),
 }))
 
+import { WHOLE_BAR } from '@/lib/branches/filter'
 import { resolveCommissionPeriod } from '@/lib/commissions/period'
 import { searchCustomers } from '@/lib/customers/search'
 import { getFlow, listFlows } from '@/lib/flows/queries'
@@ -185,6 +186,7 @@ import {
   monthsOfRange,
   ordersData,
   rangeDayRow,
+  rangeReservationsData,
   reservationCard,
   reservationRow,
   searchRow,
@@ -825,19 +827,27 @@ describe('la anfitriona', () => {
     }
   })
 
-  it('no mira la plata de otros ni las ventas de entradas', () => {
+  it('no mira la plata de otros ni la cartelera', () => {
     const host = allowedTools('host')
     for (const name of [
       'ver_comisiones',
       'ver_tarifas_comision',
       'ver_senas',
       'ver_entradas',
-      'ver_ventas_entradas',
       'preparar_cupo_especial',
       'preparar_cupo_semanal',
     ]) {
       expect(host, name).not.toContain(name)
     }
+  })
+
+  it('ve las ventas online, como en su pantalla: el permiso es el mismo', () => {
+    expect(allowedTools('host')).toContain('ver_ventas_entradas')
+    expect(readFileSync(join(MANAGER_ROOT, 'ventas-online/page.tsx'), 'utf8')).toContain(
+      "requirePermission(access, 'online_sales')",
+    )
+    // Un rol que solo las tenga a ellas también llega: el área se ve.
+    expect(agendaArea.visible({ ...CTX, ...viewerAs('editor', ['online_sales']) })).toBe(true)
   })
 
   it('maneja las reservas y los eventos, y ve sus propios números', () => {
@@ -942,9 +952,11 @@ describe('las herramientas', () => {
 describe('el manual', () => {
   it('entra en lo pedido y cuenta lo que hay que saber', () => {
     // 6500 hasta el 04/12/2026: el extra de lo que se vende online, los eventos con su link y el píxel.
-    expect(agendaManual.length).toBeLessThan(7000)
+    // 7000 hasta el 30/12/2026: las sucursales y el sector donde no hay plantas.
+    expect(agendaManual.length).toBeLessThan(7500)
     for (const word of [
       'cupo',
+      'Sucursales',
       'Sin ubicar',
       'No vino',
       'las 5',
@@ -1674,6 +1686,32 @@ describe('las reservas de un día', () => {
       dia: 'sábado',
       servicios: 'Alm 2/120 · Cena 4/120',
     })
+  })
+
+  it('de un rango largo dice cuántos días no entraron en la lista', () => {
+    const read = (count: number) =>
+      rangeReservationsData({
+        label: '01/11 – 31/12/2026',
+        totals: { reservations: 90, guests: 300, salon: 300, eventos: 0, birthdays: 0, cakes: 0 },
+        days: Array.from({ length: count }, () => day),
+        rows: [],
+        total: 0,
+      })
+    expect(read(35)).not.toHaveProperty('nota')
+    const long = read(40)
+    expect(long.dias).toHaveLength(35)
+    expect(long.nota).toContain('faltan 5')
+    expect(read(36).nota).toContain('falta 1:')
+    // Más de cuatro meses no se separa por día: se dice eso.
+    const year = rangeReservationsData({
+      label: '2026',
+      totals: { reservations: 90, guests: 300, salon: 300, eventos: 0, birthdays: 0, cakes: 0 },
+      days: null,
+      rows: [],
+      total: 0,
+    })
+    expect(year).not.toHaveProperty('dias')
+    expect(year.nota).toContain('de a 4 meses')
   })
 
   it('el mes de los eventos sale de la misma cuenta que el calendario', () => {
@@ -2849,6 +2887,7 @@ describe('comisiones', () => {
       managerId: MANAGER,
       from: '2026-11-01',
       to: '2026-11-30',
+      branch: WHOLE_BAR,
     })
     expect(data).toMatchObject({ gestor: 'Marta', a_cobrar: '$ 400' })
     expectNoContact(data)
@@ -3118,6 +3157,7 @@ describe('entradas', () => {
         paid_at: '2026-11-04T12:00:00Z',
         reservation: null,
         undo: null,
+        branch_id: 'b',
       },
     ])
     const paid = asData(await run('ver_ventas_entradas', { estado: 'pagadas' })) as {
@@ -3135,7 +3175,7 @@ describe('entradas', () => {
     expect(refunded).toMatchObject({ cuantas: 0 })
     const review = asData(await run('ver_ventas_entradas', { estado: 'a_revisar' }))
     expect(review).toMatchObject({ cuantas: 1 })
-    expect(listRecentOrders).toHaveBeenCalledWith(TENANT, 60)
+    expect(listRecentOrders).toHaveBeenCalledWith(TENANT, 60, WHOLE_BAR)
   })
 
   it('ver_entradas va con la sesión y dice si se puede vender', async () => {
@@ -3861,7 +3901,11 @@ describe('de punta a punta', () => {
       const prepared = asPrepared(
         await run('preparar_estado_reserva', { reserva: 'García', estado: 'llego' }, HOST),
       )
-      expect(getSalonReservation).toHaveBeenCalledWith({ tenantId: TENANT, id: RES })
+      expect(getSalonReservation).toHaveBeenCalledWith({
+        tenantId: TENANT,
+        id: RES,
+        branch: WHOLE_BAR,
+      })
       expect((prepared.payload as { to: string }).to).toBe('arrived')
 
       // Si esta noche no tiene, se busca como siempre: con dos para adelante, se pregunta.

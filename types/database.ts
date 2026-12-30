@@ -4096,6 +4096,124 @@ export type Database = {
           },
         ]
       }
+      claude_actions: {
+        Row: {
+          connection_id: string | null
+          created_at: string
+          decided_at: string | null
+          decided_via: string | null
+          document_id: string | null
+          id: string
+          key_hash: string
+          kind: string
+          payload: NonNullable<Json>
+          status: string
+          tenant_id: string
+          ticket: NonNullable<Json>
+          tool: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          connection_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_via?: string | null
+          document_id?: string | null
+          id?: string
+          key_hash: string
+          kind: string
+          payload: NonNullable<Json>
+          status?: string
+          tenant_id: string
+          ticket: NonNullable<Json>
+          tool: string
+          user_id: string
+        }
+        Update: {
+          connection_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_via?: string | null
+          document_id?: string | null
+          id?: string
+          key_hash?: string
+          kind?: string
+          payload?: NonNullable<Json>
+          status?: string
+          tenant_id?: string
+          ticket?: NonNullable<Json>
+          tool?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "claude_actions_connection_fk"
+            columns: ["connection_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "claude_connections"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "claude_actions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      claude_connections: {
+        Row: {
+          client_id: string
+          client_name: string | null
+          connected_at: string
+          created_at: string
+          id: string
+          last_used_at: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+          surface: string
+          tenant_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          client_name?: string | null
+          connected_at?: string
+          created_at?: string
+          id?: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          surface: string
+          tenant_id: string
+          user_id: string
+        }
+        Update: {
+          client_id?: string
+          client_name?: string | null
+          connected_at?: string
+          created_at?: string
+          id?: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          surface?: string
+          tenant_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "claude_connections_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commission_bonus_rules: {
         Row: {
           active: boolean
@@ -15068,6 +15186,13 @@ export type Database = {
         }
         Returns: Json
       }
+      claude_connect: {
+        Args: { p_authorization_id: string; p_slug: string; p_surface: string }
+        Returns: string
+      }
+      claude_disconnect: { Args: { p_connection_id: string }; Returns: boolean }
+      claude_request: { Args: { p_authorization_id: string }; Returns: Json }
+      claude_session: { Args: { p_slug: string }; Returns: Json }
       close_table: {
         Args: { p_customer_id: string; p_items: Json; p_notes?: string }
         Returns: {
@@ -15097,6 +15222,10 @@ export type Database = {
         Returns: Json
       }
       complete_job: { Args: { p_id: string }; Returns: undefined }
+      connected_app_allowed: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       create_tenant_with_owner: {
         Args: { p_name: string; p_slug: string }
         Returns: {
@@ -15389,6 +15518,10 @@ export type Database = {
         Returns: {
           granted_count: number
         }[]
+      }
+      guard_connected_apps: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
       }
       ingest_inbound_message: {
         Args: {

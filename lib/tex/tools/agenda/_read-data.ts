@@ -95,6 +95,7 @@ import {
 import type { AdminOrder } from '@/lib/ticketing/queries'
 import { cappedBySize, compact, moneyIf, shortText, texPeriod } from '../read/common'
 import { capped, dayText, money } from '../types'
+import { NO_TAG, type RowTag } from './_branch'
 import {
   HEALTH_NOTE,
   KIND_OF_WORD,
@@ -117,6 +118,9 @@ import {
  *
  * Ninguna fila lleva teléfono ni mail: es lo que se fija en `tex-agenda.test.ts`. El nombre sí; para
  * distinguir a dos con el mismo nombre, los últimos 4 dígitos (`nameDisambiguation`).
+ *
+ * Mirando «Todas» con más de una sucursal, cada fila dice de cuál es (`tag`) y el cupo va sucursal por sucursal: no se
+ * suma, porque no comparten sillas.
  */
 
 /** Una respuesta entra en 14.000 caracteres: lo que no es la lista también ocupa. */
@@ -212,10 +216,16 @@ function cakeText(r: ReservationWithJoins): string | null {
 /** Una fila de cualquier lista. Sin teléfono, mail ni Instagram. */
 export function reservationRow(
   r: ReservationWithJoins,
-  opts: { distinguish?: string; withDate?: boolean; withLoaded?: boolean } = {},
+  opts: {
+    distinguish?: string
+    withDate?: boolean
+    withLoaded?: boolean
+    sucursal?: string | null
+  } = {},
 ) {
   return compact({
     id: r.id,
+    sucursal: opts.sucursal ?? null,
     fecha: opts.withDate ? dayText(r.reservation_date) : null,
     // El día en que se cargó: lo guarda sola cada reserva (`created_at`).
     cargada: opts.withLoaded ? loadedDay(r.created_at) : null,
@@ -249,10 +259,10 @@ function loadedDay(createdAt: string | null | undefined): string | null {
 }
 
 /** La ficha de una reserva: lo mismo que una fila y lo que se mira de a una. */
-export function reservationCard(r: ReservationWithJoins) {
+export function reservationCard(r: ReservationWithJoins, sucursal: string | null = null) {
   const loadedAt = timeInCordoba(r.created_at)
   return compact({
-    ...reservationRow(r, { withDate: true }),
+    ...reservationRow(r, { withDate: true, sucursal }),
     cargada_el: r.created_at ? `${loadedDay(r.created_at)}${loadedAt ? ` ${loadedAt}` : ''}` : null,
     dia_semana: weekdayName(r.reservation_date),
     hasta: r.reservation_end_time_local ? hhmm(r.reservation_end_time_local) : null,
@@ -278,9 +288,10 @@ export function reservationCard(r: ReservationWithJoins) {
   })
 }
 
-export function searchRow(row: ReservationSearchResult) {
+export function searchRow(row: ReservationSearchResult, sucursal: string | null = null) {
   return compact({
     id: row.id,
+    sucursal,
     nombre: redactContacts(row.guest_name),
     fecha: dayText(row.reservation_date),
     hora: row.reservation_time_local,
@@ -355,6 +366,40 @@ export function dayCapacityData(day: DaySegments) {
   })
 }
 
+/** Una sucursal ese día, mirando «Todas». */
+export type BranchDay = {
+  sucursal: string
+  day: DaySegments
+  /** Sus reservas, para contar su gente. */
+  rows?: readonly ReservationWithJoins[]
+}
+
+/** «Todas»: cada sucursal con su cupo. No hay un total: las sillas de una no sirven para la otra. */
+export function branchesCapacityData(date: string, parts: readonly BranchDay[]) {
+  return {
+    dia: dayText(date),
+    dia_semana: weekdayName(date),
+    sucursales: parts.map(({ sucursal, day }) => {
+      const { servicios, horas_mal_cargadas } = dayCapacityData(day)
+      return compact({ sucursal, servicios, horas_mal_cargadas })
+    }),
+  }
+}
+
+/** La gente y los servicios de cada sucursal, para la lista del día. */
+function branchServices(parts: readonly BranchDay[]) {
+  return parts.map(({ sucursal, day, rows }) => {
+    const active = (rows ?? []).filter(occupiesTable)
+    return compact({
+      sucursal,
+      reservas: active.length,
+      personas: active.reduce((sum, r) => sum + coversOf(r), 0),
+      servicios: activeDaySegments(day).map((s) => segmentData(s, day.isoDow)),
+      horas_mal_cargadas: day.mismatches.length > 0 ? day.mismatches.map(mismatchCopy) : null,
+    })
+  })
+}
+
 /** A la madrugada, «hoy» en la lista y en el calendario ya es otro día que el del tablero. */
 export function dawnNote(serviceDay: string, today: string, asked: boolean): string | null {
   if (asked || serviceDay === today) return null
@@ -402,14 +447,16 @@ export function dayReservationsData(input: {
   date: string
   rows: readonly ReservationWithJoins[]
   filtered: readonly ReservationWithJoins[]
-  day: DaySegments
+  /** El día de la sucursal que se mira, o el de cada una mirando «Todas». */
+  day: DaySegments | readonly BranchDay[]
   note: string | null
+  tag?: RowTag
 }) {
-  const { date, rows, filtered, day, note } = input
+  const { date, rows, filtered, day, note, tag = NO_TAG } = input
   const active = rows.filter(occupiesTable)
   const distinguish = nameDisambiguation(rows)
   const list = sortForBoard([...filtered]).map((r) =>
-    reservationRow(r, { distinguish: distinguish.get(r.id) }),
+    reservationRow(r, { distinguish: distinguish.get(r.id), sucursal: tag(r.branch_id) }),
   )
   const { filas, hay_mas } = cappedBySize(list, LIST_MAX, LIST_MAX_CHARS)
   const cancelled = rows.filter((r) => r.status === 'cancelled').length
@@ -422,8 +469,12 @@ export function dayReservationsData(input: {
     personas: active.reduce((sum, r) => sum + coversOf(r), 0),
     canceladas: cancelled > 0 ? cancelled : null,
     no_vinieron: noShow > 0 ? noShow : null,
-    servicios: activeDaySegments(day).map((s) => segmentData(s, day.isoDow)),
-    horas_mal_cargadas: day.mismatches.length > 0 ? day.mismatches.map(mismatchCopy) : null,
+    ...('segments' in day
+      ? {
+          servicios: activeDaySegments(day).map((s) => segmentData(s, day.isoDow)),
+          horas_mal_cargadas: day.mismatches.length > 0 ? day.mismatches.map(mismatchCopy) : null,
+        }
+      : { por_sucursal: branchServices(day) }),
     cuantas_filas: filtered.length,
     filas,
     hay_mas,
@@ -444,6 +495,33 @@ export function rangeDayRow(day: DaySegments) {
   })
 }
 
+/** Los días de cada sucursal, mirando «Todas». */
+export type BranchDays = { sucursal: string; days: readonly DaySegments[] }
+
+const hasActivity = (day: DaySegments): boolean => activeDaySegments(day).length > 0
+
+/** Los mismos renglones con todas las sucursales de ese día adentro: «Alta Córdoba: Cena 45/130 · Cerro: Cena 20/90». */
+export function rangeBranchRows(parts: readonly BranchDays[]) {
+  const dates = [
+    ...new Set(parts.flatMap((part) => part.days.filter(hasActivity).map((day) => day.date))),
+  ].sort()
+  return dates.map((date) => {
+    const lines = parts.flatMap(({ sucursal, days }) => {
+      const day = days.find((d) => d.date === date)
+      return day && hasActivity(day) ? [{ sucursal, row: rangeDayRow(day) }] : []
+    })
+    const said = (key: 'servicios' | 'alerta') =>
+      lines.flatMap(({ sucursal, row }) => (row[key] ? [`${sucursal}: ${row[key]}`] : []))
+    const alerts = said('alerta')
+    return compact({
+      fecha: dayText(date),
+      dia: weekdayName(date),
+      servicios: said('servicios').join(' · '),
+      alerta: alerts.length > 0 ? alerts.join(' · ') : null,
+    })
+  })
+}
+
 export function rangeServicesData(days: readonly DaySegments[]) {
   return SEGMENT_KEYS.flatMap((key) => {
     let people = 0
@@ -458,21 +536,47 @@ export function rangeServicesData(days: readonly DaySegments[]) {
   })
 }
 
+/** Los días de un rango: los de la sucursal que se mira, o los de cada una mirando «Todas». */
+export type RangeDays = readonly DaySegments[] | { branches: readonly BranchDays[] }
+
+function rangeDaysData(days: RangeDays) {
+  if (!('branches' in days)) {
+    return { all: days, rows: days.filter(hasActivity).map(rangeDayRow), branches: null }
+  }
+  return {
+    all: days.branches.flatMap((part) => part.days),
+    rows: rangeBranchRows(days.branches),
+    branches: days.branches.map(({ sucursal, days: own }) => ({
+      sucursal,
+      servicios: rangeServicesData(own),
+    })),
+  }
+}
+
+/** Los días que entran, uno por uno, en una respuesta. */
+const DAYS_MAX = 35
+
 export function rangeReservationsData(input: {
   label: string
   totals: RangeTotals
   /** Los días del rango con algo, si el rango entra en el cálculo por servicio. */
-  days: readonly DaySegments[] | null
+  days: RangeDays | null
   rows: readonly ReservationWithJoins[]
   total: number
+  tag?: RowTag
 }) {
-  const { label, totals, days, rows, total } = input
+  const { label, totals, days, rows, total, tag = NO_TAG } = input
   const distinguish = nameDisambiguation(rows)
   const list = rows.map((r) =>
-    reservationRow(r, { withDate: true, distinguish: distinguish.get(r.id) }),
+    reservationRow(r, {
+      withDate: true,
+      distinguish: distinguish.get(r.id),
+      sucursal: tag(r.branch_id),
+    }),
   )
   const { filas, hay_mas } = cappedBySize(list, LIST_MAX, LIST_MAX_CHARS - 2_500)
-  const withActivity = (days ?? []).filter((d) => activeDaySegments(d).length > 0)
+  const byDay = days ? rangeDaysData(days) : null
+  const missingDays = Math.max(0, (byDay?.rows.length ?? 0) - DAYS_MAX)
   return compact({
     periodo: label,
     reservas: totals.reservations,
@@ -481,11 +585,14 @@ export function rangeReservationsData(input: {
     en_eventos: totals.eventos,
     cumples: totals.birthdays > 0 ? totals.birthdays : null,
     tortas: totals.cakes > 0 ? totals.cakes : null,
-    por_servicio: days ? rangeServicesData(days) : null,
-    dias: days ? capped(withActivity.map(rangeDayRow), 35).filas : null,
-    nota: days
-      ? null
-      : 'El rango es largo: el desglose por servicio se pide de a 4 meses como máximo.',
+    por_servicio: byDay ? rangeServicesData(byDay.all) : null,
+    por_sucursal: byDay?.branches ?? null,
+    dias: byDay ? byDay.rows.slice(0, DAYS_MAX) : null,
+    nota: !days
+      ? 'El rango es largo: el desglose por servicio se pide de a 4 meses como máximo.'
+      : missingDays > 0
+        ? `En «dias» van los primeros ${DAYS_MAX} y ${missingDays === 1 ? 'falta 1' : `faltan ${missingDays}`}: para verlos, pedí un rango más corto. Los totales cuentan todo.`
+        : null,
     cuantas_filas: total,
     filas,
     hay_mas: hay_mas || total > filas.length,
@@ -507,10 +614,12 @@ export function boardRow(
   r: ReservationWithJoins,
   clock: number | null,
   distinguish: string | undefined,
+  sucursal: string | null = null,
 ) {
   const waiting = r.status === 'pending'
   return compact({
     id: r.id,
+    sucursal,
     hora: hhmm(r.reservation_time_local),
     nombre: redactContacts(r.guest_name),
     distingue: distinguish ?? null,
@@ -529,25 +638,37 @@ export function boardRow(
   })
 }
 
+function boardServices(day: DaySegments) {
+  return activeDaySegments(day).map((s) => ({
+    servicio: SEGMENT_LABELS[s.key],
+    personas: s.people,
+    cupo: s.capacity ?? 'sin tope',
+    estado: segmentStatusLine(s),
+  }))
+}
+
 /** Quién falta llegar, quién está adentro y cómo viene cada servicio, con el reloj del tablero. */
 export function boardData(input: {
   date: string
   serviceDay: string
   rows: ReservationWithJoins[]
-  day: DaySegments
+  /** El día de la sucursal que se mira, o el de cada una mirando «Todas». */
+  day: DaySegments | readonly BranchDay[]
   /** Minutos del reloj del servicio; `null` si no es la noche de hoy. */
   clock: number | null
   nowText: string
   afterMidnight: boolean
   ver: BoardWord
   buscar?: string
+  tag?: RowTag
 }) {
   const { date, serviceDay, rows, day, clock, nowText, afterMidnight, ver, buscar } = input
+  const tag = input.tag ?? NO_TAG
   const pulse = nightPulse(rows, clock)
   const distinguish = nameDisambiguation(rows)
   const filter = BOARD_WORDS[ver]
   const list = filterForBoard(rows, { query: buscar ?? '', filter }).map((r) =>
-    boardRow(r, clock, distinguish.get(r.id)),
+    boardRow(r, clock, distinguish.get(r.id), tag(r.branch_id)),
   )
   const { filas, hay_mas } = cappedBySize(list, LIST_MAX, LIST_MAX_CHARS)
   return compact({
@@ -564,12 +685,20 @@ export function boardData(input: {
     cerradas: { reservas: pulse.closed, personas: pulse.closedCovers },
     no_vinieron: { reservas: pulse.noShow, personas: pulse.noShowCovers },
     total: { reservas: pulse.reservations, personas: pulse.covers },
-    servicios: activeDaySegments(day).map((s) => ({
-      servicio: SEGMENT_LABELS[s.key],
-      personas: s.people,
-      cupo: s.capacity ?? 'sin tope',
-      estado: segmentStatusLine(s),
-    })),
+    ...('segments' in day
+      ? { servicios: boardServices(day) }
+      : {
+          por_sucursal: day.map((part) => {
+            const night = nightPulse([...(part.rows ?? [])], clock)
+            return {
+              sucursal: part.sucursal,
+              por_llegar: night.waiting,
+              adentro: night.inside,
+              personas: night.covers,
+              servicios: boardServices(part.day),
+            }
+          }),
+        }),
     mostrando: buscar ? `Lo que coincide con «${buscar}»` : BOARD_FILTER_LABELS[filter],
     filas,
     hay_mas,
@@ -578,11 +707,16 @@ export function boardData(input: {
 
 // ─── Eventos y formatos ──────────────────────────────────────────────────────
 
-export function eventRow(e: ScheduledEventWithTemplate, load: SegmentEventLoad | undefined) {
+export function eventRow(
+  e: ScheduledEventWithTemplate,
+  load: SegmentEventLoad | undefined,
+  sucursal: string | null = null,
+) {
   const name = eventDisplayName(e)
   const used = load?.used ?? 0
   return compact({
     id: e.id,
+    sucursal,
     fecha: dayText(e.event_date),
     dia: weekdayName(e.event_date),
     hora: hhmm(e.starts_at_local),
@@ -600,7 +734,11 @@ export function eventRow(e: ScheduledEventWithTemplate, load: SegmentEventLoad |
   })
 }
 
-export function eventCard(e: ScheduledEventWithTemplate, rows: readonly ReservationWithJoins[]) {
+export function eventCard(
+  e: ScheduledEventWithTemplate,
+  rows: readonly ReservationWithJoins[],
+  sucursal: string | null = null,
+) {
   const active = rows.filter(occupiesTable)
   const used = active.reduce((sum, r) => sum + coversOf(r), 0)
   const distinguish = nameDisambiguation(rows)
@@ -611,6 +749,7 @@ export function eventCard(e: ScheduledEventWithTemplate, rows: readonly Reservat
   const cancelled = rows.length - rows.filter((r) => r.status !== 'cancelled').length
   return compact({
     id: e.id,
+    sucursal,
     nombre: eventDisplayName(e),
     formato: e.template?.name ?? null,
     fecha: dayText(e.event_date),
@@ -661,10 +800,20 @@ export function managerRow(m: ReservationManagerRow, selfId: string | null) {
 
 // ─── Comisiones ──────────────────────────────────────────────────────────────
 
+/** De qué sucursales son las reservas de un gestor, mirando «Todas». */
+function branchNames(ids: readonly string[], tag: RowTag): string | null {
+  const names = ids.flatMap((id) => {
+    const name = tag(id)
+    return name ? [name] : []
+  })
+  return names.length > 0 ? names.sort((a, b) => a.localeCompare(b, 'es')).join(' y ') : null
+}
+
 export function commissionSummaryData(
   period: CommissionPeriod,
   rows: readonly CommissionSummaryRow[],
   truncated: boolean,
+  tag: RowTag = NO_TAG,
 ) {
   const totals = rows.reduce(
     (sum, r) => ({
@@ -689,6 +838,7 @@ export function commissionSummaryData(
       compact({
         id: r.manager.id,
         nombre: r.manager.display_name,
+        sucursales: branchNames(r.branch_ids, tag),
         reservas: r.reservations_count,
         personas: r.guests_total,
         base: money(r.base_cents),
@@ -705,9 +855,10 @@ export function commissionSummaryData(
   })
 }
 
-function entryRow(e: CommissionBreakdownEntry, today: string) {
+function entryRow(e: CommissionBreakdownEntry, today: string, tag: RowTag) {
   return compact({
     reserva_id: e.reservation.id,
+    sucursal: tag(e.reservation.branch_id),
     fecha: dayText(e.reservation.reservation_date),
     reserva: redactContacts(e.reservation.guest_name),
     personas: e.guests_billed,
@@ -734,8 +885,9 @@ export function commissionEntriesData(input: {
   entries: readonly CommissionBreakdownEntry[]
   truncated: boolean
   today: string
+  tag?: RowTag
 }) {
-  const { period, manager, entries, truncated, today } = input
+  const { period, manager, entries, truncated, today, tag = NO_TAG } = input
   let paid = 0
   let pending = 0
   let payableNow = 0
@@ -750,7 +902,7 @@ export function commissionEntriesData(input: {
     if (e.reservation.reservation_date <= today) payableNow += e.payable_cents
   }
   const { filas, hay_mas } = cappedBySize(
-    entries.map((e) => entryRow(e, today)),
+    entries.map((e) => entryRow(e, today, tag)),
     LIST_MAX,
     LIST_MAX_CHARS,
   )
@@ -865,8 +1017,9 @@ export function loadSplitData(input: {
   cut: string
   label: string
   films?: ReadonlyMap<string, string>
+  tag?: RowTag
 }) {
-  const { events, rows, cut, label, films } = input
+  const { events, rows, cut, label, films, tag = NO_TAG } = input
   const byEvent = new Map<string, { before: LoadCount; since: LoadCount }>()
   for (const e of events) byEvent.set(e.id, { before: emptyLoad(), since: emptyLoad() })
   for (const r of rows) {
@@ -891,6 +1044,7 @@ export function loadSplitData(input: {
     const film = films?.get(e.template_id) ?? null
     return compact({
       evento_id: e.id,
+      sucursal: tag(e.branch_id),
       nombre: name,
       pelicula: film && normalizeText(film) !== normalizeText(name) ? film : null,
       fecha: dayText(e.event_date),
@@ -996,6 +1150,7 @@ function functionsOf(
   counts: ReadonlyMap<string, SeatCount>,
   nowLocal: string,
   paused: ReadonlySet<string>,
+  tag: RowTag,
 ) {
   const minParty = Math.max(1, experience.min_party_size ?? 1)
   return events
@@ -1010,6 +1165,7 @@ function functionsOf(
       const left = seatsLeft(e.capacity, count.taken, count.held)
       return {
         eventId: e.id,
+        branch: tag(e.branch_id),
         date: e.event_date,
         time: formatTime(e.starts_at_local),
         capacity: e.capacity,
@@ -1033,13 +1189,15 @@ export function entradasData(input: {
   wanted?: string
   /** Las funciones con la venta frenada (Ventas online › Funciones y cupos). */
   paused?: ReadonlySet<string>
+  tag?: RowTag
 }) {
   const { experiences, events, counts, nowLocal, canSell, publicUrl, wanted } = input
+  const tag = input.tag ?? NO_TAG
   const paused = input.paused ?? new Set<string>()
   const films = experiences.map((experience) => ({
     experience,
     published: experience.published,
-    functions: functionsOf(experience, events, counts, nowLocal, paused),
+    functions: functionsOf(experience, events, counts, nowLocal, paused, tag),
   }))
   const summary = carteleraSummary(films)
   const key = wanted ? normalizeText(wanted) : null
@@ -1061,6 +1219,7 @@ export function entradasData(input: {
       funciones: functions.map((fn) =>
         compact({
           evento_id: fn.eventId,
+          sucursal: fn.branch,
           fecha: dayText(fn.date),
           dia: weekdayName(fn.date),
           hora: fn.time,
@@ -1107,14 +1266,15 @@ function orderMatches(order: AdminOrder, filter: OrderFilter | undefined, now: D
 
 /** Las últimas ventas online. Sin el teléfono de quien compró: los últimos 4 si hay dos con el mismo nombre. */
 export function ordersData(input: {
-  orders: readonly AdminOrder[]
+  orders: readonly (AdminOrder & { branch_id?: string | null })[]
   now: Date
   estado?: OrderFilter
   pelicula?: string
   /** El tope de lo que se leyó, para decir si hay más. */
   read: number
+  tag?: RowTag
 }) {
-  const { orders, now, estado, pelicula, read } = input
+  const { orders, now, estado, pelicula, read, tag = NO_TAG } = input
   const key = pelicula ? normalizeText(pelicula) : null
   const shown = orders.filter(
     (o) => orderMatches(o, estado, now) && (!key || normalizeText(o.title).includes(key)),
@@ -1128,6 +1288,7 @@ export function ordersData(input: {
   const rows = shown.map((o) =>
     compact({
       id: o.id,
+      sucursal: tag(o.branch_id),
       pelicula: o.title,
       funcion: orderFunctionLabel(o),
       a_nombre_de: redactContacts(o.guest_name),

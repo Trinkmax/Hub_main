@@ -51,6 +51,8 @@ export const PERMISSIONS = [
   'overtime',
   // Las fichas técnicas, el precio de los insumos y lo que deja cada plato (docs/features/costos.md).
   'costs',
+  // Usar HUB desde Claude, con su usuario y con lo mismo que ve acá (docs/features/claude.md).
+  'claude',
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -252,6 +254,8 @@ const PANEL_ROUTES: ReadonlyArray<Route> = [
   // Adentro, la sección lo deja solo en Compras y pagos o en las Horas extra (la página y la base deciden el resto).
   { path: 'administracion', anyOf: ['accounting_purchases', 'overtime'] },
   { path: 'administracion/horas-extra', anyOf: ['overtime'] },
+  // Conectar su Claude y lo que le quedó por confirmar (docs/features/claude.md).
+  { path: 'claude', anyOf: ['claude'] },
   // Los videos de cómo se usa: cada uno ve los de su rol (docs/features/tutoriales.md).
   { path: 'tutoriales', anyOf: [], team: true },
 ]
@@ -361,6 +365,7 @@ const PANEL_HOMES: ReadonlyArray<readonly [Permission, string]> = [
   ['promos', 'menu/promos'],
   ['accounting_purchases', 'administracion/compras'],
   ['overtime', 'administracion/horas-extra'],
+  ['claude', 'claude'],
 ]
 
 /**
@@ -508,10 +513,23 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     what: 'Las fichas técnicas, las preparaciones y el precio de compra de cada insumo, en Compras: cuánto cuesta y cuánto deja cada plato. Lo vendido (Resumen › Ganancia) es de los socios.',
     feature: 'costs',
   },
+  claude: {
+    label: 'HUB en Claude',
+    what: 'Preguntarle a Claude por el bar y pedirle que cargue cosas, con su usuario. No le suma nada: Claude ve y hace lo mismo que esa persona acá.',
+    feature: 'claude',
+  },
 }
 
 export type PermissionGroup = {
-  key: 'salon' | 'agenda' | 'clientes' | 'carta' | 'marketing' | 'numeros' | 'gestion'
+  key:
+    | 'salon'
+    | 'agenda'
+    | 'clientes'
+    | 'carta'
+    | 'marketing'
+    | 'numeros'
+    | 'gestion'
+    | 'asistentes'
   label: string
   /** Dónde se usa: el salón es la app del celular; el resto, el panel de gestión. */
   where: 'salon' | 'panel'
@@ -567,6 +585,12 @@ export const PERMISSION_GROUPS: ReadonlyArray<PermissionGroup> = [
     label: 'Compras y Administración',
     where: 'panel',
     permissions: ['purchasing', 'accounting_purchases', 'overtime', 'costs'],
+  },
+  {
+    key: 'asistentes',
+    label: 'Claude',
+    where: 'panel',
+    permissions: ['claude'],
   },
 ]
 
@@ -672,6 +696,7 @@ const SUMMARY: ReadonlyArray<{
       ['overtime', 'las horas extra'],
     ],
   },
+  { key: 'claude', label: 'Claude', parts: [['claude', 'lo que ve en el panel, preguntándole']] },
 ]
 
 /**

@@ -16,5 +16,5 @@ export const agendaArea: TexArea = {
   executors: agendaExecutors,
   // Quien trabaja las reservas (de fábrica, la reservista, el encargado y el mozo). Lo que es plata (comisiones, señas,
   // entradas) y los cupos van por el `need` de cada herramienta.
-  visible: (ctx) => can(ctx, 'reservations', 'own_numbers'),
+  visible: (ctx) => can(ctx, 'reservations', 'own_numbers', 'online_sales'),
 }

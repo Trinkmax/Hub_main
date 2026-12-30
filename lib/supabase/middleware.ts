@@ -8,6 +8,7 @@ import { isLandingsHost } from '@/lib/landings/security'
 import {
   claimForSlug,
   claimForTenantId,
+  isConnectedAppToken,
   readActiveTenantId,
   readTenantClaims,
 } from '@/lib/tenant/claims'
@@ -21,12 +22,7 @@ import {
 // Fuente ÚNICA de slugs reservados (evitamos el set duplicado/divergente de antes).
 import { isTenantRole, RESERVED_SLUGS, type TenantRole } from '@/lib/tenant/types'
 import { routingViewer, VIEW_AS_COOKIE } from '@/lib/tenant/view-as'
-import {
-  BRANCH_PARAM_HEADER,
-  PATH_HEADER,
-  sanitizeBranchParam,
-  WORKSPACE_HEADER,
-} from '@/lib/workspace'
+import { BRANCH_PARAM_HEADER, branchParamOf, PATH_HEADER, WORKSPACE_HEADER } from '@/lib/workspace'
 
 const PUBLIC_PATHS = new Set([
   '/login',
@@ -54,6 +50,8 @@ const PUBLIC_PREFIXES = [
   '/api/entradas/paso', // cada paso de una visita a la cartelera (Marketing › Píxel): lo manda la cartelera, pública
   '/api/webhooks/',
   '/api/cron/', // jobs de fondo: se auto-protegen con Bearer CRON_SECRET en cada route handler
+  '/mcp/', // el conector de Claude: entra con el token de la persona, no con la cookie (lib/mcp/gate.ts)
+  '/.well-known/oauth-protected-resource/', // le dice a Claude dónde se entra
   '/_next/',
   '/auth/',
   '/icons/',
@@ -71,6 +69,8 @@ const MACHINE_PREFIXES = [
   '/api/wallet/',
   '/api/version', // sin sesión y muy seguido (ver `proxy.ts`): si alguna vez pasa por acá, que no haga nada
   '/api/entradas/paso', // lo mismo: cada paso de una visita a la cartelera, sin sesión que refrescar
+  '/mcp/', // Claude: trae su token en cada pedido
+  '/.well-known/oauth-protected-resource/',
   // Las landings del bar son 100% anónimas: no hay sesión que refrescar y el
   // Route Handler no lee cookies. Saltear el cliente de Supabase le saca un
   // hop a cada visita que llega desde Instagram.
@@ -95,6 +95,9 @@ export function isPublicPath(pathname: string) {
 export function isMachinePath(pathname: string) {
   return MACHINE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
 }
+
+/** La sesión de Supabase en el navegador, entera o en pedazos (`.0`, `.1`…). */
+const SESSION_COOKIE = /^sb-.+-auth-token(\.\d+)?$/
 
 type ViewerLookup = PermissionViewer & { slug: string }
 
@@ -255,10 +258,7 @@ export async function updateSession(request: NextRequest) {
   // La sucursal del link (`?sucursal=cerro`): el layout no recibe los parámetros de la URL y tiene que dibujar la
   // misma sucursal que la página. Se pisa siempre (vacío si no hay), así que un valor del navegador no pasa.
   try {
-    request.headers.set(
-      BRANCH_PARAM_HEADER,
-      sanitizeBranchParam(request.nextUrl.searchParams.get('sucursal')),
-    )
+    request.headers.set(BRANCH_PARAM_HEADER, branchParamOf(request.nextUrl.searchParams))
   } catch {
     // Sin el header se usa lo que eligió el dispositivo: el link directo pierde la sucursal, nada más.
   }
@@ -293,7 +293,16 @@ export async function updateSession(request: NextRequest) {
   // getUser(): ese endpoint era el cuello de botella (p50 100–200 ms desde
   // Vercel, cola de hasta 157 s en producción).
   const { data: claimsData } = await supabase.auth.getClaims()
-  const claims = claimsData?.claims ?? null
+  let claims = claimsData?.claims ?? null
+  if (isConnectedAppToken(claims)) {
+    // El pase de Claude puesto como cookie no es una sesión: se saca acá, así ninguna pantalla ni acción lo ve.
+    claims = null
+    const names = request.cookies.getAll().map(({ name }) => name)
+    const session = names.filter((name) => SESSION_COOKIE.test(name))
+    for (const name of session) request.cookies.delete(name)
+    response = NextResponse.next({ request })
+    for (const name of session) response.cookies.delete(name)
+  }
   const userId = typeof claims?.sub === 'string' ? claims.sub : null
 
   if (!userId && !isPublicPath(pathname)) {

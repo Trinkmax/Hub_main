@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { BranchSaleRow } from '@/lib/menu/branch-sales'
 import type { MenuCategory, MenuItem } from '@/lib/menu/queries'
 import {
   buildCategoryTree,
@@ -17,7 +18,22 @@ import { capped, money } from '../types'
  * prueba `tex-negocio.test.ts`.
  */
 
-export type TexMenu = { categories: MenuCategory[]; items: MenuItem[] }
+/** Lo que un producto tiene de propio en una sucursal: ahí no se vende, o el precio se le puso aparte. */
+export type BranchDifference = {
+  branchId: string
+  branch: string
+  sold: boolean
+  priceCents: number | null
+  /** Hoy se nota. Un precio propio igual al de la carta no: recién se nota cuando cambia el de la carta. */
+  shows: boolean
+}
+
+export type TexMenu = {
+  categories: MenuCategory[]
+  items: MenuItem[]
+  /** Por producto, lo propio de cada sucursal que ve la persona. Lo que no está, sigue a la carta en todas. */
+  differences?: ReadonlyMap<string, readonly BranchDifference[]>
+}
 
 export type Found<T> = { ok: true; value: T } | { ok: false; message: string; many?: boolean }
 
@@ -107,6 +123,53 @@ export function categoryItems(menu: TexMenu, categoryId: string, nested = true):
   return nested ? subtreeItems(node) : node.items
 }
 
+/** De las filas de cada sucursal, las que tienen algo propio. Sin esto, el precio del Cerro saldría como el de la carta. */
+export function branchDifferences(
+  rows: readonly BranchSaleRow[],
+  items: readonly MenuItem[],
+  branches: ReadonlyArray<{ id: string; name: string }>,
+): Map<string, BranchDifference[]> {
+  const prices = new Map(items.map((item) => [item.id, item.price_cents]))
+  const out = new Map<string, BranchDifference[]>()
+  for (const branch of branches) {
+    for (const row of rows) {
+      if (row.branchId !== branch.id || !prices.has(row.itemId)) continue
+      if (row.available && row.priceCents === null) continue
+      const list = out.get(row.itemId) ?? []
+      list.push({
+        branchId: branch.id,
+        branch: branch.name,
+        sold: row.available,
+        priceCents: row.priceCents,
+        shows: !row.available || row.priceCents !== prices.get(row.itemId),
+      })
+      out.set(row.itemId, list)
+    }
+  }
+  return out
+}
+
+/** Donde se vende a otro precio: un cambio en el de la carta ahí no llega. */
+function ownPrices(menu: TexMenu, itemId: string): Array<{ branch: string; cents: number }> {
+  return (menu.differences?.get(itemId) ?? []).flatMap(({ branch, sold, priceCents }) =>
+    sold && priceCents !== null ? [{ branch, cents: priceCents }] : [],
+  )
+}
+
+/** Dónde no se vende. */
+function unsoldIn(menu: TexMenu, itemId: string): string[] {
+  return (menu.differences?.get(itemId) ?? []).flatMap(({ branch, sold }) => (sold ? [] : [branch]))
+}
+
+function differenceWords(menu: TexMenu, itemId: string): string[] | null {
+  const words = (menu.differences?.get(itemId) ?? [])
+    .filter(({ shows }) => shows)
+    .map(({ branch, sold, priceCents }) =>
+      sold ? `${branch}: ${money(priceCents ?? 0)}` : `${branch}: no se vende`,
+    )
+  return words.length > 0 ? words : null
+}
+
 function hasPhoto(item: MenuItem): boolean {
   return Boolean(item.image_url || item.video_url)
 }
@@ -119,6 +182,7 @@ export function itemRow(item: MenuItem, menu: TexMenu) {
     nombre: item.name,
     categoria: pathOf(menu, item.category_id),
     precio: money(item.price_cents),
+    en_sucursales: differenceWords(menu, item.id),
     pausado: item.active ? null : true,
     // Disponible, pero no se ve: su categoría está pausada.
     categoria_pausada: item.active && category?.active === false ? true : null,
@@ -200,21 +264,24 @@ export const ITEM_STATES = [
   'pausados',
   'destacados',
   'sin_precio',
+  'distinto_por_sucursal',
 ] as const
 export type ItemState = (typeof ITEM_STATES)[number]
 
-const STATE_TEST: Readonly<Record<ItemState, (item: MenuItem) => boolean>> = {
+const STATE_TEST: Readonly<Record<ItemState, (item: MenuItem, menu: TexMenu) => boolean>> = {
   sin_foto: (item) => !hasPhoto(item),
   sin_descripcion: (item) => !item.description?.trim(),
   pausados: (item) => !item.active,
   destacados: (item) => item.featured,
   sin_precio: (item) => item.price_cents === 0,
+  distinto_por_sucursal: (item, menu) =>
+    menu.differences?.get(item.id)?.some(({ shows }) => shows) ?? false,
 }
 
 /** Lo que le falta a la carta, o lo que no se está viendo. */
 export function itemsByState(menu: TexMenu, state: ItemState, category: MenuCategory | null) {
   const pool = category ? categoryItems(menu, category.id) : menu.items
-  const rows = pool.filter(STATE_TEST[state]).map((item) => itemRow(item, menu))
+  const rows = pool.filter((item) => STATE_TEST[state](item, menu)).map((i) => itemRow(i, menu))
   return compact({
     estado: state,
     categoria: category ? pathOf(menu, category.id) : null,
@@ -224,7 +291,9 @@ export function itemsByState(menu: TexMenu, state: ItemState, category: MenuCate
         ? 'Los que tienen video no cuentan: en la carta muestran el cuadro del video.'
         : state === 'pausados'
           ? 'La carta no lleva stock: «sin stock» es esto. Están ocultos para el cliente hasta que vuelvan.'
-          : null,
+          : state === 'distinto_por_sucursal'
+            ? 'Lo que no se vende en una sucursal vuelve con preparar_disponibilidad. Los precios propios se cambian en Carta › Precios.'
+            : null,
     ...cappedBySize(rows, LIST_MAX),
   })
 }
@@ -514,6 +583,27 @@ export function itemChangeWarnings(
       ),
     )
   }
+  const unsold = change.active === true ? unsoldIn(menu, item.id) : []
+  if (unsold.length > 0) {
+    out.push(
+      ticketWarning(
+        'no_se_vende',
+        `En ${unsold.join(' y ')} figura que no hay: ahí sigue sin verse hasta marcar que volvió.`,
+      ),
+    )
+  }
+  const own = change.price_cents === undefined ? [] : ownPrices(menu, item.id)
+  if (own.length > 0) {
+    const where = own
+      .map(({ branch, cents }) => `en ${branch} se cobra ${money(cents)}`)
+      .join(' y ')
+    out.push(
+      ticketWarning(
+        'precio_propio',
+        `Tiene precio propio: ${where}, y ahí no cambia. Ese se cambia en Carta › Precios.`,
+      ),
+    )
+  }
   return out
 }
 
@@ -547,6 +637,72 @@ export function itemChangeLabel(change: ItemChange): string {
  * Más que esto se hace por categoría: son de a uno y el pedido tiene 60 segundos. Con tandas de 5 y unos
  * 200 ms por producto, 300 tardan unos 12 segundos.
  */
+export const AVAILABILITY_MAX_ITEMS = 40
+/** Los que se nombran uno por uno en el tique. */
+const AVAILABILITY_SHOWN = 10
+
+export type AvailabilityPlan = {
+  /** Los que cambian. */
+  pending: MenuItem[]
+  /** Los que ya estaban así. */
+  same: MenuItem[]
+  /** Fuera de la carta en todo el bar: en una sucursal no se prenden ni se apagan. */
+  off: MenuItem[]
+}
+
+/**
+ * Qué cambia al marcar que algo se terminó o volvió. Con sucursal, en ella; sin sucursal (un bar de una sola), en la
+ * carta misma.
+ */
+export function availabilityPlan(
+  menu: TexMenu,
+  items: readonly MenuItem[],
+  branchId: string | null,
+  available: boolean,
+): AvailabilityPlan {
+  const plan: AvailabilityPlan = { pending: [], same: [], off: [] }
+  for (const item of items) {
+    if (branchId && !item.active) {
+      plan.off.push(item)
+      continue
+    }
+    const sold = branchId
+      ? !(menu.differences?.get(item.id) ?? []).some((d) => d.branchId === branchId && !d.sold)
+      : item.active
+    if (sold === available) plan.same.push(item)
+    else plan.pending.push(item)
+  }
+  return plan
+}
+
+export function availabilityRows(plan: AvailabilityPlan, available: boolean): TexTicketRow[] {
+  const value = available ? 'No hay → Hay' : 'Hay → No hay'
+  const rest = plan.pending.length - AVAILABILITY_SHOWN
+  return [
+    ...plan.pending.slice(0, AVAILABILITY_SHOWN).map((item) => ({ label: item.name, value })),
+    ...(rest > 0 ? [{ label: `Y ${rest} más`, value }] : []),
+  ]
+}
+
+export function availabilityWarnings(
+  plan: AvailabilityPlan,
+  available: boolean,
+  where: string,
+): TexTicketWarning[] {
+  const same = nameSample(plan.same.map((item) => item.name))
+  return [
+    ticketWarning(
+      'se_ve_ya',
+      available
+        ? `Apenas confirmes se puede pedir de nuevo en ${where}: en la carta, en el salón y en la caja.`
+        : `Apenas confirmes no se puede pedir más en ${where}: ni en la carta, ni en el salón, ni en la caja.`,
+    ),
+    ...(plan.same.length > 0
+      ? [ticketWarning('ya_estaba', `${same}: ya figura que ${available ? 'hay' : 'no hay'}.`)]
+      : []),
+  ]
+}
+
 export const PRICE_MAX_ITEMS = 300
 /** Cuántos ejemplos muestra el tique. */
 const PRICE_EXAMPLES = 5
@@ -631,7 +787,11 @@ export function priceRows(plan: PricePlan, stepPesos: number): TexTicketRow[] {
   ]
 }
 
-export function priceWarnings(plan: PricePlan, stepPesos: number): TexTicketWarning[] {
+export function priceWarnings(
+  plan: PricePlan,
+  stepPesos: number,
+  menu: TexMenu,
+): TexTicketWarning[] {
   const count = (n: number) => (n === 1 ? '1 producto' : `${n} productos`)
   const verb = (n: number, one: string, many: string) => (n === 1 ? one : many)
   const jumps = plan.lines.filter((line) => bigJump(line.before, line.after)).length
@@ -639,8 +799,18 @@ export function priceWarnings(plan: PricePlan, stepPesos: number): TexTicketWarn
   const noPrice = plan.noPrice.length
   const tooLow = plan.tooLow.length
   const same = plan.same.length
+  const own = plan.lines.map((line) => ownPrices(menu, line.id)).filter((list) => list.length > 0)
+  const ownWhere = [...new Set(own.flat().map(({ branch }) => branch))].join(' y ')
   return [
     ticketWarning('carta_publica', SHOWS_NOW),
+    ...(own.length > 0
+      ? [
+          ticketWarning(
+            'precio_propio',
+            `${count(own.length)} ${verb(own.length, 'tiene', 'tienen')} precio propio en ${ownWhere}: ahí no cambia. Ese se cambia en Carta › Precios.`,
+          ),
+        ]
+      : []),
     ticketWarning(
       'sin_deshacer',
       'No tiene «Deshacer»: para volver atrás hay que cargar los precios de nuevo.',

@@ -49,14 +49,18 @@ export type TexBranch = {
   name: string
   /** Para donde no entra el nombre entero. Vacío = el nombre. */
   shortName: string | null
+  /** Lo que va en los links (`?sucursal=cerro`). */
+  slug: string
   /** La principal: a la que cae lo que no dice sucursal. */
   isDefault: boolean
+  /** Su cupo general (sillas), si no tiene plantas. */
+  seatCapacity: number | null
 }
 
 /**
- * La sucursal que mira la persona (`getBranchScope`, una vez por pedido), en datos planos. Compras y pagos,
- * Gastos fijos, Caja, Ventas y el Resumen se leen y se cargan con ella (`lib/tex/branch.ts`); Sueldos y la
- * contabilidad siguen siendo de todo el bar.
+ * La sucursal que mira la persona (`getBranchScope`, una vez por pedido), en datos planos. Reservas, Compras y pagos,
+ * Gastos fijos, Sueldos, Caja, Ventas y el Resumen se leen y se cargan con ella (`lib/tex/branch.ts`); la
+ * contabilidad y las fichas de los clientes son de todo el bar.
  */
 export type TexBranchView = {
   /** ¿Mira «Todas»? */
@@ -115,6 +119,11 @@ export type TexTool<S extends z.ZodType = z.ZodType> = {
   need: TexToolNeed
   /** Solo si el bar tiene prendida esta función (los libros, con `books`). */
   feature?: FeatureKey
+  /**
+   * Lee lo de la sucursal que se mira (`ctx.branch`). Tex usa la de la pantalla; desde Claude, que no tiene pantalla,
+   * se le puede pedir una (lib/mcp/tools.ts).
+   */
+  byBranch?: boolean
   /** Lo que se ve mientras corre: «Mirando la caja». */
   doing: (input: z.output<S>) => string
   /** Lo que queda después: «Miré la caja». */

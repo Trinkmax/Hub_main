@@ -173,7 +173,15 @@ function Conversation() {
             onClick={() =>
               decide(
                 pending.flatMap((i) =>
-                  i.kind === 'ticket' ? [{ actionId: i.ticket.actionId, approve: true }] : [],
+                  i.kind === 'ticket'
+                    ? [
+                        {
+                          actionId: i.ticket.actionId,
+                          approve: true,
+                          version: i.ticket.version ?? 0,
+                        },
+                      ]
+                    : [],
                 ),
               )
             }

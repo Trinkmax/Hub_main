@@ -47,6 +47,7 @@ export const pedidosReadTools = [
         .describe('Un pedido, renglón por renglón: lo que había, el objetivo y los eventos.'),
     }),
     need: PEDIDOS_NEED,
+    byBranch: true,
     doing: () => 'Mirando los pedidos',
     done: () => 'Miré los pedidos',
     run: async (input, ctx) => {
@@ -126,6 +127,7 @@ export const pedidosReadTools = [
         .describe('Solo los de este proveedor.'),
     }),
     need: PEDIDOS_NEED,
+    byBranch: true,
     doing: () => 'Buscando en los insumos',
     done: () => 'Busqué en los insumos',
     run: async (input, ctx) => {
@@ -170,6 +172,7 @@ export const pedidosReadTools = [
       faltan_datos: z.boolean().optional(),
     }),
     need: PEDIDOS_NEED,
+    byBranch: true,
     doing: () => 'Mirando los proveedores',
     done: () => 'Miré los proveedores',
     run: async (input, ctx) => {

@@ -45,6 +45,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         description: 'Tarifas, bonus y quiénes gestionan reservas.',
         href: (s) => `/${s}/configuracion/comisiones`,
       },
+      {
+        // Conectarlo y quién lo tiene conectado (docs/features/claude.md).
+        label: 'HUB en Claude',
+        description: 'Usar HUB desde el chat de Claude, y quién lo tiene conectado.',
+        href: (s) => `/${s}/claude`,
+        feature: 'claude',
+      },
     ],
   },
   {

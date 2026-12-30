@@ -18,6 +18,9 @@ import { money, type TexBranch, type TexBranchView } from './tools/types'
  * cierre. Sueldos también (30/11): la planilla es la de la sucursal que se mira y un alta trabaja en ella (en
  * «Todas», la pregunta); el devengamiento es uno por mes y por sucursal, el de la que se mira (en «Todas», la
  * pregunta). La contabilidad (el IVA, los libros, el cierre de mes) sigue siendo de todo el bar.
+ *
+ * Reservas, Calendario y Entradas (30/12): igual, con una diferencia, el cupo no se suma entre sucursales. Lo propio de
+ * la agenda (el cupo de cada una, plantas o sectores) está en `tools/agenda/_branch.ts`.
  */
 
 export function texBranchView(scope: BranchScope): TexBranchView {
@@ -28,7 +31,9 @@ export function texBranchView(scope: BranchScope): TexBranchView {
       id: branch.id,
       name: branch.name,
       shortName: branch.shortName,
+      slug: branch.slug,
       isDefault: branch.isDefault,
+      seatCapacity: branch.seatCapacity,
     })),
     filter: branchFilterOf(scope),
   }

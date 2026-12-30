@@ -68,6 +68,7 @@ planilla. Ver `docs/reservas.md` › «El sector del plano».
 | Reservas, Operativo, Calendario, eventos, cupos | sí | 1 |
 | Entradas online, ventas, puerta | sí (la función es de una sucursal; la película, del bar) | 1 |
 | Comisiones, «Cómo nos fue», señas | sí (por la reserva) | 1 |
+| Tex en Reservas, Calendario y Entradas | sí: lee la que se mira; en «Todas» cada fila dice de cuál es y el cupo va de a una; lo que prepara lleva su sucursal o la pregunta (`lib/tex/tools/agenda/_branch.ts`) | 30/12 |
 | Salón (mapa, comanda, tele, caja, escanear, stock) | sí (la del dispositivo) | 2 |
 | Estadísticas, Resumen, Clientes («vinieron a»), reseñas, audiencias | sí | 2 |
 | Compras: conteos, pedidos y recepción (el selector de arriba en Compras › Pedidos; la cocina, la sucursal del equipo) | sí; insumos, recetas, proveedores y ajustes son del bar (ver `compras.md` › Por sucursal) | 30/11 |

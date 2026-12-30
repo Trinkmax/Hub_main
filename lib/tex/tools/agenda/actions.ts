@@ -41,21 +41,30 @@ import {
   eventDisplayName,
   isoDowOf,
   projectReservation,
-  type ReservationCandidate,
+  type ReservationCandidateAnyZone,
   resolveSegmentSettings,
 } from '@/lib/salon/segments'
 import { coversOf, occupiesTable } from '@/lib/salon/services'
 import type { ScheduledEventTemplateRow } from '@/lib/salon/types'
 import { fullUpdatePayload } from '@/lib/salon/update-payload'
+import {
+  branchName,
+  branchNotices,
+  branchToWrite,
+  saidBranch,
+  withBranchTicket,
+} from '../../branch'
 import { texScreenHref } from '../../screens'
 import { simpleExecutor } from '../../simple-action'
 import {
   dayText,
   defineTool,
   type TexExecutor,
+  type TexTicketDraft,
   type TexToolContext,
   type TexToolResult,
 } from '../types'
+import { branchScopeOf, knownBranchId, pickPlace, seenBranches } from './_branch'
 import {
   cancelEventDraft,
   cancelEventInput,
@@ -96,6 +105,7 @@ import {
   findTemplate,
   managerChoice,
   reservationManager,
+  sectorsOf,
   snapshotOrNull,
 } from './_resolve'
 import { CONFIGURABLE_SEGMENT_OF_WORD, ISO_DOW_OF_WORD, toSimpleState } from './_words'
@@ -103,6 +113,10 @@ import { CONFIGURABLE_SEGMENT_OF_WORD, ISO_DOW_OF_WORD, toSimpleState } from './
 /**
  * Lo que Tex puede preparar en Reservas y Calendario. Ninguna herramienta escribe: arma un tique. Al
  * confirmarlo corre la misma server action del formulario, con sus permisos y su auditoría.
+ *
+ * Todo lo que se carga es de UNA sucursal y la manda siempre: la del evento, la que dijo la persona o la que mira; en
+ * «Todas», sin nada de eso, se pregunta. El cupo, los eventos del día y las mesas ocupadas que mira el tique son los
+ * de esa sucursal (`_branch.ts`).
  *
  * Quedan afuera a propósito, porque se deciden en su pantalla: devolver plata, confirmar transferencias,
  * anular entradas, conectar Mercado Pago, el Excel del calendario, pasar lista en bloque y pagar
@@ -113,6 +127,22 @@ const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 
 function hrefOf(link: ReturnType<typeof texScreenHref>): string | null {
   return link.ok ? link.href : null
+}
+
+/** El tique con su sucursal, si hay más de una, y el aviso si no es la que se mira. */
+function inBranch(
+  ctx: TexToolContext,
+  ticket: TexTicketDraft,
+  branchId: string | null,
+): TexTicketDraft {
+  const withRow = withBranchTicket(ticket, ctx.branch, branchId)
+  return { ...withRow, warnings: [...withRow.warnings, ...branchNotices(ctx.branch, branchId)] }
+}
+
+/** Un cupo es de una sucursal: la que dijo o la que se mira. */
+function capacityBranch(ctx: TexToolContext, wanted: string | undefined) {
+  const said = saidBranch(ctx.branch, wanted)
+  return said.ok ? branchToWrite(ctx.branch, { said: said.id }) : said
 }
 
 // ─── Reservas ────────────────────────────────────────────────────────────────
@@ -128,9 +158,11 @@ export const agendaActionTools = [
     doing: () => 'Preparando la reserva',
     done: () => 'Preparé la reserva',
     run: async (input, ctx) => {
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return fail(said.message)
       let event: ScheduledEventWithTemplate | null = null
       if (input.evento) {
-        const found = await findEvent(ctx, input.evento, input.fecha)
+        const found = await findEvent(ctx, input.evento, input.fecha, { only: said.id })
         if (!found.ok) return fail(found.message)
         event = found.value
         if (input.fecha && input.fecha !== event.event_date) {
@@ -140,12 +172,23 @@ export const agendaActionTools = [
         }
       }
       const date = event?.event_date ?? input.fecha ?? ctx.today
+      // Con evento, la sucursal es la del evento: la reserva va con él.
+      const pick = event
+        ? { ok: true as const, branchId: knownBranchId(ctx.branch, event.branch_id) }
+        : branchToWrite(ctx.branch, { said: said.id })
+      if (!pick.ok) return fail(pick.message)
+      const { branchId } = pick
 
-      const [manager, managers, snapshot, dayEvents, cake, customer] = await Promise.all([
+      const [manager, managers, snapshot, dayEvents, sectors, cake, customer] = await Promise.all([
         reservationManager(ctx, input.gestor),
         input.asistente ? listManagers({ tenantId: ctx.tenantId, onlyActive: true }) : null,
-        snapshotOrNull(ctx, date),
-        listScheduledEventsForDate({ tenantId: ctx.tenantId, date }),
+        snapshotOrNull(ctx, date, branchId),
+        listScheduledEventsForDate({
+          tenantId: ctx.tenantId,
+          date,
+          ...(branchId ? { branch: { ids: [branchId] } } : {}),
+        }),
+        input.sector || input.planta ? sectorsOf(ctx, branchId) : [],
         input.torta ? findCake(ctx, input.torta) : null,
         input.cliente
           ? findCustomer(ctx, input.cliente)
@@ -156,6 +199,14 @@ export const agendaActionTools = [
       if (!manager.ok) return fail(manager.message)
       if (cake && !cake.ok) return fail(cake.message)
       if (customer && !customer.ok) return fail(customer.message)
+      const place = pickPlace({
+        view: ctx.branch,
+        branchId,
+        planta: input.planta,
+        sector: input.sector,
+        sectors,
+      })
+      if (!place.ok) return fail(place.message)
 
       let assistant = null
       if (input.asistente && managers) {
@@ -191,11 +242,16 @@ export const agendaActionTools = [
         cake: cake?.ok ? cake.value : null,
         customer: customer?.ok ? customer.value : null,
         eventFlow,
+        place: place.place,
       })
       if (!draft.ok) return fail(draft.message)
       return {
         kind: 'prepared',
-        prepared: { executor: 'agenda.reserva', payload: draft.payload, ticket: draft.ticket },
+        prepared: {
+          executor: 'agenda.reserva',
+          payload: draft.payload,
+          ticket: inBranch(ctx, draft.ticket, branchId),
+        },
       }
     },
   }),
@@ -203,7 +259,7 @@ export const agendaActionTools = [
   defineTool({
     name: 'preparar_cambio_reserva',
     description:
-      'Prepara un cambio en una reserva: día, hora, personas, mesa, nota, planta, evento, seña, torta o gestor. «Pasá la de García a las 22», «ahora son 8», «ponela en la mesa 12». No guarda nada: muestra un tique para confirmar.',
+      'Prepara un cambio en una reserva: día, hora, personas, mesa, nota, planta o sector, sucursal, evento, seña, torta o gestor. «Pasá la de García a las 22», «ahora son 8», «ponela en la mesa 12». No guarda nada: muestra un tique para confirmar.',
     input: changeReservationInput,
     need: { can: 'reservations' },
     mood: 'working',
@@ -217,16 +273,40 @@ export const agendaActionTools = [
       if (!found.ok) return fail(found.message)
       const r = found.value
       const date = input.fecha ?? r.reservation_date
-      const [target, managers, cake, snapshot, night, eventFlow] = await Promise.all([
-        input.evento ? findEvent(ctx, input.evento, date) : null,
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return fail(said.message)
+      // El evento se busca primero en la sucursal de la reserva; si solo está en la otra, la reserva va con él.
+      const target = input.evento
+        ? await findEvent(ctx, input.evento, date, { only: said.id, prefer: r.branch_id })
+        : null
+      if (target && !target.ok) return fail(target.message)
+      const from = knownBranchId(ctx.branch, r.branch_id)
+      const branchId = target
+        ? knownBranchId(ctx.branch, target.value.branch_id)
+        : (said.id ?? from)
+      const moves =
+        from && branchId && from !== branchId
+          ? { from: branchName(ctx.branch, from), to: branchName(ctx.branch, branchId) }
+          : null
+      const only = branchId ? { branch: { ids: [branchId] } } : {}
+      const [managers, cake, snapshot, night, sectors, eventFlow] = await Promise.all([
         input.gestor ? listManagers({ tenantId: ctx.tenantId, onlyActive: true }) : null,
         input.torta ? findCake(ctx, input.torta) : null,
-        changeNeedsCapacity(input) ? snapshotOrNull(ctx, date) : null,
-        input.mesa ? listTimelineForDate({ tenantId: ctx.tenantId, date }) : [],
+        changeNeedsCapacity(input) ? snapshotOrNull(ctx, date, branchId) : null,
+        input.mesa ? listTimelineForDate({ tenantId: ctx.tenantId, date, ...only }) : [],
+        input.sector || input.planta ? sectorsOf(ctx, branchId) : [],
         input.evento && r.customer_id ? activeEventFlow(ctx) : null,
       ])
-      if (target && !target.ok) return fail(target.message)
       if (cake && !cake.ok) return fail(cake.message)
+      const place = pickPlace({
+        view: ctx.branch,
+        branchId,
+        planta: input.planta,
+        sector: input.sector,
+        sectors,
+        currentAreaId: moves ? null : r.area_id,
+      })
+      if (!place.ok) return fail(place.message)
       let manager = null
       if (input.gestor && managers) {
         const chosen = findManagerIn(managers, input.gestor)
@@ -241,6 +321,8 @@ export const agendaActionTools = [
         cake: cake?.ok ? cake.value : null,
         occupied: occupiedTables(night, r.id),
         eventFlow,
+        place: place.place,
+        moves,
       })
       if (!draft.ok) return fail(draft.message)
       return {
@@ -248,7 +330,8 @@ export const agendaActionTools = [
         prepared: {
           executor: 'agenda.cambio_reserva',
           payload: draft.payload,
-          ticket: draft.ticket,
+          // Si cambia de sucursal, el tique ya lo dice con «de → a».
+          ticket: moves ? draft.ticket : inBranch(ctx, draft.ticket, branchId),
         },
       }
     },
@@ -270,8 +353,14 @@ export const agendaActionTools = [
       })
       if (!found.ok) return fail(found.message)
       const r = found.value
+      // La «12» de una sucursal no es la «12» de la otra.
+      const branchId = knownBranchId(ctx.branch, r.branch_id)
       const night = input.mesa
-        ? await listTimelineForDate({ tenantId: ctx.tenantId, date: r.reservation_date })
+        ? await listTimelineForDate({
+            tenantId: ctx.tenantId,
+            date: r.reservation_date,
+            ...(branchId ? { branch: { ids: [branchId] } } : {}),
+          })
         : []
       const draft = statusChangeDraft(r, input, {
         serviceDay,
@@ -283,7 +372,7 @@ export const agendaActionTools = [
         prepared: {
           executor: 'agenda.estado_reserva',
           payload: draft.payload,
-          ticket: draft.ticket,
+          ticket: inBranch(ctx, draft.ticket, branchId),
         },
       }
     },
@@ -308,7 +397,7 @@ export const agendaActionTools = [
         prepared: {
           executor: 'agenda.cancelar_reserva',
           payload: draft.payload,
-          ticket: draft.ticket,
+          ticket: inBranch(ctx, draft.ticket, knownBranchId(ctx.branch, found.value.branch_id)),
         },
       }
     },
@@ -326,9 +415,11 @@ export const agendaActionTools = [
     doing: () => 'Preparando el evento',
     done: () => 'Preparé el evento',
     run: async (input, ctx) => {
+      const said = saidBranch(ctx.branch, input.sucursal)
+      if (!said.ok) return fail(said.message)
       let existing: ScheduledEventWithTemplate | null = null
       if (input.evento) {
-        const found = await findEvent(ctx, input.evento, input.de_la_fecha)
+        const found = await findEvent(ctx, input.evento, input.de_la_fecha, { only: said.id })
         if (!found.ok) return fail(found.message)
         existing = found.value
       } else {
@@ -336,11 +427,21 @@ export const agendaActionTools = [
         if (!input.fecha) return fail('Preguntale para qué fecha.')
       }
       const date = input.fecha ?? existing?.event_date ?? ctx.today
+      const pick = existing
+        ? { ok: true as const, branchId: knownBranchId(ctx.branch, existing.branch_id) }
+        : branchToWrite(ctx.branch, { said: said.id })
+      if (!pick.ok) return fail(pick.message)
+      const { branchId } = pick
 
       const [template, snapshot, dayEvents, reservations] = await Promise.all([
         input.formato ? findTemplate(ctx, input.formato, { onlyActive: !existing }) : null,
-        snapshotOrNull(ctx, date),
-        listScheduledEventsForDate({ tenantId: ctx.tenantId, date }),
+        snapshotOrNull(ctx, date, branchId),
+        // Un formato va una vez por día en cada sucursal.
+        listScheduledEventsForDate({
+          tenantId: ctx.tenantId,
+          date,
+          ...(branchId ? { branch: { ids: [branchId] } } : {}),
+        }),
         existing
           ? listSalonReservations({
               tenantId: ctx.tenantId,
@@ -363,11 +464,16 @@ export const agendaActionTools = [
           reservations: reservations?.total ?? 0,
           people: (reservations?.rows ?? []).reduce((sum, r) => sum + coversOf(r), 0),
         },
+        branchId,
       })
       if (!draft.ok) return fail(draft.message)
       return {
         kind: 'prepared',
-        prepared: { executor: 'agenda.evento', payload: draft.payload, ticket: draft.ticket },
+        prepared: {
+          executor: 'agenda.evento',
+          payload: draft.payload,
+          ticket: inBranch(ctx, draft.ticket, branchId),
+        },
       }
     },
   }),
@@ -400,7 +506,7 @@ export const agendaActionTools = [
         prepared: {
           executor: 'agenda.cancelar_evento',
           payload: draft.payload,
-          ticket: draft.ticket,
+          ticket: inBranch(ctx, draft.ticket, knownBranchId(ctx.branch, found.value.branch_id)),
         },
       }
     },
@@ -447,18 +553,25 @@ export const agendaActionTools = [
     doing: () => 'Preparando el cupo',
     done: () => 'Preparé el cupo',
     run: async (input, ctx) => {
-      const snapshot = await snapshotOrNull(ctx, input.fecha)
+      const pick = capacityBranch(ctx, input.sucursal)
+      if (!pick.ok) return fail(pick.message)
+      const { branchId } = pick
+      const snapshot = await snapshotOrNull(ctx, input.fecha, branchId)
       const segment = snapshot
         ? computeDaySegments(snapshot).segments[CONFIGURABLE_SEGMENT_OF_WORD[input.servicio]]
         : null
-      const draft = specialCapacityDraft(input, { segment, isoDow: isoDowOf(input.fecha) })
+      const draft = specialCapacityDraft(input, {
+        segment,
+        isoDow: isoDowOf(input.fecha),
+        branchId,
+      })
       if (!draft.ok) return fail(draft.message)
       return {
         kind: 'prepared',
         prepared: {
           executor: draft.remove ? 'agenda.quitar_cupo_especial' : 'agenda.cupo_especial',
           payload: draft.payload,
-          ticket: draft.ticket,
+          ticket: inBranch(ctx, draft.ticket, branchId),
         },
       }
     },
@@ -474,18 +587,30 @@ export const agendaActionTools = [
     doing: () => 'Preparando el cupo',
     done: () => 'Preparé el cupo',
     run: async (input, ctx) => {
-      const data = await getSegmentEditorData({ tenantId: ctx.tenantId, today: ctx.today })
+      const pick = capacityBranch(ctx, input.sucursal)
+      if (!pick.ok) return fail(pick.message)
+      const { branchId } = pick
+      const data = await getSegmentEditorData({
+        tenantId: ctx.tenantId,
+        today: ctx.today,
+        scope: branchScopeOf(ctx.branch, branchId),
+      })
       const segment = CONFIGURABLE_SEGMENT_OF_WORD[input.servicio]
       const isoDow = ISO_DOW_OF_WORD[input.dia]
       const draft = weeklyCapacityDraft(input, {
         current:
           data.weekly.find((row) => row.segment === segment && row.iso_dow === isoDow) ?? null,
         fallbackTotal: data.fallbackTotal,
+        branchId,
       })
       if (!draft.ok) return fail(draft.message)
       return {
         kind: 'prepared',
-        prepared: { executor: 'agenda.cupo_semanal', payload: draft.payload, ticket: draft.ticket },
+        prepared: {
+          executor: 'agenda.cupo_semanal',
+          payload: draft.payload,
+          ticket: inBranch(ctx, draft.ticket, branchId),
+        },
       }
     },
   }),
@@ -499,28 +624,30 @@ export const agendaActionTools = [
  * con el aviso; a la segunda, se carga. Si no se puede leer, sigue: el aviso nunca bloquea.
  */
 export async function capacityReview(
-  candidate: ReservationCandidate | null,
+  candidate: ReservationCandidateAnyZone | null,
   acknowledged: boolean,
   ctx: TexToolContext,
+  /** La sucursal del tique. Uno de antes no la dice: es la que se mira. */
+  branchId: string | null = ctx.branch.currentId,
 ) {
   if (acknowledged || !candidate) return null
-  const snapshot = await snapshotOrNull(ctx, candidate.reservation_date)
+  const snapshot = await snapshotOrNull(ctx, candidate.reservation_date, branchId)
   const projection = snapshot ? projectReservation(snapshot, candidate) : null
   return projection?.needsConfirm ? projection : null
 }
 
-function withCapacityCheck<P extends { candidate: unknown; capacityAck: boolean }>(
-  schema: z.ZodType<P>,
-  executor: TexExecutor,
-): TexExecutor {
+function withCapacityCheck<
+  P extends { candidate: unknown; capacityAck: boolean; branchId: string | null },
+>(schema: z.ZodType<P>, executor: TexExecutor): TexExecutor {
   return {
     run: async (raw, ctx) => {
       const parsed = schema.safeParse(raw)
       if (parsed.success) {
         const over = await capacityReview(
-          parsed.data.candidate as ReservationCandidate | null,
+          parsed.data.candidate as ReservationCandidateAnyZone | null,
           parsed.data.capacityAck,
           ctx,
+          parsed.data.branchId ?? undefined,
         )
         if (over) {
           return {
@@ -588,7 +715,11 @@ export const agendaExecutors: Readonly<Record<string, TexExecutor>> = {
           return toSimpleState(state, data, 'Guardé cuántos vinieron.')
         }
         // La fila de ahora, no la de cuando se armó el tique: lo que cambió otro no se pisa.
-        const current = await getSalonReservation({ tenantId: ctx.tenantId, id: payload.id })
+        const current = await getSalonReservation({
+          tenantId: ctx.tenantId,
+          id: payload.id,
+          branch: seenBranches(ctx.branch),
+        })
         if (!current) {
           return { ok: false, code: 'stale', message: 'Esa reserva ya no está.' }
         }

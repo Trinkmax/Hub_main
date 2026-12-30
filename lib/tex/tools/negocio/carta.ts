@@ -22,7 +22,13 @@ import {
   updateCategory,
   updateMenuItem,
 } from '@/lib/menu/actions'
-import { listMenu, type MenuCategory } from '@/lib/menu/queries'
+import { setBranchAvailability } from '@/lib/menu/prices/actions'
+import {
+  hasManyBranches,
+  listMenu,
+  listMenuBranchSales,
+  type MenuCategory,
+} from '@/lib/menu/queries'
 import {
   createCategorySchema,
   createMenuItemSchema,
@@ -31,6 +37,14 @@ import {
   updateMenuItemSchema,
 } from '@/lib/menu/schemas'
 import { categoryPathLabel } from '@/lib/menu/tree'
+import {
+  branchName,
+  branchToWrite,
+  isMultiBranch,
+  saidBranch,
+  sucursalField,
+  withBranchRow,
+} from '../../branch'
 import type { TexTicketWarning } from '../../protocol'
 import { texScreenHref } from '../../screens'
 import { simpleExecutor } from '../../simple-action'
@@ -48,7 +62,12 @@ import {
   zodIssuesText,
 } from '../types'
 import {
+  AVAILABILITY_MAX_ITEMS,
   applyPriceLines,
+  availabilityPlan,
+  availabilityRows,
+  availabilityWarnings,
+  branchDifferences,
   type CategoryChange,
   canMoveInside,
   categoryChangeLabel,
@@ -102,6 +121,16 @@ const LOOK: TexToolNeed = { can: ['menu', 'menu_availability'] }
 const fail = (message: string): TexToolResult => ({ kind: 'error', message })
 
 const readMenu = (ctx: TexToolContext): Promise<TexMenu> => listMenu({ tenantId: ctx.tenantId })
+
+/** Y con lo que cada sucursal tiene de distinto. Si eso no se puede leer, no se contesta a medias. */
+async function readMenuByBranch(ctx: TexToolContext): Promise<TexMenu> {
+  const [menu, rows] = await Promise.all([
+    listMenu({ tenantId: ctx.tenantId }),
+    listMenuBranchSales(ctx.tenantId),
+  ])
+  if (!rows) throw new Error('menu_item_branches')
+  return { ...menu, differences: branchDifferences(rows, menu.items, ctx.branch.branches) }
+}
 
 const nameText = (description: string) => z.string().trim().min(1).describe(description)
 
@@ -181,6 +210,17 @@ const pricePayload = z.object({
   point: z.string().nullable(),
 })
 
+const availabilityPayload = z.object({
+  /** `null`: un bar de una sola sucursal, en la carta misma. */
+  branch_id: z.guid().nullable(),
+  item_ids: z.array(z.guid()).min(1).max(AVAILABILITY_MAX_ITEMS),
+  available: z.boolean(),
+  /** «Salmón» o «3 productos», y dónde: para contarlo. */
+  what: z.string(),
+  where: z.string(),
+  point: z.string().nullable(),
+})
+
 const newCategoryPayload = z.object({
   name: z.string(),
   parent_id: z.uuid().nullable(),
@@ -209,7 +249,7 @@ export const cartaTools = [
   defineTool({
     name: 'ver_carta',
     description:
-      'La carta o menú. Sin categoría: las categorías con cuántos productos tienen y los totales. Con una categoría: sus productos con precio, si están pausados y si tienen foto.',
+      'La carta o menú. Sin categoría: las categorías con cuántos productos tienen y los totales. Con una: sus productos con precio, si están pausados, si tienen foto y, en en_sucursales, dónde no se venden o tienen otro precio.',
     input: z.object({
       categoria: nameText('La categoría: nombre o id. Sin esto, la carta por arriba.').optional(),
     }),
@@ -217,7 +257,7 @@ export const cartaTools = [
     doing: () => 'Mirando la carta',
     done: () => 'Miré la carta',
     run: async (input, ctx) => {
-      const menu = await readMenu(ctx)
+      const menu = await readMenuByBranch(ctx)
       if (!input.categoria) return { kind: 'data', data: menuOverview(menu) }
       const found = findCategory(menu, input.categoria)
       if (!found.ok) return fail(found.message)
@@ -228,21 +268,21 @@ export const cartaTools = [
   defineTool({
     name: 'buscar_producto',
     description:
-      'Busca un producto de la carta o menú (plato, trago, bebida) por nombre, descripción o categoría, y da su id, precio, si está pausado y si tiene foto.',
+      'Busca un producto de la carta o menú (plato, trago, bebida) por nombre, descripción o categoría: su id, precio, si está pausado, si tiene foto y, en en_sucursales, dónde no se vende o tiene otro precio.',
     input: z.object({ buscar: nameText('Parte del nombre o de la descripción.').max(80) }),
     need: LOOK,
     doing: () => 'Buscando en la carta',
     done: () => 'Busqué en la carta',
     run: async (input, ctx) => ({
       kind: 'data',
-      data: searchItems(await readMenu(ctx), input.buscar),
+      data: searchItems(await readMenuByBranch(ctx), input.buscar),
     }),
   }),
 
   defineTool({
     name: 'ver_productos_por_estado',
     description:
-      'Los productos de la carta sin foto, sin descripción, sin precio, pausados (sin stock, sacados de la carta) o destacados. En toda la carta o en una categoría.',
+      'Los productos de la carta sin foto, sin descripción, sin precio, pausados (sin stock, sacados de la carta), destacados o distintos por sucursal (no se venden ahí o tienen precio propio). En toda la carta o en una categoría.',
     input: z.object({
       estado: z.enum(ITEM_STATES),
       categoria: nameText('Solo de esta categoría: nombre o id.').optional(),
@@ -251,7 +291,7 @@ export const cartaTools = [
     doing: () => 'Revisando la carta',
     done: () => 'Revisé la carta',
     run: async (input, ctx) => {
-      const menu = await readMenu(ctx)
+      const menu = await readMenuByBranch(ctx)
       if (!input.categoria) return { kind: 'data', data: itemsByState(menu, input.estado, null) }
       const found = findCategory(menu, input.categoria)
       if (!found.ok) return fail(found.message)
@@ -344,7 +384,7 @@ export const cartaTools = [
   defineTool({
     name: 'preparar_cambio_producto',
     description:
-      'Prepara cambiarle a un producto de la carta el precio, nombre, descripción, categoría, puntos o etiquetas, destacarlo, o sacarlo del menú y volverlo a poner (pausarlo, sin stock). No guarda nada: muestra un tique para confirmar.',
+      'Prepara cambiarle a un producto de la carta el precio, nombre, descripción, categoría, puntos o etiquetas, destacarlo, o sacarlo del menú (pausarlo) y volverlo a poner, en todas las sucursales. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       producto: nameText('El producto: nombre o id.'),
       precio: priceField('El precio nuevo, en pesos enteros.').optional(),
@@ -365,7 +405,7 @@ export const cartaTools = [
     doing: () => 'Preparando el cambio',
     done: () => 'Preparé el cambio',
     run: async (input, ctx) => {
-      const menu = await readMenu(ctx)
+      const menu = await readMenuByBranch(ctx)
       const found = findItem(menu, input.producto)
       if (!found.ok) return fail(found.message)
       const item = found.value
@@ -429,9 +469,90 @@ export const cartaTools = [
   }),
 
   defineTool({
+    name: 'preparar_disponibilidad',
+    description:
+      'Prepara marcar que algo de la carta se terminó (no hay, se acabó, sin stock) o volvió, en una sucursal: deja de poder pedirse ahí, o vuelve, en la carta, el salón y la caja. No guarda nada: muestra un tique para confirmar.',
+    input: z.object({
+      productos: z
+        .array(nameText('El producto: nombre o id.'))
+        .min(1)
+        .max(AVAILABILITY_MAX_ITEMS)
+        .describe('Los productos: nombres o ids.'),
+      hay: z.boolean().describe('false: se terminó, no hay. true: volvió, hay de nuevo.'),
+      sucursal: sucursalField,
+    }),
+    need: { can: 'menu_availability' },
+    mood: 'working',
+    doing: () => 'Preparando qué hay y qué no',
+    done: () => 'Preparé qué hay y qué no',
+    run: async (input, ctx) => {
+      const [menu, many] = await Promise.all([
+        readMenuByBranch(ctx),
+        isMultiBranch(ctx.branch) || hasManyBranches(ctx.tenantId),
+      ])
+      let branchId: string | null = null
+      if (many) {
+        const said = saidBranch(ctx.branch, input.sucursal)
+        if (!said.ok) return fail(said.message)
+        const pick = branchToWrite(ctx.branch, { said: said.id })
+        if (!pick.ok) return fail(pick.message)
+        branchId = pick.branchId
+        // Sin sucursal, la acción lo apagaría en todo el bar.
+        if (!branchId) return fail('No ve ninguna sucursal: un dueño se la marca en Equipo.')
+      }
+      const items: TexMenu['items'] = []
+      for (const name of input.productos) {
+        const found = findItem(menu, name)
+        if (!found.ok) return fail(found.message)
+        if (!items.some((item) => item.id === found.value.id)) items.push(found.value)
+      }
+      const where = branchId ? branchName(ctx.branch, branchId) : 'el bar'
+      const plan = availabilityPlan(menu, items, branchId, input.hay)
+      if (plan.off.length > 0) {
+        return fail(
+          `Fuera de la carta en todo el bar: ${nameSample(plan.off.map((item) => item.name))}. Lo vuelve a poner quien edita la carta.`,
+        )
+      }
+      const names = plan.pending.map((item) => item.name)
+      if (names.length === 0) {
+        return fail(
+          `En ${where} ya figura que ${input.hay ? 'hay' : 'no hay'} ${nameSample(items.map((item) => item.name))}.`,
+        )
+      }
+      const roots = new Set(plan.pending.map((item) => rootNameOf(menu, item.category_id)))
+      const payload = availabilityPayload.safeParse({
+        branch_id: branchId,
+        item_ids: plan.pending.map((item) => item.id),
+        available: input.hay,
+        what: names.length === 1 ? `«${names[0]}»` : `${names.length} productos`,
+        where,
+        point: roots.size === 1 ? ([...roots][0] ?? null) : null,
+      })
+      if (!payload.success) return fail(zodIssuesText(payload.error))
+      return {
+        kind: 'prepared',
+        prepared: {
+          executor: 'negocio.disponibilidad',
+          payload: payload.data,
+          ticket: {
+            kind: 'disponibilidad',
+            title: input.hay ? 'Hay de nuevo' : 'Se terminó',
+            subtitle: nameSample(names, 3),
+            rows: withBranchRow(availabilityRows(plan, input.hay), ctx.branch, branchId),
+            total: names.length > 1 ? { label: 'Productos', value: String(names.length) } : null,
+            entry: [],
+            warnings: availabilityWarnings(plan, input.hay, where),
+            confirmLabel: input.hay ? 'Marcar que hay' : 'Marcar que no hay',
+          },
+        },
+      }
+    },
+  }),
+
+  defineTool({
     name: 'preparar_precios',
     description:
-      'Prepara subir o bajar los precios de una categoría, de varios productos o de toda la carta o menú, en porcentaje o en pesos: un aumento, una actualización de precios. El tique muestra cuántos cambian y ejemplos. No guarda nada: muestra un tique para confirmar.',
+      'Prepara subir o bajar los precios de la carta o menú (un aumento), en % o en pesos: de una categoría, de varios productos o de toda. El precio propio de una sucursal queda igual. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       categoria: nameText('La categoría: nombre o id. Entran sus subcategorías.').optional(),
       productos: z
@@ -474,7 +595,7 @@ export const cartaTools = [
       }
       if (input.porcentaje === 0 || input.monto === 0) return fail('Con cero no cambia nada.')
 
-      const menu = await readMenu(ctx)
+      const menu = await readMenuByBranch(ctx)
       let pool: TexMenu['items']
       let scopeText: string
       let point: string | null = null
@@ -546,7 +667,7 @@ export const cartaTools = [
             rows: priceRows(plan, step),
             total: { label: 'Productos que cambian', value: String(count) },
             entry: [],
-            warnings: priceWarnings(plan, step),
+            warnings: priceWarnings(plan, step, menu),
             confirmLabel: `${up ? 'Subir' : 'Bajar'} ${count === 1 ? 'el precio' : `${count} precios`}`,
           },
         },
@@ -919,6 +1040,27 @@ export const cartaExecutors: Readonly<Record<string, TexExecutor>> = {
   ),
 
   'negocio.precios': { run: runPrices },
+
+  'negocio.disponibilidad': simpleExecutor(
+    availabilityPayload,
+    async (payload, ctx): Promise<AccSimpleState<{ items: number }>> => {
+      const state = await setBranchAvailability(ctx.slug, {
+        branchId: payload.branch_id,
+        itemIds: payload.item_ids,
+        available: payload.available,
+      })
+      return state.ok
+        ? {
+            ok: true,
+            data: { items: state.itemIds.length },
+            message: payload.available
+              ? `Marqué que hay de nuevo ${payload.what} en ${payload.where}.`
+              : `Marqué que no hay ${payload.what} en ${payload.where}.`,
+          }
+        : { ok: false, code: 'error', message: state.message }
+    },
+    (_data, payload, ctx) => cartaPlace(ctx, payload.point),
+  ),
 
   'negocio.categoria_nueva': simpleExecutor(
     newCategoryPayload,

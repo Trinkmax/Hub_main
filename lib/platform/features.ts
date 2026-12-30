@@ -22,6 +22,7 @@ export type FeatureKey =
   | 'costs' // costos: fichas técnicas, precio de los insumos y lo que deja cada plato /costos (docs/features/costos.md)
   | 'pos' // punto de venta: plano, mapa en vivo, comanda, cocina, cobro y caja (docs/features/pos.md)
   | 'carta_nueva' // la carta pública con el rediseño de noviembre de 2026 (docs/features/carta-rediseno.md)
+  | 'claude' // HUB en Claude: el equipo le pregunta y le pide cosas desde su Claude /mcp + /claude (docs/features/claude.md)
 
 export type FeatureGroup = 'Salón' | 'Fidelización' | 'Administración'
 
@@ -106,6 +107,16 @@ export const FEATURE_REGISTRY: Readonly<Record<FeatureKey, FeatureDef>> = {
     label: 'Contabilidad (asientos y libros)',
     description:
       'Sumas y saldos, Mayor, Diario, IVA, plan de cuentas y cierre de mes, y en cada carga el asiento, el IVA y las percepciones. Apagada, cargar pide lo justo y los asientos se hacen solos.',
+    group: 'Administración',
+    defaultEnabled: false,
+  },
+  // Pedido de Nacho, 30/12/2026. Apagado, ninguna conexión contesta (`claude_session`), aunque esté hecha: es el
+  // interruptor de emergencia. Quién lo usa, adentro del bar, lo dice el permiso `claude` de cada rol.
+  claude: {
+    key: 'claude',
+    label: 'HUB en Claude',
+    description:
+      'El equipo conecta su Claude, le pregunta por el bar y le pide que cargue cosas. Cada uno ve lo suyo y nada se guarda sin que lo confirme.',
     group: 'Administración',
     defaultEnabled: false,
   },

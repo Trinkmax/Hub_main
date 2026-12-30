@@ -1,0 +1,411 @@
+@import "./base.css";
+
+/* El tique: papel crema en los dos temas, como sale de la comandera. */
+body {
+  --paper: light-dark(#fffdf9, #eeebe2);
+  --ink: #19251f;
+  --soft: color-mix(in oklch, var(--ink) 70%, var(--paper));
+  --rule: color-mix(in oklch, var(--ink) 30%, transparent);
+  --tooth: 6px;
+}
+#root {
+  padding: calc(4px + var(--safe-top, 0px)) calc(8px + var(--safe-right, 0px))
+    calc(14px + var(--safe-bottom, 0px)) calc(8px + var(--safe-left, 0px));
+}
+[data-mode="fullscreen"] #root {
+  display: grid;
+  justify-items: center;
+  padding-top: calc(28px + var(--safe-top, 0px));
+}
+
+.slip {
+  width: 100%;
+  max-width: 26rem;
+  /* Corta: lo que pase del borde de la tarjeta se corta y se ve la raya. */
+  filter: drop-shadow(0 1px 1px rgb(25 37 31 / 0.16)) drop-shadow(0 3px 3px rgb(25 37 31 / 0.1));
+}
+.paper {
+  padding: 14px 16px 24px;
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 10px 10px 0 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.375;
+  /* El borde de abajo, dentado: una cuña por diente deja ver lo que está por encima de la V. */
+  -webkit-mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% /
+    calc(2 * var(--tooth)) 100%;
+  mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% /
+    calc(2 * var(--tooth)) 100%;
+}
+
+.title {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.subtitle {
+  margin-top: 2px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px dashed var(--rule);
+}
+
+dl {
+  display: grid;
+  gap: 4px;
+}
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+dt {
+  flex: none;
+  color: var(--soft);
+}
+dd {
+  min-width: 0;
+  text-align: right;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
+.total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 6px 0;
+  border: solid currentColor;
+  border-width: 3px 0;
+  border-style: double;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.total span:first-child {
+  text-transform: uppercase;
+}
+
+.warnings {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.warnings li,
+.notice,
+.bad-text,
+.message {
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.warnings li,
+.notice {
+  color: #451a03;
+  background: rgb(253 230 138 / 0.6);
+}
+.warnings span {
+  display: block;
+  opacity: 0.85;
+}
+.notice {
+  margin-top: 10px;
+}
+.bad-text {
+  color: #7f1d1d;
+  background: #fee2e2;
+}
+.message {
+  margin-top: 4px;
+  background: rgb(25 37 31 / 0.05);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.quiet-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--soft);
+  text-decoration: underline transparent;
+  text-underline-offset: 2px;
+}
+.quiet-link:hover {
+  text-decoration-color: currentColor;
+}
+.more {
+  margin-top: 2px;
+}
+.fold {
+  margin-top: 8px;
+}
+table {
+  width: 100%;
+  margin-top: 4px;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+th {
+  padding: 2px 0;
+  font-weight: 400;
+  color: var(--soft);
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+}
+td {
+  padding: 2px 0;
+  vertical-align: top;
+  border-bottom: 1px solid rgb(25 37 31 / 0.1);
+}
+th + th,
+td + td {
+  padding-left: 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Los botones */
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  transition:
+    background-color 120ms,
+    transform 120ms;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn:focus-visible {
+  outline-color: #194534;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  color: #faf3e3;
+  background: #194534;
+}
+.main:hover:not(:disabled) {
+  background: #23573f;
+}
+.main:disabled {
+  opacity: 0.6;
+}
+.plain {
+  border: 1px solid var(--rule);
+}
+.plain:hover:not(:disabled),
+.soft:hover:not(:disabled) {
+  background: rgb(25 37 31 / 0.06);
+}
+.plain:disabled,
+.soft:disabled {
+  opacity: 0.55;
+}
+.soft {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.soft .icon {
+  width: 1em;
+  height: 1em;
+}
+.time {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+  }
+  .soft {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .quiet-link {
+    min-height: 40px;
+  }
+}
+
+/* Cómo quedó: el sello cae donde estaba el botón. */
+.outcome {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 14px;
+}
+.outcome-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.after {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  margin: 4px 0 0 -8px;
+}
+.stamp {
+  --tone: #0b7643;
+  flex: none;
+  padding: 3px 9px;
+  border: 2px solid var(--tone);
+  border-radius: 5px;
+  color: var(--tone);
+  rotate: -4deg;
+  opacity: 0.92;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.stamp.warn {
+  --tone: #864500;
+}
+.stamp.bad {
+  --tone: #b03a1c;
+}
+.stub {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 18px;
+}
+.stub-text {
+  flex: 1;
+  min-width: 0;
+}
+.stub .title,
+.stub .subtitle {
+  text-align: left;
+}
+.stub .title {
+  letter-spacing: 0.12em;
+}
+.stub .title,
+.stub .subtitle {
+  color: var(--soft);
+}
+.stub .stamp {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-width: 1.5px;
+}
+
+/* Sale de la impresora por renglones, y el sello entra pasado de rosca. */
+.slip.print {
+  animation: print 560ms steps(9) both;
+}
+@keyframes print {
+  from {
+    clip-path: inset(0 -20px 100% -20px);
+    transform: translateY(-14px);
+  }
+  to {
+    clip-path: inset(0 -20px -30px -20px);
+    transform: none;
+  }
+}
+.stamp.thud {
+  animation: thud 420ms cubic-bezier(0.34, 1.4, 0.5, 1) both;
+}
+@keyframes thud {
+  0% {
+    opacity: 0;
+    scale: 1.7;
+  }
+  60% {
+    opacity: 1;
+    scale: 0.95;
+  }
+  100% {
+    opacity: 0.92;
+    scale: 1;
+  }
+}
+.slip.thud {
+  animation: hit 160ms ease-out 240ms;
+}
+@keyframes hit {
+  40% {
+    transform: translateY(2px);
+  }
+}
+
+/* Mientras se arma: el papel en blanco. */
+.ghost {
+  display: block;
+  height: 9px;
+  border-radius: 3px;
+  background: rgb(25 37 31 / 0.1);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+.ghost.head {
+  width: 42%;
+  margin: 3px auto 8px;
+}
+.ghost-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 9px;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Quien pidió menos movimiento ve el resultado, sin el recorrido. */
+@media (prefers-reduced-motion: reduce) {
+  #root *,
+  #root *::before,
+  #root *::after {
+    animation: none;
+    transition: none;
+  }
+}

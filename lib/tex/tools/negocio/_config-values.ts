@@ -12,7 +12,7 @@ import { joinRoleNames, rolesOf, type TeamRole } from '@/lib/tenant/team-roles'
 import type { TeamMember } from '@/lib/tenant/team-roles-queries'
 import type { WelcomeRewardConfigWithReward } from '@/lib/welcome-reward/queries'
 import { compact, shortText } from '../read/common'
-import { capped, dayText } from '../types'
+import { capped, dayText, type TexBranch } from '../types'
 
 /**
  * Lo que Tex lee de la configuración y del marketing del bar, puro. Sin secretos ni contactos: del
@@ -77,11 +77,18 @@ export function reviewSettingsData(settings: ReviewSettings) {
   }
 }
 
+/**
+ * El salón es el de la sucursal principal (la única con plantas); de las otras, cuánta gente entra. Sus cupos por servicio
+ * no se mezclan: los da ver_cupo.
+ */
 export function salonData(input: {
   totalSeats: number | null
   zones: { planta_alta: number; planta_baja: number }
   editor: SegmentEditorData
+  branches?: ReadonlyArray<Pick<TexBranch, 'name' | 'isDefault' | 'seatCapacity'>>
 }) {
+  const several = input.branches && input.branches.length > 1 ? input.branches : []
+  const others = several.filter((branch) => !branch.isDefault)
   const { editor } = input
   const weekly = CONFIGURABLE_SEGMENT_KEYS.flatMap((segment) => {
     const cells = editor.weekly.filter((cell) => cell.segment === segment)
@@ -111,12 +118,20 @@ export function salonData(input: {
     OVERRIDES_MAX,
   )
   return compact({
+    sucursal: several.find((branch) => branch.isDefault)?.name ?? null,
     capacidad_total: input.totalSeats,
     planta_alta: input.zones.planta_alta,
     planta_baja: input.zones.planta_baja,
     cupo_general_por_servicio: editor.fallbackTotal,
     cupo_por_servicio: weekly.length > 0 ? weekly : null,
     cupos_especiales: special.filas.length > 0 ? special : null,
+    otras_sucursales:
+      others.length > 0
+        ? others.map((branch) => ({
+            sucursal: branch.name,
+            capacidad_total: branch.seatCapacity ?? 'Sin cargar',
+          }))
+        : null,
   })
 }
 

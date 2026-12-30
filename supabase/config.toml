@@ -67,6 +67,13 @@ enable_confirmations = false
 enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
 
+# El ingreso de Claude (docs/features/claude.md). En el proyecto de verdad se prende igual, desde el panel de Supabase:
+# Authentication › OAuth Server.
+[auth.oauth_server]
+enabled = true
+authorization_url_path = "/oauth/consent"
+allow_dynamic_registration = true
+
 [edge_runtime]
 enabled = true
 policy = "oneshot"

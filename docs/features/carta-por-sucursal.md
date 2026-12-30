@@ -72,6 +72,12 @@ se vende y solo en una sucursal suya. Es la misma acción que usan la Carta y Pr
 `menu/_components/availability-view.tsx`; lo puro, `lib/menu/availability-board.ts`
 (`tests/lib/menu-availability-board.test.ts`).
 
+### Desde Tex y desde Claude (30/12/2026)
+
+Leen la carta con lo de cada sucursal al lado: dónde no se vende algo y dónde tiene otro precio. «Se terminó el salmón en el
+Cerro» prepara el cambio (`preparar_disponibilidad`) y, al confirmarlo, corre la misma `setBranchAvailability`. Si no se dice
+la sucursal y hay más de una, preguntan.
+
 Archivos: `lib/menu/branch-sales.ts` (lo puro, pruebas en `tests/lib/menu-branch-sales.test.ts`),
 `listMenuBranchSales` en `lib/menu/queries.ts` (con la sesión de quien mira; si falla, la Carta lo dice y no muestra
 nada de sucursales), `app/(manager)/[tenantSlug]/menu/_components/branch-carta.tsx` (el proveedor y las piezas).

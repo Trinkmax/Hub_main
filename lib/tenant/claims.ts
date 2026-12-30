@@ -61,6 +61,16 @@ export function readActiveTenantId(appMetadata: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
+/**
+ * El pase de una app conectada (Claude), no la sesión de un navegador: Supabase le pone `client_id`. Es de esa persona,
+ * pero solo abre el conector (`/mcp/<bar>`, lib/mcp/gate.ts): puesto como cookie no abre ninguna pantalla.
+ */
+export function isConnectedAppToken(claims: unknown): boolean {
+  if (!claims || typeof claims !== 'object') return false
+  const { client_id } = claims as { client_id?: unknown }
+  return client_id !== undefined && client_id !== null && client_id !== ''
+}
+
 export function claimForSlug(claims: ReadonlyArray<TenantClaim>, slug: string): TenantClaim | null {
   return claims.find((t) => t.slug === slug) ?? null
 }

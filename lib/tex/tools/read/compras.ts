@@ -621,6 +621,7 @@ export const comprasReadTools = [
       participe: z.string().min(1).describe('El nombre, el CUIT o el id.'),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando la ficha',
     done: () => 'Miré la ficha',
     run: async (input, ctx) => {
@@ -648,6 +649,7 @@ export const comprasReadTools = [
       'A quién se le debe y cuánto, de lo más vencido a lo menos, con los totales. Usala para «cuánto debo», «qué venció» o «a quién le pago primero».',
     input: noInput,
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando lo que se debe',
     done: () => 'Miré lo que se debe',
     run: async (_input, ctx) => {
@@ -673,6 +675,7 @@ export const comprasReadTools = [
       texto: z.string().min(1).max(60).optional().describe('En el detalle, o el número.'),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Buscando comprobantes',
     done: () => 'Busqué comprobantes',
     run: async (input, ctx) => {
@@ -754,6 +757,7 @@ export const comprasReadTools = [
       semana: dayField('Cualquier día de esa semana, yyyy-MM-dd.').optional(),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando el plan de la semana',
     done: () => 'Miré el plan de la semana',
     run: async (input, ctx) => {

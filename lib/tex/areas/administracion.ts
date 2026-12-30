@@ -16,7 +16,7 @@ export const administracionArea: TexArea = {
   label: 'Administración',
   summary: SUMMARY_WITH_BOOKS,
   manual: administracionManual(),
-  forBar: (ctx) =>
+  forPerson: (ctx) =>
     ctx.features.books
       ? { summary: SUMMARY_WITH_BOOKS, manual: administracionManual() }
       : { summary: SUMMARY, manual: administracionManual(false) },
