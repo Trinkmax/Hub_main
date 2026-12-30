@@ -21,6 +21,8 @@ import {
   listScheduledTemplates,
   type ScheduledEventWithTemplate,
 } from '@/lib/salon/queries'
+import { listSectorsByBranch } from '@/lib/salon/sector-queries'
+import type { ReservationSector } from '@/lib/salon/sectors'
 import { getDaySegmentsSnapshot, searchReservationsByGuest } from '@/lib/salon/segment-queries'
 import type { ReservationSearchResult } from '@/lib/salon/segment-rows'
 import { type DaySegmentsSnapshot, eventDisplayName, segmentOfMealType } from '@/lib/salon/segments'
@@ -30,14 +32,26 @@ import type {
   ReservationWithJoins,
   ScheduledEventTemplateRow,
 } from '@/lib/salon/types'
+import { branchName } from '../../branch'
 import { matchByName, type NameMatch, noMatchText } from '../actions/_gastos-values'
 import { dayText, type TexToolContext } from '../types'
+import {
+  anyBranchTag,
+  branchScopeOf,
+  hasFloors,
+  NO_TAG,
+  type RowTag,
+  seenBranches,
+} from './_branch'
 import type { CustomerChoice, ManagerChoice } from './_drafts'
 import { maskPhone, redactContacts } from './_words'
 
 /**
  * De lo que dice la gente («la de García del viernes», «el sushi») a un id. Si no hay uno solo, vuelve
  * con las opciones para que Tex pregunte: nunca elige a ojo. Como `lib/tex/resolve.ts`, para reservas.
+ *
+ * Con más de una sucursal se busca en todas las que ve la persona, y cada opción dice de cuál es. Si mira una, la de
+ * ahí le gana a una igual de la otra: «la de García», mirando el Cerro, es la del Cerro.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -55,9 +69,21 @@ const RESERVATION_FALLBACK_DAYS = 45
 
 export type PickedReservation = { ok: true; id: string } | { ok: false; message: string }
 
-/** Una opción para que Tex pregunte: sin datos de contacto. */
-export function reservationOption(row: ReservationSearchResult): string {
-  return `${redactContacts(row.guest_name)} (${dayText(row.reservation_date)} ${row.reservation_time_local}, ${row.guests} personas, id ${row.id})`
+/** Una opción para que Tex pregunte: sin datos de contacto, y con su sucursal si hay más de una. */
+export function reservationOption(row: ReservationSearchResult, tag: RowTag = NO_TAG): string {
+  const branch = tag(row.branchId)
+  return `${redactContacts(row.guest_name)} (${dayText(row.reservation_date)} ${row.reservation_time_local}, ${row.guests} personas, ${branch ? `${branch}, ` : ''}id ${row.id})`
+}
+
+/** Los de la sucursal que se mira, si hay alguno; si no, todos. */
+function preferBranch<T>(
+  items: readonly T[],
+  branchId: string | null | undefined,
+  of: (item: T) => string | null | undefined,
+): readonly T[] {
+  if (!branchId) return items
+  const own = items.filter((item) => of(item) === branchId)
+  return own.length > 0 ? own : items
 }
 
 /**
@@ -67,7 +93,15 @@ export function reservationOption(row: ReservationSearchResult): string {
  */
 export function pickReservation(
   rows: readonly ReservationSearchResult[],
-  opts: { wanted: string; onDate?: string; from: string; orCancelled?: boolean },
+  opts: {
+    wanted: string
+    onDate?: string
+    from: string
+    orCancelled?: boolean
+    /** La sucursal que se mira. */
+    branchId?: string | null
+    tag?: RowTag
+  },
 ): PickedReservation | null {
   const alive = rows.filter((row) => row.status !== 'cancelled')
   const standing = alive.length > 0 || !opts.orCancelled ? alive : [...rows]
@@ -78,10 +112,13 @@ export function pickReservation(
   if (pool.length === 0) return null
   const key = normalizeText(opts.wanted)
   const exact = pool.filter((row) => normalizeText(row.guest_name) === key)
-  const picks = exact.length > 0 ? exact : pool
+  const picks = preferBranch(exact.length > 0 ? exact : pool, opts.branchId, (row) => row.branchId)
   const [only] = picks
   if (only && picks.length === 1) return { ok: true, id: only.id }
-  const list = picks.slice(0, 6).map(reservationOption).join('; ')
+  const list = picks
+    .slice(0, 6)
+    .map((row) => reservationOption(row, opts.tag))
+    .join('; ')
   return {
     ok: false,
     message: `«${opts.wanted}» puede ser: ${list}. Preguntale cuál, o mandá el id.`,
@@ -98,6 +135,7 @@ function toSearchResult(r: ReservationWithJoins): ReservationSearchResult {
     status: r.status,
     segment: segmentOfMealType(r.meal_type),
     eventName: r.scheduled_event?.template?.name ?? null,
+    branchId: r.branch_id,
   }
 }
 
@@ -120,11 +158,18 @@ export async function searchReservations(
   wanted: string,
   onDate?: string,
 ): Promise<ReservationSearchResult[]> {
-  const found = await searchReservationsByGuest({ tenantId: ctx.tenantId, q: wanted, limit: 40 })
+  const branch = seenBranches(ctx.branch)
+  const found = await searchReservationsByGuest({
+    tenantId: ctx.tenantId,
+    q: wanted,
+    limit: 40,
+    branch,
+  })
   if (found.length > 0) return found
   const from = onDate ?? serviceDayInCordoba()
   const { rows } = await listSalonReservations({
     tenantId: ctx.tenantId,
+    branch,
     dateFrom: from,
     dateTo: onDate ?? addDays(from, RESERVATION_FALLBACK_DAYS),
     excludeStatus: ['cancelled'],
@@ -147,25 +192,31 @@ export async function findReservation(
   } = {},
 ): Promise<Found<ReservationWithJoins>> {
   const id = wanted.trim()
+  const branch = seenBranches(ctx.branch)
   if (UUID_RE.test(id)) {
-    const reservation = await getSalonReservation({ tenantId: ctx.tenantId, id })
+    const reservation = await getSalonReservation({ tenantId: ctx.tenantId, id, branch })
     return reservation
       ? { ok: true, value: reservation }
       : notFound('Esa reserva no está. Buscala con buscar_reserva.')
   }
   const rows = await searchReservations(ctx, id, onDate)
-  const from = serviceDayInCordoba()
+  const base = {
+    wanted: id,
+    from: serviceDayInCordoba(),
+    branchId: ctx.branch.currentId,
+    tag: anyBranchTag(ctx.branch),
+  }
   const picked =
     (opts.preferDate && !onDate
-      ? pickReservation(rows, { wanted: id, onDate: opts.preferDate, from })
-      : null) ?? pickReservation(rows, { wanted: id, onDate, from, orCancelled: opts.orCancelled })
+      ? pickReservation(rows, { ...base, onDate: opts.preferDate })
+      : null) ?? pickReservation(rows, { ...base, onDate, orCancelled: opts.orCancelled })
   if (!picked) {
     return notFound(
       `No encontré una reserva de «${id}»${onDate ? ` el ${dayText(onDate)}` : ''}. Preguntale cómo figura, o si es de otra fecha.`,
     )
   }
   if (!picked.ok) return picked
-  const reservation = await getSalonReservation({ tenantId: ctx.tenantId, id: picked.id })
+  const reservation = await getSalonReservation({ tenantId: ctx.tenantId, id: picked.id, branch })
   return reservation
     ? { ok: true, value: reservation }
     : notFound('Esa reserva no está. Buscala con buscar_reserva.')
@@ -173,24 +224,30 @@ export async function findReservation(
 
 // ─── Eventos y formatos ──────────────────────────────────────────────────────
 
-/** Uno solo o las opciones, con la fecha para poder preguntar. */
+/** Uno solo o las opciones, con la fecha (y la sucursal, si hay más de una) para poder preguntar. */
 export function pickEvent(
   events: readonly ScheduledEventWithTemplate[],
   wanted: string,
+  opts: { branchId?: string | null; tag?: RowTag } = {},
 ): Found<ScheduledEventWithTemplate> {
+  const tag = opts.tag ?? NO_TAG
   const key = normalizeText(wanted)
   const named = events.map((event) => ({ event, name: normalizeText(eventDisplayName(event)) }))
   const exact = named.filter((e) => e.name === key)
-  const near = exact.length > 0 ? exact : named.filter((e) => e.name.includes(key))
+  const near = preferBranch(
+    exact.length > 0 ? exact : named.filter((e) => e.name.includes(key)),
+    opts.branchId,
+    ({ event }) => event.branch_id,
+  )
   const [only] = near
   if (only && near.length === 1) return { ok: true, value: only.event }
   if (near.length > 1) {
     const list = near
       .slice(0, 8)
-      .map(
-        ({ event }) =>
-          `${eventDisplayName(event)} ${dayText(event.event_date)} ${event.starts_at_local.slice(0, 5)} (id ${event.id})`,
-      )
+      .map(({ event }) => {
+        const branch = tag(event.branch_id)
+        return `${eventDisplayName(event)} ${dayText(event.event_date)} ${event.starts_at_local.slice(0, 5)} (${branch ? `${branch}, ` : ''}id ${event.id})`
+      })
       .join('; ')
     return notFound(`«${wanted}» puede ser: ${list}. Preguntale cuál.`)
   }
@@ -207,20 +264,39 @@ export async function findEvent(
   ctx: TexToolContext,
   wanted: string,
   onDate?: string,
+  opts: {
+    /** Solo en esta sucursal: la que dijo la persona. */
+    only?: string | null
+    /** Primero en esta: la de la reserva que se mueve. Sin decir, la que se mira. */
+    prefer?: string | null
+  } = {},
 ): Promise<Found<ScheduledEventWithTemplate>> {
+  const { branch: view } = ctx
   const id = wanted.trim()
   if (UUID_RE.test(id)) {
-    const event = await getScheduledEvent({ tenantId: ctx.tenantId, id })
-    return event
-      ? { ok: true, value: event }
-      : notFound('Ese evento no está. Miralo con ver_eventos.')
+    const event = await getScheduledEvent({
+      tenantId: ctx.tenantId,
+      id,
+      branch: seenBranches(view),
+    })
+    if (!event) return notFound('Ese evento no está. Miralo con ver_eventos.')
+    if (opts.only && event.branch_id !== opts.only) {
+      return notFound(
+        `${eventDisplayName(event)} del ${dayText(event.event_date)} es de ${branchName(view, event.branch_id)}, no de ${branchName(view, opts.only)}: preguntale cuál.`,
+      )
+    }
+    return { ok: true, value: event }
   }
   const events = await listScheduledEventsForDateRange({
     tenantId: ctx.tenantId,
     from: onDate ?? ctx.today,
     to: onDate ?? addDays(ctx.today, EVENT_LOOKAHEAD_DAYS),
+    branch: opts.only ? { ids: [opts.only] } : seenBranches(view),
   })
-  return pickEvent(events, id)
+  return pickEvent(events, id, {
+    branchId: opts.prefer ?? view.currentId,
+    tag: anyBranchTag(view),
+  })
 }
 
 function foundOf<T extends { id: string; name: string }>(
@@ -390,13 +466,20 @@ export async function findCustomer(
 
 // ─── Lo que hace falta para el tique ─────────────────────────────────────────
 
-/** El cupo del día: si no se puede leer, el tique lo dice y se puede guardar igual (como el formulario). */
+/**
+ * El cupo del día en la sucursal de lo que se prepara: si no se puede leer, el tique lo dice y se puede guardar igual
+ * (como el formulario). `branchId: null` es un bar sin sucursales a la vista: todo el bar.
+ */
 export async function snapshotOrNull(
   ctx: TexToolContext,
   date: string,
+  branchId: string | null,
 ): Promise<DaySegmentsSnapshot | null> {
+  const scope = branchScopeOf(ctx.branch, branchId)
+  // Una sucursal que la persona no ve: sin su cupo, y nunca el de las otras.
+  if (branchId && !scope && ctx.branch.branches.length > 0) return null
   try {
-    return await getDaySegmentsSnapshot({ tenantId: ctx.tenantId, date })
+    return await getDaySegmentsSnapshot({ tenantId: ctx.tenantId, date, scope })
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code
     console.error('[tex.agenda.snapshot]', {
@@ -404,6 +487,28 @@ export async function snapshotOrNull(
       code: typeof code === 'string' ? code : undefined,
     })
     return null
+  }
+}
+
+/**
+ * Los sectores del plano de una sucursal sin plantas. Si no se pueden leer, ninguno: la reserva se puede cargar sin
+ * ubicar, como en el formulario.
+ */
+export async function sectorsOf(
+  ctx: TexToolContext,
+  branchId: string | null,
+): Promise<ReservationSector[]> {
+  if (!branchId || hasFloors(ctx.branch, branchId)) return []
+  try {
+    const byBranch = await listSectorsByBranch({ tenantId: ctx.tenantId, branchIds: [branchId] })
+    return byBranch[branchId] ?? []
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    console.error('[tex.agenda.sectors]', {
+      tenantId: ctx.tenantId,
+      code: typeof code === 'string' ? code : undefined,
+    })
+    return []
   }
 }
 

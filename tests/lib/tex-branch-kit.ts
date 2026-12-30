@@ -17,14 +17,18 @@ export const ALTA: TexBranch = {
   id: '00000000-0000-4000-8000-0000000000b1',
   name: 'Alta Córdoba',
   shortName: 'AC',
+  slug: 'alta-cordoba',
   isDefault: true,
+  seatCapacity: null,
 }
 
 export const CERRO: TexBranch = {
   id: '00000000-0000-4000-8000-0000000000b2',
   name: 'Cerro',
   shortName: null,
+  slug: 'cerro',
   isDefault: false,
+  seatCapacity: 90,
 }
 
 /** Mirando una sucursal. */

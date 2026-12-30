@@ -39,6 +39,14 @@ proveedor en Compras y pagos: `preparar_asiento` ahora avisa que no es para eso.
 cuándo vencen los sueldos y `preparar_empleado` acepta el día en que cobra cada uno (`administracion-simple.md` › Sueldos:
 cuándo vencen).
 
+**Reservas por sucursal (30/12/2026).** Hasta ese día las herramientas de Reservas no miraban la sucursal: leían las dos
+mezcladas sin decirlo, avisaban que la mesa «12» estaba ocupada cuando lo estaba en la otra y, en «Todas», una reserva
+nueva rebotaba al confirmar. Ahora (`lib/tex/tools/agenda/_branch.ts`): se lee la que se mira; en «Todas» la gente se
+cuenta junta, cada fila dice de cuál es y el cupo va sucursal por sucursal (nunca sumado); lo que se busca por nombre se
+busca en todas y gana la que se mira; y lo que se prepara lleva su sucursal: la del evento, la que dijo la persona o la
+que mira, y si no se pregunta. Donde no hay plantas se elige el sector del plano. Pasar una reserva a otra sucursal le
+saca la mesa y el sector, y no se puede con la gente adentro.
+
 ## Cómo se prende
 
 Con `ANTHROPIC_API_KEY` en las variables de entorno (`.env` en local, Vercel en producción). Sin la clave, Tex no se

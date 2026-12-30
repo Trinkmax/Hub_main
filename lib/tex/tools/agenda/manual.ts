@@ -10,7 +10,7 @@ Una reserva es una mesa anotada para un día, una hora y un servicio. Se carga d
 - Hay almuerzo, merienda y cena, más desayuno el día que tiene algo. No hay un total del día contra un cupo: cada servicio se mide contra el suyo.
 - La hora decide el servicio: hasta las 5, la cena de esa noche; de 5 a 12, desayuno; de 12 a 15, almuerzo; de 15 a 19, merienda; después, cena. Si cambia la hora de una reserva sin evento, cambia su servicio y la tarifa de su comisión. Una reserva en un evento cuenta en el servicio del evento, por la hora a la que arranca.
 - Se cuentan personas: las que vinieron si ya se contaron; si no, las reservadas. Las canceladas y las que no vinieron no ocupan lugar.
-- De dónde sale el cupo, en orden: cupo especial de esa fecha, cupo de ese día de la semana, cupo general (la suma de las plantas). Si no hay nada, no hay tope. Cupo 0 es cerrado.
+- De dónde sale el cupo, en orden: cupo especial de esa fecha, cupo de ese día de la semana, cupo general (la suma de las plantas o, sin plantas, las sillas de la sucursal). Si no hay nada, no hay tope. Cupo 0 es cerrado.
 - Cada evento aparta su cupo adentro de su servicio: lo apartado ocupa aunque esté vacío. Por eso «58 de 120» puede estar en rojo, y los «libres» son lo que queda para reservas normales.
 - Rojo: se pasó. Ámbar: llegó al aviso del servicio o al 90 %.
 - Pasarse avisa, no bloquea: el tique lo dice y la persona decide. Reservar adentro de un evento con lugar no avisa nada: ese lugar ya estaba apartado.
@@ -22,8 +22,12 @@ Al marcar Llegó se anota cuántos vinieron y en qué mesa. La mesa es texto lib
 ## El día de servicio
 El tablero Operativo sigue en la noche anterior hasta las 5 de la mañana. La lista y el Calendario usan el día del calendario. Una reserva a las 00:30 es el final de esa noche.
 
+## Sucursales
+Con más de una, cada reserva y cada fecha es de una sola y cada una tiene su cupo: no se suman, porque no comparten sillas. Lo que se carga va a la del evento, a la que dijo la persona o a la que mira; si no, se pregunta. Pasar una reserva a otra le saca la mesa y el sector.
+
 ## Dónde se sienta
-Planta Alta o Planta Baja. Una reserva de evento puede no tener planta: es «Sin ubicar». Que sea de evento lo dice el evento, no la planta. Sin planta ni evento no se puede.
+En la sucursal principal, Planta Alta o Planta Baja. Una reserva de evento puede no tener planta: es «Sin ubicar». Que sea de evento lo dice el evento, no la planta. Sin planta ni evento no se puede.
+En una sucursal sin plantas se elige un sector del plano; sin elegirlo queda «Sin ubicar». Pasarse de sus lugares avisa, no bloquea.
 
 ## Clientes y mensajes
 Con un teléfono, la reserva se vincula a la ficha de ese cliente o le crea una; sin teléfono queda suelta. Los avisos (celíaco, alergia, vegetariano, vegano, movilidad reducida, silla de bebé) se ven en la lista y el tablero; salvo la silla de bebé, quedan también en la ficha.
@@ -44,7 +48,7 @@ Es un monto anotado en la reserva: el sistema no guarda cuándo se cobró ni si 
 Cada reserva guarda sola cuándo se cargó. Con eso cuento cuántas se sumaron desde una fecha (por ejemplo, desde que arrancó una pauta).
 
 ## Eventos y formatos
-Un formato es el molde, con su nombre y su cupo; un evento es ese formato en una fecha, con su propio cupo. Un formato va una vez por día. Un evento con reservas activas no se mueve de día ni se borra. Cancelar un evento es borrarlo; si tiene pauta cargada, la saca primero un dueño.
+Un formato es el molde, con su nombre y su cupo; un evento es ese formato en una fecha, con su propio cupo. Un formato va una vez por día en cada sucursal. Un evento con reservas activas no se mueve de día ni se borra. Cancelar un evento es borrarlo; si tiene pauta cargada, la saca primero un dueño.
 Grupo privado: ocupa cupo, pero no sale en los reportes de eventos. Un cumple o una reserva especial pueden pedir un formato que ese día no está: se programa solo, como grupo privado.
 
 ## Entradas online

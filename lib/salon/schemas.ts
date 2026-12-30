@@ -191,7 +191,8 @@ export const salonZoneEnum = z.enum(['planta_alta', 'planta_baja', 'event_floati
  * - `'<uuid>'` → esa sucursal (la action valida que la persona la vea);
  * - `''` o ausente → no la manda: en el alta vale la del evento o la que se mira, en la edición no se toca.
  *
- * Opcional y no obligatoria porque Tex y los formularios viejos arman sus pedidos con estos mismos schemas.
+ * Opcional y no obligatoria porque los formularios viejos y los tiques de Tex de antes arman sus pedidos con estos mismos
+ * schemas.
  */
 export const branchIdField = z
   .union([z.uuid('Sucursal inválida'), z.literal(''), z.null()])
@@ -208,7 +209,7 @@ const zoneField = salonZoneEnum.nullable()
  * El sector del plano (una sucursal sin plantas: el Cerro). Mismo tri-estado que la torta:
  *   - `'<uuid>'` → ese sector (la action valida que sea de la sucursal de la reserva)
  *   - `''` o `null` → sin sector, a propósito («A definir»)
- *   - ausente (`undefined`) → la action NO toca la columna (la edición rápida y Tex no lo mandan)
+ *   - ausente (`undefined`) → la action NO toca la columna (la edición rápida de otra cosa no lo manda)
  */
 export const areaIdField = z
   .union([z.uuid('Sector inválido'), z.literal(''), z.null()])

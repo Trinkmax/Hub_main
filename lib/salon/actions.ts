@@ -563,7 +563,7 @@ export async function createSalonReservation(
   } = await supabase.auth.getUser()
 
   // La sucursal (docs/features/sucursales.md): la que eligió el form. Si no mandó
-  // ninguna (Tex, un pedido viejo), la del evento elegido o la que se está
+  // ninguna (un pedido viejo), la del evento elegido o la que se está
   // mirando; en «Todas» sin evento hay que elegir. Nunca se guarda sin sucursal.
   const scope = await getBranchScope(slug)
   let branchId: string | null = null
@@ -783,9 +783,9 @@ export async function updateSalonReservation(
   const supabase = (await createClient()) as SBAny
   const { id, ...patch } = parsed.data
 
-  // La sucursal: solo cambia si el pedido la trae (el form completo). La edición
-  // rápida y Tex no la mandan y no la tocan: con evento nuevo, la base la pone en
-  // la del evento (disparador `salon_reservations_branch`).
+  // La sucursal: solo cambia si el pedido la trae (el form completo, o Tex si la
+  // pasa a otra). La edición rápida no la manda y no la toca: con evento nuevo, la
+  // base la pone en la del evento (disparador `salon_reservations_branch`).
   const scope = await getBranchScope(slug)
   let branchId: string | null = null
   if (patch.branch_id) {
@@ -871,7 +871,7 @@ export async function updateSalonReservation(
   if (!menuChoices.ok) return badInput(menuChoices.message, 'menu_choices')
 
   // La planta se acomoda a la sucursal de la reserva (sin plantas, ninguna):
-  // la elegida en el pedido o, si no vino (la edición rápida, Tex), la que ya
+  // la elegida en el pedido o, si no vino (la edición rápida), la que ya
   // tiene. Así una pantalla vieja no le pone planta a una reserva del Cerro.
   const zoneBranchId = branchId ?? current?.branch_id ?? null
   let zone: SalonZone | null = patch.zone
@@ -887,8 +887,8 @@ export async function updateSalonReservation(
   }
 
   // El sector del plano. La sucursal con la que queda la reserva: la elegida en el pedido, la del evento nuevo (la
-  // base mueve la reserva con su evento) o la que ya tenía. Ausente ≠ vacío: la edición rápida de otra cosa y Tex no
-  // lo mandan y no lo tocan; pero si la reserva cambia de sucursal, el sector que tenía era de la otra y se vacía.
+  // base mueve la reserva con su evento) o la que ya tenía. Ausente ≠ vacío: la edición rápida de otra cosa no lo
+  // manda y no lo toca; pero si la reserva cambia de sucursal, el sector que tenía era de la otra y se vacía.
   const eventChanged =
     Boolean(patch.scheduled_event_id) && patch.scheduled_event_id !== current?.scheduled_event_id
   const finalBranchId =
