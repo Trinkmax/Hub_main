@@ -77,7 +77,7 @@ avisa: se sumaría.
    - Authentication › OAuth Server: *Enable the Supabase OAuth Server*, con *Authorization Path* `/oauth/consent` y *Allow
      Dynamic OAuth Apps*. Al prender esto último avisa que cualquiera puede registrar una app con un nombre conocido. Es
      así, y Claude lo necesita para conectarse solo: lo cubre «Solo Claude», más abajo.
-2. **La migración** `conector_claude`.
+2. **La migración** `conector_claude` (en producción desde el 30/12/2026, `20261230205022`).
 3. **El interruptor** «HUB en Claude» del bar, en `/admin`.
 
 La dirección lleva `www`: `hubbar.com.ar` redirige, y Claude no manda la credencial a otro sitio después de una redirección.
@@ -136,7 +136,7 @@ Claude ── POST /mcp/<bar> + token ─▶ la puerta (lib/mcp/gate.ts) ─▶ 
 - Lo que Claude lee queda en la charla de cada uno, en su cuenta de Claude: por eso las herramientas no dan teléfonos ni mails
   completos.
 - El punto 6 corre **en cada pedido a la base de todo el sistema** (`pgrst.db_pre_request`). A quien no es una app conectada
-  le cuesta unos microsegundos: mira si el token trae `client_id` y sigue. Si alguna vez molesta, se saca así, y lo demás
+  le cuesta unos 16 microsegundos, medidos en producción: mira si el token trae `client_id` y sigue. Si alguna vez molesta, se saca así, y lo demás
   sigue andando:
 
   ```sql
