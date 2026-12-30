@@ -53,6 +53,7 @@ export const promosTools = [
       'Las promos del bar (2x1, happy hour, combos, descuentos por medio de pago): qué hace cada una, con qué se paga, cuándo corre, si está prendida y cómo viene en los últimos 30 días.',
     input: noInput,
     need: NEED,
+    byBranch: true,
     doing: () => 'Mirando las promos',
     done: () => 'Miré las promos',
     run: async (_input, ctx) => {

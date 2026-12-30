@@ -47,6 +47,14 @@ busca en todas y gana la que se mira; y lo que se prepara lleva su sucursal: la 
 que mira, y si no se pregunta. Donde no hay plantas se elige el sector del plano. Pasar una reserva a otra sucursal le
 saca la mesa y el sector, y no se puede con la gente adentro.
 
+**La carta por sucursal (30/12/2026).** La carta es una para todo el bar, y cada sucursal dice qué vende y a qué precio
+(`carta-por-sucursal.md`). `ver_carta` y `buscar_producto` ahora lo cuentan (`en_sucursales`), y «se terminó el pastrami en el
+Cerro» se prepara con `preparar_disponibilidad`, que usa la misma acción que la pantalla: antes solo podía sacarlo de todas.
+Un precio propio avisa que el cambio en la carta ahí no llega, aunque hoy los dos digan lo mismo.
+
+**El Resumen y «Cómo nos fue», por sucursal (30/12/2026).** `ver_inicio` y `ver_como_nos_fue` siguen a la sucursal que se mira,
+como sus pantallas, y dicen de cuál son. Lo que es siempre de todo el bar (los clientes, los puntos, las reseñas) lo aclaran.
+
 ## Cómo se prende
 
 Con `ANTHROPIC_API_KEY` en las variables de entorno (`.env` en local, Vercel en producción). Sin la clave, Tex no se

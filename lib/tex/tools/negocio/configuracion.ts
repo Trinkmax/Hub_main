@@ -8,6 +8,7 @@ import { getLandingsBase } from '@/lib/landings/urls'
 import { getPublicLinkPage, listPublicLinks } from '@/lib/public-links/queries'
 import { getReviewSettings } from '@/lib/reviews/queries'
 import { setZoneCapacityDefaults } from '@/lib/salon/actions'
+import { singleBranchSegmentScope } from '@/lib/salon/branch-scope'
 import { getZoneCapacityDefaults } from '@/lib/salon/queries'
 import { zoneCapacityDefaultsSchema } from '@/lib/salon/schemas'
 import { getSegmentEditorData } from '@/lib/salon/segment-queries'
@@ -18,6 +19,7 @@ import { listTeamMembers, listTeamRoles } from '@/lib/tenant/team-roles-queries'
 import { updateWelcomeRewardConfig } from '@/lib/welcome-reward/actions'
 import { getWelcomeRewardConfig } from '@/lib/welcome-reward/queries'
 import { updateWelcomeRewardConfigSchema } from '@/lib/welcome-reward/schemas'
+import { isMultiBranch } from '../../branch'
 import { texScreenHref } from '../../screens'
 import { simpleExecutor } from '../../simple-action'
 import {
@@ -57,6 +59,10 @@ async function totalSeats(ctx: TexToolContext): Promise<number | null> {
     .maybeSingle()
   return (data as { total_seats?: number | null } | null)?.total_seats ?? null
 }
+
+/** La de siempre: la única con plantas y la que usa la capacidad del bar. */
+const mainBranch = (ctx: TexToolContext) =>
+  ctx.branch.branches.find((branch) => branch.isDefault) ?? null
 
 async function teamSection(ctx: TexToolContext) {
   const [team, { roles }] = await Promise.all([
@@ -102,13 +108,20 @@ export const configuracionTools = [
       }
       const access =
         wants('bar') || wants('apariencia') ? await requireTenantAccess(ctx.slug) : null
+      const main = mainBranch(ctx)
       const [appUrl, welcome, reviews, seats, zones, editor] = await Promise.all([
         wants('bar') ? getAppUrl() : null,
         wants('bienvenida') ? getWelcomeRewardConfig(ctx.tenantId) : null,
         wants('resenas') ? getReviewSettings(ctx.tenantId) : null,
         wants('salon') ? totalSeats(ctx) : null,
         wants('salon') ? getZoneCapacityDefaults({ tenantId: ctx.tenantId }) : null,
-        wants('salon') ? getSegmentEditorData({ tenantId: ctx.tenantId, today: ctx.today }) : null,
+        wants('salon')
+          ? getSegmentEditorData({
+              tenantId: ctx.tenantId,
+              today: ctx.today,
+              scope: main ? singleBranchSegmentScope(main) : undefined,
+            })
+          : null,
       ])
       const tenant = access?.tenant
       return {
@@ -135,7 +148,14 @@ export const configuracionTools = [
             : {}),
           ...(welcome ? { bienvenida: welcomeData(welcome) } : {}),
           ...(zones && editor
-            ? { salon: salonData({ totalSeats: seats ?? null, zones, editor }) }
+            ? {
+                salon: salonData({
+                  totalSeats: seats ?? null,
+                  zones,
+                  editor,
+                  branches: ctx.branch.branches,
+                }),
+              }
             : {}),
           ...(reviews ? { resenas: reviewSettingsData(reviews) } : {}),
         },
@@ -266,7 +286,7 @@ export const configuracionTools = [
   defineTool({
     name: 'preparar_capacidad',
     description:
-      'Prepara cambiar la capacidad del local: cuánta gente entra en total y el cupo de planta alta y planta baja. El cupo por servicio y los especiales por fecha se cambian en la pantalla. No guarda nada: muestra un tique para confirmar.',
+      'Prepara cambiar cuánta gente entra en el local: el total y el cupo de planta alta y planta baja, en la sucursal principal. La de otra sucursal, el cupo por servicio y los especiales, en la pantalla. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       capacidad_total: z
         .number()
@@ -320,7 +340,7 @@ export const configuracionTools = [
           ticket: {
             kind: 'capacidad',
             title: 'Capacidad del local',
-            subtitle: null,
+            subtitle: isMultiBranch(ctx.branch) ? (mainBranch(ctx)?.name ?? null) : null,
             rows: [
               ...(seatsChange
                 ? [

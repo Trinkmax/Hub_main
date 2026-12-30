@@ -7,10 +7,13 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NO_BRANCHES } from './tex-branch-kit'
+import { ALTA, CERRO, NO_BRANCHES, viewing, viewingAll } from './tex-branch-kit'
 
 const mocks = vi.hoisted(() => ({
   listMenu: vi.fn(),
+  listMenuBranchSales: vi.fn(),
+  hasManyBranches: vi.fn(),
+  setBranchAvailability: vi.fn(),
   listItemTags: vi.fn(),
   createClient: vi.fn(),
   requireTenantAccess: vi.fn(),
@@ -58,7 +61,14 @@ vi.mock('@/lib/tenant', async (actual) => ({
   ...(await actual<typeof import('@/lib/tenant')>()),
   requireTenantAccess: mocks.requireTenantAccess,
 }))
-vi.mock('@/lib/menu/queries', () => ({ listMenu: mocks.listMenu }))
+vi.mock('@/lib/menu/queries', () => ({
+  listMenu: mocks.listMenu,
+  listMenuBranchSales: mocks.listMenuBranchSales,
+  hasManyBranches: mocks.hasManyBranches,
+}))
+vi.mock('@/lib/menu/prices/actions', () => ({
+  setBranchAvailability: mocks.setBranchAvailability,
+}))
 vi.mock('@/lib/item-tags/queries', () => ({ listItemTags: mocks.listItemTags }))
 vi.mock('@/lib/stats/queries', () => ({
   getKpis: mocks.getKpis,
@@ -328,6 +338,8 @@ beforeEach(() => {
   mocks.createClient.mockResolvedValue(db.client)
   mocks.requireTenantAccess.mockResolvedValue(access('owner'))
   mocks.listMenu.mockResolvedValue(MENU)
+  mocks.listMenuBranchSales.mockResolvedValue([])
+  mocks.hasManyBranches.mockResolvedValue(false)
   mocks.listItemTags.mockResolvedValue(TAGS)
   mocks.getAppUrl.mockResolvedValue('https://app.test')
   mocks.getLandingsBase.mockResolvedValue('https://app.test/p')
@@ -400,6 +412,7 @@ const READS: Readonly<Record<string, Readonly<Record<string, readonly [string, R
   'estadisticas.cumples': {
     mes: ['estadisticas/como-nos-fue/page.tsx', /typeof sp\.mes === 'string'/],
   },
+  'local.hoy': { fecha: ['local/hoy/page.tsx', /typeof query\.dia === 'string'/] },
 }
 
 describe('las pantallas', () => {
@@ -641,6 +654,7 @@ describe('las herramientas', () => {
         'buscar_producto',
         'preparar_cambio_producto',
         'preparar_categoria',
+        'preparar_disponibilidad',
         'preparar_etiqueta',
         'preparar_etiquetar',
         'preparar_precios',
@@ -654,9 +668,14 @@ describe('las herramientas', () => {
     )
   })
 
-  it('el encargado mira la carta (qué está apagado, cuánto sale): no la edita', () => {
+  it('el encargado mira la carta y marca qué hay y qué no: no la edita', () => {
     expect(allowedFor('cashier').sort()).toEqual(
-      ['buscar_producto', 'ver_carta', 'ver_productos_por_estado'].sort(),
+      [
+        'buscar_producto',
+        'preparar_disponibilidad',
+        'ver_carta',
+        'ver_productos_por_estado',
+      ].sort(),
     )
   })
 
@@ -769,6 +788,191 @@ describe('mirar la carta', () => {
         { id: VEGANO, nombre: 'Vegano', productos: 2 },
         { id: PICANTE, nombre: 'Picante', productos: 0 },
       ],
+    })
+  })
+})
+
+// ─── Por sucursal ────────────────────────────────────────────────────────────
+
+describe('la carta por sucursal', () => {
+  const sale = (branchId: string, itemId: string, available: boolean, priceCents: number | null) =>
+    ({ branchId, itemId, available, priceCents }) as const
+  const BOTH: TexToolContext = { ...CTX, branch: viewingAll() }
+  const AT_CERRO: TexToolContext = { ...CTX, branch: viewing(CERRO) }
+
+  beforeEach(() => {
+    mocks.hasManyBranches.mockResolvedValue(true)
+    mocks.listMenuBranchSales.mockResolvedValue([
+      sale(CERRO.id, FERNET, true, 620_000),
+      sale(CERRO.id, ENSALADA, false, null),
+      // Un precio propio igual al de la carta: hoy no se nota, pero un cambio en la carta no le llega.
+      sale(ALTA.id, FERNET, true, 500_000),
+      sale(ALTA.id, MALBEC, true, null),
+    ])
+    mocks.setBranchAvailability.mockResolvedValue({ ok: true, savedAt: 1, itemIds: [FERNET] })
+  })
+
+  it('dice dónde no se vende y dónde sale otro precio; lo que es igual en todas, no', async () => {
+    const find = async (buscar: string) =>
+      (
+        (await data('buscar_producto', { buscar }, BOTH)) as {
+          filas: Array<Record<string, unknown>>
+        }
+      ).filas[0]
+    expect((await find('Fernet'))?.en_sucursales).toEqual(['Cerro: $ 6.200'])
+    expect((await find('Ensalada'))?.en_sucursales).toEqual(['Cerro: no se vende'])
+    expect(await find('Malbec')).not.toHaveProperty('en_sucursales')
+  })
+
+  it('lo que cambia por sucursal se puede pedir junto', async () => {
+    const out = (await data(
+      'ver_productos_por_estado',
+      { estado: 'distinto_por_sucursal' },
+      BOTH,
+    )) as { filas: Array<{ id: string }> }
+    expect(out.filas.map((row) => row.id)).toEqual([FERNET, ENSALADA])
+  })
+
+  it('solo nombra las sucursales que ve', async () => {
+    const onlyAlta: TexToolContext = { ...CTX, branch: viewing(ALTA, [ALTA]) }
+    const out = (await data('buscar_producto', { buscar: 'Fernet' }, onlyAlta)) as {
+      filas: Array<Record<string, unknown>>
+    }
+    expect(out.filas[0]).not.toHaveProperty('en_sucursales')
+  })
+
+  it('si no se puede leer, no contesta como si fuera igual en todas', async () => {
+    mocks.listMenuBranchSales.mockResolvedValue(null)
+    await expect(run('ver_carta', {}, BOTH)).rejects.toThrow()
+  })
+
+  it('cambiar un precio avisa dónde no llega', async () => {
+    const one = await prepared('preparar_cambio_producto', { producto: FERNET, precio: 6000 }, BOTH)
+    expect(one.ticket.warnings.find((w) => w.key === 'precio_propio')?.title).toBe(
+      'Tiene precio propio: en Alta Córdoba se cobra $ 5.000 y en Cerro se cobra $ 6.200, y ahí no cambia. Ese se cambia en Carta › Precios.',
+    )
+    const many = await prepared('preparar_precios', { categoria: BEBIDAS, porcentaje: 10 }, BOTH)
+    expect(many.ticket.warnings.find((w) => w.key === 'precio_propio')?.title).toContain(
+      '1 producto tiene precio propio en Alta Córdoba y Cerro',
+    )
+    const other = await prepared('preparar_cambio_producto', { producto: MALBEC, precio: 1 }, BOTH)
+    expect(other.ticket.warnings.map((w) => w.key)).not.toContain('precio_propio')
+  })
+
+  it('volver a la carta algo que en una sucursal no hay, lo avisa', async () => {
+    mocks.listMenuBranchSales.mockResolvedValue([sale(CERRO.id, AGUA_BEBIDA, false, null)])
+    const out = await prepared(
+      'preparar_cambio_producto',
+      { producto: AGUA_BEBIDA, disponible: true },
+      BOTH,
+    )
+    expect(out.ticket.warnings.map((w) => w.key)).toContain('no_se_vende')
+  })
+
+  describe('preparar_disponibilidad', () => {
+    const OUT = { productos: ['Fernet'], hay: false }
+
+    it('se terminó: en la sucursal que dijo, con el tique y la acción del panel', async () => {
+      const ticket = await prepared('preparar_disponibilidad', { ...OUT, sucursal: 'cerro' }, BOTH)
+      expect(ticket.ticket).toMatchObject({
+        kind: 'disponibilidad',
+        title: 'Se terminó',
+        subtitle: 'Fernet con cola',
+        rows: [
+          { label: 'Sucursal', value: 'Cerro' },
+          { label: 'Fernet con cola', value: 'Hay → No hay' },
+        ],
+        total: null,
+        confirmLabel: 'Marcar que no hay',
+      })
+      expect(mocks.setBranchAvailability).not.toHaveBeenCalled()
+      expect(await execute(ticket, BOTH)).toMatchObject({
+        ok: true,
+        message: 'Marqué que no hay «Fernet con cola» en Cerro.',
+        href: '/hub/menu',
+        point: 'Bebidas',
+      })
+      expect(mocks.setBranchAvailability).toHaveBeenCalledExactlyOnceWith('hub', {
+        branchId: CERRO.id,
+        itemIds: [FERNET],
+        available: false,
+      })
+    })
+
+    it('mirando las dos sin decir cuál, pregunta; mirando una, es esa', async () => {
+      expect(await errorOf('preparar_disponibilidad', OUT, BOTH)).toContain('¿En qué sucursal?')
+      const ticket = await prepared('preparar_disponibilidad', OUT, AT_CERRO)
+      expect(ticket.payload).toMatchObject({ branch_id: CERRO.id })
+    })
+
+    it('varios a la vez: cambian los que hace falta y dice cuáles ya estaban', async () => {
+      const ticket = await prepared(
+        'preparar_disponibilidad',
+        { productos: ['Fernet', 'Ensalada', 'Malbec'], hay: false },
+        AT_CERRO,
+      )
+      expect(ticket.payload).toMatchObject({
+        item_ids: [FERNET, MALBEC],
+        what: '2 productos',
+        point: 'Bebidas',
+      })
+      expect(ticket.ticket.total).toEqual({ label: 'Productos', value: '2' })
+      expect(ticket.ticket.warnings.find((w) => w.key === 'ya_estaba')?.title).toBe(
+        'Ensalada César: ya figura que no hay.',
+      )
+    })
+
+    it('volvió', async () => {
+      const ticket = await prepared(
+        'preparar_disponibilidad',
+        { productos: ['Ensalada'], hay: true },
+        AT_CERRO,
+      )
+      expect(ticket.ticket).toMatchObject({ title: 'Hay de nuevo', confirmLabel: 'Marcar que hay' })
+      const message = await errorOf(
+        'preparar_disponibilidad',
+        { productos: ['Malbec'], hay: true },
+        AT_CERRO,
+      )
+      expect(message).toBe('En Cerro ya figura que hay Malbec.')
+    })
+
+    it('lo que está fuera de la carta en todo el bar no se prende en una sucursal', async () => {
+      const message = await errorOf(
+        'preparar_disponibilidad',
+        { productos: [AGUA_BEBIDA], hay: true },
+        AT_CERRO,
+      )
+      expect(message).toContain('Fuera de la carta en todo el bar: Agua')
+    })
+
+    it('un bar de una sola sucursal: en la carta misma', async () => {
+      mocks.hasManyBranches.mockResolvedValue(false)
+      mocks.listMenuBranchSales.mockResolvedValue([])
+      const ticket = await prepared('preparar_disponibilidad', OUT)
+      expect(ticket.payload).toMatchObject({ branch_id: null, where: 'el bar' })
+      const back = await prepared('preparar_disponibilidad', {
+        productos: [AGUA_BEBIDA],
+        hay: true,
+      })
+      expect(back.payload).toMatchObject({ item_ids: [AGUA_BEBIDA], available: true })
+    })
+
+    it('si el bar tiene varias y no ve ninguna, no lo apaga en todas', async () => {
+      expect(await errorOf('preparar_disponibilidad', OUT)).toContain('No ve ninguna sucursal')
+    })
+
+    it('si la base dice que no, se cuenta', async () => {
+      const ticket = await prepared('preparar_disponibilidad', OUT, AT_CERRO)
+      mocks.setBranchAvailability.mockResolvedValue({
+        ok: false,
+        message: 'Esa sucursal no es tuya.',
+      })
+      expect(await execute(ticket, AT_CERRO)).toEqual({
+        ok: false,
+        kind: 'failed',
+        message: 'Esa sucursal no es tuya.',
+      })
     })
   })
 })
@@ -1729,7 +1933,11 @@ describe('ver_como_nos_fue', () => {
       marketing: {},
     })
     await data('ver_como_nos_fue', {})
-    expect(mocks.getDayReport).toHaveBeenCalledWith({ tenantId: CTX.tenantId, day: '2026-10-20' })
+    expect(mocks.getDayReport).toHaveBeenCalledWith({
+      tenantId: CTX.tenantId,
+      day: '2026-10-20',
+      branch: { ids: null },
+    })
     expect(await errorOf('ver_como_nos_fue', { fecha: '2026-02-30' })).toContain('no existe')
   })
 
@@ -1771,6 +1979,7 @@ describe('ver_como_nos_fue', () => {
       tenantId: CTX.tenantId,
       templateId: MALBEC,
       today: CTX.today,
+      branch: { ids: null },
     })
     expect(out.evento).toBe('Ramen')
     expect(out.filas[0]).toMatchObject({
@@ -1867,6 +2076,76 @@ describe('ver_como_nos_fue', () => {
 
   it('un mes que no existe vuelve con su error', async () => {
     expect(await errorOf('ver_como_nos_fue', { vista: 'pauta', mes: '2026-13' })).toBeTruthy()
+  })
+})
+
+describe('los números, por sucursal', () => {
+  const AT_CERRO: TexToolContext = { ...CTX, branch: viewing(CERRO) }
+  const BOTH: TexToolContext = { ...CTX, branch: viewingAll() }
+  const cerro = { ids: [CERRO.id] }
+
+  beforeEach(() => {
+    mocks.listRecentReservationDays.mockResolvedValue([{ day: '2026-10-20' }])
+    mocks.getDayReport.mockResolvedValue({
+      ...aggregateDayReport({ day: '2026-10-20', events: [], rows: [] }),
+      marketing: {},
+    })
+    mocks.listEventTemplateOptions.mockResolvedValue({ options: [], truncated: false })
+  })
+
+  it('Cómo nos fue sigue a la sucursal que se mira, y dice de cuál es', async () => {
+    expect(await data('ver_como_nos_fue', {}, AT_CERRO)).toMatchObject({ sucursal: 'Cerro' })
+    const branch = expect.objectContaining({ branch: cerro })
+    expect(mocks.listRecentReservationDays).toHaveBeenCalledWith(branch)
+    expect(mocks.getDayReport).toHaveBeenCalledWith(branch)
+    await data('ver_como_nos_fue', { vista: 'evento' }, AT_CERRO)
+    expect(mocks.listEventTemplateOptions).toHaveBeenCalledWith(branch)
+    expect(await data('ver_como_nos_fue', {}, BOTH)).toMatchObject({ sucursal: 'Todas' })
+    // Con una sola sucursal no la nombra.
+    expect(await data('ver_como_nos_fue', {})).not.toHaveProperty('sucursal')
+  })
+
+  it('el Resumen también, y avisa qué parte es siempre de todo el bar', async () => {
+    mocks.getKpis.mockResolvedValue(KPIS)
+    mocks.getBarPulse.mockResolvedValue(PULSE)
+    mocks.getCustomerGrowth.mockResolvedValue({ total: 200, added: 14 })
+    mocks.listUpcomingEvents.mockResolvedValue(
+      UPCOMING.map((event) => ({ ...event, branchId: CERRO.id })),
+    )
+    mocks.getTodaySalonOverview.mockResolvedValue(TODAY_OVERVIEW)
+    mocks.getSetupStatus.mockResolvedValue({})
+    const one = await data('ver_inicio', {}, AT_CERRO)
+    expect(one).toMatchObject({ sucursal: 'Cerro', aclaracion: expect.stringContaining('todo') })
+    const branch = expect.objectContaining({ branch: cerro })
+    for (const read of ['getBarPulse', 'listUpcomingEvents', 'getTodaySalonOverview'] as const) {
+      expect(mocks[read], read).toHaveBeenCalledWith(branch)
+    }
+    // Mirando todas, cada evento dice de cuál es.
+    expect(await data('ver_inicio', {}, BOTH)).toMatchObject({
+      sucursal: 'Todas',
+      lo_que_viene: [{ sucursal: 'Cerro' }, { sucursal: 'Cerro' }],
+    })
+    expect(JSON.stringify(await data('ver_inicio'))).not.toMatch(/sucursal|aclaracion/)
+  })
+
+  it('las estadísticas del club y las reseñas no se separan: lo dicen', async () => {
+    mocks.getCommunicationStats.mockResolvedValue({})
+    mocks.getReviewInsights.mockResolvedValue({
+      total: 0,
+      average: null,
+      fiveStarPct: null,
+      distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+    })
+    mocks.listReviews.mockResolvedValue([])
+    for (const ctx of [AT_CERRO, BOTH]) {
+      for (const [name, input] of [
+        ['ver_estadisticas', { seccion: 'comunicacion' }],
+        ['ver_resenas', {}],
+      ] as const) {
+        expect(await data(name, input, ctx), name).toMatchObject({ sucursal: 'Todo el bar' })
+        expect(await data(name, input), name).not.toHaveProperty('sucursal')
+      }
+    }
   })
 })
 
@@ -2115,6 +2394,21 @@ describe('ver_configuracion', () => {
     expectClean(out)
   })
 
+  it('con dos sucursales, el salón es el de la principal y de la otra va cuánta gente entra', async () => {
+    const both: TexToolContext = { ...CTX, branch: viewingAll() }
+    const out = (await data('ver_configuracion', { seccion: 'salon' }, both)) as {
+      salon: Record<string, unknown>
+    }
+    expect(out.salon).toMatchObject({
+      sucursal: 'Alta Córdoba',
+      capacidad_total: 120,
+      otras_sucursales: [{ sucursal: 'Cerro', capacidad_total: 90 }],
+    })
+    expect(mocks.getSegmentEditorData).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: expect.objectContaining({ filter: { ids: [ALTA.id] } }) }),
+    )
+  })
+
   it('una sección sola no lee lo demás', async () => {
     const out = await data('ver_configuracion', { seccion: 'resenas' })
     expect(Object.keys(out as object)).toEqual(['resenas'])
@@ -2257,6 +2551,12 @@ describe('preparar_capacidad', () => {
     expect(mocks.setZoneCapacityDefaults).not.toHaveBeenCalled()
   })
 
+  it('con dos sucursales, el tique dice que es la principal', async () => {
+    const both: TexToolContext = { ...CTX, branch: viewingAll() }
+    const ticket = await prepared('preparar_capacidad', { capacidad_total: 150 }, both)
+    expect(ticket.ticket.subtitle).toBe('Alta Córdoba')
+  })
+
   it('una planta manda también la otra, porque la acción guarda las dos', async () => {
     const ticket = await prepared('preparar_capacidad', { planta_alta: 80 })
     expect(ticket.ticket.rows).toEqual([{ label: 'Planta alta', value: '60 → 80' }])
@@ -2282,8 +2582,9 @@ describe('el manual', () => {
     expect(negocioArea.manual).toBe(negocioManual)
     // 6250 hasta el 06/11/2026: Ventas online y Compras sumaron su lugar en el menú lateral. 6600 desde el
     // 01/12/2026: el encargado entra a Compras y pagos. 6700 desde el 02/12/2026: cómo se cambian los roles. 7400 desde
-    // el 03/12/2026: Promos. 7450 desde el 04/12/2026: Tutoriales y vender desde una página.
-    expect(negocioManual.length).toBeLessThanOrEqual(7450)
+    // el 03/12/2026: Promos. 7450 desde el 04/12/2026: Tutoriales y vender desde una página. 7650 desde
+    // el 30/12/2026: qué cambia de la carta por sucursal.
+    expect(negocioManual.length).toBeLessThanOrEqual(7650)
   })
 
   it('orienta por todo el menú lateral', () => {

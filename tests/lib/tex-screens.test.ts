@@ -233,7 +233,7 @@ describe('cada pantalla de las otras secciones lee lo que declara', () => {
       (schema ? readFileSync(resolve(__dirname, '../..', schema), 'utf8') : '')
     expect(code).toMatch(
       new RegExp(
-        `(\\bsp\\??\\.${urlName}\\b|[{ ]${urlName}\\b[^\\n]*(searchParams|sp\\b)|\\b${urlName}:|get\\('${urlName}'\\))`,
+        `(\\b(?:sp|query)\\??\\.${urlName}\\b|[{ ]${urlName}\\b[^\\n]*(searchParams|sp\\b)|\\b${urlName}:|get\\('${urlName}'\\))`,
       ),
     )
   })
