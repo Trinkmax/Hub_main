@@ -52,7 +52,7 @@ Un formato es el molde, con su nombre y su cupo; un evento es ese formato en una
 Grupo privado: ocupa cupo, pero no sale en los reportes de eventos. Un cumple o una reserva especial pueden pedir un formato que ese día no está: se programa solo, como grupo privado.
 
 ## Entradas online
-Solo las ven los dueños. Cada formato puede tener una página de venta (la «película»). Se venden sus fechas desde hoy, sin grupos privados y hasta la hora de arranque: programar una fecha alcanza para que salga en la cartelera.
+Las películas las arman los dueños; las ventas las ve quien tiene Ventas online. Cada formato puede tener una página de venta (la «película»). Se venden sus fechas desde hoy, sin grupos privados y hasta la hora de arranque: programar una fecha alcanza para que salga en la cartelera.
 - El orden de la cartelera se arrastra en Entradas. «Otro evento» se vende con su link, sin estar en la cartelera: su botón se pone en Páginas › Vender. Con el píxel de Meta, los anuncios saben cuánto costó cada compra.
 - Precio y seña son por persona, con un mínimo y un máximo. Según la película, se paga la seña o todo.
 - Quedan = cupo − reservas en pie − lugares guardados por compras en curso. Con menos lugares que el mínimo, figura agotada. Las reservas a mano solo avisan; la venta online corta.

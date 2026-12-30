@@ -186,6 +186,7 @@ import {
   monthsOfRange,
   ordersData,
   rangeDayRow,
+  rangeReservationsData,
   reservationCard,
   reservationRow,
   searchRow,
@@ -826,19 +827,27 @@ describe('la anfitriona', () => {
     }
   })
 
-  it('no mira la plata de otros ni las ventas de entradas', () => {
+  it('no mira la plata de otros ni la cartelera', () => {
     const host = allowedTools('host')
     for (const name of [
       'ver_comisiones',
       'ver_tarifas_comision',
       'ver_senas',
       'ver_entradas',
-      'ver_ventas_entradas',
       'preparar_cupo_especial',
       'preparar_cupo_semanal',
     ]) {
       expect(host, name).not.toContain(name)
     }
+  })
+
+  it('ve las ventas online, como en su pantalla: el permiso es el mismo', () => {
+    expect(allowedTools('host')).toContain('ver_ventas_entradas')
+    expect(readFileSync(join(MANAGER_ROOT, 'ventas-online/page.tsx'), 'utf8')).toContain(
+      "requirePermission(access, 'online_sales')",
+    )
+    // Un rol que solo las tenga a ellas también llega: el área se ve.
+    expect(agendaArea.visible({ ...CTX, ...viewerAs('editor', ['online_sales']) })).toBe(true)
   })
 
   it('maneja las reservas y los eventos, y ve sus propios números', () => {
@@ -1677,6 +1686,32 @@ describe('las reservas de un día', () => {
       dia: 'sábado',
       servicios: 'Alm 2/120 · Cena 4/120',
     })
+  })
+
+  it('de un rango largo dice cuántos días no entraron en la lista', () => {
+    const read = (count: number) =>
+      rangeReservationsData({
+        label: '01/11 – 31/12/2026',
+        totals: { reservations: 90, guests: 300, salon: 300, eventos: 0, birthdays: 0, cakes: 0 },
+        days: Array.from({ length: count }, () => day),
+        rows: [],
+        total: 0,
+      })
+    expect(read(35)).not.toHaveProperty('nota')
+    const long = read(40)
+    expect(long.dias).toHaveLength(35)
+    expect(long.nota).toContain('faltan 5')
+    expect(read(36).nota).toContain('falta 1:')
+    // Más de cuatro meses no se separa por día: se dice eso.
+    const year = rangeReservationsData({
+      label: '2026',
+      totals: { reservations: 90, guests: 300, salon: 300, eventos: 0, birthdays: 0, cakes: 0 },
+      days: null,
+      rows: [],
+      total: 0,
+    })
+    expect(year).not.toHaveProperty('dias')
+    expect(year.nota).toContain('de a 4 meses')
   })
 
   it('el mes de los eventos sale de la misma cuenta que el calendario', () => {

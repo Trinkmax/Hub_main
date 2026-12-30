@@ -830,7 +830,8 @@ export const agendaReadTools = [
       estado: z.enum(ORDER_FILTERS).optional(),
       pelicula: z.string().trim().min(1).optional().describe('Parte del título.'),
     }),
-    need: { can: 'owner' },
+    // El de Ventas online: también las ve quien confirma las transferencias.
+    need: { can: 'online_sales' },
     byBranch: true,
     doing: () => 'Mirando las ventas',
     done: () => 'Miré las ventas',

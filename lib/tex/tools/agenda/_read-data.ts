@@ -553,6 +553,9 @@ function rangeDaysData(days: RangeDays) {
   }
 }
 
+/** Los días que entran, uno por uno, en una respuesta. */
+const DAYS_MAX = 35
+
 export function rangeReservationsData(input: {
   label: string
   totals: RangeTotals
@@ -573,6 +576,7 @@ export function rangeReservationsData(input: {
   )
   const { filas, hay_mas } = cappedBySize(list, LIST_MAX, LIST_MAX_CHARS - 2_500)
   const byDay = days ? rangeDaysData(days) : null
+  const missingDays = Math.max(0, (byDay?.rows.length ?? 0) - DAYS_MAX)
   return compact({
     periodo: label,
     reservas: totals.reservations,
@@ -583,10 +587,12 @@ export function rangeReservationsData(input: {
     tortas: totals.cakes > 0 ? totals.cakes : null,
     por_servicio: byDay ? rangeServicesData(byDay.all) : null,
     por_sucursal: byDay?.branches ?? null,
-    dias: byDay ? capped(byDay.rows, 35).filas : null,
-    nota: days
-      ? null
-      : 'El rango es largo: el desglose por servicio se pide de a 4 meses como máximo.',
+    dias: byDay ? byDay.rows.slice(0, DAYS_MAX) : null,
+    nota: !days
+      ? 'El rango es largo: el desglose por servicio se pide de a 4 meses como máximo.'
+      : missingDays > 0
+        ? `En «dias» van los primeros ${DAYS_MAX} y ${missingDays === 1 ? 'falta 1' : `faltan ${missingDays}`}: para verlos, pedí un rango más corto. Los totales cuentan todo.`
+        : null,
     cuantas_filas: total,
     filas,
     hay_mas: hay_mas || total > filas.length,

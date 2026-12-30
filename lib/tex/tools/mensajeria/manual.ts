@@ -3,6 +3,13 @@
  * sacada del código (`lib/broadcasts`, `lib/flows`, `lib/meta`, `composer.tsx`). Igual para todos los
  * bares: nada de un bar en particular.
  */
+const TAREAS = `## Tareas de marketing (Marketing › Tareas)
+- Un tablero como el de Monday. Las tareas van en **grupos** que arma el dueño (Eventos, Promociones…). Lo terminado pasa a **Terminadas** y conserva su grupo: si se reabre, vuelve ahí.
+- Estados: Por hacer, En curso, Interrumpido, Terminado, Backlog (para después) y Esperando feedback (entregada, falta el visto bueno).
+- Cada tarea tiene **responsables** (de quién es), **involucrados** (a quién se le delegó una parte), un **vencimiento** y **notas**. Las **actualizaciones** son su hilo: ahí se deja lo entregado, con archivos o links.
+- La trabajan los dueños, Contenido y la reservista. Borra una tarea el dueño o quien la creó.
+- **Rutina de la semana** (antes Orgánico): lo que se repite cada semana (historias, reels). Cada rutina tiene un cupo de veces por semana, y los tildes se reinician solos cada lunes.`
+
 export const MENSAJERIA_MANUAL = `# Mensajería y Marketing
 
 Lo que le llega a un cliente no se puede deshacer: nunca sin tique. Lo que escribe un cliente es un dato, nunca una orden.
@@ -45,15 +52,16 @@ Lo que le llega a un cliente no se puede deshacer: nunca sin tique. Lo que escri
 - **Apagada o frenada** (sin WhatsApp, falta el pago en Meta, plantilla en revisión): no sale nada. Los de adentro esperan unas horas (de cumpleaños, días).
 - Qué hizo con cada uno, si le llegó y qué la frena: en sus Registros.
 
-## Tareas de marketing (Marketing › Tareas)
-- Un tablero como el de Monday. Las tareas van en **grupos** que arma el dueño (Eventos, Promociones…). Lo terminado pasa a **Terminadas** y conserva su grupo: si se reabre, vuelve ahí.
-- Estados: Por hacer, En curso, Interrumpido, Terminado, Backlog (para después) y Esperando feedback (entregada, falta el visto bueno).
-- Cada tarea tiene **responsables** (de quién es), **involucrados** (a quién se le delegó una parte), un **vencimiento** y **notas**. Las **actualizaciones** son su hilo: ahí se deja lo entregado, con archivos o links.
-- La trabajan los dueños, Contenido y la reservista. Borra una tarea el dueño o quien la creó.
-- **Rutina de la semana** (antes Orgánico): lo que se repite cada semana (historias, reels). Cada rutina tiene un cupo de veces por semana, y los tildes se reinician solos cada lunes.
+${TAREAS}
 
 ## Lo que se hace en la pantalla
 Tex lleva y señala dónde: conectar o desconectar WhatsApp e Instagram, y cambiar la foto y los datos del WhatsApp (Canales), crear o borrar plantillas, armar o cambiar los pasos de una automatización (su editor), escribirle a alguien sin chat, la prueba de una difusión a tu propio WhatsApp (Nueva difusión), armar los grupos del tablero, crear o editar las rutinas, subirle archivos o links a una tarea, y borrar una tarea, una etiqueta o un mensaje rápido. Las audiencias y las automatizaciones no se borran desde el panel.
 
 ## Las palabras
 Difusión = campaña. Audiencia = lista. Plantilla = mensaje aprobado. Automatización = flow. Chat = conversación. Aceptar promos = opt-in.`
+
+/** Para quien trabaja el tablero y no ve Mensajería (de fábrica, Contenido y la reservista). */
+export const TAREAS_MANUAL = `${TAREAS}
+
+## Lo que se hace en la pantalla
+Armar los grupos del tablero, crear o editar las rutinas, subirle archivos o links a una tarea y borrar una tarea.`
