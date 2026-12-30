@@ -194,6 +194,7 @@ export const cajasReadTools = [
       'Cuánta plata hay hoy en cada caja, banco y billetera, con su id. Usala para «cuánto hay», «qué saldo tiene» o antes de mover plata.',
     input: noInput,
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando las cajas',
     done: () => 'Miré las cajas',
     run: async (_input, ctx) => {
@@ -217,6 +218,7 @@ export const cajasReadTools = [
       ...periodFields,
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando los movimientos de la caja',
     done: () => 'Miré los movimientos de la caja',
     run: async (input, ctx) => {
@@ -251,6 +253,7 @@ export const cajasReadTools = [
       'Cuánto entró y cuánto salió de todas las cajas en un período, por categoría (ventas, proveedores, sueldos, impuestos…). Usala para «en qué se fue la plata». Pasar plata de una caja a otra no cuenta.',
     input: z.object(periodFields),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando lo que entró y salió',
     done: () => 'Miré lo que entró y salió',
     run: async (input, ctx) => {
@@ -282,6 +285,7 @@ export const cajasReadTools = [
         .describe('Cuántas semanas mirar; si no se dice, 4.'),
     }),
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando las próximas semanas',
     done: () => 'Miré las próximas semanas',
     run: async (input, ctx) => {

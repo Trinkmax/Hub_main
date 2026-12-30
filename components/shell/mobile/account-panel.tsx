@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   CirclePlay,
+  IdCardLanyard,
   KeyRound,
   Loader2,
   LogOut,
@@ -131,6 +132,7 @@ export function AccountPanel({
   roleLabel,
   tenantName,
   tutorialsHref = null,
+  claudeHref = null,
   onDone,
 }: {
   email: string
@@ -138,6 +140,8 @@ export function AccountPanel({
   tenantName: string
   /** Los videos de cómo se usa. Va en la hoja del avatar; en «Más» ya está entre las secciones. */
   tutorialsHref?: string | null
+  /** Conectar su Claude a HUB, si le toca. */
+  claudeHref?: string | null
   /** Cierra la hoja (después de cambiar de rol con «Ver como»). */
   onDone?: () => void
 }) {
@@ -174,6 +178,15 @@ export function AccountPanel({
               <CirclePlay aria-hidden />
             </span>
             <span className="flex-1">Tutoriales</span>
+            <ChevronRight aria-hidden className="app-row-chevron" />
+          </Link>
+        ) : null}
+        {claudeHref ? (
+          <Link href={claudeHref} className="app-row" onClick={onDone}>
+            <span className="app-row-icon">
+              <IdCardLanyard aria-hidden />
+            </span>
+            <span className="flex-1">HUB en Claude</span>
             <ChevronRight aria-hidden className="app-row-chevron" />
           </Link>
         ) : null}

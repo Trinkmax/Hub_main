@@ -20,6 +20,7 @@ import {
   visibleCommandEntries,
 } from '@/components/command-palette/command-entries'
 import { cn } from '@/lib/utils'
+import { claudeHref } from '../claude-href'
 import { DOCK_PINNED, planDock } from '../dock/dock-items'
 import { hapticTick } from '../dock/haptics'
 import type { NavViewer, ResolvedNavGroup, ResolvedNavItem } from '../nav-config'
@@ -297,6 +298,7 @@ export function MoreSheet({
             email={viewer.email}
             roleLabel={viewer.roleLabel}
             tenantName={tenantName}
+            claudeHref={claudeHref(slug, viewer)}
             onDone={close}
           />
         </>

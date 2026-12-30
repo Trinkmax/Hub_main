@@ -116,6 +116,8 @@ export const RESERVED_SLUGS = new Set([
   'l', // link público del bar para la bio de Instagram (/l/[tenantSlug])
   'p', // páginas HTML que publica el bar (/p/[slug])
   'entradas', // cartelera y entradas online (/entradas/[tenantSlug]/…)
+  'mcp', // el conector de Claude (/mcp/[tenantSlug])
+  'oauth', // el permiso para conectar Claude (/oauth/consent)
   '_next',
   'static',
   'public',

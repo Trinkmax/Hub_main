@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { cache } from 'react'
 import { parseBranchRefs } from '@/lib/branches/parse'
 import type { BranchRef } from '@/lib/branches/types'
+import { acting, oncePerActing } from '@/lib/supabase/acting'
 import { createClient } from '@/lib/supabase/server'
 import { type CurrentUser, getCurrentUser } from './current'
 import { RoleRequiredError, TenantNotFoundError, UnauthenticatedError } from './errors'
@@ -175,7 +176,16 @@ function parseAccess(raw: unknown): RpcPayload | null {
 // cache() por (slug): layout, page, shell y helpers del mismo request comparten
 // una sola resolución. `getCurrentUser` es local (JWT verificado en proceso), así
 // que el único hop de esta función es el RPC.
-export const requireTenantAccess = cache(async (slug: string): Promise<TenantAccess> => {
+export const requireTenantAccess = cache(
+  (slug: string): Promise<TenantAccess> =>
+    oncePerActing(`access:${slug}`, () => resolveTenantAccess(slug)),
+)
+
+async function resolveTenantAccess(slug: string): Promise<TenantAccess> {
+  // Claude entra al bar de su conexión y a ningún otro.
+  const session = acting()
+  if (session && session.slug !== slug) throw new TenantNotFoundError()
+
   const user = await getCurrentUser()
   if (!user) throw new UnauthenticatedError()
 
@@ -198,7 +208,7 @@ export const requireTenantAccess = cache(async (slug: string): Promise<TenantAcc
     permissions: parsed.permissions,
     isPlatformAdmin: parsed.is_platform_admin,
     accounting: parsed.accounting,
-    cookie: (await cookies()).get(VIEW_AS_COOKIE)?.value,
+    cookie: session ? undefined : (await cookies()).get(VIEW_AS_COOKIE)?.value,
     userId: user.id,
   })
 
@@ -217,7 +227,7 @@ export const requireTenantAccess = cache(async (slug: string): Promise<TenantAcc
     branches: parsed.branches,
     user,
   }
-})
+}
 
 /**
  * Identidad: solo el dueño, solo la contadora. Para lo que se le puede dar a un rol va `requirePermission`.

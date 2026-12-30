@@ -10,6 +10,7 @@ import {
   startOfMonth,
   weekdayName,
 } from '@/lib/dates'
+import { formatCentsShort } from '@/lib/money'
 import type { Evaluation } from './engine'
 import { buildProductRows, classify, type MatrixCut, type ProductRow } from './products'
 import type { MenuProduct, Recipe, RecipeProduct, SaleKind, SalesByDay, SalesRow } from './types'
@@ -393,6 +394,33 @@ export function buildProfit(input: {
       coverage: all.revenueCents > 0 ? all.coveredCents / all.revenueCents : null,
     },
   }
+}
+
+/**
+ * Lo que dice el período en una oración: cuánto se vendió, cuánto costó y cuánto quedó de cada $ 100. La muestran la
+ * pantalla (debajo del número) y Claude (docs/features/claude.md).
+ */
+export function profitSentence(
+  totals: ProfitTotals,
+  period: Pick<ProfitPeriod, 'live' | 'single'>,
+): string {
+  const money = (cents: number) => formatCentsShort(Math.round(cents))
+  const sold = totals.revenueCents
+  if (sold <= 0) {
+    if (period.live) {
+      return period.single
+        ? 'Todavía no hay nada comandado.'
+        : 'Todavía no hay ventas en este período.'
+    }
+    return period.single ? 'Ese día no hubo ventas.' : 'En ese período no hubo ventas.'
+  }
+  if (totals.covered === 0) {
+    return `Se vendieron ${money(sold)}, pero ningún producto vendido tiene su ficha con costo: todavía no se puede decir cuánto quedó.`
+  }
+  const left = Math.round((totals.marginPct ?? 0) * 100)
+  return totals.uncoveredCents <= 0
+    ? `Se vendieron ${money(sold)} y hacer eso costó ${money(totals.costCents)} de mercadería: de cada $ 100, quedaron $ ${left}.`
+    : `De los ${money(sold)} vendidos, ${money(totals.coveredCents)} son de productos con ficha: hacerlos costó ${money(totals.costCents)} de mercadería, y de cada $ 100 de esos quedaron $ ${left}. Del resto todavía no se sabe.`
 }
 
 /** Las ventas de un período sumadas por producto (para el simulador, que no mira día por día). */

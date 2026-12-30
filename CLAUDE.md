@@ -74,6 +74,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /tareas /enlaces /paginas /entradas   ← Marketing
     /estadisticas /reviews         ← Estadísticas (/mis-numeros para los roles acotados)
     /tutoriales                    ← videos de cómo se usa, cada uno los de su rol (también en /salon/tutoriales)
+    /claude                        ← HUB en Claude: conectarlo y confirmar lo que dejó preparado (interruptor y permiso `claude`)
     /compras /administracion       ← por interruptor (`purchasing`, `accounting`; la contabilidad, `books`)
     /configuracion                 ← Ajustes: Equipo (Miembros · Roles), Reservas, Salón, Reseñas, Apariencia
     /local/{sucursales,mesas,hoy}  ← del punto de venta (`pos`): sucursales, plano, el día cobro por cobro
@@ -81,6 +82,8 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /reservas-operativo /escanear /qr-club /puerta /stock
     /mapa /mesa /mostrador /caja /tele   ← punto de venta (`pos`)
   /(platform)/admin                ← superadmin: bares e interruptores
+  /mcp/[tenantSlug]                ← el conector de Claude (servidor MCP; entra con el token de la persona, nunca `service_role`)
+  /oauth/consent                   ← el permiso para conectarlo (+ /.well-known/oauth-protected-resource)
   /onboarding                      ← primer login: crear el bar
   /auth/{callback,update-password} ← Supabase auth flow
   /carta/[tenantSlug]              ← carta pública única, con el club y la billetera
@@ -104,7 +107,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
   /loyalty                         ← sumar puntos (una sola hoja), escáner, QR del club
   /<dominio>                       ← componentes de negocio
 /lib
-  /supabase   server | browser | service | middleware (helper SSR)
+  /supabase   server | browser | service | middleware (helper SSR) | acting (el pedido que trae el token de Claude)
   /tenant     access (requireTenantAccess, requirePermission, requireRole) | permissions | team-roles | roles | actions | slugify
   /platform   features (interruptores por bar) | guards
   /auth       actions + recovery-cookie + schemas
@@ -114,6 +117,7 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
   /promos                                                          ← promos: comanda, cuenta, carta y armador
   /broadcasts /flows /audiences /bandeja /marketing /public-links /landings
   /accounting /arca /fiscal /imports /purchasing /mercadopago      ← Administración y Compras
+  /mcp                             ← HUB en Claude: las herramientas de Tex, los tiques y las tarjetas (docs/features/claude.md)
   /stats /tutorials /onboarding /tex /customers /menu /capture /visits /reviews /jobs /email /realtime /theme
   env.ts phone.ts qr.ts rate-limit.ts audit.ts ip.ts utils.ts
 /supabase

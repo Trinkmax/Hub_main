@@ -1059,3 +1059,10 @@ cross join (values ('lunch'), ('tea_time'), ('dinner')) as c(segment)
 cross join generate_series(1, 7) as d(iso_dow)
 where t.slug = 'hub'
 on conflict (tenant_id, branch_id, segment, iso_dow) do nothing;
+
+-- ─────────────────────────────────────────────────────────────────
+-- La clave de los trabajos programados (Vault). En producción es la de Vercel (CRON_SECRET); acá, esta: va la misma en
+-- `.env.local`. De ella sale también el encabezado con el que la base reconoce al conector de Claude.
+-- ─────────────────────────────────────────────────────────────────
+select vault.create_secret('dev-cron-secret', 'cron_secret', 'Solo para desarrollo')
+where not exists (select 1 from vault.secrets where name = 'cron_secret');

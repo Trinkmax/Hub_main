@@ -55,6 +55,10 @@ Un precio propio avisa que el cambio en la carta ahí no llega, aunque hoy los d
 **El Resumen y «Cómo nos fue», por sucursal (30/12/2026).** `ver_inicio` y `ver_como_nos_fue` siguen a la sucursal que se mira,
 como sus pantallas, y dicen de cuál son. Lo que es siempre de todo el bar (los clientes, los puntos, las reseñas) lo aclaran.
 
+**Lo mismo, desde Claude (30/12/2026).** Las herramientas de Tex son también las del conector: cada persona las usa desde su
+propio Claude, con sus permisos (`claude.md`). Una herramienta nueva aparece en los dos lados; pide su nombre en
+`lib/mcp/titles.ts`.
+
 ## Cómo se prende
 
 Con `ANTHROPIC_API_KEY` en las variables de entorno (`.env` en local, Vercel en producción). Sin la clave, Tex no se

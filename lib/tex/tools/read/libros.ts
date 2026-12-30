@@ -812,6 +812,7 @@ export const librosReadTools = [
       mes: monthField('Mes yyyy-MM.').optional(),
     }),
     need: 'read',
+    byBranch: true,
     feature: 'books',
     doing: () => 'Mirando los meses',
     done: () => 'Miré los meses',

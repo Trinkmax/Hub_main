@@ -383,6 +383,7 @@ export const resumenReadTools = [
       'El panorama de hoy: la plata, lo que se debe, lo que te deben, lo que falta de fijos y sueldos, y las ventas del mes contra el objetivo. Usala para «cómo estamos». En «Todas», suma y dice la parte de cada sucursal.',
     input: noInput,
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando el resumen',
     done: () => 'Miré el resumen',
     run: async (_input, ctx) => {
@@ -453,6 +454,7 @@ export const resumenReadTools = [
       'Lo que toca hacer hoy: el cierre que falta, el plan de la semana, lo vencido, lo de ARCA, los gastos fijos por vencer y los avisos. Usala para «qué tengo que hacer». En «Todas», cada cosa dice de qué sucursal es.',
     input: noInput,
     need: 'read',
+    byBranch: true,
     doing: () => 'Mirando lo que toca',
     done: () => 'Miré lo que toca',
     run: async (_input, ctx) => {

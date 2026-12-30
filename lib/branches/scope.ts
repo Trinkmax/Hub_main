@@ -1,6 +1,7 @@
 import 'server-only'
 import { cookies, headers } from 'next/headers'
 import { cache } from 'react'
+import { acting, oncePerActing } from '@/lib/supabase/acting'
 import { requireTenantAccess } from '@/lib/tenant/access'
 import { BRANCH_PARAM_HEADER } from '@/lib/workspace'
 import { branchCookieName, parseBranchCookie } from './cookie'
@@ -16,16 +17,26 @@ import type { BranchScope, BranchSurface } from './types'
  * - `device` (el salón): siempre una; la que eligió este dispositivo.
  */
 export const getBranchScope = cache(
-  async (slug: string, surface: BranchSurface = 'view'): Promise<BranchScope> => {
-    const access = await requireTenantAccess(slug)
-    const [cookieStore, headerStore] = await Promise.all([cookies(), headers()])
-    return resolveBranchScope({
-      branches: access.branches,
-      role: access.role,
-      unrestricted: access.realRole === 'owner' || access.realRole === 'accountant',
-      cookie: parseBranchCookie(cookieStore.get(branchCookieName(access.tenant.id))?.value),
-      param: headerStore.get(BRANCH_PARAM_HEADER),
-      surface,
-    })
-  },
+  (slug: string, surface: BranchSurface = 'view'): Promise<BranchScope> =>
+    oncePerActing(`branch:${surface}:${slug}`, () => readBranchScope(slug, surface)),
 )
+
+async function readBranchScope(slug: string, surface: BranchSurface): Promise<BranchScope> {
+  const access = await requireTenantAccess(slug)
+  const base = {
+    branches: access.branches,
+    role: access.role,
+    unrestricted: access.realRole === 'owner' || access.realRole === 'accountant',
+    surface,
+  }
+  // Claude no tiene un dispositivo que haya elegido: la sucursal la dice cada pedido.
+  const session = acting()
+  if (session) return resolveBranchScope({ ...base, cookie: null, param: session.branch })
+
+  const [cookieStore, headerStore] = await Promise.all([cookies(), headers()])
+  return resolveBranchScope({
+    ...base,
+    cookie: parseBranchCookie(cookieStore.get(branchCookieName(access.tenant.id))?.value),
+    param: headerStore.get(BRANCH_PARAM_HEADER),
+  })
+}

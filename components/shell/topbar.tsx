@@ -3,6 +3,7 @@ import { BranchFringe, BranchSwitcher } from '@/components/branches/branch-switc
 import { CommandPalette } from '@/components/command-palette/command-palette'
 import { ThemeToggle } from '@/components/theme/theme-toggle'
 import type { Tenant } from '@/lib/tenant/types'
+import { claudeHref } from './claude-href'
 import { MobileAccountButton, MobileTopbarTitle } from './mobile/mobile-topbar'
 import type { NavViewer } from './nav-gate'
 import { SidebarToggle } from './sidebar-state'
@@ -34,6 +35,7 @@ export function Topbar({
   const canManageBranches = viewer.role === 'owner'
   // Cada uno tiene los suyos, menos la contadora (entra solo a Administración).
   const tutorialsHref = viewer.role === 'accountant' ? null : `/${tenant.slug}/tutoriales`
+  const inClaude = claudeHref(tenant.slug, viewer)
   return (
     <header
       data-app-topbar
@@ -55,7 +57,12 @@ export function Topbar({
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden items-center gap-2 lg:flex">
           <ThemeToggle />
-          <UserMenu email={email} role={roleLabel} tutorialsHref={tutorialsHref} />
+          <UserMenu
+            email={email}
+            role={roleLabel}
+            tutorialsHref={tutorialsHref}
+            claudeHref={inClaude}
+          />
         </div>
         <BranchMobileButton canManage={canManageBranches} />
         <MobileAccountButton
@@ -63,6 +70,7 @@ export function Topbar({
           roleLabel={roleLabel}
           tenantName={tenant.name}
           tutorialsHref={tutorialsHref}
+          claudeHref={inClaude}
         />
       </div>
 

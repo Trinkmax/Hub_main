@@ -476,7 +476,7 @@ export const comprasActionTools = [
   defineTool({
     name: 'preparar_compra',
     description:
-      'Prepara una compra con forma de factura: factura A, B o C, tique o sin comprobante, a deber o ya pagada («ya la pagué con X» es la compra y pago, con pagada). No guarda nada: muestra un tique para confirmar. Notas de crédito o débito, DDJJ y facturas de comisiones van en su pantalla: mandalas igual y te digo a dónde llevarla.',
+      'Prepara una compra con forma de factura: factura A, B o C, tique o sin comprobante, a deber o ya pagada («ya la pagué con X» es la compra y pago, con pagada). No guarda nada: muestra un tique para confirmar. Las notas de crédito o débito, las DDJJ y las facturas de comisiones van en su pantalla: con ese papel contesta en cuál.',
     input: z.object({
       proveedor: z.string().min(1).optional().describe('Nombre, CUIT o id.'),
       proveedor_nuevo: proveedorNuevoField,

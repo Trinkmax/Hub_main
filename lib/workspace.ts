@@ -32,6 +32,14 @@ export function sanitizeBranchParam(value: string | null | undefined): string {
   return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) && slug.length <= 40 ? slug : ''
 }
 
+/**
+ * La sucursal que pide un link (`?sucursal=cerro`). El de un tique de Claude (`?tique=`) no es de ninguna: se abre
+ * mirando todas, sin preguntarle «¿A dónde entrás hoy?» a un equipo que todavía no eligió.
+ */
+export function branchParamOf(params: URLSearchParams): string {
+  return sanitizeBranchParam(params.get('sucursal') ?? (params.has('tique') ? 'todas' : null))
+}
+
 export type Workspace = 'salon' | 'manager'
 
 export function parseWorkspace(headerValue: string | null | undefined): Workspace {

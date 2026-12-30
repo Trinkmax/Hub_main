@@ -132,6 +132,16 @@ describe('lo que se pidió en la reunión, de fábrica', () => {
     expect(can(viewerAs('editor'), 'publishing')).toBe(true)
   })
 
+  it('usar HUB desde Claude, solo dueños: a un rol se lo da un dueño, y solo si el bar lo tiene', () => {
+    for (const base of EDITABLE_BASES)
+      expect(DEFAULT_PERMISSIONS[base], base).not.toContain('claude')
+    expect(can(viewerAs('cashier', ['reservations', 'claude']), 'claude')).toBe(true)
+    const offered = (claude: boolean) =>
+      permissionsForFeatures(getTenantFeatures({ feature_flags: { claude } }))
+    expect(offered(true)).toContain('claude')
+    expect(offered(false)).not.toContain('claude')
+  })
+
   it('Estadísticas y Cómo nos fue, solo dueños (se le puede dar a un rol)', () => {
     for (const role of EDITABLE_BASES) {
       expect(can(viewerAs(role), 'stats', 'event_results', 'reviews'), role).toBe(false)

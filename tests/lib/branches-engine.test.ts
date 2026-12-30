@@ -21,7 +21,7 @@ import { parseBranchRef, parseBranchRefs } from '@/lib/branches/parse'
 import { resolveBranchScope } from '@/lib/branches/resolve'
 import { type BranchRef, branchShortLabel, toClientScope } from '@/lib/branches/types'
 import type { TenantRole } from '@/lib/tenant/types'
-import { sanitizeBranchParam } from '@/lib/workspace'
+import { branchParamOf, sanitizeBranchParam } from '@/lib/workspace'
 
 const AC_ID = '6011ae59-1a30-4119-a45b-4152b1ba10ed'
 const CERRO_ID = '6380c468-cf88-495c-a0f3-85e42279a355'
@@ -370,6 +370,14 @@ describe('el ?sucursal= que pasa el proxy', () => {
     expect(sanitizeBranchParam('<script>')).toBe('')
     expect(sanitizeBranchParam('a'.repeat(41))).toBe('')
     expect(sanitizeBranchParam(null)).toBe('')
+  })
+
+  it('el link a un tique de Claude abre con todas, salvo que diga cuál', () => {
+    const param = (search: string) => branchParamOf(new URLSearchParams(search))
+    expect(param('tique=abc')).toBe('todas')
+    expect(param('tique=abc&sucursal=cerro')).toBe('cerro')
+    expect(param('sucursal=cerro')).toBe('cerro')
+    expect(param('fecha=2026-12-30')).toBe('')
   })
 })
 

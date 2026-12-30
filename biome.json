@@ -19,7 +19,8 @@
       "!desktop/*/node_modules",
       "!desktop/*/out",
       "!desktop/*/dist",
-      "!app/globals.css"
+      "!app/globals.css",
+      "!lib/mcp/cards/generated.ts"
     ]
   },
   "formatter": {
