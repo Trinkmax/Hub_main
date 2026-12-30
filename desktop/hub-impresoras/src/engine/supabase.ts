@@ -41,6 +41,33 @@ export function createAgentClient(url: string, anonKey: string, storage: AuthSto
   })
 }
 
+/**
+ * De quién es la sesión guardada en esta compu. La librería la borra sola cuando la cuenta deja de servir
+ * (le cambiaron la contraseña), así que si está guardada, la cuenta sigue valiendo aunque ahora no haya
+ * internet para renovarla. `null` si no hay ninguna.
+ */
+export function storedAccount(
+  record: Readonly<Record<string, string>>,
+): { id: string; email: string | null } | null {
+  for (const [key, value] of Object.entries(record)) {
+    if (!key.endsWith('-auth-token')) continue
+    try {
+      const saved = JSON.parse(value) as {
+        refresh_token?: unknown
+        user?: { id?: unknown; email?: unknown } | null
+      } | null
+      if (typeof saved?.refresh_token !== 'string' || typeof saved.user?.id !== 'string') continue
+      return {
+        id: saved.user.id,
+        email: typeof saved.user.email === 'string' ? saved.user.email : null,
+      }
+    } catch {
+      // guardada a medias: es como no tenerla
+    }
+  }
+  return null
+}
+
 export async function readQueue(supabase: SupabaseClient, branchId: string): Promise<KitchenQueue> {
   const { data, error } = await supabase.rpc('pos_kitchen_queue', { p_branch_id: branchId })
   if (error) throw new Error(error.message || error.code || 'error')

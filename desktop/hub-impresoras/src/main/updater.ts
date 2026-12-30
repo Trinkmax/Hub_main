@@ -24,12 +24,15 @@ export type UpdaterDeps = {
 }
 
 const CHECK_EVERY_MS = 4 * 60 * 60_000
+/** Si no pudo (la compu prendió antes que internet), no espera las cuatro horas. */
+const RETRY_MS = 10 * 60_000
 
 export class Updater {
   private view: UpdateView = { state: 'idle' }
   private readonly deps: UpdaterDeps
   private readonly enabled: boolean
   private timer: NodeJS.Timeout | null = null
+  private retry: NodeJS.Timeout | null = null
   private installing = false
 
   constructor(deps: UpdaterDeps) {
@@ -67,7 +70,17 @@ export class Updater {
       const message = error instanceof Error ? error.message : String(error)
       this.set({ state: 'error', message: 'No pude buscar la versión nueva (¿hay internet?).' })
       deps.log('warn', `actualización: ${message}`)
+      this.retrySoon()
     })
+  }
+
+  private retrySoon() {
+    if (this.retry) return
+    this.retry = setTimeout(() => {
+      this.retry = null
+      void this.check()
+    }, RETRY_MS)
+    this.retry.unref()
   }
 
   get state(): UpdateView {
@@ -92,6 +105,7 @@ export class Updater {
 
   stop() {
     if (this.timer) clearInterval(this.timer)
+    if (this.retry) clearTimeout(this.retry)
   }
 
   async check(): Promise<void> {

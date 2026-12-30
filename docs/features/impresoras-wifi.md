@@ -47,6 +47,18 @@ persona.
 Al revisarlo apareció otro camino al mismo problema: «Cerrar sesión» en la app también cerraba la cuenta en todos los equipos.
 Ahora cierra solo ese (`components/shell/sign-out-action.ts`).
 
+**Si dice «Conectando con HUB» y no sale nada** (miércoles 30/12/2026, el Cerro, de la mañana a las 19:30: 14 comandas
+sin papel, y «Imprimir una prueba» contestaba «Esa comandera ya no está»): el programa está abierto con el motor apagado.
+Pasa si la compu prende antes que internet: la sesión de la noche está vencida, no se puede renovar en el primer minuto y el
+programa creía que no había cuenta; cuando internet volvía, la cuenta aparecía sola pero nadie arrancaba el motor. (Reproducido
+con el programa de verdad; el registro de esa compu no se miró.) Desde afuera se ve en los logs de la base: esa compu renueva
+la sesión cada 58 minutos (`/auth/v1/token`) y no lee nunca la cocina (`pos_kitchen_queue`). Se arregla saliendo del todo
+(engranaje › **Salir de HUB Impresoras**; la X solo la esconde) y abriéndola de nuevo.
+
+Desde la **1.0.2** no pasa más: sin internet sigue con la cuenta guardada (dice «Sin internet» y sale todo apenas vuelve), y
+cada 5 segundos mira que el motor esté prendido. También insiste con el aviso en vivo si no pudo unirse (por ahí llegan las
+cuentas) y busca versiones nuevas a los 10 minutos si al prender no pudo.
+
 El programa de la ventana negra (lo que sigue abajo) queda para Mac o Linux.
 
 ## Por qué un programa aparte

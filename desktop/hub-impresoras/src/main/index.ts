@@ -52,6 +52,7 @@ import {
   loginError,
   type Place,
   readQueue,
+  storedAccount,
 } from '../engine/supabase'
 import { logoAddress, testDoc } from '../engine/tickets'
 import {
@@ -96,6 +97,8 @@ const DEV_SCAN_ONLY = DEV && process.env.HUB_IMPRESORAS_EXTRA_ONLY === '1'
 /** Para probar en desarrollo sin ventana ni ícono (capturas por `HUB_IMPRESORAS_SCRIPT`). */
 const HEADLESS = DEV && process.env.HUB_IMPRESORAS_HEADLESS === '1'
 const SCALE = HEADLESS ? Number(process.env.HUB_IMPRESORAS_SCALE) || 1 : 1
+/** Cada cuánto se mira que el que imprime esté prendido. */
+const KEEP_ON_MS = 5_000
 const BG = '#f5eedd'
 const INK = '#20473a'
 
@@ -165,6 +168,7 @@ const settingsInput = z.object({
 })
 
 const fail = (message: string): ActionResult<never> => ({ ok: false, message })
+const STARTING = 'Todavía estoy arrancando. Esperá unos segundos y probá de nuevo.'
 const done = { ok: true } as const
 
 function errorText(error: unknown): string {
@@ -194,6 +198,8 @@ class Controller {
   private legacyFound: LegacyFound | null = null
   /** Mientras se cierra el programa de antes desde la ventana, el vigía no toma el candado. */
   private migrating = false
+  /** Se está cambiando la cuenta o la sucursal: el que imprime arranca recién cuando termina. */
+  private changing = 0
   private loading = true
   private win: BrowserWindow | null = null
   private tray: Tray | null = null
@@ -239,8 +245,10 @@ class Controller {
     }
 
     await this.loadAccount()
-    this.applyAutostart()
     this.loading = false
+    // Antes que lo que sigue: si algo de eso falla, las comandas salen igual.
+    setInterval(() => void this.keepAgentOn(), KEEP_ON_MS)
+    this.applyAutostart()
 
     // Con la app ya configurada, el acceso viejo de «Inicio» solo molesta: se saca solo.
     if (!legacyRunning && legacyAutostart && this.config && this.account) {
@@ -305,7 +313,8 @@ class Controller {
     })
     client.auth.onAuthStateChange((event, session) => {
       // Sin llamar a la librería desde acá adentro (se traba): solo anotar y avisar.
-      this.useSession(session)
+      // Sin sesión y sin que se haya cerrado, es que no pudo renovarla (no hay internet): sigue la guardada.
+      if (session || event === 'SIGNED_OUT') this.useSession(session)
       if (event === 'SIGNED_OUT' && this.config) {
         this.log('warn', 'La cuenta de la cocina se desconectó.')
         this.agent?.setAuthLost(true)
@@ -330,17 +339,31 @@ class Controller {
   }
 
   private useSession(session: Session | null) {
-    const user = session?.user
+    this.useAccount(session?.user ?? null)
+  }
+
+  private useAccount(user: { id: string; email?: string | null } | null) {
     this.account = user ? { id: user.id, email: user.email ?? 'cuenta de la cocina' } : null
   }
 
+  /**
+   * De quién es la cuenta. Si la compu prende antes que internet (se levanta la térmica y el router tarda más
+   * que ella), la sesión vencida no se puede renovar todavía y la librería contesta «no hay sesión». No es
+   * que falte entrar: está guardada, y se renueva sola apenas haya internet.
+   */
   private async loadAccount() {
     try {
       const { data } = await this.supabase.auth.getSession()
-      this.useSession(data.session)
+      if (data.session) {
+        this.useSession(data.session)
+        return
+      }
     } catch (error) {
       this.log('warn', `No pude leer la sesión: ${errorText(error)}`)
-      this.account = null
+    }
+    this.useAccount(storedAccount(this.sessionRecord))
+    if (this.account) {
+      this.log('warn', 'Sin internet para renovar la sesión: sigo con la guardada y lo reintento.')
     }
   }
 
@@ -380,6 +403,32 @@ class Controller {
       `Imprimiendo para ${this.config.tenant.name} · ${this.config.branch.name} (${this.config.printers.length} comanderas).`,
     )
     this.applyKeepAwake()
+  }
+
+  /**
+   * Si tendría que estar imprimiendo y el que imprime está apagado, se prende. El 30/12/2026, en el Cerro,
+   * la cuenta apareció un rato después de abrir (lo más probable: la compu prendió antes que internet),
+   * nadie lo arrancó y en todo el día no salió una sola comanda, con la ventana en «Conectando con HUB».
+   */
+  private async keepAgentOn() {
+    if (this.agent || this.changing > 0 || this.quitting || this.phase() !== 'running') return
+    this.log('warn', 'El que imprime estaba apagado: lo prendo.')
+    try {
+      await this.startAgentIfReady()
+    } catch (error) {
+      this.log('error', `No pude prender el que imprime: ${errorText(error)}`)
+    }
+    this.push()
+  }
+
+  /** Lo que cambia la cuenta o la sucursal, sin que el que imprime arranque en el medio con lo de antes. */
+  private async change<T>(work: () => Promise<T>): Promise<T> {
+    this.changing++
+    try {
+      return await work()
+    } finally {
+      this.changing--
+    }
   }
 
   private async stopAgent() {
@@ -719,6 +768,7 @@ class Controller {
     if (state?.phase === 'running') {
       if (connection === 'auth') tip += ' · Hay que entrar de nuevo'
       else if (connection === 'offline') tip += ' · Sin internet'
+      else if (connection === 'connecting') tip += ' · Conectando…'
       else if (problems.length > 0)
         tip += ` · ${problems.map((p) => p.name).join(', ')} no responde`
       else tip += ` · ${state.printers.length} comanderas listas`
@@ -861,10 +911,10 @@ class Controller {
   handlers(): Record<Channel, (payload: unknown) => Promise<unknown>> {
     return {
       getState: async () => this.uiState(),
-      login: (payload) => this.login(payload),
-      logout: () => this.logout(),
+      login: (payload) => this.change(() => this.login(payload)),
+      logout: () => this.change(() => this.logout()),
       listPlaces: () => this.places(),
-      choosePlace: (payload) => this.choosePlace(payload),
+      choosePlace: (payload) => this.change(() => this.choosePlace(payload)),
       scan: () => this.scan(),
       checkHost: (payload) => this.checkHost(payload),
       identify: (payload) => this.identify(payload),
@@ -876,9 +926,9 @@ class Controller {
       ticketPreview: (payload) => this.ticketPreview(payload),
       samplePreview: () => this.samplePreview(),
       setSettings: (payload) => this.setSettings(payload),
-      legacyMigrate: () => this.legacyMigrate(),
-      legacyFresh: () => this.legacyFresh(),
-      legacyPick: () => this.legacyPick(),
+      legacyMigrate: () => this.change(() => this.legacyMigrate()),
+      legacyFresh: () => this.change(() => this.legacyFresh()),
+      legacyPick: () => this.change(() => this.legacyPick()),
       legacyRemoveStartup: () => this.legacyRemoveStartup(),
       checkUpdate: async () => {
         await this.updater.check()
@@ -1057,7 +1107,7 @@ class Controller {
   private async identify(payload: unknown): Promise<ActionResult> {
     const parsed = identifyInput.safeParse(payload)
     if (!parsed.success) return fail('Dirección inválida')
-    if (!this.agent) return fail('Primero elegí el bar y la sucursal.')
+    if (!this.agent) return fail(this.config ? STARTING : 'Primero elegí el bar y la sucursal.')
     try {
       await this.agent.identify(parsed.data.host, parsed.data.port, parsed.data.number)
       return done
@@ -1093,7 +1143,8 @@ class Controller {
 
   private async testPrinter(payload: unknown): Promise<ActionResult> {
     const parsed = idInput.safeParse(payload)
-    if (!parsed.success || !this.agent) return fail('Esa comandera ya no está.')
+    if (!parsed.success) return fail('Esa comandera ya no está.')
+    if (!this.agent) return fail(STARTING)
     try {
       await this.agent.printTest(parsed.data.id)
       return done
@@ -1103,7 +1154,8 @@ class Controller {
   }
 
   private async testAll(): Promise<ActionResult> {
-    if (!this.agent || !this.config) return fail('No hay comanderas.')
+    if (!this.config) return fail('No hay comanderas.')
+    if (!this.agent) return fail(STARTING)
     const results = await Promise.allSettled(
       this.config.printers.map((printer) => this.agent?.printTest(printer.id)),
     )

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PrintAgent } from '@/desktop/hub-impresoras/src/engine/agent'
 import type { AgentConfig } from '@/desktop/hub-impresoras/src/engine/config'
 import type { PrintedLog } from '@/lib/pos/print/station'
@@ -275,5 +275,120 @@ describe('lo que entra a la cocina, a su comandera', () => {
     })
     await h.agent.read()
     expect(h.sent).toHaveLength(1)
+  })
+})
+
+/**
+ * El aviso en vivo: por ahí llegan las cuentas. Desde el 30/12/2026 el programa arranca aunque todavía no
+ * haya internet, así que unirse puede fallar, tardar o llegar tarde.
+ */
+describe('el aviso en vivo cuando la compu prende antes que internet', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(async () => {
+    await running?.stop()
+    running = null
+    vi.useRealTimers()
+  })
+
+  type Join = (status: string) => void
+
+  /** Un canal de mentira: anota con qué sesión se unió cada vez y deja decidir cómo le va. */
+  function live(getSession: () => Promise<{ data: { session: { access_token: string } | null } }>) {
+    const joins: { token: string | null; answer: Join }[] = []
+    let token: string | null = null
+    const supabase = {
+      rpc: async (fn: string) =>
+        fn === 'pos_kitchen_queue'
+          ? { data: queue([]), error: null }
+          : { data: { items: [] }, error: null },
+      auth: { getSession },
+      realtime: {
+        setAuth: async (next: string) => {
+          token = next
+        },
+      },
+      channel: () => {
+        const channel = {
+          on: () => channel,
+          subscribe: (answer: Join) => {
+            joins.push({ token, answer })
+            return channel
+          },
+        }
+        return channel
+      },
+      removeChannel: async () => 'ok',
+    } as unknown as SupabaseClient
+    const agent = new PrintAgent(CONFIG, {
+      supabase,
+      appUrl: 'https://example.test',
+      noPause: true,
+      printed: { load: () => ({}), save: () => undefined },
+      probe: async () => true,
+      transmit: async () => undefined,
+    })
+    running = agent
+    return { agent, joins }
+  }
+
+  it('se une con la sesión renovada, no con la que no había al prender', async () => {
+    let session: { access_token: string } | null = null
+    const h = live(async () => ({ data: { session } }))
+    await h.agent.start()
+    expect(h.joins.map((join) => join.token)).toEqual([null])
+    h.joins[0]?.answer('TIMED_OUT')
+    session = { access_token: 'renovada' }
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(h.joins.map((join) => join.token)).toEqual([null, 'renovada'])
+    h.joins[1]?.answer('SUBSCRIBED')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.agent.snapshot().connection).toBe('live')
+  })
+
+  it('si unirse falla, no se rinde: sin canal no saldría ninguna cuenta', async () => {
+    let tries = 0
+    const h = live(async () => {
+      tries += 1
+      if (tries === 1) throw new Error('fetch failed')
+      return { data: { session: { access_token: 'buena' } } }
+    })
+    await h.agent.start()
+    expect(h.joins).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(h.joins.map((join) => join.token)).toEqual(['buena'])
+  })
+
+  it('si se cambia de cuenta mientras espera internet, no deja un canal que imprima de más', async () => {
+    let arrive: () => void = () => undefined
+    const h = live(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => resolve({ data: { session: { access_token: 'tarde' } } })
+        }),
+    )
+    const started = h.agent.start()
+    await h.agent.stop()
+    arrive()
+    await started
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.joins).toHaveLength(0)
+  })
+
+  it('dos pedidos de unirse a la vez son uno solo', async () => {
+    let arrive: () => void = () => undefined
+    const h = live(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => resolve({ data: { session: { access_token: 'una' } } })
+        }),
+    )
+    const started = h.agent.start()
+    h.agent.poke()
+    arrive()
+    await started
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.joins).toHaveLength(1)
   })
 })

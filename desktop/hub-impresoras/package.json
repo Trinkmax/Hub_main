@@ -1,7 +1,7 @@
 {
   "name": "hub-impresoras",
   "productName": "HUB Impresoras",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Imprime las comandas de HUB en las comanderas del bar (WiFi o cable).",
   "author": "HUB",

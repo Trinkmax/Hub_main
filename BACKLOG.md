@@ -86,9 +86,9 @@ Hallazgos fuera del scope de la tarea en curso, anotados para retomar
   1. La app arma la vuelta con `NEXT_PUBLIC_APP_URL` (`lib/auth/actions.ts`), que en producción no está, y cae
      en `http://localhost:3000`. El mail de credenciales de Equipo (`configuracion/equipo/actions.ts`), igual.
      Hay `getAppUrl()` (`lib/app-url.ts`), que usa el dominio del pedido.
-  2. Supabase Auth tiene `http://localhost:3000` como *Site URL* y solo acepta `localhost`/`127.0.0.1` como
-     destino (probado con `generate_link`): hay que poner `https://www.hubbar.com.ar` y sumar
-     `https://www.hubbar.com.ar/**` y `https://hubbar.com.ar/**` en Authentication › URL Configuration.
+  2. **Hecho a medias el 30/12/2026:** Supabase Auth tenía `http://localhost:3000` como *Site URL*; ahora tiene
+     `https://www.hubbar.com.ar`, así que el link ya abre HUB (en la portada). Cuando se haga lo de 1 y 3 falta sumar
+     `https://www.hubbar.com.ar/**` y `https://hubbar.com.ar/**` a las direcciones permitidas, que están vacías.
   3. Aun llegando, la pantalla pediría la contraseña vieja: el callback marca «viene de recuperar» solo con
      `type=recovery` en la dirección, y con PKCE Supabase vuelve solo con `?code=`. Además PKCE pide abrir el mail
      en el mismo navegador (la app instalada en el iPhone y Safari no comparten cookies): la salida es la
@@ -2114,6 +2114,10 @@ Detalle en `docs/features/impresoras-wifi.md`.
 
 ### App de Windows «HUB Impresoras» (30/11/2026)
 
+- **[ALTA] Que el salón se entere si las comandas no están saliendo en papel (30/12/2026).** Ese día el programa del Cerro
+  quedó abierto sin leer la cocina desde las 9 (arreglado en la 1.0.2, ver `docs/features/impresoras-wifi.md`) y nadie lo supo
+  hasta las 19:30: la única señal estaba en la ventana de esa compu. Falta que el programa deje anotado cuándo leyó por última
+  vez y que la caja y la pantalla de cocina avisen si pasaron unos minutos con comandas sin imprimir.
 - **[ALTA] Probarla en una compu con Windows de verdad.** Se armó desde la Mac y se probó ahí (impresoras
   de mentira, pedidos de práctica, el paso desde el programa de antes). En Windows quedan sin probar: el
   instalador, el ícono al lado del reloj, arrancar con la compu, cerrar la ventana negra (PowerShell) y la

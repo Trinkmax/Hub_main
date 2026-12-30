@@ -44,6 +44,8 @@ const MAX_AGE_MS = 3 * 60 * 60_000
 /** Cada cuánto se mira la cocina aunque no haya llegado ningún aviso. */
 const POLL_LIVE_MS = 15_000
 const POLL_ALONE_MS = 4_000
+/** Cuánto se espera para volver a unirse al aviso en vivo. */
+const REJOIN_MS = 15_000
 /** Cada cuánto se pregunta si una comandera quieta sigue contestando. */
 const HEALTH_EVERY_MS = 20_000
 const HEALTH_IDLE_MS = 60_000
@@ -168,6 +170,8 @@ export class PrintAgent extends EventEmitter<{
   private drinkStations = new Set<string>()
   private channel: RealtimeChannel | null = null
   private live = false
+  /** Se está uniendo al aviso en vivo (sin internet, pedir la sesión tarda medio minuto). */
+  private joining = false
   private reading = false
   private again = false
   private lastReadAt: number | null = null
@@ -202,6 +206,7 @@ export class PrintAgent extends EventEmitter<{
     void this.refreshLogo()
     this.logoTimer = setInterval(() => void this.refreshLogo(), 6 * 60 * 60_000)
     if (this.deps.realtime !== false) await this.listen()
+    if (this.stopped) return
     void this.tick()
     this.healthTimer = setInterval(() => void this.checkHealth(), HEALTH_EVERY_MS)
     // Al arrancar se pregunta enseguida si cada una contesta (no a los 20 segundos).
@@ -604,9 +609,17 @@ export class PrintAgent extends EventEmitter<{
 
   private async tick() {
     if (this.stopped) return
-    await this.read()
-    if (this.stopped) return
-    this.pollTimer = setTimeout(() => void this.tick(), this.live ? POLL_LIVE_MS : POLL_ALONE_MS)
+    try {
+      await this.read()
+    } finally {
+      // Pase lo que pase en una lectura, sigue la próxima.
+      if (!this.stopped) {
+        this.pollTimer = setTimeout(
+          () => void this.tick(),
+          this.live ? POLL_LIVE_MS : POLL_ALONE_MS,
+        )
+      }
+    }
   }
 
   async read() {
@@ -772,11 +785,16 @@ export class PrintAgent extends EventEmitter<{
   // ─── El aviso en vivo ──────────────────────────────────────────────────────
 
   private async listen() {
+    if (this.joining) return
+    this.joining = true
     const supabase = this.deps.supabase
     try {
       const { data } = await supabase.auth.getSession()
       // Un token puesto a mano no se refresca solo al unirse: se pasa el de ahora, justo antes.
       if (data.session) await supabase.realtime.setAuth(data.session.access_token)
+      // Si mientras tanto se cambió de cuenta o de sucursal, este ya no imprime: sin canal, o cada cuenta
+      // saldría dos veces.
+      if (this.stopped) return
       const channel = supabase
         .channel(`pos:${this.config.branch.id}`, { config: { private: true } })
         .on('broadcast', { event: 'poke' }, (message) => {
@@ -805,13 +823,19 @@ export class PrintAgent extends EventEmitter<{
             this.channel = null
             void supabase.removeChannel(channel).catch(() => undefined)
             void this.listen()
-          }, 15_000)
+          }, REJOIN_MS)
         }
         this.changed()
       })
     } catch {
       this.channel = null
       this.log('warn', 'Sin aviso en vivo: miro la cocina cada 4 segundos.')
+      // Las cuentas llegan solo por acá: se vuelve a intentar.
+      setTimeout(() => {
+        if (!this.stopped && this.channel === null) void this.listen()
+      }, REJOIN_MS)
+    } finally {
+      this.joining = false
     }
   }
 

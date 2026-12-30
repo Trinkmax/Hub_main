@@ -72,8 +72,9 @@ avisa: se sumaría.
 ## Cómo se prende
 
 1. **Supabase, una vez** (lo hace quien administra el proyecto):
-   - Authentication › URL Configuration: *Site URL* = `https://www.hubbar.com.ar`. Dejar `http://localhost:3000/**` en las
-     direcciones permitidas. (Es también lo que arregla el mail de «¿Olvidaste tu contraseña?».)
+   - Authentication › URL Configuration: *Site URL* = `https://www.hubbar.com.ar` (puesta el 30/12/2026; antes decía
+     `http://localhost:3000`). El mail de «¿Olvidaste tu contraseña?» ya abre HUB, pero todavía no deja cambiarla: le falta
+     código (ver `BACKLOG.md`).
    - Authentication › OAuth Server: *Enable the Supabase OAuth Server*, con *Authorization Path* `/oauth/consent` y *Allow
      Dynamic OAuth Apps*. Al prender esto último avisa que cualquiera puede registrar una app con un nombre conocido. Es
      así, y Claude lo necesita para conectarse solo: lo cubre «Solo Claude», más abajo.
