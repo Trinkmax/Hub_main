@@ -3,6 +3,7 @@ import 'server-only'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHmac } from 'node:crypto'
 import {
+  AuthInvalidJwtError,
   AuthSessionMissingError,
   createClient,
   type SupabaseClient,
@@ -78,12 +79,24 @@ export function bearerClient(token: string): SupabaseClient {
     global: { headers: { Authorization: `Bearer ${token}`, ...connectorHeader() } },
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   })
-  // `getClaims()` busca el token en la sesión guardada, y acá no hay: se le pasa el del pedido.
   const getClaims = client.auth.getClaims.bind(client.auth)
-  client.auth.getClaims = (jwt, options) => getClaims(jwt ?? token, options)
+  const askAuth = client.auth.getUser.bind(client.auth)
+  // `getClaims()` busca el token en la sesión guardada, y acá no hay: se le pasa el del pedido. Con uno vencido (el de
+  // Claude dura una hora) o roto, la librería no devuelve el error: lo tira, y como un error común.
+  client.auth.getClaims = async (jwt, options) => {
+    try {
+      return await getClaims(jwt ?? token, options)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Invalid JWT'
+      return { data: null, error: new AuthInvalidJwtError(message) }
+    }
+  }
   // Muchas acciones preguntan quién es con `getUser()`, que va hasta Auth. Acá lo dice el token, ya verificado: es un
   // viaje menos y no depende de que Auth le siga contestando a una app conectada.
-  client.auth.getUser = async (): Promise<UserResponse> => {
+  client.auth.getUser = async (jwt): Promise<UserResponse> => {
+    // Con un token pregunta `getClaims()`, cuando no tiene la clave para verificar la firma: eso sí lo contesta Auth.
+    // Devolvérselo a `getClaims()` los dejaría llamándose entre ellos para siempre.
+    if (jwt) return askAuth(jwt)
     const { data, error } = await client.auth.getClaims()
     if (error || !data) {
       return { data: { user: null }, error: error ?? new AuthSessionMissingError() }
