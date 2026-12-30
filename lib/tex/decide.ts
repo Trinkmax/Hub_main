@@ -36,19 +36,37 @@ function spentPayload(action: TexActionRow): TexActionRow['payload'] {
 }
 
 /** Otro pedido ya tomó este tique. */
-const ALREADY_TAKEN = Symbol('ya tomado')
+export const ALREADY_TAKEN = Symbol('ya tomado')
 
-async function runDecision(
+/** Con qué nombre queda en el historial: lo confirmado con Tex o lo confirmado desde Claude (lib/mcp/tickets.ts). */
+export type DecisionTrail = { action: string; entity: string }
+
+const TEX_TRAIL: DecisionTrail = { action: 'tex.action', entity: 'acc_tex_action' }
+
+export async function runDecision(
   decision: TexDecision,
   action: TexActionRow,
   store: Pick<TexStore, 'updateAction' | 'claimAction'>,
   ctx: TexToolContext,
+  trail: DecisionTrail = TEX_TRAIL,
 ): Promise<
   | { ticket: TexTicket; result: unknown | null; isError: boolean; wrote: boolean }
   | typeof ALREADY_TAKEN
 > {
   const decidedAt = new Date().toISOString()
   const payload = spentPayload(action)
+
+  // Cambió después de lo que vio (tocó dos veces, o lo tenía abierto en otro lado): se le muestra como está ahora.
+  if (
+    decision.approve &&
+    decision.version !== undefined &&
+    decision.version !== (action.ticket.version ?? 0)
+  ) {
+    return { ticket: action.ticket, result: null, isError: false, wrote: false }
+  }
+
+  // También para decir que no: si otro pedido lo está guardando, un «No» no puede dejarlo como descartado.
+  if (!(await store.claimAction(action.id))) return ALREADY_TAKEN
 
   if (!decision.approve) {
     const ticket: TexTicket = { ...settledTicket(action.ticket), status: 'declined' }
@@ -70,8 +88,6 @@ async function runDecision(
       wrote: false,
     }
   }
-
-  if (!(await store.claimAction(action.id))) return ALREADY_TAKEN
 
   const executor = texExecutor(action.payload.executor)
   if (!executor) {
@@ -116,8 +132,8 @@ async function runDecision(
     await logAudit({
       tenantId: ctx.tenantId,
       userId: ctx.userId,
-      action: 'tex.action.done',
-      entity: 'acc_tex_action',
+      action: `${trail.action}.done`,
+      entity: trail.entity,
       entityId: action.id,
       payload: auditPayload(action, ticket),
     })
@@ -145,6 +161,7 @@ async function runDecision(
         status: 'pending',
         warnings: execution.warnings,
         entry: execution.entry ?? action.ticket.entry,
+        version: (action.ticket.version ?? 0) + 1,
       },
       ctx.features.books,
     )
@@ -266,6 +283,7 @@ export async function undoAction(
   actionId: string,
   store: Pick<TexStore, 'action' | 'updateAction'>,
   ctx: TexToolContext,
+  trail: DecisionTrail = TEX_TRAIL,
 ): Promise<{ ok: boolean; message: string; ticket: TexTicket | null }> {
   const action = await store.action(actionId)
   if (!action || action.status !== 'done') {
@@ -284,8 +302,8 @@ export async function undoAction(
   await logAudit({
     tenantId: ctx.tenantId,
     userId: ctx.userId,
-    action: 'tex.action.undone',
-    entity: 'acc_tex_action',
+    action: `${trail.action}.undone`,
+    entity: trail.entity,
     entityId: action.id,
     payload: { kind: action.kind },
   })

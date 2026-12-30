@@ -35,6 +35,8 @@ export type TexAttachment = z.infer<typeof texAttachmentSchema>
 export const texDecisionSchema = z.object({
   actionId: z.uuid(),
   approve: z.boolean(),
+  /** La del tique que tenía a la vista. Sin esto (un «sí» escrito), vale como esté. */
+  version: z.number().int().min(0).optional(),
 })
 export type TexDecision = z.infer<typeof texDecisionSchema>
 
@@ -113,6 +115,11 @@ export type TexTicket = {
   status: TexActionStatus
   result: TexTicketResult | null
   error: string | null
+  /**
+   * Cuántas veces volvió con algo nuevo para mirar. El botón dice cuál se vio: un toque repetido no acepta un aviso que
+   * todavía no apareció en la pantalla.
+   */
+  version?: number
 }
 
 /**

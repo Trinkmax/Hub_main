@@ -114,11 +114,10 @@ describe('confirmar un tique', () => {
     )
   })
 
-  it('«No» no corre nada, ni toma el tique, y vacía lo que se iba a hacer', async () => {
+  it('«No» no corre nada y vacía lo que se iba a hacer', async () => {
     const store = fakeStore()
     await applyDecisions([{ actionId: 'a1', approve: false }], thread, store as never, ctx)
     expect(run).not.toHaveBeenCalled()
-    expect(store.claimAction).not.toHaveBeenCalled()
     expect(store.updateAction).toHaveBeenCalledWith(
       'a1',
       expect.objectContaining({
@@ -126,6 +125,27 @@ describe('confirmar un tique', () => {
         payload: { executor: 'de.prueba', data: null },
       }),
     )
+  })
+
+  it('«No» tampoco pisa lo que otro pedido está guardando', async () => {
+    const store = fakeStore(false)
+    await applyDecisions([{ actionId: 'a1', approve: false }], thread, store as never, ctx)
+    expect(store.updateAction).not.toHaveBeenCalled()
+  })
+
+  it('si cambió después de lo que se veía al tocar, lo muestra como está y no lo hace', async () => {
+    const store = fakeStore()
+    const seen = (version?: number) => [{ actionId: 'a1', approve: true, version }]
+    const outcome = await applyDecisions(seen(3), thread, store as never, ctx)
+    expect(run).not.toHaveBeenCalled()
+    expect(store.claimAction).not.toHaveBeenCalled()
+    expect(outcome).toMatchObject({ stillWaiting: true, events: [{ type: 'ticket', ticket }] })
+    // Un «sí» escrito no dice cuál vio: vale como está.
+    run.mockResolvedValue(done)
+    for (const version of [0, undefined]) {
+      await applyDecisions(seen(version), thread, store as never, ctx)
+    }
+    expect(run).toHaveBeenCalledTimes(2)
   })
 
   it('si pide mirarlo de nuevo, el botón dice el número nuevo y se puede volver a confirmar', async () => {
