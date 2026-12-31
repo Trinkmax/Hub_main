@@ -61,12 +61,14 @@ function entry(groups: ResolvedNavGroup[], label: string) {
 
 // 15/11/2026: Operativo, Calendario y Ventas online son pestañas de Reservas, y Club de Clientes.
 // 04/12/2026: Tutoriales, anclada abajo con Configuración. La ve cualquiera que use el panel, menos la contadora.
+// 31/12/2026: Tareas deja de ser una pestaña de Marketing: es el tablero con el que se organizan los socios.
 const OWNER_ENTRIES = [
   'Resumen',
   'Reservas',
   'Clientes',
   'Mensajería',
   'Carta',
+  'Tareas',
   'Marketing',
   'Estadísticas',
   'Tutoriales',
@@ -74,13 +76,13 @@ const OWNER_ENTRIES = [
 ]
 
 describe('resolveNavGroups — una entrada por sección, por rol', () => {
-  it('dueño (flags de HUB): 9 entradas en bloques, Tutoriales y Configuración ancladas al fondo', () => {
+  it('dueño (flags de HUB): 10 entradas en bloques, Tutoriales y Configuración ancladas al fondo', () => {
     const groups = resolveNavGroups('owner', SLUG, HUB, false)
     expect(entries(groups)).toEqual(OWNER_ENTRIES)
     expect(clusters(groups)).toEqual(['Inicio', 'Agenda y clientes', 'Negocio', 'Ayuda y ajustes'])
     expect(itemLabels(groups, 'Inicio')).toEqual(['Resumen'])
     expect(itemLabels(groups, 'Agenda y clientes')).toEqual(['Reservas', 'Clientes', 'Mensajería'])
-    expect(itemLabels(groups, 'Negocio')).toEqual(['Carta', 'Marketing', 'Estadísticas'])
+    expect(itemLabels(groups, 'Negocio')).toEqual(['Carta', 'Tareas', 'Marketing', 'Estadísticas'])
     expect(groups.filter((g) => g.pinned).map((g) => g.label)).toEqual(['Ayuda y ajustes'])
     expect(itemLabels(groups, 'Ayuda y ajustes')).toEqual(['Tutoriales', 'Configuración'])
   })
@@ -122,12 +124,13 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
     expect(entry(groups, 'Mis números')?.href).toBe('/hub/mis-numeros')
   })
 
-  it('editor (contenido): Carta («Ver carta» vive en la página) y Marketing, sin las entradas', () => {
+  it('editor (contenido): Carta («Ver carta» vive en la página), Tareas y Marketing, sin las entradas', () => {
     const groups = resolveNavGroups('editor', SLUG, HUB, false)
-    expect(entries(groups)).toEqual(['Carta', 'Marketing', 'Tutoriales'])
-    expect(entry(groups, 'Marketing')?.href).toBe('/hub/tareas')
+    expect(entries(groups)).toEqual(['Carta', 'Tareas', 'Marketing', 'Tutoriales'])
+    expect(entry(groups, 'Tareas')?.href).toBe('/hub/tareas')
+    expect(entry(groups, 'Marketing')?.href).toBe('/hub/enlaces')
     // «Entradas» (Mercado Pago) es del dueño: ni como pestaña ni para resaltar.
-    expect(entry(groups, 'Marketing')?.activePaths).toEqual(['/hub/enlaces', '/hub/paginas'])
+    expect(entry(groups, 'Marketing')?.activePaths).toEqual(['/hub/paginas'])
     expect(entry(groups, 'Carta')?.href).toBe('/hub/menu')
   })
 
@@ -170,6 +173,7 @@ describe('resolveNavGroups — una entrada por sección, por rol', () => {
     expect(entries(groups)).toEqual([
       'Reservas',
       'Carta',
+      'Tareas',
       'Marketing',
       'Administración',
       'Salón',
@@ -242,7 +246,6 @@ describe('resolveNavGroups — sin desplegables', () => {
       'Aliados',
       'Bienvenida',
       'Punch cards',
-      'Tareas',
       'Link de Instagram',
       'Páginas',
       'Cómo nos fue',
@@ -280,7 +283,8 @@ describe('resolveNavGroups — hrefs, íconos y rutas de cada sección', () => {
     expect(entry(groups, 'Reservas')?.href).toBe('/hub/reservas')
     expect(entry(groups, 'Clientes')?.href).toBe('/hub/clientes')
     expect(entry(groups, 'Carta')?.href).toBe('/hub/menu')
-    expect(entry(groups, 'Marketing')?.href).toBe('/hub/tareas')
+    expect(entry(groups, 'Tareas')?.href).toBe('/hub/tareas')
+    expect(entry(groups, 'Marketing')?.href).toBe('/hub/enlaces')
     expect(entry(groups, 'Estadísticas')?.href).toBe('/hub/estadisticas')
     expect(entry(groups, 'Administración')?.href).toBe('/hub/administracion')
     expect(entry(groups, 'Tutoriales')?.href).toBe('/hub/tutoriales')
@@ -294,8 +298,8 @@ describe('resolveNavGroups — hrefs, íconos y rutas de cada sección', () => {
       '/hub/ventas-online',
     ])
     expect(entry(groups, 'Clientes')?.activePaths).toEqual(['/hub/club'])
+    expect(entry(groups, 'Tareas')?.activePaths).toBeUndefined()
     expect(entry(groups, 'Marketing')?.activePaths).toEqual([
-      '/hub/enlaces',
       '/hub/paginas',
       '/hub/entradas',
       '/hub/pixel',
@@ -319,7 +323,8 @@ describe('resolveNavGroups — hrefs, íconos y rutas de cada sección', () => {
       Reservas: 'CalendarCheck',
       Clientes: 'Users',
       Carta: 'UtensilsCrossed',
-      Marketing: 'ListChecks',
+      Tareas: 'ListChecks',
+      Marketing: 'Megaphone',
       Estadísticas: 'BarChart3',
       Administración: 'Landmark',
       Tutoriales: 'CirclePlay',

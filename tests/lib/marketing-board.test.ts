@@ -1,32 +1,67 @@
 import { describe, expect, it } from 'vitest'
 import {
   addDays,
+  type BoardField,
   type BoardGroup,
   type BoardTask,
   buildBoard,
+  buildKanban,
+  type ColumnDef,
+  columnsOf,
+  completedColumns,
   dueShortcuts,
   dueState,
   firstName,
-  formatDayLong,
+  formatDayWithWeekday,
   formatDue,
   initials,
+  isSearching,
+  listNames,
+  losingSight,
   matchesPerson,
   matchesSearch,
-  moveItem,
   newTaskPosition,
   normalizeText,
-  openCountByPerson,
-  peopleOf,
-  personColorClass,
+  openCountOf,
+  optionOf,
+  optionsFromText,
+  personPaints,
+  placeBefore,
+  splitTaskList,
   statusBreakdown,
+  type TeamMember,
+  teamOf,
 } from '@/lib/marketing/board'
-import { PERSON_COLORS } from '@/lib/marketing/constants'
+import { KANBAN_ORDER, PERSON_PAINTS } from '@/lib/marketing/constants'
 
 // Domingo 15/11/2026, en el reloj del bar.
 const TODAY = '2026-11-15'
 
-const EVENTOS: BoardGroup = { id: 'g-eventos', name: 'Eventos', color: 'forest', position: 1 }
-const PROMOS: BoardGroup = { id: 'g-promos', name: 'Promociones', color: 'coral', position: 2 }
+const EVENTOS: BoardGroup = {
+  id: 'g-eventos',
+  name: 'Eventos',
+  color: 'forest',
+  position: 1,
+  columns: {},
+  visibility: 'team',
+}
+const PROMOS: BoardGroup = {
+  id: 'g-promos',
+  name: 'Promociones',
+  color: 'coral',
+  position: 2,
+  columns: {},
+  visibility: 'owners',
+}
+const SUCURSAL: BoardField = {
+  id: 'f-sucursal',
+  name: 'Sucursal',
+  position: 1,
+  options: [
+    { id: 'o-cerro', label: 'Cerro', color: 'forest' },
+    { id: 'o-ambas', label: 'Ambas sucursales', color: 'violet' },
+  ],
+}
 
 function task(id: string, patch: Partial<BoardTask> = {}): BoardTask {
   return {
@@ -39,11 +74,13 @@ function task(id: string, patch: Partial<BoardTask> = {}): BoardTask {
     position: 1,
     responsibleIds: [],
     involvedIds: [],
+    fields: {},
     updatesCount: 0,
     filesCount: 0,
     createdBy: null,
     createdAt: '2026-11-01T12:00:00.000+00:00',
     completedAt: null,
+    archivedAt: null,
     updatedAt: '2026-11-01T12:00:00.000+00:00',
     ...patch,
   }
@@ -56,29 +93,29 @@ describe('buildBoard', () => {
     task('a', { position: 2 }),
     task('b', { position: 1, status: 'in_progress' }),
     task('c', { groupId: PROMOS.id, status: 'blocked', dueDate: '2026-11-10' }),
-    task('d', { status: 'done', completedAt: '2026-11-10T10:00:00.000+00:00' }),
-    task('e', { groupId: PROMOS.id, status: 'done', completedAt: '2026-11-14T10:00:00.000+00:00' }),
-    // Sin fecha de cierre (una vieja): cuenta la última edición.
-    task('f', {
+    task('lista', { position: 3, status: 'done', completedAt: '2026-11-10T10:00:00.000+00:00' }),
+    task('d', { status: 'done', archivedAt: '2026-11-10T10:00:00.000+00:00' }),
+    task('e', {
       groupId: PROMOS.id,
       status: 'done',
-      completedAt: null,
-      updatedAt: '2026-11-12T10:00:00.000+00:00',
+      archivedAt: '2026-11-14T10:00:00.000+00:00',
     }),
   ]
 
-  it('separa lo abierto por grupo, en el orden de los grupos y de las tareas', () => {
+  it('cada grupo con sus tareas, en el orden de los grupos y de las tareas', () => {
     // Los grupos llegan desordenados: manda `position`.
     const board = buildBoard([PROMOS, EVENTOS], tasks, {}, TODAY)
-    expect(board.columns.map((column) => column.group.id)).toEqual([EVENTOS.id, PROMOS.id])
-    expect(ids(board.columns[0]?.tasks ?? [])).toEqual(['b', 'a'])
-    expect(ids(board.columns[1]?.tasks ?? [])).toEqual(['c'])
+    expect(board.sections.map((section) => section.group.id)).toEqual([EVENTOS.id, PROMOS.id])
+    // Lo que está listo se queda en su grupo hasta que alguien lo manda a Completados.
+    expect(ids(board.sections[0]?.all ?? [])).toEqual(['b', 'a', 'lista'])
+    expect(ids(board.sections[1]?.all ?? [])).toEqual(['c'])
   })
 
-  it('lo terminado va aparte, de todos los grupos, lo más reciente arriba', () => {
+  it('Completados junta las de todos los grupos, lo más reciente arriba', () => {
     const board = buildBoard([EVENTOS, PROMOS], tasks, {}, TODAY)
-    expect(ids(board.done)).toEqual(['e', 'f', 'd'])
-    expect(board.counts).toEqual({ open: 3, overdue: 1, done: 3 })
+    expect(ids(board.completed.all)).toEqual(['e', 'd'])
+    // «Pendientes / total»: lo listo no está pendiente, esté o no en Completados.
+    expect(board.counts).toEqual({ open: 3, total: 6, overdue: 1 })
   })
 
   it('a igual posición, primero la más vieja', () => {
@@ -86,61 +123,180 @@ describe('buildBoard', () => {
       task('nueva', { createdAt: '2026-11-03T12:00:00.000+00:00' }),
       task('vieja', { createdAt: '2026-11-02T12:00:00.000+00:00' }),
     ]
-    expect(ids(buildBoard([EVENTOS], twins, {}, TODAY).columns[0]?.tasks ?? [])).toEqual([
+    expect(ids(buildBoard([EVENTOS], twins, {}, TODAY).sections[0]?.all ?? [])).toEqual([
       'vieja',
       'nueva',
     ])
   })
 
   it('una tarea de un grupo que no llegó cae en el primero', () => {
-    const orphan = task('huerfana', { groupId: 'g-borrado' })
-    const board = buildBoard([PROMOS, EVENTOS], [orphan], {}, TODAY)
-    expect(ids(board.columns[0]?.tasks ?? [])).toEqual(['huerfana'])
-    expect(board.columns[0]?.breakdown.total).toBe(1)
-    expect(board.columns[1]?.tasks).toEqual([])
+    const board = buildBoard([PROMOS, EVENTOS], [task('x', { groupId: 'g-borrado' })], {}, TODAY)
+    expect(ids(board.sections[0]?.all ?? [])).toEqual(['x'])
+    expect(board.sections[1]?.all).toEqual([])
   })
 
   it('sin grupos no hay dónde mostrar nada', () => {
     expect(buildBoard([], tasks, {}, TODAY)).toEqual({
-      columns: [],
-      done: [],
-      counts: { open: 0, overdue: 0, done: 0 },
+      sections: [],
+      completed: { all: [], visible: [] },
+      counts: { open: 0, total: 0, overdue: 0 },
     })
   })
 
-  it('el filtro achica las filas pero no la barrita del reparto ni los números de arriba', () => {
-    const mine = [
+  it('el filtro achica lo que se ve, pero no el total del grupo ni los números de arriba', () => {
+    const more = [
       ...tasks,
       task('g', { responsibleIds: ['ana'] }),
-      task('h', { involvedIds: ['ana'], status: 'done' }),
+      task('h', { involvedIds: ['ana'], status: 'done', archivedAt: '2026-11-12T10:00:00Z' }),
     ]
-    const all = buildBoard([EVENTOS, PROMOS], mine, {}, TODAY)
-    const filtered = buildBoard([EVENTOS, PROMOS], mine, { personId: 'ana' }, TODAY)
-    expect(ids(filtered.columns[0]?.tasks ?? [])).toEqual(['g'])
-    expect(filtered.columns[1]?.tasks).toEqual([])
-    expect(ids(filtered.done)).toEqual(['h'])
-    expect(filtered.columns.map((column) => column.breakdown)).toEqual(
-      all.columns.map((column) => column.breakdown),
+    const all = buildBoard([EVENTOS, PROMOS], more, {}, TODAY)
+    const filtered = buildBoard([EVENTOS, PROMOS], more, { personId: 'ana' }, TODAY)
+    expect(ids(filtered.sections[0]?.visible ?? [])).toEqual(['g'])
+    expect(filtered.sections[1]?.visible).toEqual([])
+    expect(ids(filtered.completed.visible)).toEqual(['h'])
+    expect(filtered.sections.map((section) => section.all)).toEqual(
+      all.sections.map((section) => section.all),
     )
-    expect(filtered.columns[0]?.breakdown.total).toBe(5)
     expect(filtered.counts).toEqual(all.counts)
   })
 
-  it('filtra por texto y por vencidas', () => {
+  it('«Mis tareas» y una persona a la vez: las que comparten', () => {
+    const shared = [
+      task('mía', { responsibleIds: ['yo'] }),
+      task('las dos', { responsibleIds: ['yo'], involvedIds: ['ana'] }),
+      task('de ana', { responsibleIds: ['ana'] }),
+    ]
+    const see = (filter: Parameters<typeof buildBoard>[2]) =>
+      ids(buildBoard([EVENTOS], shared, filter, TODAY).sections[0]?.visible ?? [])
+    expect(see({ mine: 'yo' })).toEqual(['mía', 'las dos'])
+    expect(see({ mine: 'yo', personId: 'ana' })).toEqual(['las dos'])
+  })
+
+  it('«Ocultar listas» esconde también las de Completados; por texto y por vencidas', () => {
     const mixed = [
       task('peña', { title: 'Flyer de la PEÑA' }),
       task('notas', { notes: 'Pedir el logo de la peña' }),
       task('vencida', { dueDate: '2026-11-14' }),
       task('cerrada', { dueDate: '2026-11-01', status: 'done' }),
+      task('guardada', { status: 'done', archivedAt: '2026-11-12T10:00:00Z' }),
     ]
+    const see = (filter: Parameters<typeof buildBoard>[2]) => {
+      const board = buildBoard([EVENTOS], mixed, filter, TODAY)
+      return [ids(board.sections[0]?.visible ?? []), ids(board.completed.visible)]
+    }
+    expect(see({ hideDone: true })).toEqual([['peña', 'notas', 'vencida'], []])
+    expect(see({ query: 'pena' })).toEqual([['peña', 'notas'], []])
+    // Lo que está listo nunca está vencido.
+    expect(see({ onlyOverdue: true })).toEqual([['vencida'], []])
+  })
+
+  it('isSearching: ocultar las listas no cuenta como buscar algo', () => {
+    expect(isSearching({ hideDone: true, query: '  ' })).toBe(false)
+    expect(isSearching({ mine: 'yo' })).toBe(true)
+    expect(isSearching({ personId: 'ana' })).toBe(true)
+    expect(isSearching({ query: 'flyer' })).toBe(true)
+    expect(isSearching({ onlyOverdue: true })).toBe(true)
+  })
+})
+
+describe('buildKanban', () => {
+  const tasks = [
+    task('sin fecha', { position: 1 }),
+    task('después', { dueDate: '2026-12-01', position: 2 }),
+    task('antes', { dueDate: '2026-11-20', position: 3, groupId: PROMOS.id }),
+    task('lista', { status: 'done' }),
+    task('completada', { status: 'done', archivedAt: '2026-11-12T10:00:00Z' }),
+    task('trabada', { status: 'blocked' }),
+  ]
+
+  it('una columna por estado, primero lo que vence antes; sin las de Completados', () => {
+    const columns = buildKanban(tasks, {}, TODAY)
+    expect(columns.map((column) => column.status)).toEqual(KANBAN_ORDER)
+    const at = (status: string) =>
+      ids(columns.find((column) => column.status === status)?.tasks ?? [])
+    expect(at('todo')).toEqual(['antes', 'después', 'sin fecha'])
+    expect(at('done')).toEqual(['lista'])
+    expect(at('blocked')).toEqual(['trabada'])
+  })
+
+  it('al ocultar las listas se va la columna entera', () => {
+    expect(buildKanban(tasks, { hideDone: true }, TODAY).map((column) => column.status)).toEqual(
+      KANBAN_ORDER.filter((status) => status !== 'done'),
+    )
+  })
+})
+
+describe('las columnas de un grupo', () => {
+  const keys = (columns: ColumnDef[]) => columns.map((column) => column.key)
+
+  it('las fijas se ven salvo que se apaguen; el estado siempre', () => {
+    expect(keys(columnsOf({ columns: {} }, [SUCURSAL]))).toEqual([
+      'owner',
+      'people',
+      'status',
+      'due',
+      'notes',
+      'files',
+    ])
     expect(
-      ids(buildBoard([EVENTOS], mixed, { query: 'pena' }, TODAY).columns[0]?.tasks ?? []),
-    ).toEqual(['peña', 'notas'])
-    const overdue = buildBoard([EVENTOS], mixed, { onlyOverdue: true }, TODAY)
-    expect(ids(overdue.columns[0]?.tasks ?? [])).toEqual(['vencida'])
-    // Lo terminado nunca está vencido.
-    expect(overdue.done).toEqual([])
-    expect(overdue.counts.overdue).toBe(1)
+      keys(columnsOf({ columns: { people: false, files: false, status: false } }, [])),
+    ).toEqual(['owner', 'status', 'due', 'notes'])
+  })
+
+  it('una propia se ve donde se prende, pegada al estado', () => {
+    expect(keys(columnsOf({ columns: { [SUCURSAL.id]: true } }, [SUCURSAL]))).toEqual([
+      'owner',
+      'people',
+      'status',
+      SUCURSAL.id,
+      'due',
+      'notes',
+      'files',
+    ])
+  })
+
+  it('Completados muestra las propias que use algún grupo', () => {
+    const using = { columns: { [SUCURSAL.id]: true, people: false } }
+    expect(keys(completedColumns([{ columns: {} }, using], [SUCURSAL]))).toContain(SUCURSAL.id)
+    expect(keys(completedColumns([{ columns: {} }, using], [SUCURSAL]))).toContain('people')
+    expect(keys(completedColumns([{ columns: {} }], [SUCURSAL]))).not.toContain(SUCURSAL.id)
+  })
+
+  it('optionOf: la opción elegida; si la borraron, ninguna', () => {
+    expect(optionOf(SUCURSAL, { fields: { [SUCURSAL.id]: 'o-cerro' } })?.label).toBe('Cerro')
+    expect(optionOf(SUCURSAL, { fields: { [SUCURSAL.id]: 'o-vieja' } })).toBeNull()
+    expect(optionOf(SUCURSAL, { fields: {} })).toBeNull()
+  })
+})
+
+describe('optionsFromText', () => {
+  const newIds = () => {
+    const ids = ['n1', 'n2', 'n3', 'n4']
+    return () => ids.shift() ?? ''
+  }
+
+  it('una por coma, sin vacías ni repetidas, cada una con su color', () => {
+    const options = optionsFromText(' Uno, Dos ,, Uno,Tres', [], newIds())
+    expect(options.map((option) => option.label)).toEqual(['Uno', 'Dos', 'Tres'])
+    expect(new Set(options.map((option) => option.color)).size).toBe(3)
+  })
+
+  it('las prioridades salen con los colores de siempre', () => {
+    expect(
+      optionsFromText('Alta, Media, Baja', [], newIds()).map((option) => option.color),
+    ).toEqual(['coral', 'amber', 'forest'])
+  })
+
+  it('al editar, la que sigue conserva su id; la que cambió de nombre en su lugar, también', () => {
+    const next = optionsFromText('Alta Córdoba, cerro, Ambas las dos', SUCURSAL.options, newIds())
+    expect(next.map(({ id, label }) => [id, label])).toEqual([
+      ['n1', 'Alta Córdoba'],
+      ['o-cerro', 'cerro'],
+      ['n2', 'Ambas las dos'],
+    ])
+    expect(
+      optionsFromText('Cerro, Las dos', SUCURSAL.options, newIds()).map(({ id }) => id),
+    ).toEqual(['o-cerro', 'o-ambas'])
   })
 })
 
@@ -153,15 +309,14 @@ describe('statusBreakdown', () => {
         { status: 'todo' },
         { status: 'done' },
       ]),
-    ).toEqual({
-      total: 4,
-      parts: [
+    ).toEqual(
+      expect.arrayContaining([
         { status: 'todo', count: 1 },
         { status: 'done', count: 2 },
         { status: 'waiting_feedback', count: 1 },
-      ],
-    })
-    expect(statusBreakdown([])).toEqual({ total: 0, parts: [] })
+      ]),
+    )
+    expect(statusBreakdown([])).toEqual([])
   })
 })
 
@@ -192,10 +347,12 @@ describe('formatDue', () => {
     expect(formatDue('2027-01-01', '2026-12-31')).toBe('Mañana')
   })
 
-  it('el resto con día y mes; con el año si no es el de hoy', () => {
+  it('el resto con día y mes; con el año solo si está lejos', () => {
     expect(formatDue('2026-11-15', '2026-11-01')).toBe('15 nov')
     expect(formatDue('2026-12-01', TODAY)).toBe('1 dic')
-    expect(formatDue('2027-01-05', TODAY)).toBe('5 ene 2027')
+    // El 31 de diciembre nadie duda de qué enero es.
+    expect(formatDue('2027-01-05', TODAY)).toBe('5 ene')
+    expect(formatDue('2027-11-20', TODAY)).toBe('20 nov 2027')
     expect(formatDue('2025-11-20', TODAY)).toBe('20 nov 2025')
   })
 
@@ -203,37 +360,38 @@ describe('formatDue', () => {
     expect(formatDue('2026-13-01', TODAY)).toBe('2026-13-01')
   })
 
-  it('formatDayLong: el formato del panel', () => {
-    expect(formatDayLong('2026-11-05')).toBe('05/11/2026')
+  it('formatDayWithWeekday: al lado de cada atajo', () => {
+    expect(formatDayWithWeekday('2026-11-20')).toBe('vie 20 nov')
+    expect(formatDayWithWeekday('2027-01-04')).toBe('lun 4 ene')
   })
 })
 
 describe('dueShortcuts', () => {
-  const dates = (today: string) =>
-    Object.fromEntries(dueShortcuts(today).map((shortcut) => [shortcut.key, shortcut.date]))
+  const dates = (today: string) => dueShortcuts(today).map(({ label, date }) => [label, date])
 
-  it('desde un miércoles: el viernes de esta semana y el lunes que viene', () => {
-    expect(dueShortcuts('2026-11-18').map((shortcut) => shortcut.label)).toEqual([
-      'Hoy',
-      'Mañana',
-      'El viernes',
-      'La semana que viene',
+  it('hoy, mañana, el viernes y en dos semanas', () => {
+    // 2026-11-18 es miércoles.
+    expect(dates('2026-11-18')).toEqual([
+      ['Hoy', '2026-11-18'],
+      ['Mañana', '2026-11-19'],
+      ['El viernes', '2026-11-20'],
+      ['En dos semanas', '2026-12-02'],
     ])
-    expect(dates('2026-11-18')).toEqual({
-      today: '2026-11-18',
-      tomorrow: '2026-11-19',
-      friday: '2026-11-20',
-      'next-week': '2026-11-23',
-    })
   })
 
-  it('desde un viernes: «El viernes» es el de la semana que viene', () => {
-    expect(dates('2026-11-20')).toEqual({
-      today: '2026-11-20',
-      tomorrow: '2026-11-21',
-      friday: '2026-11-27',
-      'next-week': '2026-11-23',
-    })
+  it('un viernes, «El viernes» es el de la semana que viene', () => {
+    expect(dates('2026-11-20')[2]).toEqual(['El viernes', '2026-11-27'])
+  })
+
+  it('un jueves «Mañana» ya es el viernes: entra el lunes', () => {
+    expect(dates('2026-11-19')[2]).toEqual(['El lunes', '2026-11-23'])
+  })
+
+  it('ningún día de la semana repite una fecha', () => {
+    for (let day = 0; day < 7; day += 1) {
+      const all = dueShortcuts(addDays('2026-11-16', day)).map((shortcut) => shortcut.date)
+      expect(new Set(all).size, addDays('2026-11-16', day)).toBe(4)
+    }
   })
 })
 
@@ -277,36 +435,63 @@ describe('las personas', () => {
     expect(firstName('  Luz  ')).toBe('Luz')
   })
 
-  it('openCountByPerson no cuenta lo terminado ni duplica a quien está dos veces', () => {
-    const counts = openCountByPerson([
+  it('openCountOf no cuenta lo que está listo ni duplica a quien está dos veces', () => {
+    const tasks = [
       task('1', { responsibleIds: ['ana'], involvedIds: ['ana', 'beto'] }),
       task('2', { responsibleIds: ['ana'], status: 'done' }),
       task('3', { involvedIds: ['beto'], status: 'waiting_feedback' }),
-    ])
-    expect(Object.fromEntries(counts)).toEqual({ ana: 1, beto: 2 })
-  })
-
-  it('cada persona tiene siempre el mismo color, de la paleta', () => {
-    const color = personColorClass('11111111-2222-4333-8444-555555555555')
-    expect(personColorClass('11111111-2222-4333-8444-555555555555')).toBe(color)
-    expect(PERSON_COLORS).toContain(color)
-  })
-
-  it('peopleOf: las del equipo primero, por nombre; las que ya no están, al final', () => {
-    const team = [
-      { id: 'z', name: 'Zoe', role: 'editor' as const },
-      { id: 'a', name: 'Ana', role: 'owner' as const },
     ]
-    expect(
-      peopleOf({ responsibleIds: ['ido', 'z', 'a'], involvedIds: ['a'] }, 'responsible', team),
-    ).toEqual([
-      { id: 'a', name: 'Ana', inTeam: true },
-      { id: 'z', name: 'Zoe', inTeam: true },
-      { id: 'ido', name: 'Ya no está en el equipo', inTeam: false },
-    ])
-    expect(peopleOf({ responsibleIds: ['z'], involvedIds: ['a'] }, 'involved', team)).toEqual([
-      { id: 'a', name: 'Ana', inTeam: true },
-    ])
+    expect(openCountOf(tasks, 'ana')).toBe(1)
+    expect(openCountOf(tasks, 'beto')).toBe(2)
+  })
+
+  it('cada persona con su color, sin repetir mientras alcancen, y siempre el mismo', () => {
+    const team = PERSON_PAINTS.map((_, index) => ({ id: `persona-${index}` }))
+    const paints = personPaints(team)
+    expect(new Set(paints.values()).size).toBe(PERSON_PAINTS.length)
+    expect([...personPaints([...team].reverse())].sort()).toEqual([...paints].sort())
+    // Con más gente que colores se repiten de a uno, no todos en el mismo.
+    const many = personPaints([...team, { id: 'una-más' }])
+    expect(many.size).toBe(PERSON_PAINTS.length + 1)
+  })
+
+  it('teamOf: en un grupo de los socios solo se elige a un socio', () => {
+    const team = [
+      { id: 'a', name: 'Ana', role: 'owner' as const },
+      { id: 'z', name: 'Zoe', role: 'editor' as const },
+    ]
+    expect(teamOf(PROMOS, team).map((member) => member.id)).toEqual(['a'])
+    expect(teamOf(EVENTOS, team).map((member) => member.id)).toEqual(['a', 'z'])
+  })
+
+  it('al pasar una tarea a un grupo de los socios, quién deja de verla', () => {
+    const team: TeamMember[] = [
+      { id: 'a', name: 'Maxi Delucchi', role: 'owner' },
+      { id: 'z', name: 'Luz Pérez', role: 'host' },
+      { id: 'y', name: 'Vicky Gómez', role: 'host' },
+    ]
+    const groups = [EVENTOS, PROMOS]
+    const from = (groupId: string, responsibleIds: string[], involvedIds: string[] = []) => ({
+      groupId,
+      responsibleIds,
+      involvedIds,
+    })
+    const names = (...args: Parameters<typeof losingSight>) => listNames(losingSight(...args))
+
+    expect(names([from(EVENTOS.id, ['z'])], PROMOS, groups, team)).toBe('Luz')
+    expect(names([from(EVENTOS.id, ['a'], ['y', 'z'])], PROMOS, groups, team)).toBe('Luz y Vicky')
+    // Los socios la siguen viendo; y a un grupo de todo el equipo, no la pierde nadie.
+    expect(names([from(EVENTOS.id, ['a'])], PROMOS, groups, team)).toBe('')
+    expect(names([from(PROMOS.id, ['z'])], EVENTOS, groups, team)).toBe('')
+    // Ya estaba en uno de los socios: no la veía de antes.
+    expect(names([from(PROMOS.id, ['z'])], PROMOS, groups, team)).toBe('')
+  })
+
+  it('listNames: los nombres como se dicen', () => {
+    expect(listNames([])).toBe('')
+    expect(listNames([{ name: 'Luz Pérez' }, { name: 'Malena' }, { name: 'Vicky Gómez' }])).toBe(
+      'Luz, Malena y Vicky',
+    )
   })
 })
 
@@ -320,42 +505,61 @@ describe('el orden', () => {
     expect(newTaskPosition([], 'bottom')).toBe(1)
   })
 
-  it('moveItem mueve una copia; fuera de rango la deja igual', () => {
-    const list = ['a', 'b', 'c', 'd']
-    expect(moveItem(list, 0, 2)).toEqual(['b', 'c', 'a', 'd'])
-    expect(moveItem(list, 3, 0)).toEqual(['d', 'a', 'b', 'c'])
-    expect(moveItem(list, 1, 1)).toEqual(list)
-    const same = moveItem(list, 0, 9)
-    expect(same).toEqual(list)
-    expect(same).not.toBe(list)
-    expect(moveItem(list, -1, 0)).toEqual(list)
-    expect(list).toEqual(['a', 'b', 'c', 'd'])
+  const list = [
+    { id: 'a', position: 1 },
+    { id: 'b', position: 2 },
+    { id: 'c', position: 3 },
+  ]
+  /** Cómo queda la lista después de moverlas. */
+  const moved = (moves: Map<string, number>, extra: string[] = []) =>
+    [...list, ...extra.map((id) => ({ id, position: 0 }))]
+      .map((item) => ({ ...item, position: moves.get(item.id) ?? item.position }))
+      .sort((x, y) => x.position - y.position)
+      .map((item) => item.id)
+
+  it('placeBefore mueve solo lo que se arrastra', () => {
+    const moves = placeBefore(list, ['c'], 'a')
+    expect([...moves.keys()]).toEqual(['c'])
+    expect(moved(moves)).toEqual(['c', 'a', 'b'])
+    expect(moved(placeBefore(list, ['a'], 'c'))).toEqual(['b', 'a', 'c'])
+    expect(moved(placeBefore(list, ['a'], null))).toEqual(['b', 'c', 'a'])
+  })
+
+  it('varias juntas, en su orden y desde otro grupo', () => {
+    expect(moved(placeBefore(list, ['x', 'y'], 'b'), ['x', 'y'])).toEqual(['a', 'x', 'y', 'b', 'c'])
+    expect([...placeBefore([], ['x', 'y'], null)]).toEqual([
+      ['x', 1],
+      ['y', 2],
+    ])
+  })
+
+  it('cuando entre dos ya no entra un número, renumera la lista', () => {
+    const tight = [
+      { id: 'a', position: 1 },
+      { id: 'b', position: 1 },
+    ]
+    expect([...placeBefore(tight, ['c'], 'b')]).toEqual([
+      ['a', 1],
+      ['c', 2],
+      ['b', 3],
+    ])
   })
 })
 
-describe('dueShortcuts: nunca dos atajos el mismo día', () => {
-  it('un jueves «Mañana» ya es el viernes: entra «En dos semanas»', () => {
-    // 2026-11-19 es jueves.
-    const shortcuts = dueShortcuts('2026-11-19')
-    expect(shortcuts.map((shortcut) => shortcut.label)).toEqual([
-      'Hoy',
-      'Mañana',
-      'La semana que viene',
-      'En dos semanas',
+describe('splitTaskList: pegar una lista', () => {
+  it('una por renglón, sin viñetas, números ni renglones vacíos', () => {
+    expect(splitTaskList('- Flyer\r\n\n• Reel\n 3) Historia \n4. Post\n2027: el año')).toEqual([
+      'Flyer',
+      'Reel',
+      'Historia',
+      'Post',
+      '2027: el año',
     ])
-    expect(new Set(shortcuts.map((shortcut) => shortcut.date)).size).toBe(4)
   })
 
-  it('un domingo «Mañana» ya es el lunes', () => {
-    // 2026-11-15 es domingo.
-    const shortcuts = dueShortcuts('2026-11-15')
-    expect(shortcuts.map((shortcut) => shortcut.label)).toEqual([
-      'Hoy',
-      'Mañana',
-      'El viernes',
-      'En dos semanas',
-    ])
-    expect(new Set(shortcuts.map((shortcut) => shortcut.date)).size).toBe(4)
+  it('hasta 30, y cada una con lo que entra en un título', () => {
+    expect(splitTaskList(Array.from({ length: 50 }, (_, i) => `t${i}`).join('\n'))).toHaveLength(30)
+    expect(splitTaskList('x'.repeat(400))[0]).toHaveLength(160)
   })
 })
 

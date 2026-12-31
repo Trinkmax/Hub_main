@@ -10,7 +10,7 @@ marketing y anfitriona en todas las secciones. Los mozos, la caja y la cocina us
 | Rol | Ve y hace |
 |---|---|
 | `owner` | Todo el panel. En Administración, según su acceso (leer, cargar). |
-| `editor` (Contenido) | La carta y, desde el 30/12/2026, las tareas de marketing. |
+| `editor` (Contenido) | La carta y, desde el 30/12/2026, las tareas. |
 | `host` (anfitriona) | Reservas, eventos, el tablero del día y sus números. Desde el 30/12/2026, también las ventas online y las tareas, que ya veía en sus pantallas. |
 | `cashier` (encargado) | Desde el 01/12/2026: reservas, eventos y el tablero del día (sin comisiones, señas, entradas, cupos ni formatos). De Administración, nada: Compras y pagos lo carga en su pantalla. |
 | `waiter` (mozo) | Desde el 01/12/2026, lo mismo que el encargado en reservas. De Administración, nada. |

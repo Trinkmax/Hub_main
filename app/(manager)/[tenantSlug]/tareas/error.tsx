@@ -1,23 +1,30 @@
 'use client'
 
-import { RotateCcw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import './_components/board.css'
 
-/**
- * Si el tablero no se pudo leer (o algo se rompió adentro), esto en vez de la pantalla de
- * error de Next: qué pasó y un botón para probar de nuevo, sin perder el menú.
- */
+import { posFont } from '@/lib/pos/font'
+import { cn } from '@/lib/utils'
+
+/** Si el tablero no se pudo leer (o algo se rompió adentro): qué pasó y cómo seguir, con el menú a mano. */
 export default function TareasError({ reset }: { error: Error; reset: () => void }) {
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col items-start gap-3 px-4 py-10 sm:px-6 lg:px-8">
-      <h1 className="font-serif text-2xl font-semibold tracking-tight">Tareas</h1>
-      <p className="max-w-md text-sm text-muted-foreground">
-        No pudimos mostrar el tablero. Puede ser la conexión: probá de nuevo en un momento.
-      </p>
-      <Button onClick={reset}>
-        <RotateCcw className="size-4" aria-hidden />
-        Reintentar
-      </Button>
+    <div className={cn(posFont.variable, 'tablero pantalla')}>
+      <header className="hdr">
+        <div className="top">
+          <div>
+            <h1>Tareas</h1>
+          </div>
+        </div>
+      </header>
+      <div className="cuerpo">
+        <div className="vacio">
+          <h2>No se pueden mostrar las tareas</h2>
+          <p>Puede ser la conexión. Lo que ya estaba guardado no se perdió.</p>
+          <button type="button" className="btn k" onClick={reset}>
+            Probar de nuevo
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,11 +1,18 @@
 import { z } from 'zod'
-import { GROUP_COLORS, TASK_PERSON_ROLES, TASK_STATUSES } from './constants'
+import {
+  FIXED_COLUMNS,
+  GROUP_COLORS,
+  GROUP_VISIBILITIES,
+  TASK_PERSON_ROLES,
+  TASK_STATUSES,
+} from './constants'
 import { MAX_FILES_PER_BATCH, MAX_TASK_FILE_BYTES } from './files'
+import { MENTION_ALL, MENTION_TASK, MESSAGE_MAX } from './rich'
 
 /**
- * Bordes del tablero de tareas (estilo Monday). Cada cambio del tablero es una
- * action chica y optimista (el título, el estado, una persona…), así que cada
- * una tiene su schema. Los textos de error salen tal cual en un toast.
+ * Bordes del tablero de tareas. Todo lo que la pantalla le hace a una tarea (o a cuarenta) entra
+ * por `taskEditsSchema`; Tex usa los de a una (`createTaskSchema`, `taskPatchSchema`…). Los textos
+ * de error salen tal cual en un toast.
  */
 
 const id = z.uuid('ID inválido')
@@ -66,24 +73,50 @@ export const setTaskPeopleSchema = z.object({
   userIds: z.array(id).max(20, 'Demasiadas personas'),
 })
 
-export const reorderTasksSchema = z.object({
-  groupId: id,
-  ids: z.array(id).min(1).max(1000),
-})
+const taskEditSchema = z
+  .object({
+    id,
+    create: z.literal(true).optional(),
+    title: taskTitleSchema.optional(),
+    status: z.enum(TASK_STATUSES).optional(),
+    dueDate: z.union([isoDay, z.null()]).optional(),
+    notes: taskNotesSchema.optional(),
+    groupId: id.optional(),
+    position: z.number().finite().optional(),
+    archived: z.boolean().optional(),
+    deleted: z.boolean().optional(),
+    fields: z.record(id, z.union([id, z.null()])).optional(),
+    responsibleIds: z.array(id).max(20, 'Demasiadas personas').optional(),
+    involvedIds: z.array(id).max(20, 'Demasiadas personas').optional(),
+  })
+  .refine((edit) => !edit.create || (edit.title !== undefined && edit.groupId !== undefined), {
+    message: 'A la tarea nueva le falta el nombre o el grupo',
+  })
+
+/** Una tanda: una tarea, las seleccionadas o una lista pegada. Se guardan todas o ninguna. */
+export const taskEditsSchema = z.array(taskEditSchema).min(1, 'No hay nada para cambiar').max(500)
 
 // ──────────────────────────────────────────────
-// Grupos
+// Grupos y columnas
 // ──────────────────────────────────────────────
 
-export const groupNameSchema = z
+const groupNameSchema = z
   .string()
   .trim()
   .min(1, 'Ponele un nombre al grupo')
   .max(60, 'El nombre no puede superar 60 caracteres')
 
+/** Qué columnas se ven: las fijas por su nombre, las propias por su id. */
+const groupColumnsSchema = z
+  .record(z.union([id, z.enum(FIXED_COLUMNS)]), z.boolean())
+  .refine((columns) => Object.keys(columns).length <= 60, 'Demasiadas columnas')
+
 export const createGroupSchema = z.object({
+  id,
   name: groupNameSchema,
   color: z.enum(GROUP_COLORS),
+  visibility: z.enum(GROUP_VISIBILITIES),
+  columns: groupColumnsSchema.default({}),
 })
 
 export const updateGroupSchema = z
@@ -91,13 +124,39 @@ export const updateGroupSchema = z
     id,
     name: groupNameSchema.optional(),
     color: z.enum(GROUP_COLORS).optional(),
+    visibility: z.enum(GROUP_VISIBILITIES).optional(),
+    columns: groupColumnsSchema.optional(),
   })
-  .refine((value) => value.name !== undefined || value.color !== undefined, {
+  .refine(({ id: _, ...changes }) => Object.values(changes).some((value) => value !== undefined), {
     message: 'No hay nada para cambiar',
   })
 
-export const reorderGroupsSchema = z.object({
-  ids: z.array(id).min(1).max(100),
+export const groupPositionsSchema = z
+  .array(z.object({ id, position: z.number().finite() }))
+  .min(1)
+  .max(100)
+
+export const deletedSchema = z.object({ id, deleted: z.boolean() })
+
+export const saveFieldSchema = z.object({
+  id,
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Ponele un nombre a la columna')
+    .max(40, 'El nombre no puede superar 40 caracteres'),
+  options: z
+    .array(
+      z.object({
+        id,
+        label: z.string().trim().min(1).max(40, 'Una opción no puede superar 40 caracteres'),
+        color: z.enum(GROUP_COLORS),
+      }),
+    )
+    .min(1, 'Escribí al menos una opción')
+    .max(30, 'Hasta 30 opciones'),
+  /** Al crearla desde un grupo, se prende ahí. */
+  groupId: id.optional(),
 })
 
 // ──────────────────────────────────────────────
@@ -106,8 +165,19 @@ export const reorderGroupsSchema = z.object({
 
 export const updateBodySchema = z
   .string()
-  .max(10000, 'La actualización es demasiado larga')
+  .max(MESSAGE_MAX, 'La actualización es demasiado larga')
   .transform((value) => value.trim())
+
+/** Texto, etiquetas e imágenes (ver `rich.ts`). El texto plano viaja al lado, en `body`. */
+const richSchema = z
+  .array(
+    z.union([
+      z.strictObject({ x: z.string().max(MESSAGE_MAX) }),
+      z.strictObject({ m: z.union([id, z.enum([MENTION_TASK, MENTION_ALL])]) }),
+      z.strictObject({ i: id }),
+    ]),
+  )
+  .max(400, 'La actualización es demasiado larga')
 
 const uploadedFileSchema = z.object({
   path: z.string().min(1).max(200),
@@ -118,20 +188,56 @@ const uploadedFileSchema = z.object({
 
 export type UploadedTaskFile = z.infer<typeof uploadedFileSchema>
 
+/**
+ * Un link al material. Solo http/https: un `javascript:` acá terminaría en un `<a href>` del
+ * panel.
+ */
+const linkSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .regex(/^https?:\/\/\S+$/i, 'El link tiene que empezar con http:// o https://')
+    .max(2000, 'El link es demasiado largo'),
+  title: z
+    .string()
+    .trim()
+    .max(160, 'El nombre es demasiado largo')
+    .optional()
+    .transform((value) => (value && value.length > 0 ? value : undefined)),
+})
+
+export type TaskLinkInput = z.input<typeof linkSchema>
+
+const linksSchema = z.array(linkSchema).max(MAX_FILES_PER_BATCH).default([])
+
 export const postUpdateSchema = z
   .object({
     taskId: id,
     body: updateBodySchema,
     files: z.array(uploadedFileSchema).max(MAX_FILES_PER_BATCH).default([]),
+    links: linksSchema,
+    /** El id lo pone la pantalla: así lo muestra antes de que conteste el servidor. */
+    id: id.optional(),
+    parentId: id.optional(),
+    rich: richSchema.optional(),
   })
-  .refine((value) => value.body.length > 0 || value.files.length > 0, {
+  .refine((value) => value.body.length + value.files.length + value.links.length > 0, {
     message: 'Escribí algo o sumá un archivo',
   })
 
 export const editUpdateSchema = z.object({
   id,
-  body: updateBodySchema.refine((value) => value.length > 0, 'Escribí algo'),
+  body: updateBodySchema,
+  rich: richSchema,
+  /** Lo que se sumó al editar. */
+  files: z.array(uploadedFileSchema).max(MAX_FILES_PER_BATCH).default([]),
+  links: linksSchema,
 })
+
+export const likeSchema = z.object({ updateId: id, on: z.boolean() })
+
+/** `null`: todas. */
+export const readNoticesSchema = z.array(id).min(1).max(500).nullable()
 
 export const prepareUploadsSchema = z.object({
   taskId: id,
@@ -152,24 +258,7 @@ export const registerFilesSchema = z.object({
   files: z.array(uploadedFileSchema).min(1).max(MAX_FILES_PER_BATCH),
 })
 
-/**
- * Link al material. Solo http/https: un `javascript:` acá terminaría en un
- * `<a href>` del panel.
- */
-export const addLinkSchema = z.object({
-  taskId: id,
-  url: z
-    .string()
-    .trim()
-    .regex(/^https?:\/\/\S+$/i, 'El link tiene que empezar con http:// o https://')
-    .max(2000, 'El link es demasiado largo'),
-  title: z
-    .string()
-    .trim()
-    .max(160, 'El nombre es demasiado largo')
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : undefined)),
-})
+export const addLinkSchema = linkSchema.extend({ taskId: id })
 
 // ──────────────────────────────────────────────
 // Rutina de la semana (Orgánico)

@@ -49,8 +49,8 @@ export type SectionTabDef = NavGate & {
    */
   icon?: NavIconKey
   /**
-   * Cómo se llama la entrada del menú si de toda la sección esta persona tiene solo esta pestaña: la reservista ve
-   * «Tareas», no «Marketing».
+   * Cómo se llama la entrada del menú si de toda la sección esta persona tiene solo esta pestaña: quien solo tiene las
+   * promos ve «Promos», no «Carta».
    */
   solo?: { key?: string; label: string; short?: string; icon: NavIconKey }
 }
@@ -212,20 +212,12 @@ export const SECTION_TABS: Readonly<Record<SectionKey, SectionDef>> = {
       },
     ],
   },
-  // Lo que el bar muestra y cómo se organiza el equipo para producirlo. Contenido tiene las tres primeras (02/12/2026:
-  // «contenido, que vea la parte de marketing»); la reservista, solo las tareas, y entonces la barra no se dibuja y su
-  // entrada del menú se llama «Tareas». Entradas (Mercado Pago) es del dueño.
+  // Lo que el bar muestra puertas afuera. Contenido tiene las dos primeras (02/12/2026: «contenido, que vea la parte de
+  // marketing»). Entradas (Mercado Pago) y el Píxel son del dueño. Tareas salió de acá el 31/12/2026: es de todo el equipo
+  // y tiene su entrada en el menú.
   marketing: {
     label: 'Secciones de Marketing',
     tabs: [
-      {
-        value: 'tareas',
-        label: 'Tareas',
-        path: 'tareas',
-        need: 'tasks',
-        icon: 'ListChecks',
-        solo: { key: 'tareas', label: 'Tareas', icon: 'ListChecks' },
-      },
       {
         value: 'enlaces',
         label: 'Link de Instagram',

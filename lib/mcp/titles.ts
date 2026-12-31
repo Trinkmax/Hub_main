@@ -114,7 +114,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   ver_flows: 'Mensajes automáticos',
   ver_flow: 'Un mensaje automático en detalle',
   preparar_prender_o_apagar_flow: 'Preparar prender o apagar un automático',
-  ver_tareas: 'Tareas de marketing',
+  ver_tareas: 'Tareas',
   ver_checklist_organico: 'Rutina de la semana',
   preparar_tarea: 'Preparar una tarea',
   preparar_estado_tarea: 'Preparar el estado de una tarea',

@@ -33,6 +33,7 @@ vi.mock('@/lib/accounting/server/post-document', () => ({
 }))
 
 import { enqueueJob } from '@/lib/jobs/queue'
+import type { TaskRpcItem } from '@/lib/marketing/patches'
 import { sendDM } from '@/lib/meta/instagram'
 import { sendTemplate, sendText } from '@/lib/meta/whatsapp'
 import { requireTenantAccess } from '@/lib/tenant'
@@ -292,6 +293,35 @@ function expectDone(execution: TexExecution) {
 
 const written = (table: string) => fake.db.writes.filter((write) => write.table === table)
 
+/** Los cambios que el tablero le mandó a la base, en orden (`marketing_apply_tasks`). */
+const applied = () =>
+  fake.db.rpcs
+    .filter((call) => call.name === 'marketing_apply_tasks')
+    .flatMap((call) => call.args.p_items as TaskRpcItem[])
+
+/** Lo que hace la función de la base con lo que usa Tex. La de verdad la prueban `tests/rls`. */
+function applyTasks(items: TaskRpcItem[]): number {
+  const people = fake.db.rows('marketing_task_people')
+  let count = 0
+  for (const item of items) {
+    const task = fake.db.rows('marketing_tasks').find((row) => row.id === item.id)
+    if (!task) continue
+    count += 1
+    if (item.title !== undefined) task.title = item.title
+    if (item.status !== undefined) task.status = item.status
+    if (item.due !== undefined) task.due_date = item.due
+    if (item.notes !== undefined) task.notes = item.notes
+    if (item.group !== undefined) task.group_id = item.group
+    for (const [role, ids] of [
+      ['responsible', item.owners],
+      ['involved', item.involved],
+    ] as const) {
+      for (const userId of ids ?? []) people.push({ task_id: item.id, user_id: userId, role })
+    }
+  }
+  return count
+}
+
 let fetchSpy: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
@@ -304,6 +334,7 @@ beforeEach(() => {
     if (name === 'get_marketing_team') {
       return [{ member_id: CTX.userId, member_name: 'Socia', member_role: 'owner' }]
     }
+    if (name === 'marketing_apply_tasks') return applyTasks(args.p_items as TaskRpcItem[])
     if (name !== 'evaluate_audience_query') return []
     const where = String(args.p_where)
     const count = where.includes('c.id IN') ? 0 : 2
@@ -680,38 +711,28 @@ describe('el resto, con las acciones de verdad', () => {
         notas: 'Vertical',
       }),
     )
-    const [insert, update] = written('marketing_tasks')
-    expect(insert).toMatchObject({
-      kind: 'insert',
-      payload: {
-        tenant_id: TENANT,
-        group_id: OTHER_GROUP,
-        title: 'Reel',
-        status: 'todo',
-        position: 1,
-        created_by: CTX.userId,
-      },
-    })
-    expect(update).toMatchObject({
-      kind: 'update',
-      payload: {
-        status: 'in_progress',
-        completed_at: null,
-        due_date: '2026-11-20',
-        notes: 'Vertical',
-      },
-    })
-    const created = fake.db.rows('marketing_tasks').find((task) => task.title === 'Reel')
-    expect(created).toMatchObject({ group_id: OTHER_GROUP, status: 'in_progress' })
-    expect(written('marketing_task_people')[0]?.payload).toEqual([
+    expect(written('marketing_tasks')).toMatchObject([
       {
-        tenant_id: TENANT,
-        task_id: created?.id,
-        user_id: CTX.userId,
-        role: 'responsible',
-        created_by: CTX.userId,
+        kind: 'insert',
+        payload: {
+          tenant_id: TENANT,
+          group_id: OTHER_GROUP,
+          title: 'Reel',
+          status: 'todo',
+          position: 1,
+          created_by: CTX.userId,
+        },
       },
     ])
+    const created = fake.db.rows('marketing_tasks').find((task) => task.title === 'Reel')
+    expect(created).toMatchObject({ group_id: OTHER_GROUP, status: 'in_progress' })
+    expect(applied()).toEqual([
+      { id: created?.id, status: 'in_progress', due: '2026-11-20', notes: 'Vertical' },
+      { id: created?.id, owners: [CTX.userId] },
+    ])
+    for (const call of fake.db.rpcs.filter(({ name }) => name === 'marketing_apply_tasks')) {
+      expect(call.args.p_tenant).toBe(TENANT)
+    }
     expect(written('audit_log')[0]?.payload).toMatchObject({ action: 'marketing_task.created' })
     expect(done.href).toBe(`/hub/tareas?tarea=${created?.id}`)
   })
@@ -725,7 +746,10 @@ describe('el resto, con las acciones de verdad', () => {
       }),
     )
     expect(fake.db.rows('marketing_tasks')).toHaveLength(1)
-    expect(written('marketing_tasks')[0]?.payload).toEqual({ notes: 'Con logo' })
+    expect(applied()).toEqual([
+      { id: TASK, notes: 'Con logo' },
+      { id: TASK, involved: [CTX.userId] },
+    ])
     expect(fake.db.rows('marketing_tasks')[0]).toMatchObject({
       id: TASK,
       title: 'Flyer',
@@ -738,13 +762,10 @@ describe('el resto, con las acciones de verdad', () => {
     ])
   })
 
-  it('terminar una tarea guarda cuándo y quién', async () => {
-    expectDone(await confirmed('preparar_estado_tarea', { tarea: 'flyer', estado: 'terminado' }))
-    expect(fake.db.rows('marketing_tasks').find((task) => task.id === TASK)).toMatchObject({
-      status: 'done',
-      completed_by: CTX.userId,
-      completed_at: NOW.toISOString(),
-    })
+  it('marcarla lista manda solo el estado: cuándo y quién lo pone la base', async () => {
+    expectDone(await confirmed('preparar_estado_tarea', { tarea: 'flyer', estado: 'listo' }))
+    expect(applied()).toEqual([{ id: TASK, status: 'done' }])
+    expect(fake.db.rows('marketing_tasks').find((task) => task.id === TASK)?.status).toBe('done')
     expect(written('audit_log')[0]?.payload).toMatchObject({ action: 'marketing_task.completed' })
   })
 
@@ -756,10 +777,13 @@ describe('el resto, con las acciones de verdad', () => {
       }),
     )
     expect(written('marketing_task_updates')[0]?.payload).toEqual({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       tenant_id: TENANT,
       task_id: TASK,
       author_id: CTX.userId,
+      parent_id: null,
       body: 'Subí el arte final',
+      rich: null,
     })
     expect(done.href).toBe(`/hub/tareas?tarea=${TASK}`)
   })
@@ -810,6 +834,7 @@ describe('lo que lee Tex no se lleva un dato de más', () => {
     })
     await run('preparar_tarea', { tarea: 'flyer', estado: 'backlog' })
     expect(fake.db.writes).toEqual([])
+    expect(applied()).toEqual([])
     expect(fake.db.rpcs.find((call) => call.name === 'get_marketing_team')?.args).toEqual({
       p_tenant: TENANT,
     })

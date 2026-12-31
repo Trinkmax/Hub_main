@@ -10,14 +10,14 @@ import { tareasExecutors, tareasTools } from '../tools/mensajeria/tareas'
 import type { TexArea } from './types'
 
 const WHOLE = {
-  label: 'Mensajería y Marketing',
+  label: 'Mensajería y Tareas',
   summary:
-    'El WhatsApp del bar: bandeja, difusiones, audiencias, automatizaciones y plantillas. Las tareas de marketing.',
+    'El WhatsApp del bar: bandeja, difusiones, audiencias, automatizaciones y plantillas. El tablero de tareas del equipo.',
   manual: MENSAJERIA_MANUAL,
 }
 
 const ONLY_TASKS = {
-  label: 'Tareas de marketing',
+  label: 'Tareas',
   summary: 'El tablero de tareas y la rutina de la semana.',
   manual: TAREAS_MANUAL,
 }

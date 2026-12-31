@@ -95,6 +95,10 @@ class FakeQuery {
     this.filters.push((row) => (row[column] ?? null) === value)
     return this
   }
+  not(column: string, _operator: 'is', value: unknown) {
+    this.filters.push((row) => (row[column] ?? null) !== value)
+    return this
+  }
   gte(column: string, value: unknown) {
     this.filters.push((row) => asText(row[column]) >= asText(value))
     return this

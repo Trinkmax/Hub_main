@@ -5,11 +5,13 @@ import {
   checkTaskFile,
   cleanFileName,
   extensionFor,
+  fileIdOf,
   formatBytes,
   isTaskFileMime,
   isTaskFilePath,
   linkLabel,
   MAX_TASK_FILE_BYTES,
+  opensInViewer,
   resolveTaskFileMime,
   TASK_FILE_ACCEPT,
   TASK_FILE_MESSAGES,
@@ -55,9 +57,16 @@ describe('checkTaskFile', () => {
     ).toMatchObject({ ok: true, mimeType: 'application/pdf' })
   })
 
+  it('una página HTML entra: se ve en el visor, sin correr nada (31/12/2026)', () => {
+    expect(checkTaskFile({ name: 'pagina.html', type: 'text/html', size: 10 })).toMatchObject({
+      ok: true,
+      mimeType: 'text/html',
+      extension: 'html',
+    })
+  })
+
   it('lo que no entra va como link', () => {
     for (const file of [
-      { name: 'pagina.html', type: 'text/html', size: 10 },
       { name: 'programa.exe', type: 'application/x-msdownload', size: 10 },
       { name: 'sin-extension', type: '', size: 10 },
       { name: 'nota.txt', type: 'text/plain', size: 10 },
@@ -110,7 +119,8 @@ describe('resolveTaskFileMime', () => {
 
   it('isTaskFileMime solo con los tipos de la lista', () => {
     expect(isTaskFileMime('image/png')).toBe(true)
-    expect(isTaskFileMime('text/html')).toBe(false)
+    expect(isTaskFileMime('text/html')).toBe(true)
+    expect(isTaskFileMime('text/plain')).toBe(false)
     expect(isTaskFileMime('constructor')).toBe(false)
     expect(isTaskFileMime(undefined)).toBe(false)
   })
@@ -154,16 +164,28 @@ describe('taskFileKind', () => {
     expect(taskFileKind('link', 'image/png')).toBe('link')
     expect(taskFileKind('file', 'image/png')).toBe('image')
     expect(taskFileKind('file', 'image/webp')).toBe('image')
-    // El navegador no muestra HEIC: va como documento, para bajarlo.
-    expect(taskFileKind('file', 'image/heic')).toBe('doc')
-    expect(taskFileKind('file', 'image/heif')).toBe('doc')
+    // El navegador no muestra HEIC: se baja.
+    expect(taskFileKind('file', 'image/heic')).toBe('other')
+    expect(taskFileKind('file', 'image/heif')).toBe('other')
     expect(taskFileKind('file', 'video/quicktime')).toBe('video')
     expect(taskFileKind('file', 'application/pdf')).toBe('pdf')
     expect(taskFileKind('file', XLSX)).toBe('sheet')
     expect(taskFileKind('file', PPTX)).toBe('slides')
-    expect(taskFileKind('file', DOCX)).toBe('doc')
+    expect(taskFileKind('file', DOCX)).toBe('word')
+    expect(taskFileKind('file', 'text/html')).toBe('html')
     expect(taskFileKind('file', 'application/zip')).toBe('zip')
-    expect(taskFileKind('file', null)).toBe('doc')
+    expect(taskFileKind('file', null)).toBe('other')
+  })
+
+  it('se ven sin bajarlos: fotos, videos, PDF, Word y HTML', () => {
+    expect(
+      TASK_FILE_MIMES.filter((mime) => !opensInViewer(taskFileKind('file', mime))).sort(),
+    ).toEqual(['application/zip', 'image/heic', 'image/heif', PPTX, XLSX].sort())
+  })
+
+  it('fileIdOf: el id que ya lleva la ruta', () => {
+    expect(fileIdOf(taskFilePath(TENANT, TASK, FILE, 'png'))).toBe(FILE)
+    expect(fileIdOf('cualquier/cosa.png')).toBeNull()
   })
 })
 
@@ -203,15 +225,16 @@ describe('cleanFileName', () => {
 })
 
 describe('lo mismo que la base', () => {
-  const migration = readFileSync(
-    resolve(__dirname, '../../supabase/migrations/20261115230118_marketing_tasks_board_v2.sql'),
-    'utf8',
-  )
+  const read = (name: string) =>
+    readFileSync(resolve(__dirname, `../../supabase/migrations/${name}`), 'utf8')
+  const migration = read('20261115230118_marketing_tasks_board_v2.sql')
 
   it('el bucket acepta exactamente estos tipos, con el mismo tope', () => {
     const allowed = migration.match(/array\[([^\]]+)\]/)?.[1] ?? ''
     const fromSql = [...allowed.matchAll(/'([^']+)'/g)].map((match) => match[1])
-    expect([...fromSql].sort()).toEqual([...TASK_FILE_MIMES].sort())
+    // El HTML lo sumó el tablero de los socios.
+    expect(read('20261231210000_tablero_de_tareas.sql')).toContain("'text/html'")
+    expect([...fromSql, 'text/html'].sort()).toEqual([...TASK_FILE_MIMES].sort())
     expect(migration).toContain(`${MAX_TASK_FILE_BYTES},`)
     expect(migration).toContain(`size_bytes between 1 and ${MAX_TASK_FILE_BYTES}`)
   })

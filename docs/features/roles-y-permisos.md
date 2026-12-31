@@ -27,8 +27,8 @@
 | **Encargado** (`cashier`) | Salón: mesas, caja, plano, stock, puntos y puerta. Reservas completas y la planilla para bajar. **Carta: prende y apaga productos**. Administración: solo compras y pagos a proveedores, y **las horas extra** (las carga al cerrar el turno; `horas-extra.md`). |
 | **Mozo** (`waiter`) | Salón: mesas, puntos y puerta. Reservas completas. |
 | **Cocina** (`kitchen`) | Salón: las comandas y el stock. |
-| **Reservista** (`host`) | Salón: mesas y puerta. Reservas completas, la planilla, los formatos, las ventas online y sus comisiones. Marketing: las tareas. |
-| **Contenido** (`editor`) | Carta: la edita entera. Marketing: las tareas, el link de Instagram y las páginas. |
+| **Reservista** (`host`) | Salón: mesas y puerta. Reservas completas, la planilla, los formatos, las ventas online y sus comisiones. Las tareas de los grupos del equipo. |
+| **Contenido** (`editor`) | Carta: la edita entera. Las tareas de los grupos del equipo. Marketing: el link de Instagram y las páginas. |
 | **Dueño** (`owner`) | Todo. Administración va aparte: se le da a cada socio (`accesos-administracion.md`). No se edita. |
 | **Contabilidad** (`accountant`) | Solo Administración, para mirar. No se edita ni se junta con otro. |
 

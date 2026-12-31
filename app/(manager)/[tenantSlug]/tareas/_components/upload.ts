@@ -22,7 +22,8 @@ import { createClient } from '@/lib/supabase/browser'
  * Nunca tira: lo que no se pudo subir vuelve en `failed` con el motivo listo.
  */
 export type TaskUploadResult = {
-  uploaded: UploadedTaskFile[]
+  /** Cada archivo elegido, con cómo quedó guardado. */
+  stored: Map<File, UploadedTaskFile>
   failed: Array<{ name: string; message: string }>
 }
 
@@ -32,6 +33,7 @@ export async function uploadTaskFiles(
   files: readonly File[],
 ): Promise<TaskUploadResult> {
   const failed: TaskUploadResult['failed'] = []
+  const stored: TaskUploadResult['stored'] = new Map()
   const candidates: File[] = []
 
   for (const file of files.slice(0, MAX_FILES_PER_BATCH)) {
@@ -42,7 +44,7 @@ export async function uploadTaskFiles(
   for (const file of files.slice(MAX_FILES_PER_BATCH)) {
     failed.push({ name: file.name, message: TASK_FILE_MESSAGES.tooMany })
   }
-  if (candidates.length === 0) return { uploaded: [], failed }
+  if (candidates.length === 0) return { stored, failed }
 
   let uploads: Array<{ path: string; mimeType: string }>
   try {
@@ -56,18 +58,17 @@ export async function uploadTaskFiles(
     })
     if (!prepared.ok) {
       for (const file of candidates) failed.push({ name: file.name, message: prepared.message })
-      return { uploaded: [], failed }
+      return { stored, failed }
     }
     uploads = prepared.data.uploads
   } catch {
     for (const file of candidates)
       failed.push({ name: file.name, message: TASK_FILE_MESSAGES.offline })
-    return { uploaded: [], failed }
+    return { stored, failed }
   }
 
   const supabase = createClient()
   const bucket = supabase.storage.from(TASK_FILES_BUCKET)
-  const uploaded: UploadedTaskFile[] = []
 
   // De a dos: un video de 40 MB no tiene que esperar a que terminen otros nueve.
   const queue = candidates.map((file, index) => ({ file, slot: uploads[index] }))
@@ -86,7 +87,7 @@ export async function uploadTaskFiles(
         })
         if (error) failed.push({ name: file.name, message: TASK_FILE_MESSAGES.upload })
         else {
-          uploaded.push({
+          stored.set(file, {
             path: slot.path,
             fileName: file.name,
             mimeType: slot.mimeType,
@@ -100,7 +101,7 @@ export async function uploadTaskFiles(
   }
   await Promise.all([worker(), worker()])
 
-  return { uploaded, failed }
+  return { stored, failed }
 }
 
 /**

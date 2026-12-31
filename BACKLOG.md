@@ -3,6 +3,11 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **El tablero de tareas: lo que quedó afuera (31/12/2026; docs/features/marketing-tareas-y-link-publico.md).**
+  1. Lo borrado no se vacía: tareas, grupos, mensajes y archivos quedan marcados con `deleted_at` (por eso se deshace). Una
+     limpieza de lo de más de 30 días, con sus objetos del bucket, va en el cron de todas las noches.
+  2. Los avisos de la campanita se ven adentro de Tareas. Llevarlos al celular (como los del pase) o por mail es otra entrega.
+  3. `marketing_reorder_tasks` y las columnas del tablero de septiembre quedaron sin uso: van en una migración de limpieza.
 - **HUB en Claude: lo que quedó afuera (30/12/2026; docs/features/claude.md).**
   1. La contadora no lo puede conectar: su rol no lleva permisos y este es uno. Si Silvia lo pide, hay que decidir si se le
      da por acceso a Administración, como Tex.
