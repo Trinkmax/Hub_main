@@ -474,7 +474,7 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
   },
   tasks: {
     label: 'Tareas',
-    what: 'El tablero de tareas de marketing: las suyas y las del equipo.',
+    what: 'El tablero con lo que tiene que hacer el equipo: las suyas y las de los demás. Los grupos que son solo de los socios no los ve.',
   },
   publishing: {
     label: 'Link de Instagram y páginas',
@@ -526,6 +526,7 @@ export type PermissionGroup = {
     | 'agenda'
     | 'clientes'
     | 'carta'
+    | 'tareas'
     | 'marketing'
     | 'numeros'
     | 'gestion'
@@ -569,10 +570,16 @@ export const PERMISSION_GROUPS: ReadonlyArray<PermissionGroup> = [
     permissions: ['menu_availability', 'menu', 'promos'],
   },
   {
+    key: 'tareas',
+    label: 'Tareas',
+    where: 'panel',
+    permissions: ['tasks'],
+  },
+  {
     key: 'marketing',
     label: 'Marketing',
     where: 'panel',
-    permissions: ['tasks', 'publishing'],
+    permissions: ['publishing'],
   },
   {
     key: 'numeros',
@@ -665,13 +672,11 @@ const SUMMARY: ReadonlyArray<{
       ['promos', 'las promos'],
     ],
   },
+  { key: 'tareas', label: 'Tareas', parts: [['tasks', 'el tablero del equipo']] },
   {
     key: 'marketing',
     label: 'Marketing',
-    parts: [
-      ['tasks', 'las tareas'],
-      ['publishing', 'el link de Instagram', 'las páginas'],
-    ],
+    parts: [['publishing', 'el link de Instagram', 'las páginas']],
   },
   {
     key: 'estadisticas',

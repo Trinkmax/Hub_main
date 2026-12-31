@@ -279,7 +279,7 @@ describe('qué va en la barra del panel', () => {
     )
   })
 
-  it('Contenido: la Carta y lo de Marketing, suelto; la contadora, con una sola sección, sin barra', () => {
+  it('Contenido: la Carta, Tareas y Marketing; la contadora, con una sola sección, sin barra', () => {
     const viewer = {
       ...viewerAs('editor'),
       features: HUB,
@@ -289,11 +289,11 @@ describe('qué va en la barra del panel', () => {
     const editor = planDock(resolveNavGroups('editor', SLUG, HUB, false), 'editor', null, {
       marketing: resolveSection('marketing', SLUG, viewer),
     })
-    expect(editor?.bar.map((item) => item.short ?? item.label)).toEqual([
-      'Carta',
-      'Tareas',
-      'Instagram',
-      'Páginas',
+    // Son tres secciones: cada una con sus pestañas arriba.
+    expect(editor?.bar.map((item) => [item.label, item.href])).toEqual([
+      ['Carta', '/hub/menu'],
+      ['Tareas', '/hub/tareas'],
+      ['Marketing', '/hub/enlaces'],
     ])
     expect(editor?.more).toEqual([])
     expect(

@@ -71,7 +71,8 @@ bloquea a staff fuera de `/salon` — ver §4 punto 6.
     /clientes /club                ← Clientes (Personas · Club)
     /mensajeria                    ← WhatsApp e Instagram: bandeja, difusiones, flows, plantillas
     /menu                          ← Carta (Carta · Promos · Precios · Cocina y aclaraciones)
-    /tareas /enlaces /paginas /entradas   ← Marketing
+    /tareas                        ← Tareas: el tablero del equipo (grupos de los socios y de todos)
+    /enlaces /paginas /entradas    ← Marketing
     /estadisticas /reviews         ← Estadísticas (/mis-numeros para los roles acotados)
     /tutoriales                    ← videos de cómo se usa, cada uno los de su rol (también en /salon/tutoriales)
     /claude                        ← HUB en Claude: conectarlo y confirmar lo que dejó preparado (interruptor y permiso `claude`)

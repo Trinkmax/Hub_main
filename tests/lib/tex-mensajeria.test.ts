@@ -128,7 +128,7 @@ import {
   toggleRoutineCheck,
   updateTask,
 } from '@/lib/marketing/actions'
-import type { BoardGroup, BoardTask, TeamMember } from '@/lib/marketing/board'
+import type { BoardField, BoardGroup, BoardTask, TeamMember } from '@/lib/marketing/board'
 import { isTaskView, TASK_STATUSES } from '@/lib/marketing/constants'
 import {
   listMarketingTeam,
@@ -197,6 +197,7 @@ import {
 import {
   filterTasks,
   matchesWhen,
+  outsidersProblem,
   peopleIds,
   pickTask,
   routineSlot,
@@ -548,8 +549,22 @@ const FLOW_DETAILS: Record<string, FlowDetail> = {
 
 /** Al revés de como se ven, para probar que se ordenan por `position`. */
 const GROUPS: BoardGroup[] = [
-  { id: GROUP_PROMOS, name: 'Promociones', color: 'coral', position: 2 },
-  { id: GROUP_EVENTOS, name: 'Eventos', color: 'forest', position: 1 },
+  {
+    id: GROUP_PROMOS,
+    name: 'Promociones',
+    color: 'coral',
+    position: 2,
+    columns: {},
+    visibility: 'team',
+  },
+  {
+    id: GROUP_EVENTOS,
+    name: 'Eventos',
+    color: 'forest',
+    position: 1,
+    columns: {},
+    visibility: 'team',
+  },
 ]
 
 /** Quien habla (`CTX.userId`) y una socia. */
@@ -569,11 +584,13 @@ function boardTask(patch: Partial<BoardTask>): BoardTask {
     position: 1,
     responsibleIds: [],
     involvedIds: [],
+    fields: {},
     updatesCount: 0,
     filesCount: 0,
     createdBy: SOCIO,
     createdAt: hoursAgo(50),
     completedAt: null,
+    archivedAt: null,
     updatedAt: hoursAgo(5),
     ...patch,
   }
@@ -607,7 +624,7 @@ const TASKS: BoardTask[] = [
   }),
 ]
 
-const BOARD = { groups: GROUPS, tasks: TASKS, doneTotal: 1 }
+const BOARD = { groups: GROUPS, fields: [], tasks: TASKS, doneTotal: 1, archivedTotal: 0 }
 
 const ROUTINES: RoutineRow[] = [
   {
@@ -1057,11 +1074,11 @@ describe('los permisos', () => {
     const areaOf = (viewer: ReturnType<typeof viewerAs>) =>
       texAreasFor({ ...CTX, ...viewer }).find((area) => area.id === 'mensajeria')
     const tasks = areaOf(viewerAs('editor', ['tasks']))
-    expect(tasks?.label).toBe('Tareas de marketing')
+    expect(tasks?.label).toBe('Tareas')
     expect(`${tasks?.summary} ${tasks?.manual}`).not.toMatch(/whatsapp|difusi|audiencia|bandeja/i)
-    expect(tasks?.manual).toContain('## Tareas de marketing')
+    expect(tasks?.manual).toContain('## Tareas')
     const whole = areaOf(viewerAs('editor', ['tasks', 'messaging']))
-    expect(whole?.label).toBe('Mensajería y Marketing')
+    expect(whole?.label).toBe('Mensajería y Tareas')
     // Las tareas se explican una sola vez, con las mismas palabras.
     expect(whole?.manual).toContain(tasks?.manual.split('\n\n')[0] ?? 'falta')
   })
@@ -1223,7 +1240,7 @@ describe('las pantallas', () => {
   it('lo fijo de Tareas es lo que el tablero entiende: «yo» y la vista de la rutina', () => {
     const source = readFileSync(join(APP, 'tareas/page.tsx'), 'utf8')
     expect(source).toMatch(/isTaskView\(vista\)/)
-    expect(source).toMatch(/persona === 'yo'/)
+    expect(source).toMatch(/parseWho\(first\(sp\.persona\)\)/)
     const fixed = mensajeriaScreens.filter((screen) => screen.query)
     expect(fixed.map((screen) => screen.id).sort()).toEqual([
       'marketing.tareas_mias',
@@ -1900,9 +1917,35 @@ describe('las tareas y las etiquetas, puras', () => {
 
   it('el título con un teléfono se lee tapado y se encuentra igual con lo que lee Tex', () => {
     const call = boardTask({ id: uuid(541), title: 'Llamar al 351 555 0000 por el DJ' })
-    const data = tasksData([call], GROUPS, TEAM, CTX.today)
+    const data = tasksData([call], GROUPS, [], TEAM, CTX.today)
     expect(JSON.stringify(data)).not.toContain('555')
     expect(pickTask([call], GROUPS, 'Llamar al …0000 por el DJ')).toMatchObject({ ok: true })
+  })
+
+  it('las columnas propias se leen con su nombre; las que el grupo no muestra, no', () => {
+    const branch: BoardField = {
+      id: uuid(551),
+      name: 'Sucursal',
+      position: 1,
+      options: [{ id: 'cerro', label: 'Cerro', color: 'forest' }],
+    }
+    const shown = { ...(GROUPS[1] as BoardGroup), columns: { [branch.id]: true } }
+    const task = boardTask({ id: uuid(552), fields: { [branch.id]: 'cerro' } })
+    const [row] = tasksData([task], [shown], [branch], TEAM, CTX.today).filas
+    expect(row).toMatchObject({ columnas: { Sucursal: 'Cerro' } })
+    const [plain] = tasksData([task], [{ ...shown, columns: {} }], [branch], TEAM, CTX.today).filas
+    expect(plain).not.toHaveProperty('columnas')
+  })
+
+  it('en un grupo de los socios no se le da una tarea a quien no lo ve', () => {
+    const team = GROUPS[1] as BoardGroup
+    const owners: BoardGroup = { ...team, name: 'Administración', visibility: 'owners' }
+    // Sol no es socia.
+    expect(outsidersProblem(owners, TEAM, [SOCIO, CTX.userId])).toContain('Sol')
+    expect(outsidersProblem(owners, TEAM, [SOCIO])).toBeNull()
+    expect(outsidersProblem(team, TEAM, [SOCIO, CTX.userId])).toBeNull()
+    // Quien ya no trabaja en el bar no frena nada: la tarea lo tenía de antes.
+    expect(outsidersProblem(owners, TEAM, [uuid(553)])).toBeNull()
   })
 
   it('las personas: «yo», «nadie», sin repetir, y alguien que no está vuelve con las que hay', () => {
@@ -2447,7 +2490,7 @@ describe('mirar las tareas', () => {
     cuantas: number
     hay_mas: boolean
     filas: Array<Record<string, unknown>>
-    terminadas?: string
+    listas?: string
   }
   const read = async (input: Record<string, unknown>) => {
     const result = await run('ver_tareas', input)
@@ -2493,17 +2536,19 @@ describe('mirar las tareas', () => {
     const all = await read({ con_terminadas: true })
     expect(titles(all)).toEqual(['Flyer de la peña', 'Promo de la merienda', 'Reel del brunch'])
     expect(all.filas[2]).toMatchObject({
-      estado: 'Terminado',
+      estado: 'Listo',
       vence: '06/11/2026',
-      terminada: '05/11/2026 09:00',
+      lista_desde: '05/11/2026 09:00',
       involucrados: ['Luz'],
     })
     expect(all.filas[2]).not.toHaveProperty('cuando')
-    expect(all.terminadas).toBeUndefined()
+    expect(all.listas).toBeUndefined()
 
     vi.mocked(loadTaskBoard).mockResolvedValue({ ...BOARD, doneTotal: 412 })
-    expect((await read({ estado: 'terminado' })).terminadas).toContain('412')
-    expect((await read({})).terminadas).toBeUndefined()
+    expect((await read({ estado: 'listo' })).listas).toContain('412')
+    // Con la palabra de antes también.
+    expect((await read({ estado: 'terminado' })).listas).toContain('412')
+    expect((await read({})).listas).toBeUndefined()
   })
 
   it('ver_tareas: por grupo, estado, vencimiento y texto', async () => {
@@ -3772,7 +3817,7 @@ describe('preparar_tarea', () => {
     ).toBe(true)
 
     const { ticket } = prepared
-    expect(ticket.title).toBe('Nueva tarea de marketing')
+    expect(ticket.title).toBe('Nueva tarea')
     expect(ticket.subtitle).toBe('Reel de la peña')
     expect(rowValue(ticket, 'Grupo')).toBe('Eventos')
     expect(rowValue(ticket, 'Estado')).toBe('En curso')
@@ -3800,6 +3845,25 @@ describe('preparar_tarea', () => {
     expect(rowValue(prepared.ticket, 'Involucrados')).toBeUndefined()
   })
 
+  it('en un grupo de los socios, avisa antes de armar el tique; cambiarle otra cosa no lo frena', async () => {
+    vi.mocked(loadTaskBoard).mockResolvedValue({
+      ...BOARD,
+      groups: GROUPS.map((group) => ({ ...group, visibility: 'owners' as const })),
+    })
+    const problem = 'lo ven solo los socios: no se le puede dar esa tarea a Sol'
+    expect(
+      asError(
+        await run('preparar_tarea', { titulo: 'Balance', grupo: 'eventos', responsables: ['yo'] }),
+      ),
+    ).toContain(problem)
+    // «Promo de la merienda» ya la tenía a Sol: pasarla a otro grupo de los socios sí se avisa.
+    expect(
+      asError(await run('preparar_tarea', { tarea: 'promo de la merienda', grupo: 'eventos' })),
+    ).toContain(problem)
+    asPrepared(await run('preparar_tarea', { tarea: 'promo de la merienda', notas: 'Con precio' }))
+    expectNothingWritten()
+  })
+
   it('sin decir el grupo: con uno solo va ahí; con varios pregunta; sin ninguno, lleva a armarlos', async () => {
     expect(asError(await run('preparar_tarea', { titulo: 'Flyer' }))).toContain(
       'Eventos, Promociones',
@@ -3808,7 +3872,7 @@ describe('preparar_tarea', () => {
     expect(asPrepared(await run('preparar_tarea', { titulo: 'Flyer' })).payload).toMatchObject({
       groupId: GROUP_EVENTOS,
     })
-    vi.mocked(loadTaskBoard).mockResolvedValue({ groups: [], tasks: [], doneTotal: 0 })
+    vi.mocked(loadTaskBoard).mockResolvedValue({ ...BOARD, groups: [], tasks: [], doneTotal: 0 })
     expect(asError(await run('preparar_tarea', { titulo: 'Flyer' }))).toContain('no tiene grupos')
   })
 
@@ -3987,26 +4051,26 @@ describe('preparar_tarea', () => {
 })
 
 describe('preparar_estado_tarea', () => {
-  it('terminar una tarea', async () => {
+  it('marcar una tarea como lista', async () => {
     const prepared = asPrepared(
-      await run('preparar_estado_tarea', { tarea: 'flyer', estado: 'terminado' }),
+      await run('preparar_estado_tarea', { tarea: 'flyer', estado: 'listo' }),
     )
     const payload = prepared.payload as { id: string; status: string }
     expect(payload).toEqual({ id: TASK_FLYER, status: 'done', title: 'Flyer de la peña' })
     expect(
       updateTaskSchema.safeParse({ id: payload.id, patch: { status: payload.status } }).success,
     ).toBe(true)
-    expect(prepared.ticket.title).toBe('Terminar una tarea')
-    expect(prepared.ticket.confirmLabel).toBe('Marcar terminada')
+    expect(prepared.ticket.title).toBe('Marcar una tarea como lista')
+    expect(prepared.ticket.confirmLabel).toBe('Ya está lista')
     expect(rowValue(prepared.ticket, 'Grupo')).toBe('Eventos')
-    expect(rowValue(prepared.ticket, 'Queda')).toBe('Terminado')
+    expect(rowValue(prepared.ticket, 'Queda')).toBe('Listo')
     expectNothingWritten()
 
     vi.mocked(updateTask).mockResolvedValue({ ok: true })
     const done = asDone(await executor('marketing.estado_tarea').run(prepared.payload, CTX))
     expect(updateTask).toHaveBeenCalledWith('hub', { id: TASK_FLYER, patch: { status: 'done' } })
     expect(done).toMatchObject({
-      message: 'Listo, quedó terminada.',
+      message: 'Hecho: quedó lista.',
       href: `/hub/tareas?tarea=${TASK_FLYER}`,
       point: 'Flyer de la peña',
     })
@@ -4038,7 +4102,7 @@ describe('preparar_estado_tarea', () => {
   it('si ya está así, lo dice; con dos iguales, pregunta cuál', async () => {
     expect(
       asError(await run('preparar_estado_tarea', { tarea: 'reel', estado: 'terminado' })),
-    ).toContain('ya está en Terminado')
+    ).toContain('ya está en Listo')
     vi.mocked(loadTaskBoard).mockResolvedValue({
       ...BOARD,
       tasks: [...TASKS, boardTask({ id: uuid(531), groupId: GROUP_PROMOS })],

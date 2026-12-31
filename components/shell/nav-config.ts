@@ -108,7 +108,7 @@ export type ResolvedNavGroup = {
  * (18/11/2026: eran seis; el servicio de mesa anterior se retiró).
  *
  * Qué ve cada uno sale de lo que puede su rol, que edita cada bar (Equipo › Roles; lib/tenant/permissions.ts). De fábrica:
- *   editor     → Carta y Marketing (Tareas, Link de Instagram y Páginas)
+ *   editor     → Carta, Tareas y Marketing (Link de Instagram y Páginas)
  *   host       → Reservas (con sus cuatro pestañas), Mis números y Tareas
  *   accountant → sólo Administración
  *   cashier    → (vive en el salón) Reservas sin «Ventas online», Carta (prender y apagar), Administración (Compras y
@@ -194,15 +194,22 @@ export const NAV_GROUPS: NavGroup[] = [
         section: 'carta',
       },
       {
-        // Lo que el bar muestra puertas afuera y cómo se organiza el equipo
-        // para producirlo: Tareas, Link de Instagram, Páginas, Entradas y Píxel son
-        // pestañas. Quien solo tiene las tareas (la reservista) la ve como «Tareas».
-        key: 'marketing',
-        label: 'Marketing',
+        // Con qué se organizan los socios (31/12/2026): cocina, salón, compras, administración… Era la primera
+        // pestaña de Marketing hasta que dejó de ser solo de marketing.
+        key: 'tareas',
+        label: 'Tareas',
         href: (s) => `/${s}/tareas`,
         icon: 'ListChecks',
+        need: 'tasks',
+      },
+      {
+        // Lo que el bar muestra puertas afuera: Link de Instagram, Páginas, Entradas y Píxel son pestañas.
+        key: 'marketing',
+        label: 'Marketing',
+        href: (s) => `/${s}/enlaces`,
+        icon: 'Megaphone',
         section: 'marketing',
-        activePaths: (s) => [`/${s}/enlaces`, `/${s}/paginas`, `/${s}/entradas`, `/${s}/pixel`],
+        activePaths: (s) => [`/${s}/paginas`, `/${s}/entradas`, `/${s}/pixel`],
       },
       {
         // Resumen, Clientes, Cómo nos fue, Señas, Comisiones y Reseñas (con su flag) son

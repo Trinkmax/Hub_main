@@ -2,8 +2,8 @@
  * Las reglas de los archivos de una tarea de marketing: qué tipos entran, cuánto
  * pesan, dónde se guardan y cómo se muestran. Puro (sin `server-only` ni
  * Supabase): lo usan el selector del navegador, las server actions y los tests.
- * La base repite lo mismo (bucket `marketing-files`, migración
- * 20261115230118_marketing_tasks_board_v2).
+ * La base repite lo mismo (bucket `marketing-files`, migraciones
+ * 20261115230118_marketing_tasks_board_v2 y 20261231210000_tablero_de_tareas).
  *
  * No se achican las imágenes: lo que se sube acá suele ser el arte final de un
  * diseño, y tiene que llegar tal cual.
@@ -36,6 +36,7 @@ const EXTENSION_BY_MIME = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'text/html': 'html',
 } as const
 
 export type TaskFileMime = keyof typeof EXTENSION_BY_MIME
@@ -54,6 +55,8 @@ export const TASK_FILE_ACCEPT = [
   '.xlsx',
   '.pptx',
   '.heic',
+  '.html',
+  '.htm',
 ].join(',')
 
 const MIME_BY_EXTENSION: Readonly<Record<string, TaskFileMime>> = {
@@ -73,6 +76,8 @@ const MIME_BY_EXTENSION: Readonly<Record<string, TaskFileMime>> = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  html: 'text/html',
+  htm: 'text/html',
 }
 
 export function isTaskFileMime(value: unknown): value is TaskFileMime {
@@ -85,7 +90,7 @@ export function extensionFor(mime: TaskFileMime): string {
 
 export const TASK_FILE_MESSAGES = {
   empty: 'El archivo está vacío.',
-  type: 'Ese tipo de archivo no entra. Subí fotos, videos, PDF, Office o zip; lo demás, como link.',
+  type: 'Ese tipo de archivo no entra. Subí fotos, videos, PDF, Office, HTML o zip; lo demás, como link.',
   tooBig: 'Pesa más de 50 MB. Subilo a Drive y pegá el link.',
   tooMany: `Hasta ${MAX_FILES_PER_BATCH} archivos por vez.`,
   upload: 'No se pudo subir. Probá de nuevo.',
@@ -129,6 +134,11 @@ export function taskFilePath(
 
 const UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
+/** El id del archivo: el mismo uuid de su ruta. Así una imagen se puede nombrar en el texto antes de registrarla. */
+export function fileIdOf(path: string): string | null {
+  return path.match(new RegExp(`/(${UUID_RE})\\.[a-z0-9]+$`))?.[1] ?? null
+}
+
 /** ¿Es una ruta de ESA tarea de ESE bar, con la extensión del tipo dicho? */
 export function isTaskFilePath(
   path: string,
@@ -142,19 +152,37 @@ export function isTaskFilePath(
   return new RegExp(`^${UUID_RE}\\.${extensionFor(mime)}$`).test(rest)
 }
 
-export type TaskFileKind = 'image' | 'video' | 'pdf' | 'doc' | 'sheet' | 'slides' | 'zip' | 'link'
+export type TaskFileKind =
+  | 'image'
+  | 'video'
+  | 'pdf'
+  | 'word'
+  | 'html'
+  | 'sheet'
+  | 'slides'
+  | 'zip'
+  | 'other'
+  | 'link'
 
 export function taskFileKind(kind: 'file' | 'link', mime: string | null): TaskFileKind {
   if (kind === 'link') return 'link'
-  if (!mime) return 'doc'
-  if (mime === 'image/heic' || mime === 'image/heif') return 'doc'
+  if (!mime) return 'other'
+  // El navegador (menos Safari) no dibuja un HEIC: se baja.
+  if (mime === 'image/heic' || mime === 'image/heif') return 'other'
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/')) return 'video'
   if (mime === 'application/pdf') return 'pdf'
+  if (mime === 'text/html') return 'html'
+  if (mime.includes('wordprocessingml')) return 'word'
   if (mime.includes('spreadsheetml')) return 'sheet'
   if (mime.includes('presentationml')) return 'slides'
   if (mime === 'application/zip') return 'zip'
-  return 'doc'
+  return 'other'
+}
+
+/** Los que se ven sin salir del tablero; los demás se bajan. */
+export function opensInViewer(kind: TaskFileKind): boolean {
+  return ['image', 'video', 'pdf', 'word', 'html'].includes(kind)
 }
 
 /** `1.234.567` bytes → «1,2 MB». */

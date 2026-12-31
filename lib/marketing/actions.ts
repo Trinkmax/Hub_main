@@ -14,11 +14,12 @@ import {
   type TenantRole,
   UnauthenticatedError,
 } from '@/lib/tenant'
-import { type BoardGroup, type BoardTask, newTaskPosition } from './board'
-import { type GroupColor, isGroupColor, SUGGESTED_ROUTINES, type TaskStatus } from './constants'
+import { type BoardField, type BoardGroup, type BoardTask, newTaskPosition } from './board'
+import { SUGGESTED_ROUTINES } from './constants'
 import {
   checkTaskFile,
   cleanFileName,
+  fileIdOf,
   isTaskFileMime,
   isTaskFilePath,
   linkLabel,
@@ -27,32 +28,43 @@ import {
   TASK_FILES_BUCKET,
   taskFilePath,
 } from './files'
-import { loadTaskDetail, type TaskDetail } from './queries'
+import { type TaskEdit, toRpcItems } from './patches'
+import { loadTaskDetail, TASK_COLUMNS, type TaskDetail, type TaskRow, toBoardTask } from './queries'
+import type { RichSegment } from './rich'
 import {
   addLinkSchema,
   type CreateTaskInput,
   createGroupSchema,
   createTaskSchema,
+  deletedSchema,
   editUpdateSchema,
+  groupPositionsSchema,
+  likeSchema,
   postUpdateSchema,
   prepareUploadsSchema,
+  readNoticesSchema,
   registerFilesSchema,
-  reorderGroupsSchema,
-  reorderTasksSchema,
   routineCheckSchema,
   routineUpsertSchema,
+  saveFieldSchema,
   setTaskPeopleSchema,
+  type TaskLinkInput,
   type TaskPatch,
+  taskEditsSchema,
   type UploadedTaskFile,
   updateGroupSchema,
   updateTaskSchema,
 } from './schemas'
 
 /**
- * Las acciones del tablero de tareas (estilo Monday). Cada gesto de la pantalla
- * es una acción chica y optimista; la base (RLS) decide lo mismo que acá:
- * dueños, Contenido y anfitriona trabajan las tareas; los grupos y las rutinas
- * los arma el dueño; borra una tarea el dueño o quien la creó.
+ * Las acciones del tablero de tareas. La pantalla pinta el cambio al instante y lo manda acá; la
+ * base (RLS) decide lo mismo que se chequea acá: las tareas las trabaja quien tiene el permiso; los
+ * grupos, las columnas y las rutinas los arma un socio; borra una tarea un socio o quien la creó.
+ *
+ * Lo que se le hace a una tarea (o a cuarenta) va por `applyTaskEdits`. `createTask`, `updateTask`
+ * y `setTaskPeople` son las de a una que usan Tex y HUB en Claude.
+ *
+ * Nada se borra en el acto (tareas, grupos, columnas, mensajes): queda marcado y se puede deshacer.
  */
 
 export type MarketingActionState = { ok: true } | { ok: false; message: string }
@@ -62,6 +74,9 @@ type Auth = { tenantId: string; userId: string; role: TenantRole }
 
 const NO_PERMISSION = 'No tenés permiso para hacer esto.'
 const GONE = 'Esa tarea ya no existe. Recargá la página.'
+const NO_GROUP = 'Ese grupo ya no existe. Recargá la página.'
+const OWNERS_ONLY = 'Los grupos y las columnas los arma un socio.'
+const NOT_SAVED = 'No pudimos guardar el cambio.'
 
 async function authorize(slug: string, need: AccessNeed = 'tasks'): Promise<Auth | null> {
   try {
@@ -111,48 +126,33 @@ function revalidate(slug: string) {
   revalidatePath(`/${slug}/tareas`)
 }
 
-/** Marcar «Terminado» congela el cuándo y el quién; volver atrás lo limpia. */
-function completionFields(status: TaskStatus, userId: string) {
-  return status === 'done'
-    ? { completed_at: new Date().toISOString(), completed_by: userId }
-    : { completed_at: null, completed_by: null }
-}
+type DbError = { code?: string; message: string }
 
-const TASK_RETURN =
-  'id, group_id, title, status, due_date, notes, position, created_by, created_at, completed_at, updated_at'
-
-type TaskRow = {
-  id: string
-  group_id: string
-  title: string
-  status: TaskStatus
-  due_date: string | null
-  notes: string | null
-  position: number | string
-  created_by: string | null
-  created_at: string
-  completed_at: string | null
-  updated_at: string
-}
-
-function rowToTask(row: TaskRow): BoardTask {
-  return {
-    id: row.id,
-    groupId: row.group_id,
-    title: row.title,
-    status: row.status,
-    dueDate: row.due_date,
-    notes: row.notes,
-    position: Number(row.position) || 0,
-    responsibleIds: [],
-    involvedIds: [],
-    updatesCount: 0,
-    filesCount: 0,
-    createdBy: row.created_by,
-    createdAt: row.created_at,
-    completedAt: row.completed_at,
-    updatedAt: row.updated_at,
+/** El error de la base, en palabras. Los que la migración escribe a mano ya vienen para mostrar. */
+function taskErrorText(error: DbError): string {
+  if (error.code === '23503') return NO_GROUP
+  if (error.code === '42501') {
+    return /la borra/.test(error.message)
+      ? error.message
+      : 'No se pudo: alguna de esas personas no ve ese grupo, o no tenés permiso.'
   }
+  return NOT_SAVED
+}
+
+/** Las posiciones de lo que hoy está en un grupo (para dejar algo arriba o al fondo). */
+async function groupPositions(tenantId: string, groupId: string): Promise<{ position: number }[]> {
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('marketing_tasks')
+    .select('position')
+    .eq('tenant_id', tenantId)
+    .eq('group_id', groupId)
+    .is('archived_at', null)
+    .is('deleted_at', null)
+  if (error) console.error('[marketing.groupPositions]', error.message)
+  return ((data ?? []) as Array<{ position: number | string }>).map((row) => ({
+    position: Number(row.position) || 0,
+  }))
 }
 
 /** Borra objetos del bucket. Si falla, solo queda un archivo huérfano: se loguea y sigue. */
@@ -167,7 +167,68 @@ async function removeObjects(paths: string[], op: string) {
 // Tareas
 // ──────────────────────────────────────────────
 
-/** Una tarea nueva en un grupo: al fondo (la fila «+ Agregar tarea») o arriba. */
+/**
+ * Todo lo que la pantalla les hace a una o varias tareas: crearlas, cambiarlas, moverlas,
+ * completarlas, borrarlas y deshacerlo. Va en una sola transacción: se guardan todas o ninguna, y
+ * los avisos de lo que se hizo junto quedan juntos.
+ */
+export async function applyTaskEdits(
+  slug: string,
+  edits: readonly TaskEdit[],
+): Promise<MarketingResult<{ applied: number }>> {
+  const auth = await authorize(slug)
+  if (!auth) return { ok: false, message: NO_PERMISSION }
+
+  const parsed = taskEditsSchema.safeParse(edits)
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
+
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('marketing_apply_tasks', {
+    p_tenant: auth.tenantId,
+    p_items: toRpcItems(parsed.data),
+  })
+  if (error) {
+    console.error('[marketing.applyTasks]', error.code, error.message)
+    revalidate(slug)
+    return { ok: false, message: taskErrorText(error) }
+  }
+  const applied = Number(data) || 0
+  if (applied === 0) {
+    revalidate(slug)
+    return { ok: false, message: GONE }
+  }
+
+  const ids = (matches: (edit: TaskEdit) => boolean) =>
+    parsed.data.filter(matches).map((edit) => edit.id)
+  const trail: Array<[action: string, taskIds: string[]]> = [
+    ['marketing_task.created', ids((edit) => edit.create === true)],
+    [
+      'marketing_task.completed',
+      ids((edit) => !edit.create && (edit.status === 'done' || edit.archived === true)),
+    ],
+    ['marketing_task.deleted', ids((edit) => edit.deleted === true)],
+    ['marketing_task.restored', ids((edit) => edit.deleted === false)],
+  ]
+  await Promise.all(
+    trail
+      .filter(([, taskIds]) => taskIds.length > 0)
+      .map(([action, taskIds]) =>
+        logAudit({
+          tenantId: auth.tenantId,
+          userId: auth.userId,
+          action,
+          entity: 'marketing_task',
+          entityId: taskIds.length === 1 ? taskIds[0] : null,
+          payload: taskIds.length === 1 ? {} : { ids: taskIds },
+        }),
+      ),
+  )
+
+  revalidate(slug)
+  return { ok: true, data: { applied } }
+}
+
+/** Una tarea nueva en un grupo: al fondo o arriba de todo. */
 export async function createTask(
   slug: string,
   input: CreateTaskInput,
@@ -180,21 +241,6 @@ export async function createTask(
   const { groupId, title, where } = parsed.data
 
   const supabase = await createClient()
-  const { data: siblings, error: siblingsError } = await supabase
-    .from('marketing_tasks')
-    .select('position')
-    .eq('tenant_id', auth.tenantId)
-    .eq('group_id', groupId)
-    .neq('status', 'done')
-  if (siblingsError) console.error('[marketing.createTask.siblings]', siblingsError.message)
-
-  const position = newTaskPosition(
-    ((siblings ?? []) as Array<{ position: number | string }>).map((row) => ({
-      position: Number(row.position) || 0,
-    })),
-    where,
-  )
-
   const { data, error } = await supabase
     .from('marketing_tasks')
     .insert({
@@ -202,24 +248,21 @@ export async function createTask(
       group_id: groupId,
       title,
       status: 'todo',
-      position,
+      position: newTaskPosition(await groupPositions(auth.tenantId, groupId), where),
       created_by: auth.userId,
     })
-    .select(TASK_RETURN)
+    .select(TASK_COLUMNS)
     .single()
 
-  if (error || !data) {
+  const task = data ? toBoardTask(data as unknown as TaskRow) : null
+  if (error || !task) {
     console.error('[marketing.createTask]', error?.message)
     return {
       ok: false,
-      message:
-        error?.code === '23503'
-          ? 'Ese grupo ya no existe. Recargá la página.'
-          : 'No pudimos crear la tarea.',
+      message: error?.code === '23503' ? NO_GROUP : 'No pudimos crear la tarea.',
     }
   }
 
-  const task = rowToTask(data as TaskRow)
   await logAudit({
     tenantId: auth.tenantId,
     userId: auth.userId,
@@ -241,70 +284,19 @@ export async function updateTask(
   slug: string,
   input: { id: string; patch: TaskPatch },
 ): Promise<MarketingActionState> {
-  const auth = await authorize(slug)
-  if (!auth) return { ok: false, message: NO_PERMISSION }
-
   const parsed = updateTaskSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
   const { id, patch } = parsed.data
+  const edit: TaskEdit = { id, ...patch }
 
-  const supabase = await createClient()
-  const row: Record<string, unknown> = {}
-  if (patch.title !== undefined) row.title = patch.title
-  if (patch.status !== undefined) {
-    row.status = patch.status
-    Object.assign(row, completionFields(patch.status, auth.userId))
-  }
-  if (patch.dueDate !== undefined) row.due_date = patch.dueDate
-  if (patch.notes !== undefined) row.notes = patch.notes
   if (patch.groupId !== undefined) {
-    const { data: siblings } = await supabase
-      .from('marketing_tasks')
-      .select('position')
-      .eq('tenant_id', auth.tenantId)
-      .eq('group_id', patch.groupId)
-      .neq('status', 'done')
-    row.group_id = patch.groupId
-    row.position = newTaskPosition(
-      ((siblings ?? []) as Array<{ position: number | string }>).map((item) => ({
-        position: Number(item.position) || 0,
-      })),
-      'bottom',
-    )
+    const auth = await authorize(slug)
+    if (!auth) return { ok: false, message: NO_PERMISSION }
+    edit.position = newTaskPosition(await groupPositions(auth.tenantId, patch.groupId), 'bottom')
   }
 
-  const { data, error } = await supabase
-    .from('marketing_tasks')
-    .update(row)
-    .eq('id', id)
-    .eq('tenant_id', auth.tenantId)
-    .select('id')
-
-  if (error) {
-    console.error('[marketing.updateTask]', error.message)
-    return {
-      ok: false,
-      message:
-        error.code === '23503'
-          ? 'Ese grupo ya no existe. Recargá la página.'
-          : 'No pudimos guardar el cambio.',
-    }
-  }
-  if (!data || data.length === 0) return { ok: false, message: GONE }
-
-  if (patch.status === 'done') {
-    await logAudit({
-      tenantId: auth.tenantId,
-      userId: auth.userId,
-      action: 'marketing_task.completed',
-      entity: 'marketing_task',
-      entityId: id,
-      payload: {},
-    })
-  }
-
-  revalidate(slug)
-  return { ok: true }
+  const result = await applyTaskEdits(slug, [edit])
+  return result.ok ? { ok: true } : result
 }
 
 /** Responsables o involucrados de una tarea: deja exactamente esta lista. */
@@ -312,238 +304,60 @@ export async function setTaskPeople(
   slug: string,
   input: { taskId: string; role: 'responsible' | 'involved'; userIds: string[] },
 ): Promise<MarketingActionState> {
-  const auth = await authorize(slug)
-  if (!auth) return { ok: false, message: NO_PERMISSION }
-
   const parsed = setTaskPeopleSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
-  const { taskId, role } = parsed.data
-  const wanted = new Set(parsed.data.userIds)
+  const { taskId, role, userIds } = parsed.data
 
-  const supabase = await createClient()
-  const { data: current, error: currentError } = await supabase
-    .from('marketing_task_people')
-    .select('user_id')
-    .eq('tenant_id', auth.tenantId)
-    .eq('task_id', taskId)
-    .eq('role', role)
-  if (currentError) {
-    console.error('[marketing.setPeople.current]', currentError.message)
-    return { ok: false, message: 'No pudimos guardar el cambio.' }
-  }
-
-  const have = new Set(((current ?? []) as Array<{ user_id: string }>).map((row) => row.user_id))
-  const toRemove = [...have].filter((userId) => !wanted.has(userId))
-  const toAdd = [...wanted].filter((userId) => !have.has(userId))
-
-  // Primero se suma y después se saca: si sumar falla, no queda nadie sacado a medias.
-  if (toAdd.length > 0) {
-    const { error } = await supabase.from('marketing_task_people').insert(
-      toAdd.map((userId) => ({
-        tenant_id: auth.tenantId,
-        task_id: taskId,
-        user_id: userId,
-        role,
-        created_by: auth.userId,
-      })),
-    )
-    if (error) {
-      console.error('[marketing.setPeople.add]', error.message)
-      if (error.code === '23503') return { ok: false, message: GONE }
-      if (error.code === '42501') {
-        return { ok: false, message: 'Esa persona no trabaja el tablero de este bar.' }
-      }
-      return { ok: false, message: 'No pudimos sumar a esa persona.' }
-    }
-  }
-
-  if (toRemove.length > 0) {
-    const { error } = await supabase
-      .from('marketing_task_people')
-      .delete()
-      .eq('tenant_id', auth.tenantId)
-      .eq('task_id', taskId)
-      .eq('role', role)
-      .in('user_id', toRemove)
-    if (error) {
-      console.error('[marketing.setPeople.remove]', error.message)
-      // Lo que se sumó ya está: que la pantalla lo muestre igual.
-      revalidate(slug)
-      return { ok: false, message: 'No pudimos sacar a esa persona.' }
-    }
-    await touchTask(auth.tenantId, taskId)
-  }
-
-  revalidate(slug)
-  return { ok: true }
-}
-
-/** Borra la tarea con todo lo suyo (actualizaciones, personas, archivos del bucket). */
-export async function deleteTask(slug: string, rawId: string): Promise<MarketingActionState> {
-  const auth = await authorize(slug)
-  if (!auth) return { ok: false, message: NO_PERMISSION }
-  const id = parseId(rawId)
-  if (!id) return { ok: false, message: GONE }
-
-  const supabase = await createClient()
-  // El permiso, antes de tocar el bucket: la misma regla que la base (dueño o quien la creó).
-  const { data: task, error: taskError } = await supabase
-    .from('marketing_tasks')
-    .select('created_by')
-    .eq('id', id)
-    .eq('tenant_id', auth.tenantId)
-    .maybeSingle()
-  if (taskError) {
-    console.error('[marketing.deleteTask.read]', taskError.message)
-    return { ok: false, message: 'No pudimos borrar la tarea.' }
-  }
-  if (!task) return { ok: false, message: GONE }
-  const createdBy = (task as { created_by: string | null }).created_by
-  if (auth.role !== 'owner' && createdBy !== auth.userId) {
-    return { ok: false, message: 'Solo un socio o quien la creó puede borrarla.' }
-  }
-
-  const { data: files, error: filesError } = await supabase
-    .from('marketing_task_files')
-    .select('storage_path')
-    .eq('tenant_id', auth.tenantId)
-    .eq('task_id', id)
-    .eq('kind', 'file')
-  if (filesError) {
-    console.error('[marketing.deleteTask.files]', filesError.message)
-    return { ok: false, message: 'No pudimos borrar la tarea.' }
-  }
-
-  // Los archivos primero (la política del bucket deja a quien creó la tarea mientras la
-  // tarea existe); después la fila, y la cascada se lleva el resto.
-  await removeObjects(
-    ((files ?? []) as Array<{ storage_path: string | null }>).flatMap((file) =>
-      file.storage_path ? [file.storage_path] : [],
-    ),
-    'deleteTask',
-  )
-
-  const { data, error } = await supabase
-    .from('marketing_tasks')
-    .delete()
-    .eq('id', id)
-    .eq('tenant_id', auth.tenantId)
-    .select('id')
-
-  if (error) {
-    console.error('[marketing.deleteTask]', error.message)
-    return { ok: false, message: 'No pudimos borrar la tarea.' }
-  }
-  if (!data || data.length === 0) {
-    return { ok: false, message: 'Solo un socio o quien la creó puede borrarla.' }
-  }
-
-  await logAudit({
-    tenantId: auth.tenantId,
-    userId: auth.userId,
-    action: 'marketing_task.deleted',
-    entity: 'marketing_task',
-    entityId: id,
-    payload: {},
-  })
-
-  revalidate(slug)
-  return { ok: true }
-}
-
-/** Arrastrar: el grupo destino con el orden completo de sus tareas abiertas. */
-export async function reorderTasks(
-  slug: string,
-  input: { groupId: string; ids: string[] },
-): Promise<MarketingActionState> {
-  const auth = await authorize(slug)
-  if (!auth) return { ok: false, message: NO_PERMISSION }
-
-  const parsed = reorderTasksSchema.safeParse(input)
-  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
-
-  const supabase = await createClient()
-  // Atado al bar de la URL: alguien de dos bares no reordena el otro desde acá.
-  const { data: group } = await supabase
-    .from('marketing_task_groups')
-    .select('id')
-    .eq('id', parsed.data.groupId)
-    .eq('tenant_id', auth.tenantId)
-    .maybeSingle()
-  if (!group) {
-    revalidate(slug)
-    return { ok: false, message: 'Ese grupo ya no existe. Recargá la página.' }
-  }
-
-  const { data: moved, error } = await supabase.rpc('marketing_reorder_tasks', {
-    p_group: parsed.data.groupId,
-    p_ids: parsed.data.ids,
-  })
-  if (error) {
-    console.error('[marketing.reorderTasks]', error.message)
-    return { ok: false, message: 'No pudimos mover la tarea.' }
-  }
-
-  revalidate(slug)
-  if (typeof moved === 'number' && moved !== parsed.data.ids.length) {
-    return { ok: false, message: 'Algo cambió mientras arrastrabas. Fijate cómo quedó.' }
-  }
-  return { ok: true }
+  const result = await applyTaskEdits(slug, [
+    {
+      id: taskId,
+      ...(role === 'responsible' ? { responsibleIds: userIds } : { involvedIds: userIds }),
+    },
+  ])
+  return result.ok ? { ok: true } : result
 }
 
 // ──────────────────────────────────────────────
-// Grupos (solo dueños)
+// Grupos y columnas (solo socios)
 // ──────────────────────────────────────────────
 
-type GroupRow = { id: string; name: string; color: string; position: number | string }
-
-function rowToGroup(row: GroupRow): BoardGroup {
-  return {
-    id: row.id,
-    name: row.name,
-    color: (isGroupColor(row.color) ? row.color : 'forest') as GroupColor,
-    position: Number(row.position) || 0,
-  }
-}
-
-async function lastGroupPosition(tenantId: string): Promise<number> {
+/** Al fondo de los grupos (o de las columnas) del bar. */
+async function lastPosition(
+  table: 'marketing_task_groups' | 'marketing_task_fields',
+  tenantId: string,
+): Promise<number> {
   const supabase = await createClient()
   const { data } = await supabase
-    .from('marketing_task_groups')
+    .from(table)
     .select('position')
     .eq('tenant_id', tenantId)
+    .is('deleted_at', null)
     .order('position', { ascending: false })
     .limit(1)
     .maybeSingle()
   return Number((data as { position?: number | string } | null)?.position ?? 0) || 0
 }
 
+/** Un grupo nuevo, al final. El id lo pone la pantalla, que ya lo está mostrando. */
 export async function createGroup(
   slug: string,
-  input: { name: string; color: GroupColor },
-): Promise<MarketingResult<{ group: BoardGroup }>> {
+  input: Omit<BoardGroup, 'position'>,
+): Promise<MarketingActionState> {
   const auth = await authorize(slug, 'owner')
-  if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
+  if (!auth) return { ok: false, message: OWNERS_ONLY }
 
   const parsed = createGroupSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
 
   const supabase = await createClient()
-  const position = (await lastGroupPosition(auth.tenantId)) + 1
-  const { data, error } = await supabase
-    .from('marketing_task_groups')
-    .insert({
-      tenant_id: auth.tenantId,
-      name: parsed.data.name,
-      color: parsed.data.color,
-      position,
-      created_by: auth.userId,
-    })
-    .select('id, name, color, position')
-    .single()
-
-  if (error || !data) {
-    console.error('[marketing.createGroup]', error?.message)
+  const { error } = await supabase.from('marketing_task_groups').insert({
+    ...parsed.data,
+    tenant_id: auth.tenantId,
+    position: (await lastPosition('marketing_task_groups', auth.tenantId)) + 1,
+    created_by: auth.userId,
+  })
+  if (error) {
+    console.error('[marketing.createGroup]', error.message)
     return { ok: false, message: 'No pudimos crear el grupo.' }
   }
 
@@ -552,186 +366,232 @@ export async function createGroup(
     userId: auth.userId,
     action: 'marketing_group.created',
     entity: 'marketing_task_group',
-    entityId: (data as GroupRow).id,
-    payload: {},
+    entityId: parsed.data.id,
+    payload: { visibility: parsed.data.visibility },
   })
-
-  revalidate(slug)
-  return { ok: true, data: { group: rowToGroup(data as GroupRow) } }
-}
-
-/** El estado vacío: varios grupos de una (los sugeridos que se eligieron). */
-export async function seedGroups(
-  slug: string,
-  groups: Array<{ name: string; color: GroupColor }>,
-): Promise<MarketingActionState> {
-  const auth = await authorize(slug, 'owner')
-  if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
-
-  const valid = groups
-    .map((group) => createGroupSchema.safeParse(group))
-    .flatMap((result) => (result.success ? [result.data] : []))
-  if (valid.length === 0) return { ok: false, message: 'Elegí al menos un grupo.' }
-
-  const supabase = await createClient()
-  // Dos toques (o dos socios a la vez) no duplican «Eventos»: se saltea lo que ya está.
-  const { data: existing, error: existingError } = await supabase
-    .from('marketing_task_groups')
-    .select('name')
-    .eq('tenant_id', auth.tenantId)
-  if (existingError) {
-    console.error('[marketing.seedGroups.existing]', existingError.message)
-    return { ok: false, message: 'No pudimos crear los grupos.' }
-  }
-  const taken = new Set(
-    ((existing ?? []) as Array<{ name: string }>).map((row) => row.name.trim().toLowerCase()),
-  )
-  const fresh = valid.filter((group) => !taken.has(group.name.trim().toLowerCase()))
-  if (fresh.length === 0) {
-    revalidate(slug)
-    return { ok: true }
-  }
-
-  const start = await lastGroupPosition(auth.tenantId)
-  const { error } = await supabase.from('marketing_task_groups').insert(
-    fresh.slice(0, 12).map((group, index) => ({
-      tenant_id: auth.tenantId,
-      name: group.name,
-      color: group.color,
-      position: start + index + 1,
-      created_by: auth.userId,
-    })),
-  )
-  if (error) {
-    console.error('[marketing.seedGroups]', error.message)
-    return { ok: false, message: 'No pudimos crear los grupos.' }
-  }
 
   revalidate(slug)
   return { ok: true }
 }
 
+/** El nombre, el color, qué columnas muestra o quién lo ve. */
 export async function updateGroup(
   slug: string,
-  input: { id: string; name?: string; color?: GroupColor },
+  input: { id: string } & Partial<Omit<BoardGroup, 'id' | 'position'>>,
 ): Promise<MarketingActionState> {
   const auth = await authorize(slug, 'owner')
-  if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
+  if (!auth) return { ok: false, message: OWNERS_ONLY }
 
   const parsed = updateGroupSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
-
-  const row: Record<string, unknown> = {}
-  if (parsed.data.name !== undefined) row.name = parsed.data.name
-  if (parsed.data.color !== undefined) row.color = parsed.data.color
+  const { id, ...changes } = parsed.data
 
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('marketing_task_groups')
-    .update(row)
-    .eq('id', parsed.data.id)
+    .update(changes)
+    .eq('id', id)
     .eq('tenant_id', auth.tenantId)
     .select('id')
   if (error) {
     console.error('[marketing.updateGroup]', error.message)
     return { ok: false, message: 'No pudimos guardar el grupo.' }
   }
-  if (!data || data.length === 0) return { ok: false, message: 'Ese grupo ya no existe.' }
+  if (!data || data.length === 0) return { ok: false, message: NO_GROUP }
+
+  if (changes.visibility) {
+    await logAudit({
+      tenantId: auth.tenantId,
+      userId: auth.userId,
+      action: 'marketing_group.visibility',
+      entity: 'marketing_task_group',
+      entityId: id,
+      payload: { visibility: changes.visibility },
+    })
+  }
 
   revalidate(slug)
   return { ok: true }
 }
 
-/** Borra el grupo y sus tareas (la pantalla lo confirma con la cantidad). */
-export async function deleteGroup(slug: string, rawId: string): Promise<MarketingActionState> {
+/** Borra el grupo con sus tareas, o lo trae de vuelta con las que se fueron con él. */
+export async function setGroupDeleted(
+  slug: string,
+  input: { id: string; deleted: boolean },
+): Promise<MarketingActionState> {
   const auth = await authorize(slug, 'owner')
-  if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
-  const id = parseId(rawId)
-  if (!id) return { ok: false, message: 'Ese grupo ya no existe.' }
+  if (!auth) return { ok: false, message: OWNERS_ONLY }
+
+  const parsed = deletedSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
+  const { id, deleted } = parsed.data
 
   const supabase = await createClient()
-  const { data: tasks, error: tasksError } = await supabase
-    .from('marketing_tasks')
-    .select('id')
-    .eq('tenant_id', auth.tenantId)
-    .eq('group_id', id)
-  if (tasksError) {
-    console.error('[marketing.deleteGroup.tasks]', tasksError.message)
-    return { ok: false, message: 'No pudimos borrar el grupo.' }
-  }
-  const taskIds = ((tasks ?? []) as Array<{ id: string }>).map((task) => task.id)
-
-  let paths: string[] = []
-  if (taskIds.length > 0) {
-    const { data: files, error: filesError } = await supabase
-      .from('marketing_task_files')
-      .select('storage_path')
-      .eq('tenant_id', auth.tenantId)
-      .eq('kind', 'file')
-      .in('task_id', taskIds)
-    if (filesError) {
-      console.error('[marketing.deleteGroup.files]', filesError.message)
-      return { ok: false, message: 'No pudimos borrar el grupo.' }
-    }
-    paths = ((files ?? []) as Array<{ storage_path: string | null }>).flatMap((file) =>
-      file.storage_path ? [file.storage_path] : [],
-    )
-  }
-
-  // Solo dueños llegan acá: el bucket los deja borrar todo lo del bar.
-  await removeObjects(paths, 'deleteGroup')
-
-  const { data, error } = await supabase
+  // La función trabaja por id de grupo: atado al bar de la URL, como todo lo demás.
+  const { data: group } = await supabase
     .from('marketing_task_groups')
-    .delete()
+    .select('id')
     .eq('id', id)
     .eq('tenant_id', auth.tenantId)
-    .select('id')
+    .maybeSingle()
+  if (!group) return { ok: false, message: NO_GROUP }
+
+  const { data, error } = await supabase.rpc('marketing_set_group_deleted', {
+    p_group: id,
+    p_deleted: deleted,
+  })
   if (error) {
-    console.error('[marketing.deleteGroup]', error.message)
-    return { ok: false, message: 'No pudimos borrar el grupo.' }
+    console.error('[marketing.setGroupDeleted]', error.message)
+    return {
+      ok: false,
+      message: deleted ? 'No pudimos borrar el grupo.' : 'No pudimos recuperar el grupo.',
+    }
   }
-  if (!data || data.length === 0) return { ok: false, message: 'Ese grupo ya no existe.' }
 
   await logAudit({
     tenantId: auth.tenantId,
     userId: auth.userId,
-    action: 'marketing_group.deleted',
+    action: deleted ? 'marketing_group.deleted' : 'marketing_group.restored',
     entity: 'marketing_task_group',
     entityId: id,
-    payload: { tasks: taskIds.length },
+    payload: { tasks: Number(data) || 0 },
   })
 
   revalidate(slug)
   return { ok: true }
 }
 
-/** El orden de los grupos, de arriba a abajo. */
-export async function reorderGroups(
+/** Mover un grupo: solo las posiciones que cambian. */
+export async function moveGroups(
   slug: string,
-  input: { ids: string[] },
+  input: ReadonlyArray<{ id: string; position: number }>,
 ): Promise<MarketingActionState> {
   const auth = await authorize(slug, 'owner')
-  if (!auth) return { ok: false, message: 'Los grupos los arma un socio.' }
+  if (!auth) return { ok: false, message: OWNERS_ONLY }
 
-  const parsed = reorderGroupsSchema.safeParse(input)
+  const parsed = groupPositionsSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
 
   const supabase = await createClient()
   const results = await Promise.all(
-    parsed.data.ids.map((groupId, index) =>
+    parsed.data.map(({ id, position }) =>
       supabase
         .from('marketing_task_groups')
-        .update({ position: index + 1 })
-        .eq('id', groupId)
+        .update({ position })
+        .eq('id', id)
         .eq('tenant_id', auth.tenantId),
     ),
   )
   const failed = results.find((result) => result.error)
   if (failed?.error) {
-    console.error('[marketing.reorderGroups]', failed.error.message)
+    console.error('[marketing.moveGroups]', failed.error.message)
+    revalidate(slug)
     return { ok: false, message: 'No pudimos mover el grupo.' }
   }
+
+  revalidate(slug)
+  return { ok: true }
+}
+
+/** Crea o cambia una columna propia («Sucursal»). La que nace en un grupo queda prendida ahí. */
+export async function saveField(
+  slug: string,
+  input: Omit<BoardField, 'position'> & { groupId?: string },
+): Promise<MarketingActionState> {
+  const auth = await authorize(slug, 'owner')
+  if (!auth) return { ok: false, message: OWNERS_ONLY }
+
+  const parsed = saveFieldSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
+  const { id, name, options, groupId } = parsed.data
+
+  const supabase = await createClient()
+  const { data: updated, error: updateError } = await supabase
+    .from('marketing_task_fields')
+    .update({ name, options })
+    .eq('id', id)
+    .eq('tenant_id', auth.tenantId)
+    .select('id')
+  if (updateError) {
+    console.error('[marketing.saveField.update]', updateError.message)
+    return { ok: false, message: 'No pudimos guardar la columna.' }
+  }
+
+  if (!updated || updated.length === 0) {
+    const { error } = await supabase.from('marketing_task_fields').insert({
+      id,
+      tenant_id: auth.tenantId,
+      name,
+      options,
+      position: (await lastPosition('marketing_task_fields', auth.tenantId)) + 1,
+      created_by: auth.userId,
+    })
+    if (error) {
+      console.error('[marketing.saveField.insert]', error.message)
+      return { ok: false, message: 'No pudimos crear la columna.' }
+    }
+  }
+
+  if (groupId) {
+    const { data: group } = await supabase
+      .from('marketing_task_groups')
+      .select('columns')
+      .eq('id', groupId)
+      .eq('tenant_id', auth.tenantId)
+      .maybeSingle()
+    const columns = (group as { columns: Record<string, boolean> } | null)?.columns
+    const { error } = await supabase
+      .from('marketing_task_groups')
+      .update({ columns: { ...columns, [id]: true } })
+      .eq('id', groupId)
+      .eq('tenant_id', auth.tenantId)
+    if (error) {
+      console.error('[marketing.saveField.show]', error.message)
+      revalidate(slug)
+      return { ok: false, message: 'La columna se creó. Prendela desde «Columnas» del grupo.' }
+    }
+  }
+
+  revalidate(slug)
+  return { ok: true }
+}
+
+/** Borra una columna propia, o la trae de vuelta: cada tarea conserva lo que tenía puesto. */
+export async function setFieldDeleted(
+  slug: string,
+  input: { id: string; deleted: boolean },
+): Promise<MarketingActionState> {
+  const auth = await authorize(slug, 'owner')
+  if (!auth) return { ok: false, message: OWNERS_ONLY }
+
+  const parsed = deletedSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
+  const { id, deleted } = parsed.data
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('marketing_task_fields')
+    .update({
+      deleted_at: deleted ? new Date().toISOString() : null,
+      deleted_by: deleted ? auth.userId : null,
+    })
+    .eq('id', id)
+    .eq('tenant_id', auth.tenantId)
+    .select('id')
+  if (error) {
+    console.error('[marketing.setFieldDeleted]', error.message)
+    return { ok: false, message: 'No pudimos guardar el cambio en la columna.' }
+  }
+  if (!data || data.length === 0) return { ok: false, message: 'Esa columna ya no existe.' }
+
+  await logAudit({
+    tenantId: auth.tenantId,
+    userId: auth.userId,
+    action: deleted ? 'marketing_field.deleted' : 'marketing_field.restored',
+    entity: 'marketing_task_field',
+    entityId: id,
+    payload: {},
+  })
 
   revalidate(slug)
   return { ok: true }
@@ -782,6 +642,8 @@ async function insertFileRows(
   const supabase = await createClient()
   const { error } = await supabase.from('marketing_task_files').insert(
     files.map((file) => ({
+      // El mismo uuid de la ruta: una imagen se nombra en el mensaje antes de registrarla.
+      id: fileIdOf(file.path) ?? randomUUID(),
       tenant_id: auth.tenantId,
       task_id: taskId,
       update_id: updateId,
@@ -799,6 +661,34 @@ async function insertFileRows(
     return error.code === '23505' ? 'duplicate' : 'error'
   }
   return 'ok'
+}
+
+function linkRow(auth: Auth, taskId: string, updateId: string | null, link: TaskLinkInput) {
+  return {
+    tenant_id: auth.tenantId,
+    task_id: taskId,
+    update_id: updateId,
+    kind: 'link',
+    url: link.url,
+    file_name: (link.title ?? linkLabel(link.url)).slice(0, 160),
+    created_by: auth.userId,
+  }
+}
+
+/** Los links que van con un mensaje. Devuelve si se guardaron. */
+async function insertLinkRows(
+  auth: Auth,
+  taskId: string,
+  updateId: string,
+  links: ReadonlyArray<TaskLinkInput>,
+): Promise<boolean> {
+  if (links.length === 0) return true
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from('marketing_task_files')
+    .insert(links.map((link) => linkRow(auth, taskId, updateId, link)))
+  if (error) console.error('[marketing.insertLinks]', error.message)
+  return !error
 }
 
 /**
@@ -841,6 +731,7 @@ export async function prepareTaskUploads(
     .select('id')
     .eq('tenant_id', auth.tenantId)
     .eq('id', parsed.data.taskId)
+    .is('deleted_at', null)
     .maybeSingle()
   if (!task) return { ok: false, message: GONE }
 
@@ -857,7 +748,7 @@ export async function prepareTaskUploads(
   return { ok: true, data: { uploads } }
 }
 
-/** Registra archivos ya subidos a la pestaña «Archivos» (los de una actualización van con ella). */
+/** Registra archivos ya subidos a «Adjuntos» (los de una actualización van con ella). */
 export async function registerTaskFiles(
   slug: string,
   input: { taskId: string; files: UploadedTaskFile[] },
@@ -881,46 +772,64 @@ export async function registerTaskFiles(
   return { ok: true, data: { saved: files.length } }
 }
 
-/** Una actualización (texto y/o archivos ya subidos), como en Monday. */
+/** Una actualización o una respuesta: texto (con etiquetas e imágenes) y archivos ya subidos. */
 export async function postTaskUpdate(
   slug: string,
-  input: { taskId: string; body: string; files?: UploadedTaskFile[] },
+  input: {
+    taskId: string
+    body: string
+    files?: UploadedTaskFile[]
+    links?: TaskLinkInput[]
+    id?: string
+    parentId?: string
+    rich?: RichSegment[]
+  },
 ): Promise<MarketingResult<{ updateId: string }>> {
   const auth = await authorize(slug)
   if (!auth) return { ok: false, message: NO_PERMISSION }
 
   const parsed = postUpdateSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
-  const { taskId, body } = parsed.data
+  const { taskId, body, parentId, rich } = parsed.data
 
   const files = validUploads(parsed.data.files, auth.tenantId, taskId)
   if (!files) return { ok: false, message: TASK_FILE_MESSAGES.upload }
 
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('marketing_task_updates')
-    .insert({ tenant_id: auth.tenantId, task_id: taskId, author_id: auth.userId, body })
-    .select('id')
-    .single()
+  const updateId = parsed.data.id ?? randomUUID()
+  const { error } = await supabase.from('marketing_task_updates').insert({
+    id: updateId,
+    tenant_id: auth.tenantId,
+    task_id: taskId,
+    author_id: auth.userId,
+    parent_id: parentId ?? null,
+    body,
+    rich: rich && rich.length > 0 ? rich : null,
+  })
 
-  if (error || !data) {
-    console.error('[marketing.postUpdate]', error?.message)
+  if (error) {
+    console.error('[marketing.postUpdate]', error.message)
     await cleanupAfter('error', files, 'postUpdate')
-    return {
-      ok: false,
-      message: error?.code === '23503' ? GONE : 'No pudimos publicar la actualización.',
-    }
+    if (error.code === '23503') return { ok: false, message: GONE }
+    // P0002: el mensaje que respondía se borró mientras escribía. La base ya lo dice en palabras.
+    if (error.code === 'P0002') return { ok: false, message: error.message }
+    return { ok: false, message: 'No pudimos publicar la actualización.' }
   }
 
-  const updateId = (data as { id: string }).id
-  const saved = await insertFileRows(auth, taskId, updateId, files)
-  if (saved !== 'ok') {
+  const [saved, linked] = await Promise.all([
+    insertFileRows(auth, taskId, updateId, files),
+    insertLinkRows(auth, taskId, updateId, parsed.data.links),
+  ])
+  if (saved !== 'ok' || !linked) {
+    // Entero o nada: el mensaje vuelve al campo, y publicarlo de nuevo no lo repite.
+    const { error: undoError } = await supabase.rpc('marketing_set_update_deleted', {
+      p_update: updateId,
+      p_deleted: true,
+    })
+    if (undoError) console.error('[marketing.postUpdate.undo]', undoError.message)
     await cleanupAfter(saved, files, 'postUpdate.files')
     revalidate(slug)
-    return {
-      ok: false,
-      message: 'Se publicó el texto, pero no los archivos. Probá subirlos de nuevo.',
-    }
+    return { ok: false, message: 'No pudimos guardar los adjuntos. Probá publicar de nuevo.' }
   }
 
   revalidate(slug)
@@ -929,96 +838,133 @@ export async function postTaskUpdate(
 
 export async function editTaskUpdate(
   slug: string,
-  input: { id: string; body: string },
+  input: {
+    id: string
+    body: string
+    rich: RichSegment[]
+    files?: UploadedTaskFile[]
+    links?: TaskLinkInput[]
+  },
 ): Promise<MarketingActionState> {
   const auth = await authorize(slug)
   if (!auth) return { ok: false, message: NO_PERMISSION }
 
   const parsed = editUpdateSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
+  const { id, body, rich } = parsed.data
 
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('marketing_task_updates')
-    .update({ body: parsed.data.body })
-    .eq('id', parsed.data.id)
+    .update({ body, rich })
+    .eq('id', id)
     .eq('tenant_id', auth.tenantId)
     .eq('author_id', auth.userId)
-    .select('id')
+    .is('deleted_at', null)
+    .select('task_id')
   if (error) {
     console.error('[marketing.editUpdate]', error.message)
     return { ok: false, message: 'No pudimos guardar la actualización.' }
   }
-  if (!data || data.length === 0) {
-    return { ok: false, message: 'Solo quien la escribió puede editarla.' }
+  const taskId = ((data ?? []) as Array<{ task_id: string }>)[0]?.task_id
+  if (!taskId) return { ok: false, message: 'Solo quien la escribió puede editarla.' }
+
+  const files = validUploads(parsed.data.files, auth.tenantId, taskId)
+  const [saved, linked] = await Promise.all([
+    files ? insertFileRows(auth, taskId, id, files) : ('error' as const),
+    insertLinkRows(auth, taskId, id, parsed.data.links),
+  ])
+  if (saved !== 'ok' || !linked) {
+    await cleanupAfter(saved, files ?? [], 'editUpdate.files')
+    revalidate(slug)
+    return { ok: false, message: 'Se guardó el texto, pero no los adjuntos nuevos.' }
   }
 
   revalidate(slug)
   return { ok: true }
 }
 
-/** Borra una actualización con sus archivos (los del bucket también). */
-export async function deleteTaskUpdate(slug: string, rawId: string): Promise<MarketingActionState> {
+/** Borra un mensaje con sus respuestas y adjuntos, o los trae de vuelta. */
+export async function setTaskUpdateDeleted(
+  slug: string,
+  input: { id: string; deleted: boolean },
+): Promise<MarketingActionState> {
   const auth = await authorize(slug)
   if (!auth) return { ok: false, message: NO_PERMISSION }
-  const id = parseId(rawId)
-  if (!id) return { ok: false, message: 'Esa actualización ya no está.' }
+
+  const parsed = deletedSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
 
   const supabase = await createClient()
-  const { data: update, error: readError } = await supabase
-    .from('marketing_task_updates')
-    .select('task_id, author_id')
-    .eq('id', id)
-    .eq('tenant_id', auth.tenantId)
-    .maybeSingle()
-  if (readError) {
-    console.error('[marketing.deleteUpdate.read]', readError.message)
-    return { ok: false, message: 'No pudimos borrar la actualización.' }
-  }
-  if (!update) return { ok: false, message: 'Esa actualización ya no está.' }
-  const { task_id: taskId, author_id: authorId } = update as {
-    task_id: string
-    author_id: string | null
-  }
-  if (auth.role !== 'owner' && authorId !== auth.userId) {
-    return { ok: false, message: 'Solo quien la escribió o un socio puede borrarla.' }
-  }
-
-  // Sus archivos primero: solo se borran del bucket los que de verdad se borraron de la tabla.
-  const { data: removedFiles, error: filesError } = await supabase
-    .from('marketing_task_files')
-    .delete()
-    .eq('tenant_id', auth.tenantId)
-    .eq('update_id', id)
-    .select('storage_path')
-  if (filesError) {
-    console.error('[marketing.deleteUpdate.files]', filesError.message)
-    return { ok: false, message: 'No pudimos borrar la actualización.' }
-  }
-  await removeObjects(
-    ((removedFiles ?? []) as Array<{ storage_path: string | null }>).flatMap((file) =>
-      file.storage_path ? [file.storage_path] : [],
-    ),
-    'deleteUpdate',
-  )
-
-  const { data, error } = await supabase
-    .from('marketing_task_updates')
-    .delete()
-    .eq('id', id)
-    .eq('tenant_id', auth.tenantId)
-    .select('id')
+  const { error } = await supabase.rpc('marketing_set_update_deleted', {
+    p_update: parsed.data.id,
+    p_deleted: parsed.data.deleted,
+  })
   if (error) {
-    console.error('[marketing.deleteUpdate]', error.message)
-    revalidate(slug)
-    return { ok: false, message: 'No pudimos borrar la actualización.' }
-  }
-  if (!data || data.length === 0) {
-    revalidate(slug)
-    return { ok: false, message: 'Solo quien la escribió o un socio puede borrarla.' }
+    if (error.code === 'P0002' || error.code === '42501') {
+      return { ok: false, message: error.message }
+    }
+    console.error('[marketing.setUpdateDeleted]', error.message)
+    return { ok: false, message: NOT_SAVED }
   }
 
-  await touchTask(auth.tenantId, taskId)
+  revalidate(slug)
+  return { ok: true }
+}
+
+/** «Me gusta»: cada uno pone y saca el suyo. */
+export async function setUpdateLike(
+  slug: string,
+  input: { updateId: string; on: boolean },
+): Promise<MarketingActionState> {
+  const auth = await authorize(slug)
+  if (!auth) return { ok: false, message: NO_PERMISSION }
+
+  const parsed = likeSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
+  const { updateId, on } = parsed.data
+
+  const supabase = await createClient()
+  const likes = supabase.from('marketing_task_update_likes')
+  const { error } = on
+    ? await likes.insert({ tenant_id: auth.tenantId, update_id: updateId, user_id: auth.userId })
+    : await likes
+        .delete()
+        .eq('tenant_id', auth.tenantId)
+        .eq('update_id', updateId)
+        .eq('user_id', auth.userId)
+  // 23505: ya le gustaba (dos toques, dos pantallas). Quedó como se pidió.
+  if (error && error.code !== '23505') {
+    console.error('[marketing.like]', error.message)
+    return { ok: false, message: NOT_SAVED }
+  }
+  return { ok: true }
+}
+
+/** Marca leídos esos avisos (`null`: todos los míos). */
+export async function readNotices(
+  slug: string,
+  rawIds: string[] | null,
+): Promise<MarketingActionState> {
+  const auth = await authorize(slug)
+  if (!auth) return { ok: false, message: NO_PERMISSION }
+
+  const parsed = readNoticesSchema.safeParse(rawIds)
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
+
+  const supabase = await createClient()
+  const mine = supabase
+    .from('marketing_task_notices')
+    .update({ read_at: new Date().toISOString() })
+    .eq('tenant_id', auth.tenantId)
+    .eq('user_id', auth.userId)
+    .is('read_at', null)
+  const { error } = await (parsed.data ? mine.in('id', parsed.data) : mine)
+  if (error) {
+    console.error('[marketing.readNotices]', error.message)
+    return { ok: false, message: NOT_SAVED }
+  }
+
   revalidate(slug)
   return { ok: true }
 }
@@ -1034,14 +980,9 @@ export async function addTaskLink(
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) }
 
   const supabase = await createClient()
-  const { error } = await supabase.from('marketing_task_files').insert({
-    tenant_id: auth.tenantId,
-    task_id: parsed.data.taskId,
-    kind: 'link',
-    url: parsed.data.url,
-    file_name: (parsed.data.title ?? linkLabel(parsed.data.url)).slice(0, 160),
-    created_by: auth.userId,
-  })
+  const { error } = await supabase
+    .from('marketing_task_files')
+    .insert(linkRow(auth, parsed.data.taskId, null, parsed.data))
   if (error) {
     console.error('[marketing.addLink]', error.message)
     return { ok: false, message: error.code === '23503' ? GONE : 'No pudimos guardar el link.' }

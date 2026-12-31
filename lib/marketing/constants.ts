@@ -1,22 +1,22 @@
 /**
- * Catálogo del tablero de tareas de marketing (estilo Monday, pedido de Nacho
- * Badra del 15/11/2026). Las claves viven en la DB (enum `marketing_task_status`,
- * check `mtg_color`); los textos y los colores viven acá. Fuente ÚNICA: el
- * tablero, el panel de la tarea, Tex y los tests importan de este archivo.
+ * Catálogo del tablero de tareas. Las claves viven en la base (enum
+ * `marketing_task_status`, check `mtg_color`); los textos y los colores, acá. Fuente
+ * ÚNICA: el tablero, el panel de la tarea, Tex y los tests importan de este archivo.
  *
- * Los colores son tokens de `app/globals.css` (bloque «Tareas de marketing»),
- * escritos como clases literales para que Tailwind las encuentre.
+ * Los colores y las palabras son los del tablero que armaron los socios (31/12/2026):
+ * «asi como lo ves en el sistema». Van en hexadecimal y no como tokens del tema porque
+ * son datos (el color de un estado, de un grupo o de una opción es el mismo en claro y
+ * en oscuro); lo que sí cambia con el tema está en `tareas/_components/board.css`.
  */
+
+/** Un fondo con la letra que se lee encima (los pares pasan AA). */
+export type Paint = { readonly bg: string; readonly fg: string }
 
 // ──────────────────────────────────────────────
 // Estados
 // ──────────────────────────────────────────────
 
-/**
- * En el orden en que Nacho Badra los nombró en el video y en que aparecen en el
- * menú (teclas 1 a 6): Por hacer, En curso, Interrumpido, Terminado, Backlog y
- * Esperando feedback.
- */
+/** En el orden en que aparecen en el menú (teclas 1 a 6). */
 export const TASK_STATUSES = [
   'todo',
   'in_progress',
@@ -35,69 +35,45 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'Por hacer',
   in_progress: 'En curso',
   blocked: 'Interrumpido',
-  done: 'Terminado',
+  done: 'Listo',
   backlog: 'Backlog',
   waiting_feedback: 'Esperando feedback',
 }
 
-/** Para la píldora angosta del celular. */
-export const STATUS_SHORT: Record<TaskStatus, string> = {
-  todo: 'Por hacer',
-  in_progress: 'En curso',
-  blocked: 'Interrumpido',
-  done: 'Terminado',
-  backlog: 'Backlog',
-  waiting_feedback: 'Esperando',
+export const STATUS_PAINT: Record<TaskStatus, Paint> = {
+  todo: { bg: '#d6333a', fg: '#ffffff' },
+  in_progress: { bg: '#f2c03e', fg: '#111111' },
+  blocked: { bg: '#c2560f', fg: '#ffffff' },
+  done: { bg: '#0c8560', fg: '#ffffff' },
+  backlog: { bg: '#d3d7d4', fg: '#111111' },
+  waiting_feedback: { bg: '#3763b8', fg: '#ffffff' },
 }
 
-/** Lo que quiere decir cada uno, para el menú y los lectores de pantalla. */
-export const STATUS_HINTS: Record<TaskStatus, string> = {
-  todo: 'Nadie la empezó',
-  in_progress: 'Alguien la está haciendo',
-  blocked: 'Está trabada por algo',
-  done: 'Lista: pasa a Terminadas',
-  backlog: 'La dejamos para después',
-  waiting_feedback: 'Entregada, falta el visto bueno',
-}
-
-/**
- * Celda sólida, como en Monday (lo que Nacho Badra marcó como «mejor»). Rojo,
- * verde y azul llevan texto claro; amarillo, naranja y gris, oscuro: así el
- * texto pasa AA en los seis.
- */
-export const STATUS_SOLID: Record<TaskStatus, string> = {
-  todo: 'bg-(--task-todo) text-(--task-todo-fg)',
-  in_progress: 'bg-(--task-doing) text-(--task-doing-fg)',
-  blocked: 'bg-(--task-stuck) text-(--task-stuck-fg)',
-  done: 'bg-(--task-done) text-(--task-done-fg)',
-  backlog: 'bg-(--task-backlog) text-(--task-backlog-fg)',
-  waiting_feedback: 'bg-(--task-waiting) text-(--task-waiting-fg)',
-}
-
-/** Solo el color de fondo: la barrita del reparto de estados y los puntos. */
-export const STATUS_FILL: Record<TaskStatus, string> = {
-  todo: 'bg-(--task-todo)',
-  in_progress: 'bg-(--task-doing)',
-  blocked: 'bg-(--task-stuck)',
-  done: 'bg-(--task-done)',
-  backlog: 'bg-(--task-backlog)',
-  waiting_feedback: 'bg-(--task-waiting)',
-}
+/** Las columnas del Kanban, de izquierda a derecha: el camino que hace una tarea. */
+export const KANBAN_ORDER: readonly TaskStatus[] = [
+  'todo',
+  'in_progress',
+  'waiting_feedback',
+  'blocked',
+  'done',
+  'backlog',
+]
 
 // ──────────────────────────────────────────────
 // Grupos
 // ──────────────────────────────────────────────
 
-/** La paleta fija de los grupos (la misma lista que el check `mtg_color` de la DB). */
+/** La paleta de los grupos y de las opciones de una columna (la misma lista que el check `mtg_color`). */
 export const GROUP_COLORS = [
   'forest',
   'sky',
-  'violet',
-  'rose',
   'coral',
   'amber',
+  'violet',
+  'rose',
   'teal',
   'slate',
+  'aqua',
 ] as const
 export type GroupColor = (typeof GROUP_COLORS)[number]
 
@@ -108,50 +84,50 @@ export function isGroupColor(value: unknown): value is GroupColor {
 export const GROUP_COLOR_LABELS: Record<GroupColor, string> = {
   forest: 'Verde',
   sky: 'Azul',
+  coral: 'Rojo',
+  amber: 'Naranja',
   violet: 'Violeta',
   rose: 'Rosa',
-  coral: 'Coral',
-  amber: 'Ámbar',
   teal: 'Petróleo',
   slate: 'Gris',
+  aqua: 'Celeste',
 }
 
-/** El título del grupo (texto con contraste AA sobre la crema y sobre el fondo oscuro). */
-export const GROUP_TEXT: Record<GroupColor, string> = {
-  forest: 'text-(--task-group-forest)',
-  sky: 'text-(--task-group-sky)',
-  violet: 'text-(--task-group-violet)',
-  rose: 'text-(--task-group-rose)',
-  coral: 'text-(--task-group-coral)',
-  amber: 'text-(--task-group-amber)',
-  teal: 'text-(--task-group-teal)',
-  slate: 'text-(--task-group-slate)',
+export const GROUP_PAINT: Record<GroupColor, Paint> = {
+  forest: { bg: '#0a7f69', fg: '#ffffff' },
+  sky: { bg: '#3763b8', fg: '#ffffff' },
+  coral: { bg: '#c4303a', fg: '#ffffff' },
+  amber: { bg: '#b9550f', fg: '#ffffff' },
+  violet: { bg: '#7a4fd0', fg: '#ffffff' },
+  rose: { bg: '#c0386c', fg: '#ffffff' },
+  teal: { bg: '#0e7580', fg: '#ffffff' },
+  slate: { bg: '#5f6763', fg: '#ffffff' },
+  aqua: { bg: '#5cc8f5', fg: '#06201a' },
 }
 
-/** El riel de color al costado de las filas del grupo (como el borde de Monday). */
-export const GROUP_RAIL: Record<GroupColor, string> = {
-  forest: 'bg-(--task-group-forest)',
-  sky: 'bg-(--task-group-sky)',
-  violet: 'bg-(--task-group-violet)',
-  rose: 'bg-(--task-group-rose)',
-  coral: 'bg-(--task-group-coral)',
-  amber: 'bg-(--task-group-amber)',
-  teal: 'bg-(--task-group-teal)',
-  slate: 'bg-(--task-group-slate)',
-}
+/** Quién ve un grupo: los que tienen el permiso de Tareas, o solo los socios. Lo cuida la base. */
+export const GROUP_VISIBILITIES = ['team', 'owners'] as const
+export type GroupVisibility = (typeof GROUP_VISIBILITIES)[number]
+
+// ──────────────────────────────────────────────
+// Columnas
+// ──────────────────────────────────────────────
 
 /**
- * El estado vacío: en vez de una pantalla en blanco, grupos sugeridos en un
- * toque. Son las tres secciones del tablero de septiembre más dos que usan los
- * bares para Instagram y diseño.
+ * Las que trae todo grupo. «Estado» está siempre; las demás se pueden esconder por grupo.
+ * Las propias (`marketing_task_fields`) van pegadas a la derecha del estado.
  */
-export const SUGGESTED_GROUPS: ReadonlyArray<{ name: string; color: GroupColor }> = [
-  { name: 'Eventos', color: 'forest' },
-  { name: 'Promociones', color: 'coral' },
-  { name: 'Impresiones', color: 'sky' },
-  { name: 'Redes', color: 'violet' },
-  { name: 'Diseño', color: 'amber' },
-]
+export const FIXED_COLUMNS = ['owner', 'people', 'status', 'due', 'notes', 'files'] as const
+export type FixedColumn = (typeof FIXED_COLUMNS)[number]
+
+export const COLUMN_LABELS: Record<FixedColumn, string> = {
+  owner: 'Responsable',
+  people: 'Involucrados',
+  status: 'Estado',
+  due: 'Vencimiento',
+  notes: 'Notas',
+  files: 'Adjuntos',
+}
 
 // ──────────────────────────────────────────────
 // Personas
@@ -160,27 +136,13 @@ export const SUGGESTED_GROUPS: ReadonlyArray<{ name: string; color: GroupColor }
 export const TASK_PERSON_ROLES = ['responsible', 'involved'] as const
 export type TaskPersonRole = (typeof TASK_PERSON_ROLES)[number]
 
-export const PERSON_ROLE_LABELS: Record<TaskPersonRole, string> = {
-  responsible: 'Responsable',
-  involved: 'Involucrados',
-}
-
 /**
- * Cada persona tiene su color, siempre el mismo (sale de su id): en Monday cada
- * nombre de «Involucrado» tenía el suyo y así se reconoce de un vistazo.
+ * Cada persona tiene su color y es siempre el mismo: se la reconoce de un vistazo. Sin el gris, que
+ * se lee como alguien que ya no está.
  */
-export const PERSON_COLORS = [
-  'bg-(--task-person-0)',
-  'bg-(--task-person-1)',
-  'bg-(--task-person-2)',
-  'bg-(--task-person-3)',
-  'bg-(--task-person-4)',
-  'bg-(--task-person-5)',
-  'bg-(--task-person-6)',
-  'bg-(--task-person-7)',
-  'bg-(--task-person-8)',
-  'bg-(--task-person-9)',
-] as const
+export const PERSON_PAINTS: readonly Paint[] = GROUP_COLORS.filter(
+  (color) => color !== 'slate',
+).map((color) => GROUP_PAINT[color])
 
 // ──────────────────────────────────────────────
 // Rutina de la semana (Orgánico)

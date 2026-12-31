@@ -199,18 +199,12 @@ describe('pestañas de sección: qué ve cada uno', () => {
     })
   })
 
-  it('Marketing: Tareas, Link de Instagram, Páginas, Entradas y Píxel (los editores van sin barra)', () => {
-    // Desde el 15/11/2026 Tareas también es de Contenido y de la anfitriona: la barra pregunta quién mira.
+  it('Marketing: Link de Instagram, Páginas, Entradas y Píxel (los editores van sin barra)', () => {
+    // Contenido no tiene Entradas ni el Píxel: la barra pregunta quién mira. Tareas salió el 31/12/2026.
     expect(sectionNeedsViewer('marketing')).toBe(true)
     const section = resolveSection('marketing', SLUG, viewer({ role: 'owner' }))
-    expect(labels(section)).toEqual(['Tareas', 'Link de Instagram', 'Páginas', 'Entradas', 'Píxel'])
-    expect(hrefs(section)).toEqual([
-      '/hub/tareas',
-      '/hub/enlaces',
-      '/hub/paginas',
-      '/hub/entradas',
-      '/hub/pixel',
-    ])
+    expect(labels(section)).toEqual(['Link de Instagram', 'Páginas', 'Entradas', 'Píxel'])
+    expect(hrefs(section)).toEqual(['/hub/enlaces', '/hub/paginas', '/hub/entradas', '/hub/pixel'])
     expect(section.tabs.find((t) => t.value === 'paginas')?.exact).toBe(true)
     expect(section.tabs.find((t) => t.value === 'entradas')?.exact).toBe(true)
     expect(section.tabs.find((t) => t.value === 'pixel')?.exact).toBe(true)
@@ -471,7 +465,7 @@ describe('pestaña activa según la URL', () => {
   })
 
   it('Marketing: el editor de una página o de una película no marca nada', () => {
-    expect(active('marketing', '/hub/tareas')).toBe('tareas')
+    expect(active('marketing', '/hub/tareas')).toBeNull()
     expect(active('marketing', '/hub/enlaces')).toBe('enlaces')
     expect(active('marketing', '/hub/paginas')).toBe('paginas')
     expect(active('marketing', '/hub/paginas/pg1')).toBeNull()
@@ -484,7 +478,7 @@ describe('pestaña activa según la URL', () => {
     expect(active('clientes', '/hub/clientes-viejos')).toBeNull()
     expect(active('estadisticas', '/hub/estadisticas-2025')).toBeNull()
     expect(active('estadisticas', '/hub/estadisticas/senas?month=2026-10')).toBe('senas')
-    expect(active('marketing', '/hub/tareas#semana')).toBe('tareas')
+    expect(active('marketing', '/hub/enlaces#arriba')).toBe('enlaces')
     expect(active('clientes', '/otro/clientes')).toBeNull()
   })
 
@@ -526,8 +520,7 @@ describe('nada de lo que salió del menú se quedó sin camino', () => {
     '/hub/clientes',
     '/hub/clientes?segment=reserva',
     '/hub/clientes?segment=walkin',
-    // Marketing
-    '/hub/tareas',
+    // Marketing (Tareas volvió a ser una entrada del menú el 31/12/2026)
     '/hub/enlaces',
     '/hub/paginas',
     // Negocio › Estadísticas (+ hijos) y Reseñas
@@ -622,7 +615,7 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
     }
   })
 
-  it('la contadora solo llega a Administración, la reservista a Reservas y Tareas, Contenido a la Carta y Marketing', () => {
+  it('la contadora solo llega a Administración, la reservista a Reservas, Contenido a la Carta y Marketing', () => {
     const reachableSections = (role: TenantRole, accounting: AccountingAccess) =>
       (Object.keys(SECTION_TABS) as SectionKey[]).filter((key) =>
         resolveSection(key, SLUG, viewer({ role, features: allOn, accounting })).tabs.some((tab) =>
@@ -631,8 +624,8 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
       )
     expect(reachableSections('accountant', ACCOUNTANT_ACCESS)).toEqual(['administracion'])
     // La anfitriona llega a Reservas (sus cuatro pestañas son suyas desde siempre).
-    expect(reachableSections('host', NO_ACCESS)).toEqual(['reservas', 'marketing'])
-    // Tareas de marketing (15/11/2026): Contenido y la anfitriona trabajan el tablero.
+    // Tareas, que también es suya, no es una sección con pestañas.
+    expect(reachableSections('host', NO_ACCESS)).toEqual(['reservas'])
     expect(reachableSections('editor', NO_ACCESS)).toEqual(['carta', 'marketing'])
   })
 
@@ -653,13 +646,12 @@ describe('pestañas de sección: el proxy deja abrir todo lo que la barra muestr
     expect(labels(tabsOf('owner', { ...allOn, pos: false }))).toEqual(['Carta'])
   })
 
-  it('en Marketing, la reservista ve solo Tareas (una pestaña: sin barra); Contenido, también lo que publica', () => {
+  it('en Marketing, la reservista no tiene nada; Contenido, lo que publica', () => {
     const host = resolveSection('marketing', SLUG, viewer({ role: 'host' }))
-    expect(labels(host)).toEqual(['Tareas'])
-    expect(sectionBarVisible(host, 'tareas')).toBe(false)
+    expect(labels(host)).toEqual([])
     // 02/12/2026: «contenido, que vea la parte de marketing». Entradas (Mercado Pago) sigue siendo del dueño.
     const editor = resolveSection('marketing', SLUG, viewer({ role: 'editor' }))
-    expect(labels(editor)).toEqual(['Tareas', 'Link de Instagram', 'Páginas'])
-    expect(sectionBarVisible(editor, 'tareas')).toBe(true)
+    expect(labels(editor)).toEqual(['Link de Instagram', 'Páginas'])
+    expect(sectionBarVisible(editor, 'enlaces')).toBe(true)
   })
 })

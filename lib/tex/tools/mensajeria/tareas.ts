@@ -41,6 +41,7 @@ import {
   newTaskTicket,
   notesValue,
   orderedGroups,
+  outsidersProblem,
   peopleChange,
   peopleIds,
   personOf,
@@ -62,9 +63,9 @@ import {
 } from './_task-values'
 
 /**
- * El tablero de tareas de marketing (estilo Monday) y la rutina de la semana. Las usan los que trabajan
- * el tablero (dueños, Contenido y anfitriona), como su pantalla, sus acciones y su RLS. Los grupos y las
- * rutinas los arma el dueño en la pantalla: acá no se tocan.
+ * El tablero de Tareas y la rutina de la semana. Las usan los que tienen el permiso `tasks`, como su
+ * pantalla, sus acciones y su RLS (que además esconde los grupos que ven solo los socios). Los grupos, las
+ * columnas y las rutinas los arma un socio en la pantalla: acá no se tocan.
  */
 
 const NOT_A_DAY = 'Esa fecha no existe: preguntale cuál es.'
@@ -175,10 +176,10 @@ export const tareasTools = [
   defineTool({
     name: 'ver_tareas',
     description:
-      'Las tareas de marketing del tablero: grupo, estado, quién la lleva, cuándo vence y si tiene actualizaciones o archivos. Filtra por grupo, estado, persona, vencimiento o texto. Para «qué tengo que hacer» o «qué está vencido».',
+      'El tablero de Tareas del equipo: el grupo, el estado, quién la lleva, cuándo vence y las columnas propias de cada una. Filtra por grupo, estado, persona, vencimiento o texto. Para «qué tengo que hacer» o «qué está vencido».',
     input: z.object({
       grupo: z.string().trim().min(1).max(60).optional().describe('Su nombre.'),
-      estado: z.enum(STATUS_WORDS).optional().describe('Sin esto, las que no están terminadas.'),
+      estado: z.enum(STATUS_WORDS).optional().describe('Sin esto, las que no están listas.'),
       persona: z
         .string()
         .trim()
@@ -218,10 +219,10 @@ export const tareasTools = [
         { groupId, status, personId, when: input.cuando, text: input.texto, includeDone },
         ctx.today,
       )
-      const data = tasksData(found, board.groups, team, ctx.today)
+      const data = tasksData(found, board.groups, board.fields, team, ctx.today)
       const loadedDone = board.tasks.filter((task) => task.status === 'done').length
       const note = includeDone || status === 'done' ? doneNote(board.doneTotal, loadedDone) : null
-      return { kind: 'data', data: note ? { ...data, terminadas: note } : data }
+      return { kind: 'data', data: note ? { ...data, listas: note } : data }
     },
   }),
 
@@ -246,7 +247,7 @@ export const tareasTools = [
   defineTool({
     name: 'preparar_tarea',
     description:
-      'Prepara el alta o la edición de una tarea de marketing: título, grupo, estado, responsables, involucrados, vencimiento y notas. Una edición cambia solo lo que se dice. No guarda nada: muestra un tique para confirmar.',
+      'Prepara el alta o la edición de una tarea del tablero: título, grupo, estado, responsables, involucrados, vencimiento y notas. Una edición cambia solo lo que se dice. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       tarea: taskRef.optional().describe('La que se edita: su título o id. Sin esto, es un alta.'),
       titulo: taskTitleSchema.optional().describe('En un alta, obligatorio.'),
@@ -324,6 +325,14 @@ export const tareasTools = [
         involvedIds = people.value
       }
 
+      // Se mira lo que cambia: a quién se suma o, si pasa a otro grupo, a todos los que ya tiene.
+      const home = board.groups.find((group) => group.id === (target?.id ?? before.groupId)) ?? null
+      const outsiders = outsidersProblem(home, team, [
+        ...(responsibleIds ?? (target ? before.responsibleIds : [])),
+        ...(involvedIds ?? (target ? before.involvedIds : [])),
+      ])
+      if (outsiders) return fail(outsiders)
+
       const after: TaskFacts = {
         title: input.titulo ?? before.title,
         groupId: target?.id ?? before.groupId,
@@ -373,7 +382,7 @@ export const tareasTools = [
   defineTool({
     name: 'preparar_estado_tarea',
     description:
-      'Prepara cambiar el estado de una tarea de marketing: terminarla, reabrirla o pasarla a en curso, interrumpida, backlog o esperando feedback. No guarda nada: muestra un tique para confirmar.',
+      'Prepara cambiar el estado de una tarea del tablero: marcarla lista, reabrirla o pasarla a en curso, interrumpida, backlog o esperando feedback. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       tarea: taskRef.describe('Su título o id.'),
       estado: z.enum(STATUS_WORDS),
@@ -408,7 +417,7 @@ export const tareasTools = [
   defineTool({
     name: 'preparar_actualizacion_tarea',
     description:
-      'Prepara dejar una actualización en el hilo de una tarea de marketing, como en Monday: lo entregado, una duda, un aviso. Solo texto: los archivos se suben en su panel. No guarda nada: muestra un tique para confirmar.',
+      'Prepara dejar una actualización en una tarea del tablero: lo entregado, una duda, un aviso. Solo texto: los archivos se suben en su panel. No guarda nada: muestra un tique para confirmar.',
     input: z.object({
       tarea: taskRef.describe('Su título o id.'),
       texto: z.string().trim().min(1).max(4000).describe('Lo que queda escrito, tal cual.'),
@@ -514,7 +523,7 @@ export const tareasExecutors: Readonly<Record<string, TexExecutor>> = {
       })
       const message =
         payload.status === 'done'
-          ? 'Listo, quedó terminada.'
+          ? 'Hecho: quedó lista.'
           : `Listo, quedó en ${STATUS_LABELS[payload.status]}.`
       return actionState(state, message, { id: payload.id })
     },

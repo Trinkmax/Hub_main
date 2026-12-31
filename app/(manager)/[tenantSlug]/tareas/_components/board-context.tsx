@@ -1,56 +1,81 @@
 'use client'
 
-import { createContext, useContext } from 'react'
-import type { BoardGroup, BoardTask, TeamMember } from '@/lib/marketing/board'
-import type { GroupColor, TaskPersonRole, TaskStatus } from '@/lib/marketing/constants'
+import { createContext, type ReactNode, useContext } from 'react'
+import type { BoardField, BoardGroup, TeamMember } from '@/lib/marketing/board'
+import type { Paint, TaskStatus } from '@/lib/marketing/constants'
+import type { Commands } from './commands'
 
-/** Lo que cualquier pieza del tablero necesita saber de quién mira. */
-export type BoardEnv = {
-  tenantSlug: string
+/** Lo que se abre en el menú flotante. Hay uno solo en la pantalla: cada celda dice qué mostrar. */
+export type MenuView =
+  | { kind: 'task' | 'status' | 'due' | 'owner' | 'people' | 'group'; ids: string[] }
+  | { kind: 'field'; ids: string[]; fieldId: string }
+  | { kind: 'section' | 'columns' | 'fields' | 'color'; groupId: string }
+  | { kind: 'completed' }
+
+export type DialogView =
+  | { kind: 'task'; status: TaskStatus }
+  | { kind: 'group'; group: BoardGroup | null }
+  | { kind: 'field'; field: BoardField | null; groupId: string }
+  | { kind: 'text'; taskId: string; key: 'title' | 'notes' }
+  | { kind: 'confirm'; title: string; text: string; action: string; run: () => void }
+  | { kind: 'link'; add: (url: string, name: string) => void }
+
+export type PanelTab = 'updates' | 'files'
+
+/** Lo que la pantalla abre y cierra. Son siempre las mismas funciones: las filas no se redibujan. */
+export type BoardUi = {
+  menu: (anchor: HTMLElement, view: MenuView) => void
+  dialog: (view: DialogView) => void
+  openTask: (taskId: string, tab?: PanelTab) => void
+  /** Editar en la fila; `null` termina. */
+  edit: (editing: { taskId: string; key: 'title' | 'notes' } | null) => void
+  toggleGroup: (groupId: string) => void
+  /** Bajar hasta un grupo; `write` deja el cursor en su «Agregar tarea». */
+  goToGroup: (groupId: string, write?: boolean) => void
+  pick: (ids: readonly string[], on?: boolean) => void
+  /** Sobre qué se actúa al tocar algo de esa tarea: ella sola o, si está elegida, todas las elegidas. */
+  scope: (taskId: string) => string[]
+}
+
+export type BoardContextValue = {
+  slug: string
   tenantId: string
-  team: TeamMember[]
-  currentUserId: string
-  /** Hoy en el reloj del bar (lo resuelve el server: sin desfase de hidratación). */
+  me: string
   today: string
-  /** Dueño: arma los grupos y borra cualquier tarea. */
+  /** Un socio: arma los grupos, las columnas y la rutina, y borra cualquier tarea. */
   canManage: boolean
-  /** Arrastrar está apagado mientras hay un filtro (reordenar una parte rompería el resto). */
-  dragEnabled: boolean
-  groups: BoardGroup[]
+  team: readonly TeamMember[]
+  groups: readonly BoardGroup[]
+  fields: readonly BoardField[]
+  paints: ReadonlyMap<string, Paint>
+  nameOf: (userId: string) => string
+  commands: Commands
+  ui: BoardUi
 }
-
-/** Los gestos del tablero: todos optimistas, con el error en un toast si la base no acepta. */
-export type BoardActions = {
-  createTask: (groupId: string, title: string, where?: 'top' | 'bottom') => void
-  changeStatus: (task: BoardTask, status: TaskStatus) => void
-  rename: (task: BoardTask, title: string) => void
-  setDue: (task: BoardTask, date: string | null) => void
-  /** Devuelve si se guardó (las notas dicen «Guardado» recién ahí). */
-  setNotes: (task: BoardTask, notes: string | null) => Promise<boolean>
-  setPeople: (task: BoardTask, role: TaskPersonRole, userIds: string[]) => void
-  moveToGroup: (task: BoardTask, groupId: string) => void
-  removeTask: (task: BoardTask) => void
-  openTask: (taskId: string, tab?: 'updates' | 'files') => void
-  createGroup: (name: string, color: GroupColor) => void
-  renameGroup: (group: BoardGroup, name: string) => void
-  recolorGroup: (group: BoardGroup, color: GroupColor) => void
-  moveGroup: (group: BoardGroup, direction: -1 | 1) => void
-  removeGroup: (group: BoardGroup) => void
-}
-
-export type BoardContextValue = BoardEnv & BoardActions
 
 const BoardContext = createContext<BoardContextValue | null>(null)
 
-export const BoardProvider = BoardContext.Provider
+export function BoardProvider({
+  value,
+  children,
+}: {
+  value: BoardContextValue
+  children: ReactNode
+}) {
+  return <BoardContext value={value}>{children}</BoardContext>
+}
 
 export function useBoard(): BoardContextValue {
   const value = useContext(BoardContext)
-  if (!value) throw new Error('useBoard tiene que usarse adentro del tablero de tareas')
+  if (!value) throw new Error('useBoard se usa adentro del tablero')
   return value
 }
 
-/** Una tarea recién creada que todavía no volvió de la base: se ve, pero no se toca. */
-export function isPendingTask(task: Pick<BoardTask, 'id'>): boolean {
-  return task.id.startsWith('tmp-')
+/** El mismo corte que el CSS: ahí cambian los menús, el panel y qué hace tocar una tarea. */
+export function isPhone(): boolean {
+  return window.matchMedia('(max-width: 700px)').matches
+}
+
+export function paintStyle(paint: Paint): { background: string; color: string } {
+  return { background: paint.bg, color: paint.fg }
 }

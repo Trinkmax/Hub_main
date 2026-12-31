@@ -1,7 +1,7 @@
 import { formatInTimeZone } from 'date-fns-tz'
 
 /**
- * Calendario del tablero de marketing.
+ * Calendario del tablero de tareas.
  *
  * Dos cosas viven acá y ninguna toca la red, así que son testeables solas:
  *   · la semana del checklist orgánico (lunes → domingo);
@@ -148,4 +148,12 @@ export function formatDayShort(date: string | null): string {
   const name = MONTHS_SHORT[index]
   if (!day || !name) return date
   return `${day} ${name}`
+}
+
+/** Un instante en el reloj del bar: `28 dic, 18:14` (cuándo se escribió o se subió algo). */
+export function formatMoment(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const [day, month, time] = formatInTimeZone(date, MARKETING_TZ, 'd|M|HH:mm').split('|')
+  return `${day} ${MONTHS_SHORT[Number(month) - 1] ?? ''}, ${time}`
 }

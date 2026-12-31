@@ -6,14 +6,15 @@ import {
   createGroupSchema,
   createTaskSchema,
   editUpdateSchema,
+  groupPositionsSchema,
   postUpdateSchema,
   prepareUploadsSchema,
   registerFilesSchema,
-  reorderGroupsSchema,
-  reorderTasksSchema,
   routineCheckSchema,
   routineUpsertSchema,
+  saveFieldSchema,
   setTaskPeopleSchema,
+  taskEditsSchema,
   taskPatchSchema,
   updateGroupSchema,
   updateTaskSchema,
@@ -134,41 +135,84 @@ describe('setTaskPeopleSchema', () => {
   })
 })
 
-describe('el orden', () => {
-  it('reordenar tareas: el grupo y al menos una', () => {
-    expect(reorderTasksSchema.safeParse({ groupId: UUID, ids: [OTHER] }).success).toBe(true)
-    expect(reorderTasksSchema.safeParse({ groupId: UUID, ids: [] }).success).toBe(false)
+describe('taskEditsSchema: lo que la pantalla le hace a una o a muchas', () => {
+  it('de una a quinientas, cada una con lo suyo', () => {
+    expect(
+      taskEditsSchema.parse([
+        { id: UUID, status: 'done', archived: true },
+        { id: OTHER, create: true, title: ' Flyer ', groupId: UUID, position: 1.5 },
+      ]),
+    ).toEqual([
+      { id: UUID, status: 'done', archived: true },
+      { id: OTHER, create: true, title: 'Flyer', groupId: UUID, position: 1.5 },
+    ])
+    expect(taskEditsSchema.safeParse([]).success).toBe(false)
+    expect(taskEditsSchema.safeParse(Array(501).fill({ id: UUID })).success).toBe(false)
   })
 
-  it('reordenar grupos: de uno a cien', () => {
-    expect(reorderGroupsSchema.safeParse({ ids: [UUID] }).success).toBe(true)
-    expect(reorderGroupsSchema.safeParse({ ids: [] }).success).toBe(false)
-    expect(reorderGroupsSchema.safeParse({ ids: Array(101).fill(UUID) }).success).toBe(false)
+  it('una nueva lleva nombre y grupo', () => {
+    expect(issue(taskEditsSchema.safeParse([{ id: UUID, create: true, title: 'x' }]))).toBe(
+      'A la tarea nueva le falta el nombre o el grupo',
+    )
+  })
+
+  it('las columnas propias: ids de los dos lados, o null para vaciarla', () => {
+    const fields = (value: unknown) => taskEditsSchema.safeParse([{ id: UUID, fields: value }])
+    expect(fields({ [UUID]: OTHER, [OTHER]: null }).success).toBe(true)
+    expect(fields({ sucursal: OTHER }).success).toBe(false)
+    expect(fields({ [UUID]: 'Cerro' }).success).toBe(false)
   })
 })
 
-describe('los grupos', () => {
-  it('un nombre de 1 a 60 y un color de la paleta', () => {
-    expect(createGroupSchema.parse({ name: '  Redes  ', color: 'violet' })).toEqual({
-      name: 'Redes',
-      color: 'violet',
-    })
-    expect(issue(createGroupSchema.safeParse({ name: ' ', color: 'violet' }))).toBe(
+describe('los grupos y sus columnas', () => {
+  const group = { id: UUID, name: '  Redes  ', color: 'violet', visibility: 'owners' }
+
+  it('un nombre de 1 a 60, un color de la paleta y quién lo ve', () => {
+    expect(createGroupSchema.parse(group)).toEqual({ ...group, name: 'Redes', columns: {} })
+    expect(issue(createGroupSchema.safeParse({ ...group, name: ' ' }))).toBe(
       'Ponele un nombre al grupo',
     )
-    expect(createGroupSchema.safeParse({ name: 'x'.repeat(61), color: 'violet' }).success).toBe(
-      false,
-    )
+    expect(createGroupSchema.safeParse({ ...group, name: 'x'.repeat(61) }).success).toBe(false)
+    expect(createGroupSchema.safeParse({ ...group, visibility: 'todos' }).success).toBe(false)
     for (const color of GROUP_COLORS) {
-      expect(createGroupSchema.safeParse({ name: 'x', color }).success, color).toBe(true)
+      expect(createGroupSchema.safeParse({ ...group, color }).success, color).toBe(true)
     }
-    expect(createGroupSchema.safeParse({ name: 'x', color: '#ff0000' }).success).toBe(false)
+    expect(createGroupSchema.safeParse({ ...group, color: '#ff0000' }).success).toBe(false)
   })
 
-  it('editar pide el nombre o el color', () => {
+  it('las columnas que se ven: alguna fija, alguna propia o ninguna; nada inventado', () => {
+    const columns = (value: unknown) => updateGroupSchema.safeParse({ id: UUID, columns: value })
+    expect(columns({}).success).toBe(true)
+    expect(columns({ notes: false }).success).toBe(true)
+    expect(columns({ [OTHER]: true, people: false }).success).toBe(true)
+    expect(columns({ cualquiera: true }).success).toBe(false)
+  })
+
+  it('editar pide algo que cambiar', () => {
     expect(updateGroupSchema.safeParse({ id: UUID, color: 'sky' }).success).toBe(true)
     expect(updateGroupSchema.safeParse({ id: UUID, name: 'Promos' }).success).toBe(true)
     expect(issue(updateGroupSchema.safeParse({ id: UUID }))).toBe('No hay nada para cambiar')
+  })
+
+  it('ordenarlos: de uno a cien', () => {
+    expect(groupPositionsSchema.safeParse([{ id: UUID, position: 0.5 }]).success).toBe(true)
+    expect(groupPositionsSchema.safeParse([]).success).toBe(false)
+    expect(groupPositionsSchema.safeParse(Array(101).fill({ id: UUID, position: 1 })).success).toBe(
+      false,
+    )
+  })
+
+  it('una columna propia lleva nombre y al menos una opción', () => {
+    const option = { id: OTHER, label: 'Cerro', color: 'forest' }
+    expect(
+      saveFieldSchema.safeParse({ id: UUID, name: 'Sucursal', options: [option] }).success,
+    ).toBe(true)
+    expect(issue(saveFieldSchema.safeParse({ id: UUID, name: 'Sucursal', options: [] }))).toBe(
+      'Escribí al menos una opción',
+    )
+    expect(issue(saveFieldSchema.safeParse({ id: UUID, name: ' ', options: [option] }))).toBe(
+      'Ponele un nombre a la columna',
+    )
   })
 })
 
@@ -185,6 +229,7 @@ describe('las actualizaciones', () => {
       taskId: UUID,
       body: 'Listo',
       files: [],
+      links: [],
     })
     expect(postUpdateSchema.safeParse({ taskId: UUID, body: '', files: [file] }).success).toBe(true)
     expect(issue(postUpdateSchema.safeParse({ taskId: UUID, body: '   ' }))).toBe(
@@ -214,9 +259,22 @@ describe('las actualizaciones', () => {
     )
   })
 
-  it('editar una no la deja vacía', () => {
-    expect(editUpdateSchema.parse({ id: UUID, body: ' Corregido ' }).body).toBe('Corregido')
-    expect(issue(editUpdateSchema.safeParse({ id: UUID, body: '   ' }))).toBe('Escribí algo')
+  it('con etiquetas, fotos y links; un link solo también es una actualización', () => {
+    const link = { url: 'https://drive.google.com/x', title: ' El video ' }
+    expect(postUpdateSchema.parse({ taskId: UUID, body: '', links: [link] }).links).toEqual([
+      { url: link.url, title: 'El video' },
+    ])
+    const rich = (value: unknown) =>
+      editUpdateSchema.safeParse({ id: UUID, body: ' Corregido ', rich: value })
+    expect(
+      rich([{ x: 'Hola ' }, { m: OTHER }, { m: '*all' }, { m: '*task' }, { i: UUID }]).success,
+    ).toBe(true)
+    for (const part of [{ m: 'porte' }, { i: 'foto.png' }, { x: 'a', m: OTHER }, { html: '<b>' }]) {
+      expect(rich([part]).success, JSON.stringify(part)).toBe(false)
+    }
+    expect(editUpdateSchema.parse({ id: UUID, body: ' Corregido ', rich: [] }).body).toBe(
+      'Corregido',
+    )
   })
 })
 

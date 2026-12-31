@@ -87,7 +87,7 @@ const BAR_SECTION_NAMES: ReadonlyArray<[string, string]> = [
   ['club', 'El club'],
   ['clientes', 'Clientes'],
   ['menu/cocina', 'Cocina y aclaraciones'],
-  ['tareas', 'Marketing'],
+  ['tareas', 'El tablero de tareas'],
   ['enlaces', 'Marketing'],
   ['paginas', 'Marketing'],
   ['configuracion', 'La configuración'],

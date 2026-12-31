@@ -1,18 +1,6 @@
 import type { ReactNode } from 'react'
-import { SectionTabsLayout } from '@/components/shell/section-tabs-server'
 
-/** Marketing › Tareas, con las pestañas de Marketing arriba. */
-export default async function TareasLayout({
-  children,
-  params,
-}: {
-  children: ReactNode
-  params: Promise<{ tenantSlug: string }>
-}) {
-  const { tenantSlug } = await params
-  return (
-    <SectionTabsLayout section="marketing" tenantSlug={tenantSlug}>
-      {children}
-    </SectionTabsLayout>
-  )
+/** Tareas es una entrada propia del menú: va de borde a borde, sin las pestañas de Marketing. */
+export default function TareasLayout({ children }: { children: ReactNode }) {
+  return <div className="flex flex-1 flex-col">{children}</div>
 }

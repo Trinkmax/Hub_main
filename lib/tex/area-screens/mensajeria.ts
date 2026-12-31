@@ -120,15 +120,15 @@ export const mensajeriaScreens: readonly TexScreenDef[] = [
   },
   {
     id: 'marketing.tareas',
-    label: 'Marketing › Tareas',
-    what: 'El tablero de tareas de marketing: los grupos, quién hace qué, para cuándo y lo terminado. Con tarea (su id) abre el panel de esa tarea, con sus actualizaciones y archivos.',
+    label: 'Tareas',
+    what: 'El tablero de tareas del equipo: los grupos, quién hace qué, para cuándo y lo completado. Con tarea (su id) abre esa tarea, con sus actualizaciones y archivos.',
     path: '/tareas',
     root: true,
     params: ['tarea'],
   },
   {
     id: 'marketing.tareas_mias',
-    label: 'Marketing › Tareas › Mis tareas',
+    label: 'Tareas › Mis tareas',
     what: 'El tablero con solo las tareas de quien mira: las que lleva y en las que está metido.',
     path: '/tareas',
     query: 'persona=yo',
@@ -136,7 +136,7 @@ export const mensajeriaScreens: readonly TexScreenDef[] = [
   },
   {
     id: 'marketing.tareas_organico',
-    label: 'Marketing › Tareas › Rutina de la semana',
+    label: 'Tareas › Rutina de la semana',
     what: 'Lo que se repite todas las semanas (historias, reels), con sus tildes. Antes se llamaba Orgánico.',
     path: '/tareas',
     query: 'vista=rutina',

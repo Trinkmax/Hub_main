@@ -791,12 +791,12 @@ export const commandEntries: CommandEntry[] = [
   },
   {
     id: 'new-marketing-task',
-    label: 'Nueva tarea de marketing',
+    label: 'Nueva tarea',
     icon: ListChecks,
     group: 'Acciones rápidas',
     type: 'navigate-new',
-    href: (s) => `/${s}/tareas`,
-    keywords: ['tarea', 'marketing', 'contenido', 'reel', 'historia', 'diseño'],
+    href: (s) => `/${s}/tareas?nueva=1`,
+    keywords: ['tarea', 'pendiente', 'tablero', 'marketing', 'contenido'],
   },
   {
     id: 'new-landing-page',
@@ -923,12 +923,12 @@ export const commandEntries: CommandEntry[] = [
   },
   {
     id: 'marketing-tasks',
-    label: 'Tareas de marketing',
+    label: 'Tareas',
     icon: ListChecks,
     group: 'Ir a',
     type: 'navigate',
     href: (s) => `/${s}/tareas`,
-    keywords: ['tareas', 'marketing', 'contenido', 'organico', 'checklist', 'socios'],
+    keywords: ['tablero', 'pendientes', 'socios', 'marketing', 'organico', 'rutina', 'checklist'],
   },
   {
     id: 'public-links',

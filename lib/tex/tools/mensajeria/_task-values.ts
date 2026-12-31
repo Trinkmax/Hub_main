@@ -1,4 +1,5 @@
 import {
+  type BoardField,
   type BoardGroup,
   type BoardTask,
   compareByCompletion,
@@ -7,7 +8,10 @@ import {
   matchesPerson,
   matchesSearch,
   normalizeText,
+  optionOf,
+  showsField,
   type TeamMember,
+  teamOf,
 } from '@/lib/marketing/board'
 import { STATUS_LABELS, type TaskStatus } from '@/lib/marketing/constants'
 import type { RoutineRow } from '@/lib/marketing/queries'
@@ -20,9 +24,9 @@ import { dayText, type TexTicketDraft } from '../types'
 import { dateTimeText, redactContact, safeText } from './_common'
 
 /**
- * El tablero de tareas de marketing (estilo Monday), puro: las palabras de Tex, cómo lee cada tarea y
- * los tiques. Las reglas son las del tablero (`lib/marketing/board.ts`): qué está vencido, a qué grupo
- * va una tarea cuyo grupo no llegó, qué se busca con el texto. Lo prueba `tex-mensajeria.test.ts`.
+ * El tablero de Tareas, puro: las palabras de Tex, cómo lee cada tarea y los tiques. Las reglas son las del
+ * tablero (`lib/marketing/board.ts`): qué está vencido, a qué grupo va una tarea cuyo grupo no llegó, qué se
+ * busca con el texto. Lo prueba `tex-mensajeria.test.ts`.
  */
 
 const LIST_MAX = 30
@@ -37,15 +41,19 @@ export type Picked<T> = { ok: true; value: T } | { ok: false; message: string }
 
 // ─── Las palabras ────────────────────────────────────────────────────────────
 
-/** Los seis estados del tablero, como los dice Tex. `en_proceso` es como se decía antes «En curso». */
+/**
+ * Los seis estados del tablero, como los dice Tex. Los dos últimos son cómo se decía antes: un Claude ya
+ * conectado puede seguir mandándolos.
+ */
 export const STATUS_OF_WORD = {
   por_hacer: 'todo',
   en_curso: 'in_progress',
   interrumpido: 'blocked',
-  terminado: 'done',
+  listo: 'done',
   backlog: 'backlog',
   esperando_feedback: 'waiting_feedback',
   en_proceso: 'in_progress',
+  terminado: 'done',
 } as const satisfies Record<string, TaskStatus>
 
 export type StatusWord = keyof typeof STATUS_OF_WORD
@@ -82,7 +90,7 @@ const WHEN_LABELS: Readonly<Record<DateBucket, string>> = {
 /** Lo que Tex manda en `vencimiento` para sacarlo. */
 export const NO_DUE = 'sin_fecha'
 
-/** ¿Cae en ese cajón? Lo terminado nunca está vencido, como en el tablero. */
+/** ¿Cae en ese cajón? Lo que está listo nunca está vencido, como en el tablero. */
 export function matchesWhen(
   task: Pick<BoardTask, 'dueDate' | 'status'>,
   word: WhenWord,
@@ -97,7 +105,7 @@ export function matchesWhen(
 // ─── Grupos ──────────────────────────────────────────────────────────────────
 
 export const NO_GROUPS =
-  'El tablero todavía no tiene grupos: los arma un dueño en Marketing › Tareas. Llevalo ahí.'
+  'El tablero todavía no tiene grupos: los arma un socio en Tareas. Llevalo ahí.'
 
 /** En el orden del tablero. */
 export function orderedGroups(groups: readonly BoardGroup[]): BoardGroup[] {
@@ -189,6 +197,19 @@ export function peopleIds(
   return { ok: true, value: ids }
 }
 
+/** En un grupo que ven solo los socios, una tarea es de un socio: la base no acepta a otro. */
+export function outsidersProblem(
+  group: BoardGroup | null,
+  team: readonly TeamMember[],
+  ids: readonly string[],
+): string | null {
+  const sees = teamOf(group, team)
+  const outside = team.filter((member) => ids.includes(member.id) && !sees.includes(member))
+  if (!group || outside.length === 0) return null
+  const names = outside.map((member) => member.name).join(' ni a ')
+  return `«${group.name}» lo ven solo los socios: no se le puede dar esa tarea a ${names}.`
+}
+
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id))
 }
@@ -213,7 +234,7 @@ function byTitle(tasks: readonly BoardTask[], key: string): BoardTask[] {
 
 /**
  * Una sola tarea, por id o por título (sin tildes ni mayúsculas). Primero entre las abiertas: lo
- * terminado se acumula con los mismos nombres («Historia de Happy Hour» todas las semanas). Tex nunca
+ * que está listo se acumula con los mismos nombres («Historia de Happy Hour» todas las semanas). Tex nunca
  * elige entre dos: con varias, vuelve con cada una, su grupo y su id.
  */
 export function pickTask(
@@ -284,9 +305,24 @@ export function filterTasks(
   })
 }
 
+/** Las columnas propias que muestra su grupo y tienen algo puesto: «Sucursal: Cerro». */
+function ownColumns(
+  task: BoardTask,
+  group: BoardGroup | null,
+  fields: readonly BoardField[],
+): Record<string, string> {
+  return Object.fromEntries(
+    fields.flatMap((field) => {
+      const option = group && showsField(group, field.id) ? optionOf(field, task) : null
+      return option ? [[field.name, option.label]] : []
+    }),
+  )
+}
+
 export function taskRow(
   task: BoardTask,
   ordered: readonly BoardGroup[],
+  fields: readonly BoardField[],
   team: readonly TeamMember[],
   today: string,
 ) {
@@ -294,23 +330,27 @@ export function taskRow(
   const responsables = namesOf(team, task.responsibleIds)
   const involucrados = namesOf(team, task.involvedIds)
   const notes = safeText(task.notes, NOTES_MAX)
+  const group = groupOfTask(task, ordered)
+  const columns = ownColumns(task, group, fields)
   return {
     id: task.id,
     tarea: shownTitle(task),
-    grupo: groupOfTask(task, ordered)?.name ?? 'Sin grupo',
+    grupo: group?.name ?? 'Sin grupo',
     estado: STATUS_LABELS[task.status],
     ...(task.dueDate ? { vence: dayText(task.dueDate) } : {}),
     ...(open && task.dueDate ? { cuando: WHEN_LABELS[dateBucket(task.dueDate, today)] } : {}),
     ...(responsables.length > 0 ? { responsables } : {}),
     ...(involucrados.length > 0 ? { involucrados } : {}),
+    ...(Object.keys(columns).length > 0 ? { columnas: columns } : {}),
     ...(notes ? { notas: notes } : {}),
     ...(task.updatesCount > 0 ? { actualizaciones: task.updatesCount } : {}),
     ...(task.filesCount > 0 ? { archivos: task.filesCount } : {}),
-    ...(!open && task.completedAt ? { terminada: dateTimeText(task.completedAt) } : {}),
+    ...(!open && task.completedAt ? { lista_desde: dateTimeText(task.completedAt) } : {}),
+    ...(task.archivedAt ? { en_completados: true } : {}),
   }
 }
 
-/** Lo abierto primero, de lo que vence antes a lo que no tiene fecha; después lo terminado, lo último arriba. */
+/** Lo abierto primero, de lo que vence antes a lo que no tiene fecha; después lo listo, lo último arriba. */
 export function sortForReading(
   tasks: readonly BoardTask[],
   groups: readonly BoardGroup[],
@@ -334,6 +374,7 @@ export function sortForReading(
 export function tasksData(
   tasks: readonly BoardTask[],
   groups: readonly BoardGroup[],
+  fields: readonly BoardField[],
   team: readonly TeamMember[],
   today: string,
 ) {
@@ -347,16 +388,16 @@ export function tasksData(
     byGroup[group] = (byGroup[group] ?? 0) + 1
   }
   const { filas, hay_mas } = cappedBySize(
-    sortForReading(tasks, ordered).map((task) => taskRow(task, ordered, team, today)),
+    sortForReading(tasks, ordered).map((task) => taskRow(task, ordered, fields, team, today)),
     LIST_MAX,
   )
   return { cuantas: tasks.length, por_estado: byStatus, por_grupo: byGroup, filas, hay_mas }
 }
 
-/** El tablero trae solo lo último de lo terminado: si hay más, Tex lo tiene que saber. */
+/** El tablero trae solo lo último de Completados: si hay más, Tex lo tiene que saber. */
 export function doneNote(doneTotal: number, loadedDone: number): string | null {
   return doneTotal > loadedDone
-    ? `Hay ${doneTotal} terminadas en total y el tablero trae las últimas ${loadedDone}: lo de más atrás no está acá.`
+    ? `Hay ${doneTotal} listas en total y el tablero trae las últimas ${loadedDone}: lo de más atrás no está acá.`
     : null
 }
 
@@ -462,7 +503,7 @@ export function newTaskTicket(
 ): TexTicketDraft {
   return {
     kind: 'tarea',
-    title: 'Nueva tarea de marketing',
+    title: 'Nueva tarea',
     subtitle: after.title,
     rows: [
       { label: 'Grupo', value: after.groupName },
@@ -546,7 +587,7 @@ export function taskStatusTicket(
 ): TexTicketDraft {
   const title =
     status === 'done'
-      ? 'Terminar una tarea'
+      ? 'Marcar una tarea como lista'
       : task.status === 'done'
         ? 'Reabrir una tarea'
         : 'Cambiar el estado de una tarea'
@@ -562,7 +603,7 @@ export function taskStatusTicket(
     total: null,
     entry: [],
     warnings: [],
-    confirmLabel: status === 'done' ? 'Marcar terminada' : `Pasar a ${STATUS_LABELS[status]}`,
+    confirmLabel: status === 'done' ? 'Ya está lista' : `Pasar a ${STATUS_LABELS[status]}`,
   }
 }
 
