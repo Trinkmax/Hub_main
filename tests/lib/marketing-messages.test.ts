@@ -85,19 +85,19 @@ describe('etiquetar', () => {
 
   it('mentionOptions: por cualquiera de sus nombres, sin tildes y sin uno mismo', () => {
     const team = [
-      { id: 'yo', name: 'Máximo Delucchi' },
-      { id: 'porte', name: 'Franco Delucchi' },
-      { id: 'tomi', name: 'Tomás Burgos' },
+      { id: 'yo', name: 'Martín Delgado' },
+      { id: 'porte', name: 'Franco Delgado' },
+      { id: 'tomi', name: 'Tomás Britos' },
     ]
     const labels = (query: string) => mentionOptions(team, 'yo', query).map((item) => item.label)
     expect(labels('')).toEqual([
-      'Franco Delucchi',
-      'Tomás Burgos',
+      'Franco Delgado',
+      'Tomás Britos',
       'Todos en la tarea',
       'Todo el equipo',
     ])
-    expect(labels('del')).toEqual(['Franco Delucchi'])
-    expect(labels('tomas')).toEqual(['Tomás Burgos'])
+    expect(labels('del')).toEqual(['Franco Delgado'])
+    expect(labels('tomas')).toEqual(['Tomás Britos'])
     expect(labels('todo')).toEqual(['Todos en la tarea', 'Todo el equipo'])
     expect(labels('zzz')).toEqual([])
   })

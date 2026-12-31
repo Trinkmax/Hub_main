@@ -20,6 +20,7 @@ import {
   losingSight,
   matchesPerson,
   matchesSearch,
+  memberName,
   newTaskPosition,
   normalizeText,
   openCountOf,
@@ -466,9 +467,9 @@ describe('las personas', () => {
 
   it('al pasar una tarea a un grupo de los socios, quién deja de verla', () => {
     const team: TeamMember[] = [
-      { id: 'a', name: 'Maxi Delucchi', role: 'owner' },
+      { id: 'a', name: 'Ana Ruiz', role: 'owner' },
       { id: 'z', name: 'Luz Pérez', role: 'host' },
-      { id: 'y', name: 'Vicky Gómez', role: 'host' },
+      { id: 'y', name: 'Juana Gómez', role: 'host' },
     ]
     const groups = [EVENTOS, PROMOS]
     const from = (groupId: string, responsibleIds: string[], involvedIds: string[] = []) => ({
@@ -479,7 +480,7 @@ describe('las personas', () => {
     const names = (...args: Parameters<typeof losingSight>) => listNames(losingSight(...args))
 
     expect(names([from(EVENTOS.id, ['z'])], PROMOS, groups, team)).toBe('Luz')
-    expect(names([from(EVENTOS.id, ['a'], ['y', 'z'])], PROMOS, groups, team)).toBe('Luz y Vicky')
+    expect(names([from(EVENTOS.id, ['a'], ['y', 'z'])], PROMOS, groups, team)).toBe('Luz y Juana')
     // Los socios la siguen viendo; y a un grupo de todo el equipo, no la pierde nadie.
     expect(names([from(EVENTOS.id, ['a'])], PROMOS, groups, team)).toBe('')
     expect(names([from(PROMOS.id, ['z'])], EVENTOS, groups, team)).toBe('')
@@ -489,8 +490,8 @@ describe('las personas', () => {
 
   it('listNames: los nombres como se dicen', () => {
     expect(listNames([])).toBe('')
-    expect(listNames([{ name: 'Luz Pérez' }, { name: 'Malena' }, { name: 'Vicky Gómez' }])).toBe(
-      'Luz, Malena y Vicky',
+    expect(listNames([{ name: 'Luz Pérez' }, { name: 'Carla' }, { name: 'Juana Gómez' }])).toBe(
+      'Luz, Carla y Juana',
     )
   })
 })
@@ -560,6 +561,17 @@ describe('splitTaskList: pegar una lista', () => {
   it('hasta 30, y cada una con lo que entra en un título', () => {
     expect(splitTaskList(Array.from({ length: 50 }, (_, i) => `t${i}`).join('\n'))).toHaveLength(30)
     expect(splitTaskList('x'.repeat(400))[0]).toHaveLength(160)
+  })
+})
+
+describe('memberName: quien nunca cargó su nombre', () => {
+  it('el usuario del mail se lee como un nombre; lo demás queda como está', () => {
+    expect(memberName('ana.paz')).toBe('Ana Paz')
+    expect(memberName('juan_de-la.cruz')).toBe('Juan De La Cruz')
+    for (const name of ['Ana Paz', 'La-Barra', 'anapaz4', 'María']) {
+      expect(memberName(name)).toBe(name)
+    }
+    expect(memberName('  ')).toBe('Sin nombre')
   })
 })
 

@@ -1,7 +1,14 @@
 import 'server-only'
 import { createClient } from '@/lib/supabase/server'
 import type { TenantRole } from '@/lib/tenant/types'
-import type { BoardField, BoardGroup, BoardTask, FieldOption, TeamMember } from './board'
+import {
+  type BoardField,
+  type BoardGroup,
+  type BoardTask,
+  type FieldOption,
+  memberName,
+  type TeamMember,
+} from './board'
 import { GROUP_VISIBILITIES, isGroupColor, isTaskStatus } from './constants'
 import { SIGNED_URL_SECONDS, TASK_FILES_BUCKET } from './files'
 import { isNoticeKind, type NoticeRow } from './notices'
@@ -289,7 +296,7 @@ export async function listMarketingTeam(tenantId: string): Promise<TeamMember[]>
     .filter((row) => typeof row.member_id === 'string')
     .map((row) => ({
       id: row.member_id,
-      name: row.member_name || 'Sin nombre',
+      name: memberName(row.member_name ?? ''),
       role: row.member_role as TenantRole,
     }))
 }

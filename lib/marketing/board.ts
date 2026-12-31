@@ -514,7 +514,17 @@ export function initials(name: string): string {
   return letters.toUpperCase() || '?'
 }
 
-/** El primer nombre («Nacho Badra» → «Nacho»). */
+/** Quien nunca cargó su nombre viene con el usuario de su mail: «ana.paz» → «Ana Paz». */
+export function memberName(raw: string): string {
+  const name = raw.trim()
+  if (!/^[\p{Ll}\p{N}]+(?:[._-][\p{Ll}\p{N}]+)+$/u.test(name)) return name || 'Sin nombre'
+  return name
+    .split(/[._-]/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
+/** El primer nombre («Ana Paz» → «Ana»). */
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name
 }
@@ -573,7 +583,7 @@ export function losingSight(
   )
 }
 
-/** «Luz», «Luz y Malena», «Luz, Malena y Vicky». */
+/** «Luz», «Luz y Carla», «Luz, Carla y Juana». */
 export function listNames(people: ReadonlyArray<Pick<TeamMember, 'name'>>): string {
   const names = people.map((member) => firstName(member.name))
   const last = names.pop()
