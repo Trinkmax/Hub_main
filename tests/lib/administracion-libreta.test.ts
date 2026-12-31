@@ -1079,8 +1079,6 @@ describe('arriba de la planilla: la búsqueda, el filtro y el ⋯', () => {
         q: '',
         canWrite,
         existingNames: [],
-        exportHref: '/api/x',
-        exportFileName: 'x.csv',
       }),
     )
   }
@@ -1096,12 +1094,13 @@ describe('arriba de la planilla: la búsqueda, el filtro y el ⋯', () => {
     expect(out).toContain('aria-current="true"')
   })
 
-  it('quien carga tiene en el ⋯ la lista, clasificar y exportar', () => {
+  it('quien carga tiene en el ⋯ la lista, clasificar y la cuenta corriente de todos', () => {
     const out = toolbar(true)
     const read = text(out)
     expect(read).toContain('Agregar de una lista')
     expect(read).toContain('Clasificar proveedores')
-    expect(read).toContain('Exportar saldos')
+    expect(read).toContain('Saldos a una fecha y Excel')
+    expect(out).toContain('/administracion/compras/cuenta-corriente"')
     // El mazo de fichas, con cuántos faltan.
     expect(out).toContain('filtro=sin-clasificar')
     expect(read).toContain('22')
@@ -1113,12 +1112,12 @@ describe('arriba de la planilla: la búsqueda, el filtro y el ⋯', () => {
     expect(out).toContain('filtro=sin-clasificar&amp;vista=lista')
   })
 
-  it('la contadora busca, filtra y exporta, pero no agrega ni clasifica', () => {
+  it('la contadora busca, filtra y llega a la cuenta corriente, pero no agrega ni clasifica', () => {
     ui.readOnly = true
     const read = text(toolbar(false))
     expect(read).not.toContain('Agregar de una lista')
     expect(read).not.toContain('Clasificar proveedores')
-    expect(read).toContain('Exportar saldos')
+    expect(read).toContain('Saldos a una fecha y Excel')
     expect(read).toContain('Con deuda')
     expect(read).toContain('Solo lectura')
   })
@@ -1131,7 +1130,6 @@ describe('la pantalla de proveedores entera', () => {
         data: Promise.resolve(data),
         tenantSlug: SLUG,
         sp,
-        today: TODAY,
         canWrite,
       }),
     )

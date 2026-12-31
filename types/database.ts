@@ -14777,6 +14777,17 @@ export type Database = {
         Args: { p_as_of: string; p_branch_id?: string; p_tenant_id: string }
         Returns: Json
       }
+      acc_report_supplier_accounts: {
+        Args: {
+          p_branch_id?: string
+          p_from?: string
+          p_movements?: boolean
+          p_party_id?: string
+          p_tenant_id: string
+          p_to: string
+        }
+        Returns: Json
+      }
       acc_report_treasury_balances: {
         Args: { p_as_of: string; p_branch_id?: string; p_tenant_id: string }
         Returns: {

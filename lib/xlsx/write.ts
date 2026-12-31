@@ -5,8 +5,9 @@
  *
  * Alcanza para lo que hace falta y nada más: texto y números, la fila de títulos en negrita y fija al bajar,
  * el filtro, el ancho de cada columna, columnas y hojas ocultas, y listas para elegir (validación de datos)
- * que apuntan a otra hoja. Los elementos del XML van en el orden que exige el estándar (ECMA-376): Excel
- * «repara» el archivo si no.
+ * que apuntan a otra hoja. Para las que se entregan (la cuenta corriente de los proveedores), además: formatos
+ * propios (`XlsxFormat`), fórmulas con su resultado, los títulos en otra fila y cómo se imprime. Los elementos
+ * del XML van en el orden que exige el estándar (ECMA-376): Excel «repara» el archivo si no.
  *
  * Puro. El ZIP se arma acá (CRC-32 de `lib/imports/zip.ts`); el que comprime se inyecta (`node:zlib` en el
  * servidor). Sin él, los archivos van guardados sin comprimir, que también es un ZIP válido.
@@ -16,12 +17,38 @@ import { crc32 } from '@/lib/imports/zip'
 
 export type XlsxStyle = 'header' | 'title' | 'muted' | 'text'
 
-/** Una celda: texto, número, vacía, o con un estilo. */
+/** Una línea de borde. `double` es la del total. El color, en `RRGGBB`. */
+export type XlsxLine = { readonly style: 'thin' | 'double'; readonly color?: string }
+
+/** El aspecto de una celda en una planilla que se entrega. Lo que no se dice queda como el resto del libro. */
+export type XlsxFormat = {
+  readonly bold?: boolean
+  readonly size?: number
+  /** `RRGGBB`. */
+  readonly color?: string
+  readonly fill?: string
+  readonly top?: XlsxLine
+  readonly bottom?: XlsxLine
+  readonly align?: 'left' | 'right'
+  readonly middle?: boolean
+  readonly wrap?: boolean
+  /** El código de formato de Excel: `dd/mm/yyyy`, `#,##0.00`. */
+  readonly number?: string
+}
+
+/**
+ * Una celda: texto, número, vacía, o con un estilo. Con `formula` (sin el «=»), `value` es su resultado: lo que se ve
+ * antes de que Excel recalcule, en la vista previa del celular y en la vista protegida.
+ */
 export type XlsxCell =
   | string
   | number
   | null
-  | { readonly value: string | number | null; readonly style: XlsxStyle }
+  | {
+      readonly value: string | number | null
+      readonly style?: XlsxStyle | XlsxFormat
+      readonly formula?: string
+    }
 
 export type XlsxColumn = {
   /** En caracteres, como el ancho de Excel. */
@@ -57,7 +84,28 @@ export type XlsxSheetSpec = {
   readonly header?: boolean
   readonly validations?: ReadonlyArray<XlsxListValidation>
   readonly hidden?: boolean
+  /**
+   * Los títulos en otra fila (con el nombre de la planilla arriba): se fijan esa y las de arriba, el filtro va desde ahí
+   * hasta `lastRow` y se repite en cada hoja impresa. Las filas se cuentan desde 1. No va junto con `header`.
+   */
+  readonly table?: {
+    readonly headerRow: number
+    readonly lastRow: number
+    /** Cuántas columnas quedan fijas al ir a la derecha. */
+    readonly freezeColumns?: number
+  }
+  /** Alto de cada fila que no lleva el de siempre, en puntos (la fila, desde 1). */
+  readonly rowHeights?: Readonly<Record<number, number>>
+  /** `false`: sin la cuadrícula gris de fondo. */
+  readonly gridlines?: boolean
+  /** El color de la solapa, `RRGGBB`. */
+  readonly tabColor?: string
+  /** Para imprimir: A4 apaisada y todas las columnas en una hoja de ancho. `footer`, al pie, a la izquierda. */
+  readonly print?: { readonly footer: string }
 }
+
+/** La letra de todo el libro. */
+export type XlsxFont = { readonly name: string; readonly size: number }
 
 export type DeflateRaw = (data: Uint8Array) => Uint8Array
 
@@ -115,29 +163,87 @@ function checkSheetName(name: string): void {
 
 // ─── Partes del libro ────────────────────────────────────────────────────────
 
-function cellXml(cell: XlsxCell, ref: string): string {
-  const { value, style } =
-    cell !== null && typeof cell === 'object' ? cell : { value: cell, style: null }
-  const s = style ? ` s="${STYLE_INDEX[style]}"` : ''
-  if (value === null || value === '') return style ? `<c r="${ref}"${s}/>` : ''
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new XlsxWriteError(`Número inválido en ${ref}`)
-    return `<c r="${ref}"${s}><v>${value}</v></c>`
+/** Los formatos propios que se usan en el libro, cada uno una sola vez. El índice sigue a los fijos (`STYLE_INDEX`). */
+class FormatBook {
+  readonly formats: XlsxFormat[] = []
+  private readonly index = new Map<string, number>()
+
+  indexOf(style: XlsxStyle | XlsxFormat): number {
+    if (typeof style === 'string') return STYLE_INDEX[style]
+    const key = JSON.stringify(style, Object.keys(style).sort().concat('style', 'color'))
+    const known = this.index.get(key)
+    if (known !== undefined) return known
+    const next = FIXED_STYLES + this.formats.length
+    this.formats.push(style)
+    this.index.set(key, next)
+    return next
   }
+}
+
+function cellXml(cell: XlsxCell, ref: string, book: FormatBook): string {
+  const { value, style, formula } =
+    cell !== null && typeof cell === 'object'
+      ? { style: undefined, formula: undefined, ...cell }
+      : { value: cell, style: undefined, formula: undefined }
+  const s = style ? ` s="${book.indexOf(style)}"` : ''
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    throw new XlsxWriteError(`Número inválido en ${ref}`)
+  }
+  if (formula !== undefined) {
+    const type = typeof value === 'string' ? ' t="str"' : ''
+    const result =
+      value === null ? '' : `<v>${typeof value === 'string' ? xmlText(value) : value}</v>`
+    return `<c r="${ref}"${s}${type}><f>${xmlText(formula)}</f>${result}</c>`
+  }
+  if (value === null || value === '') return style ? `<c r="${ref}"${s}/>` : ''
+  if (typeof value === 'number') return `<c r="${ref}"${s}><v>${value}</v></c>`
   return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xmlText(value)}</t></is></c>`
 }
 
-function sheetXml(sheet: XlsxSheetSpec, selected: boolean): string {
-  const width = Math.max(1, sheet.columns?.length ?? 0, ...sheet.rows.map((r) => r.length))
+/** La celda de arriba a la izquierda de lo que se desplaza, y qué queda fijo. */
+function paneXml(rows: number, columns: number): string {
+  const split = `${columns > 0 ? ` xSplit="${columns}"` : ''} ySplit="${rows}"`
+  const corner = `${columnName(columns)}${rows + 1}`
+  const pane = columns > 0 ? 'bottomRight' : 'bottomLeft'
+  return `<pane${split} topLeftCell="${corner}" activePane="${pane}" state="frozen"/><selection pane="${pane}" activeCell="${corner}" sqref="${corner}"/>`
+}
+
+/** El ancho de la planilla en columnas. */
+function widthOf(sheet: XlsxSheetSpec): number {
+  return Math.max(1, sheet.columns?.length ?? 0, ...sheet.rows.map((r) => r.length))
+}
+
+/** El rango del filtro: toda la hoja con `header`; de los títulos al último renglón con `table`. */
+function filterRange(sheet: XlsxSheetSpec): string | null {
+  const last = columnName(widthOf(sheet) - 1)
+  if (sheet.table) return `A${sheet.table.headerRow}:${last}${sheet.table.lastRow}`
+  return sheet.header && sheet.rows.length > 0 ? `A1:${last}${sheet.rows.length}` : null
+}
+
+function sheetXml(sheet: XlsxSheetSpec, selected: boolean, book: FormatBook): string {
+  if (sheet.header && sheet.table) {
+    throw new XlsxWriteError(
+      `«${sheet.name}»: los títulos van en la primera fila o en otra, no en las dos`,
+    )
+  }
   const lastRow = Math.max(1, sheet.rows.length)
-  const lastCol = columnName(width - 1)
+  const lastCol = columnName(widthOf(sheet) - 1)
   const parts: string[] = [`<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">`]
+  if (sheet.tabColor || sheet.print) {
+    const color = sheet.tabColor ? `<tabColor rgb="FF${sheet.tabColor}"/>` : ''
+    parts.push(`<sheetPr>${color}${sheet.print ? '<pageSetUpPr fitToPage="1"/>' : ''}</sheetPr>`)
+  }
   parts.push(`<dimension ref="A1:${lastCol}${lastRow}"/>`)
-  const tab = selected ? ' tabSelected="1"' : ''
+  const view = `${sheet.gridlines === false ? ' showGridLines="0"' : ''}${selected ? ' tabSelected="1"' : ''} workbookViewId="0"`
+  const pane = sheet.table
+    ? paneXml(sheet.table.headerRow, sheet.table.freezeColumns ?? 0)
+    : sheet.header
+      ? paneXml(1, 0)
+      : ''
   parts.push(
-    sheet.header
-      ? `<sheetViews><sheetView${tab} workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>`
-      : `<sheetViews><sheetView${tab} workbookViewId="0"/></sheetViews>`,
+    pane
+      ? `<sheetViews><sheetView${view}>${pane}</sheetView></sheetViews>`
+      : `<sheetViews><sheetView${view}/></sheetViews>`,
   )
   parts.push('<sheetFormatPr defaultRowHeight="15"/>')
   if (sheet.columns?.length) {
@@ -159,15 +265,17 @@ function sheetXml(sheet: XlsxSheetSpec, selected: boolean): string {
           sheet.header && r === 0 && (cell === null || typeof cell !== 'object')
             ? { value: cell, style: 'header' as const }
             : cell
-        return cellXml(styled, `${columnName(c)}${r + 1}`)
+        return cellXml(styled, `${columnName(c)}${r + 1}`, book)
       })
       .join('')
-    parts.push(`<row r="${r + 1}">${cells}</row>`)
+    const height = sheet.rowHeights?.[r + 1]
+    parts.push(
+      `<row r="${r + 1}"${height ? ` ht="${height}" customHeight="1"` : ''}>${cells}</row>`,
+    )
   })
   parts.push('</sheetData>')
-  if (sheet.header && sheet.rows.length > 0) {
-    parts.push(`<autoFilter ref="A1:${lastCol}${lastRow}"/>`)
-  }
+  const filter = filterRange(sheet)
+  if (filter) parts.push(`<autoFilter ref="${filter}"/>`)
   const validations = sheet.validations ?? []
   if (validations.length > 0) {
     parts.push(`<dataValidations count="${validations.length}">`)
@@ -186,9 +294,18 @@ function sheetXml(sheet: XlsxSheetSpec, selected: boolean): string {
     }
     parts.push('</dataValidations>')
   }
-  parts.push(
-    '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>',
-  )
+  if (sheet.print) {
+    parts.push(
+      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/>',
+      '<pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/>',
+      // «&» es un código en el pie de Excel: uno del texto va doble.
+      `<headerFooter><oddFooter>${xmlText(`&L&8${sheet.print.footer.replace(/&/g, '&&')}&R&8Página &P de &N`)}</oddFooter></headerFooter>`,
+    )
+  } else {
+    parts.push(
+      '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>',
+    )
+  }
   parts.push('</worksheet>')
   return XML_HEAD + parts.join('')
 }
@@ -201,19 +318,118 @@ function workbookXml(sheets: ReadonlyArray<XlsxSheetSpec>): string {
     })
     .join('')
   // Excel guarda el rango del filtro como nombre oculto; sin él igual abre, pero así queda como lo escribe él.
-  const filters = sheets
+  const names = sheets
     .map((s, i) => {
-      if (!s.header || s.rows.length === 0) return ''
-      const width = Math.max(s.columns?.length ?? 0, ...s.rows.map((r) => r.length))
-      const ref = `${sheetRef(s.name)}!$A$1:$${columnName(width - 1)}$${s.rows.length}`
-      return `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${xmlText(ref)}</definedName>`
+      const filter = filterRange(s)
+      const out = filter
+        ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${xmlText(`${sheetRef(s.name)}!${absolute(filter)}`)}</definedName>`
+        : ''
+      // La fila de títulos se repite en cada hoja impresa.
+      return s.table && s.print
+        ? `${out}<definedName name="_xlnm.Print_Titles" localSheetId="${i}">${xmlText(`${sheetRef(s.name)}!$${s.table.headerRow}:$${s.table.headerRow}`)}</definedName>`
+        : out
     })
     .join('')
-  return `${XML_HEAD}<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${list}</sheets>${filters ? `<definedNames>${filters}</definedNames>` : ''}</workbook>`
+  // Con fórmulas, Excel las vuelve a calcular al abrir: el resultado que va escrito es para quien no recalcula.
+  const calc = sheets.some(hasFormula) ? '<calcPr calcId="191029" fullCalcOnLoad="1"/>' : ''
+  return `${XML_HEAD}<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${list}</sheets>${names ? `<definedNames>${names}</definedNames>` : ''}${calc}</workbook>`
 }
 
-/** Estilos: 0 normal · 1 títulos (negrita, fondo, línea abajo) · 2 título grande · 3 gris · 4 texto («@»). */
-const STYLES_XML = `${XML_HEAD}<styleSheet xmlns="${MAIN_NS}"><fonts count="4"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="14"/><name val="Calibri"/><family val="2"/></font><font><sz val="11"/><color rgb="FF6B665E"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF3EEE4"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFCFC6B6"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+function hasFormula(sheet: XlsxSheetSpec): boolean {
+  return sheet.rows.some((row) =>
+    row.some((cell) => cell !== null && typeof cell === 'object' && cell.formula !== undefined),
+  )
+}
+
+/** Los estilos fijos: 0 normal · 1 títulos (negrita, fondo, línea abajo) · 2 título grande · 3 gris · 4 texto («@»). */
+const FIXED_STYLES = 5
+const DEFAULT_FONT: XlsxFont = { name: 'Calibri', size: 11 }
+/** Los formatos de número propios arrancan acá: los de antes son de Excel. */
+const FIRST_NUMBER_FORMAT = 164
+
+function fontXml(font: XlsxFont, format: Pick<XlsxFormat, 'bold' | 'size' | 'color'>): string {
+  const bold = format.bold ? '<b/>' : ''
+  const color = format.color ? `<color rgb="FF${format.color}"/>` : ''
+  return `<font>${bold}<sz val="${format.size ?? font.size}"/>${color}<name val="${xmlText(font.name)}"/><family val="2"/></font>`
+}
+
+function lineXml(side: 'top' | 'bottom', line: XlsxLine | undefined): string {
+  if (!line) return `<${side}/>`
+  return `<${side} style="${line.style}"><color ${line.color ? `rgb="FF${line.color}"` : 'auto="1"'}/></${side}>`
+}
+
+/** Los estilos fijos y, detrás, los propios de este libro. */
+function stylesXml(formats: ReadonlyArray<XlsxFormat>, font: XlsxFont): string {
+  const fonts = [
+    fontXml(font, {}),
+    fontXml(font, { bold: true }),
+    fontXml(font, { bold: true, size: 14 }),
+    fontXml(font, { color: '6B665E' }),
+  ]
+  const fills = [
+    '<fill><patternFill patternType="none"/></fill>',
+    '<fill><patternFill patternType="gray125"/></fill>',
+    fillXml('F3EEE4'),
+  ]
+  const borders = [
+    '<border><left/><right/><top/><bottom/><diagonal/></border>',
+    borderXml({ bottom: { style: 'thin', color: 'CFC6B6' } }),
+  ]
+  const xfs = [
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>',
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>',
+  ]
+  const numbers: string[] = []
+  const place = (list: string[], xml: string): number => {
+    const known = list.indexOf(xml)
+    return known >= 0 ? known : list.push(xml) - 1
+  }
+  for (const format of formats) {
+    const fontId = place(fonts, fontXml(font, format))
+    const fillId = format.fill ? place(fills, fillXml(format.fill)) : 0
+    const borderId = format.top || format.bottom ? place(borders, borderXml(format)) : 0
+    const numFmtId = format.number ? FIRST_NUMBER_FORMAT + place(numbers, format.number) : 0
+    const alignment =
+      format.align || format.middle || format.wrap
+        ? `<alignment${format.align ? ` horizontal="${format.align}"` : ''}${format.middle ? ' vertical="center"' : ''}${format.wrap ? ' wrapText="1"' : ''}/>`
+        : ''
+    const apply = [
+      numFmtId > 0 ? ' applyNumberFormat="1"' : '',
+      ' applyFont="1"',
+      fillId > 0 ? ' applyFill="1"' : '',
+      borderId > 0 ? ' applyBorder="1"' : '',
+      alignment ? ' applyAlignment="1"' : '',
+    ].join('')
+    const head = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${apply}`
+    xfs.push(alignment ? `${head}>${alignment}</xf>` : `${head}/>`)
+  }
+  const numFmts = numbers
+    .map(
+      (code, i) => `<numFmt numFmtId="${FIRST_NUMBER_FORMAT + i}" formatCode="${xmlText(code)}"/>`,
+    )
+    .join('')
+  return [
+    `${XML_HEAD}<styleSheet xmlns="${MAIN_NS}">`,
+    numFmts ? `<numFmts count="${numbers.length}">${numFmts}</numFmts>` : '',
+    `<fonts count="${fonts.length}">${fonts.join('')}</fonts>`,
+    `<fills count="${fills.length}">${fills.join('')}</fills>`,
+    `<borders count="${borders.length}">${borders.join('')}</borders>`,
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>',
+    `<cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs>`,
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+  ].join('')
+}
+
+function fillXml(color: string): string {
+  return `<fill><patternFill patternType="solid"><fgColor rgb="FF${color}"/><bgColor indexed="64"/></patternFill></fill>`
+}
+
+function borderXml(lines: Pick<XlsxFormat, 'top' | 'bottom'>): string {
+  return `<border><left/><right/>${lineXml('top', lines.top)}${lineXml('bottom', lines.bottom)}<diagonal/></border>`
+}
 
 function contentTypesXml(count: number): string {
   const sheets = Array.from(
@@ -330,7 +546,13 @@ export function zipFiles(
 /** El `.xlsx` con esas hojas, en ese orden (la primera es la que se abre y la que lee el importador). */
 export function buildXlsx(
   sheets: ReadonlyArray<XlsxSheetSpec>,
-  options: { readonly deflateRaw?: DeflateRaw; readonly at?: Date; readonly author?: string } = {},
+  options: {
+    readonly deflateRaw?: DeflateRaw
+    readonly at?: Date
+    readonly author?: string
+    /** La letra del libro. Sin ella, la de Excel (Calibri 11). */
+    readonly font?: XlsxFont
+  } = {},
 ): Uint8Array {
   if (sheets.length === 0) throw new XlsxWriteError('Un libro necesita al menos una hoja')
   const names = new Set<string>()
@@ -342,6 +564,9 @@ export function buildXlsx(
   }
   if (sheets[0]?.hidden) throw new XlsxWriteError('La primera hoja no puede estar oculta')
   const at = options.at ?? new Date()
+  // Las hojas primero: al escribirlas se juntan los formatos que usan.
+  const book = new FormatBook()
+  const pages = sheets.map((s, i) => sheetXml(s, i === 0, book))
   const files = [
     { name: '[Content_Types].xml', text: contentTypesXml(sheets.length) },
     { name: '_rels/.rels', text: ROOT_RELS_XML },
@@ -349,11 +574,8 @@ export function buildXlsx(
     { name: 'docProps/app.xml', text: APP_XML },
     { name: 'xl/workbook.xml', text: workbookXml(sheets) },
     { name: 'xl/_rels/workbook.xml.rels', text: workbookRelsXml(sheets.length) },
-    { name: 'xl/styles.xml', text: STYLES_XML },
-    ...sheets.map((s, i) => ({
-      name: `xl/worksheets/sheet${i + 1}.xml`,
-      text: sheetXml(s, i === 0),
-    })),
+    { name: 'xl/styles.xml', text: stylesXml(book.formats, options.font ?? DEFAULT_FONT) },
+    ...pages.map((text, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, text })),
   ]
   return zipFiles(
     files.map((f) => ({ name: f.name, data: encoder.encode(f.text) })),

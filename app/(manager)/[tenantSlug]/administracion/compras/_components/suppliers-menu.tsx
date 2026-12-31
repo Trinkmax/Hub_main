@@ -1,9 +1,8 @@
 'use client'
 
-import { Download, Ellipsis, ListPlus, Tags } from 'lucide-react'
+import { CalendarSearch, Ellipsis, ListPlus, Tags } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { useAccountingOptional } from '@/components/administracion/accounting-provider'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,14 +13,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { BulkSuppliersDialog } from './bulk-suppliers-dialog'
-import { downloadExport } from './export-button'
 
 const ITEM = 'min-h-11 gap-2 md:min-h-8'
 
 /**
- * El «⋯» de arriba de la planilla de proveedores: lo de cada tanto. La contadora solo exporta. Con el
- * nivel «solo compras y pagos» no hay menú: el alta masiva y el exporte son del nivel completo, y lo
- * único que queda («Clasificar», con cuántos faltan) va como botón cuando hay alguno sin categoría.
+ * El «⋯» de arriba de la planilla de proveedores: lo de cada tanto. La contadora solo tiene la cuenta corriente. Con
+ * el nivel «solo compras y pagos» no hay menú: el alta masiva y la cuenta de todos son del nivel completo, y lo único
+ * que queda («Clasificar», con cuántos faltan) va como botón cuando hay alguno sin categoría.
  */
 export function SuppliersMenu({
   tenantSlug,
@@ -29,8 +27,7 @@ export function SuppliersMenu({
   existingNames,
   classifyHref,
   unclassified,
-  exportHref,
-  exportFileName,
+  accountsHref,
 }: {
   tenantSlug: string
   canWrite: boolean
@@ -40,20 +37,11 @@ export function SuppliersMenu({
   classifyHref: string
   /** Cuántos faltan clasificar. */
   unclassified: number
-  exportHref: string
-  exportFileName: string
+  /** «Cuenta corriente»: los saldos de todos a una fecha, con su Excel. */
+  accountsHref: string
 }) {
   const buyer = useAccountingOptional()?.purchasesOnly === true
   const [listOpen, setListOpen] = useState(false)
-  const [exporting, setExporting] = useState(false)
-
-  const runExport = async () => {
-    if (exporting) return
-    setExporting(true)
-    const outcome = await downloadExport(exportHref, exportFileName)
-    setExporting(false)
-    if (!outcome.ok) toast.error(outcome.message)
-  }
 
   // Con «solo compras y pagos» el menú tendría un solo renglón: va directo, y solo si hay a quién
   // clasificar (si no, no hay nada que ofrecer).
@@ -87,7 +75,6 @@ export function SuppliersMenu({
             size="icon"
             className="size-10 text-muted-foreground hover:text-foreground md:pointer-fine:size-8"
             aria-label="Más opciones de proveedores"
-            aria-busy={exporting}
           >
             <Ellipsis className="size-4" aria-hidden />
           </Button>
@@ -116,13 +103,11 @@ export function SuppliersMenu({
             </>
           ) : null}
           {buyer ? null : (
-            <DropdownMenuItem
-              className={ITEM}
-              disabled={exporting}
-              onSelect={() => void runExport()}
-            >
-              <Download className="size-4" aria-hidden />
-              {exporting ? 'Preparando…' : 'Exportar saldos'}
+            <DropdownMenuItem asChild className={ITEM}>
+              <Link href={accountsHref}>
+                <CalendarSearch className="size-4" aria-hidden />
+                Saldos a una fecha y Excel
+              </Link>
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>

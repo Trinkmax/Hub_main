@@ -55,6 +55,10 @@ Un precio propio avisa que el cambio en la carta ahí no llega, aunque hoy los d
 **El Resumen y «Cómo nos fue», por sucursal (30/12/2026).** `ver_inicio` y `ver_como_nos_fue` siguen a la sucursal que se mira,
 como sus pantallas, y dicen de cuál son. Lo que es siempre de todo el bar (los clientes, los puntos, las reseñas) lo aclaran.
 
+**La cuenta corriente de los proveedores (31/12/2026).** Preguntando «¿cuánto les debíamos al 31/12?», Tex daba los saldos y no cómo
+se llegaba. `ver_cuenta_corriente` da las dos cosas a cualquier fecha, para todos o para uno con sus movimientos, y manda a la
+pantalla para bajar el Excel (`cuenta-corriente.md`). `ver_deudas` sigue siendo lo que se debe hoy, con lo vencido.
+
 **Lo mismo, desde Claude (30/12/2026).** Las herramientas de Tex son también las del conector: cada persona las usa desde su
 propio Claude, con sus permisos (`claude.md`). Una herramienta nueva aparece en los dos lados; pide su nombre en
 `lib/mcp/titles.ts`.

@@ -62,6 +62,14 @@ export const TEX_ADMIN_SCREENS: readonly TexScreenDef[] = [
     params: ['semana'],
   },
   {
+    id: 'compras.cuenta_corriente',
+    label: 'Compras y pagos › Cuenta corriente',
+    what: 'Cuánto se le debía a cada proveedor a una fecha y cómo se llega: saldo inicial, compras y pagos. Baja un Excel con todos los movimientos y los saldos iniciales.',
+    path: '/compras/cuenta-corriente',
+    params: ['fecha'],
+    urlNames: { fecha: 'hasta' },
+  },
+  {
     id: 'compras.comprobantes',
     label: 'Compras y pagos › Comprobantes',
     what: 'Todos los comprobantes, con y sin factura, con sus filtros.',

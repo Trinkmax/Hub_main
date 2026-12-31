@@ -21,6 +21,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   buscar_comprobantes: 'Buscar comprobantes',
   ver_comprobante: 'Ver un comprobante',
   ver_plan_semana: 'Plan de pagos de la semana',
+  ver_cuenta_corriente: 'Cuenta corriente de los proveedores a una fecha',
   ver_gastos_fijos: 'Gastos fijos del mes',
   ver_sueldos: 'Planilla de sueldos',
   ver_proyeccion: 'Ventas del mes contra el objetivo',

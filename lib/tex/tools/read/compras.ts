@@ -646,7 +646,7 @@ export const comprasReadTools = [
   defineTool({
     name: 'ver_deudas',
     description:
-      'A quién se le debe y cuánto, de lo más vencido a lo menos, con los totales. Usala para «cuánto debo», «qué venció» o «a quién le pago primero».',
+      'A quién se le debe y cuánto, de lo más vencido a lo menos, con los totales. Usala para «cuánto debo», «qué venció» o «a quién le pago primero». A una fecha pasada, ver_cuenta_corriente.',
     input: noInput,
     need: 'read',
     byBranch: true,

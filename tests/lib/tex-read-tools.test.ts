@@ -19,6 +19,7 @@ const EXPECTED = [
   'buscar_comprobantes',
   'ver_comprobante',
   'ver_plan_semana',
+  'ver_cuenta_corriente',
   'ver_gastos_fijos',
   'ver_sueldos',
   'ver_proyeccion',
