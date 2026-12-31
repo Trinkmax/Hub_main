@@ -163,7 +163,12 @@ describe('buildAdmNav: seis palabras', () => {
     const sub = (value: string) =>
       labels(ownerNav.sections.find((section) => section.value === value)?.sub ?? [])
     expect(sub('resumen')).toEqual([])
-    expect(sub('compras')).toEqual(['Proveedores', 'Plan de la semana', 'Comprobantes'])
+    expect(sub('compras')).toEqual([
+      'Proveedores',
+      'Plan de la semana',
+      'Comprobantes',
+      'Cuenta corriente',
+    ])
     expect(sub('gastos')).toEqual(['Gastos fijos', 'Sueldos', 'Horas extra'])
     expect(sub('ventas')).toEqual(['Proyección', 'Por cobrar', 'Lo que llegó'])
     expect(sub('caja')).toEqual([])
@@ -228,7 +233,7 @@ describe('el nivel «solo compras y pagos»', () => {
     expect(activeAdmSection(buyerNav, `${BASE}/horas-extra`)?.value).toBe('horas')
   })
 
-  it('la barra trae una sola palabra, sin el Plan de la semana y sin engranaje', () => {
+  it('la barra trae una sola palabra, sin el Plan de la semana ni la Cuenta corriente y sin engranaje', () => {
     expect(labels(purchasesOnlyNav.sections)).toEqual(['Compras y pagos'])
     expect(labels(purchasesOnlyNav.sections[0]?.sub ?? [])).toEqual(['Proveedores', 'Comprobantes'])
     expect(purchasesOnlyNav.settings).toBeNull()
@@ -301,6 +306,7 @@ describe('activeAdmSection: la marcada según la URL', () => {
     expect(active(`${BASE}/compras/proveedores/p1`)).toBe('compras')
     expect(active(`${BASE}/compras/nueva`)).toBe('compras')
     expect(active(`${BASE}/compras/semana`)).toBe('compras')
+    expect(active(`${BASE}/compras/cuenta-corriente`)).toBe('compras')
     expect(active(`${BASE}/comprobantes/c1`)).toBe('compras')
     expect(active(`${BASE}/ventas/cierre`)).toBe('ventas')
     expect(active(`${BASE}/cajas/c1`)).toBe('caja')
@@ -358,6 +364,7 @@ describe('activeAdmSub: la solapa marcada', () => {
 
   it('una sub-ruta marca la de su prefijo más largo', () => {
     expect(sub('compras', '/compras/semana')).toBe('semana')
+    expect(sub('compras', '/compras/cuenta-corriente')).toBe('cuenta')
     expect(sub('compras', '/compras/proveedores/p1')).toBe('proveedores')
     expect(sub('gastos', '/compras/gastos-fijos/g1')).toBe('fijos')
     expect(sub('gastos', '/sueldos')).toBe('sueldos')
@@ -380,6 +387,7 @@ describe('admFabFromFrame: dónde pone el marco el flotante «＋ Cargar»', () 
       `${BASE}/ventas`,
       `${BASE}/compras?tab=pagos`,
       `${BASE}/compras/semana`,
+      `${BASE}/compras/cuenta-corriente`,
       `${BASE}/gastos-fijos`,
       `${BASE}/sueldos`,
       `${BASE}/cajas`,
@@ -587,6 +595,7 @@ describe('AdmNav en el primer paint', () => {
       'Gastos y sueldos',
       'Contabilidad',
       'Plan de la semana',
+      'Cuenta corriente',
     ]) {
       expect(html, hidden).not.toContain(hidden)
     }

@@ -129,6 +129,22 @@ export function weekPlanHref(
   return `/${slug}/administracion/compras/semana${query ? `?${query}` : ''}`
 }
 
+/**
+ * La cuenta corriente de los proveedores a una fecha. `hasta` = el día que se mira (sin él, hoy); `desde` = `mes`,
+ * `anio` o un día (sin él, todo); `id` = el proveedor que abre con sus movimientos a la vista.
+ */
+export function supplierAccountsHref(
+  slug: string,
+  extra: Readonly<Partial<Record<'hasta' | 'desde' | 'id', string | null>>> = {},
+): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(extra)) {
+    if (value) params.set(key, value)
+  }
+  const query = params.toString()
+  return `/${slug}/administracion/compras/cuenta-corriente${query ? `?${query}` : ''}`
+}
+
 export type NewPurchaseParams = {
   /** `factura` (default) · `nc` · `nd`. */
   tipo?: 'factura' | 'nc' | 'nd'

@@ -34,6 +34,8 @@ Equipo › Roles). Un rol que solo trabaja en el salón no tiene nada para ver a
   gente que faltó.
 - **Un período:** qué es lo que más sale, qué día se vendió más, cuánto deja cada cosa (`ver_ventas_y_ganancia`). Son los
   números de Resumen › Ganancia, con su misma oración, para los mismos socios.
+- **Una fecha:** «¿cuánto les debíamos a los proveedores al 31/12 y cómo se llega a ese saldo?» (`ver_cuenta_corriente`,
+  `cuenta-corriente.md`).
 - **Preparar:** una reserva, una compra, un pago, un cambio de precios… Sale un **tique** para revisar. Una factura se carga
   con la foto en el chat: la lee Claude y arma la compra.
 - **Ir:** el link a la pantalla donde está algo.

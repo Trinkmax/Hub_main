@@ -115,6 +115,10 @@ const RANGE_IN_BOOKS = /resolveBookRange\(sp,/
 const MONTH_IN_BOOKS = /resolveBookMonth\(sp,/
 const READS: Readonly<Record<string, Readonly<Record<string, readonly [string, RegExp]>>>> = {
   'compras.semana': { semana: ['compras/semana/page.tsx', /firstParam\(sp\.semana\)/] },
+  // La fecha es hasta cuándo se mira: en su URL se llama `hasta`.
+  'compras.cuenta_corriente': {
+    fecha: ['compras/cuenta-corriente/page.tsx', /hasta: firstParam\(sp\.hasta\)/],
+  },
   'compras.comprobantes': {
     mes: ['compras/_lib/period.ts', /mes: first\(sp\.mes\)/],
     desde: ['compras/_lib/period.ts', /desde: first\(sp\.desde\)/],

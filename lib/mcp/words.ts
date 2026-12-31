@@ -41,6 +41,11 @@ export const WHICH_TOOL: ReadonlyArray<{ tool: string; asked: string }> = [
   { tool: 'ver_cupo', asked: 'Si queda lugar un día' },
   { tool: 'ver_participe', asked: 'Un proveedor: cuánto se le debe y qué facturas tiene' },
   {
+    tool: 'ver_cuenta_corriente',
+    asked:
+      'Los saldos de los proveedores a una fecha y cómo se llega: saldos iniciales, compras y pagos',
+  },
+  {
     tool: 'preparar_compra',
     asked: 'La foto o el PDF de una factura, con los datos que se leen en ella',
   },

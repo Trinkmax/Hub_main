@@ -9,16 +9,20 @@ import './branches.css'
 /**
  * De qué sucursal es un renglón: el toldito y el nombre corto, al final de la primera línea (sin columna nueva).
  * Solo aparece cuando hace falta: mirando «Todas» con más de una sucursal (`when="all"`, lo normal) o siempre
- * (`when="always"`, por ejemplo en la ficha de un cliente que vino a las dos).
+ * (`when="always"`, por ejemplo en la ficha de un cliente que vino a las dos). Donde el nombre no entra,
+ * `labelClassName="sr-only"` (o su variante por ancho) deja solo el toldito: el nombre se sigue leyendo en voz alta y al
+ * pasar el mouse.
  */
 export function BranchTag({
   branchId,
   when = 'all',
   className,
+  labelClassName,
 }: {
   branchId: string | null | undefined
   when?: 'all' | 'always'
   className?: string
+  labelClassName?: string
 }) {
   const context = useBranchScope()
   if (!context || !branchId || !context.scope.multi) return null
@@ -34,7 +38,7 @@ export function BranchTag({
       title={branch.name}
     >
       <BranchAwning colors={[branch.color]} className="h-2.5 w-[0.95rem]" />
-      <span className="truncate">{branchShortLabel(branch)}</span>
+      <span className={cn('truncate', labelClassName)}>{branchShortLabel(branch)}</span>
     </span>
   )
 }

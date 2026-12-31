@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { useAccounting } from '@/components/administracion/accounting-provider'
+import { useCenteredTab } from '@/components/shell/section-tabs'
 import type { ResolvedSectionTab } from '@/components/shell/section-tabs-config'
 import { cn } from '@/lib/utils'
 import {
@@ -79,9 +80,12 @@ function SubTabLinks({
   reduceMotion: boolean
   inBar?: boolean
 }) {
+  // En el celular las de Compras no entran todas: la elegida queda a la vista.
+  const navRef = useCenteredTab(active)
   return (
     <LayoutGroup id={`adm-sub-${section.value}`}>
       <nav
+        ref={navRef}
         aria-label={section.label}
         className={cn(
           'flex min-w-0 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',

@@ -43,6 +43,36 @@ export function scrollLeftToCenter({
 }
 
 /**
+ * La barra que se desliza de costado: si la pestaña activa es de las últimas (y quedaría tapada), la trae al centro sin
+ * mover la página. Si la barra entra entera, no mueve nada. La activa se reconoce por su `aria-current="page"`.
+ */
+export function useCenteredTab(active: string | null) {
+  const navRef = useRef<HTMLElement>(null)
+
+  // Layout effect: corre antes de pintar, así la barra no aparece en cero y después salta.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `active` no se lee adentro, pero cambiar de pestaña tiene que volver a centrar la nueva (el DOM ya la marca con aria-current)
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!nav || !tab) return
+    const overflow = nav.scrollWidth - nav.clientWidth
+    if (overflow <= 0) return
+    const navBox = nav.getBoundingClientRect()
+    const tabBox = tab.getBoundingClientRect()
+    nav.scrollLeft = scrollLeftToCenter({
+      scrollLeft: nav.scrollLeft,
+      overflow,
+      navLeft: navBox.left,
+      navWidth: navBox.width,
+      tabLeft: tabBox.left,
+      tabWidth: tabBox.width,
+    })
+  }, [active])
+
+  return navRef
+}
+
+/**
  * Pestañas que son links de verdad (la URL se comparte y «atrás» funciona), con el subrayado de
  * las pestañas de Automatizaciones. Sirven para los dos niveles del panel: las partes de una
  * sección, arriba de todo (`SectionTabsBar`), y las vistas de una pantalla, debajo del título
@@ -65,27 +95,7 @@ export function SectionTabs({
   label: string
   className?: string
 }) {
-  const navRef = useRef<HTMLElement>(null)
-
-  // Layout effect: corre antes de pintar, así la barra no aparece en cero y después salta.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `active` no se lee adentro, pero cambiar de pestaña tiene que volver a centrar la nueva (el DOM ya la marca con aria-current)
-  useLayoutEffect(() => {
-    const nav = navRef.current
-    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]')
-    if (!nav || !tab) return
-    const overflow = nav.scrollWidth - nav.clientWidth
-    if (overflow <= 0) return
-    const navBox = nav.getBoundingClientRect()
-    const tabBox = tab.getBoundingClientRect()
-    nav.scrollLeft = scrollLeftToCenter({
-      scrollLeft: nav.scrollLeft,
-      overflow,
-      navLeft: navBox.left,
-      navWidth: navBox.width,
-      tabLeft: tabBox.left,
-      tabWidth: tabBox.width,
-    })
-  }, [active])
+  const navRef = useCenteredTab(active)
 
   return (
     <nav
