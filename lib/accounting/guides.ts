@@ -178,6 +178,10 @@ export const SCREEN_LABELS = {
     accrue: 'Devengar',
     leave: 'Dar de baja',
   },
+  /** Compras y pagos › Cuenta corriente. */
+  cuenta: {
+    download: 'Bajar Excel',
+  },
   /** El Plan de la semana. */
   semana: {
     budget: 'Presupuesto',
@@ -264,6 +268,7 @@ export const RECIPE_IDS = [
   'sin-factura',
   'pagar-deuda',
   'plan-semana',
+  'cuenta-corriente',
   'gasto-fijo',
   'sueldos',
   'cobro',
@@ -623,6 +628,48 @@ export const GUIDE_RECIPES: readonly GuideRecipe[] = [
     action: {
       label: 'Ir al Plan de la semana',
       target: { kind: 'route', path: '/compras/semana' },
+    },
+  },
+  {
+    id: 'cuenta-corriente',
+    title: 'Necesito los saldos a una fecha',
+    hint: 'Lo que les debíamos al cerrar el mes o el año',
+    where: 'Compras y pagos › Cuenta corriente',
+    frequency: 'event',
+    minutes: 2,
+    steps: [
+      { text: 'Entrá a Compras y pagos › Cuenta corriente.' },
+      { text: 'Elegí el día: tocá la fecha o arrastrá la línea. Ves lo que se les debía ese día.' },
+      {
+        text: 'Tocá un proveedor: se abre con su saldo inicial, cada compra, cada pago y lo que iba quedando.',
+      },
+      {
+        text: `Tocá «${S.cuenta.download}»: trae los saldos, todos los movimientos y los saldos iniciales, cada cosa en su hoja.`,
+      },
+    ],
+    screens: [],
+    checks: [
+      'El total de arriba es la suma de lo que se le debe a cada uno.',
+      'El último movimiento de cada proveedor da su saldo.',
+    ],
+    troubles: [
+      {
+        problem: 'Falta una compra o un pago',
+        fix: 'Cargalo con la fecha que tuvo: el saldo de ese día se corrige solo.',
+      },
+      {
+        problem: 'Quiero ver solo lo de ese mes',
+        fix: 'Tocá el mes, arriba de la tabla: lo de antes queda junto en la primera columna.',
+      },
+      {
+        problem: 'No está una compra que pagué en el momento',
+        fix: 'No deja deuda: va aparte, al final de ese proveedor y en otra hoja del Excel.',
+      },
+    ],
+    result: 'Sabés cuánto se le debía a cada uno ese día y de dónde sale cada saldo.',
+    action: {
+      label: 'Ir a la Cuenta corriente',
+      target: { kind: 'route', path: '/compras/cuenta-corriente' },
     },
   },
   {
@@ -1258,7 +1305,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     key: 'compras',
     title: 'Compras y pagos',
     what: 'Lo que le debés a cada proveedor, qué le vas a pagar esta semana y cada comprobante.',
-    tabs: ['Proveedores', 'Plan de la semana', 'Comprobantes'],
+    tabs: ['Proveedores', 'Plan de la semana', 'Comprobantes', 'Cuenta corriente'],
     path: '/compras',
   },
   {

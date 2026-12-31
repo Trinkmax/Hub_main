@@ -8,7 +8,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   type AccountingSettings,
   type AccountRow,
-  exportHref,
   getAccountingSettings,
   listAccounts,
   listParties,
@@ -118,14 +117,12 @@ export async function SuppliersBody({
   data,
   tenantSlug,
   sp,
-  today,
   canWrite,
   purchasesOnly = false,
 }: {
   data: Promise<LibretaData>
   tenantSlug: string
   sp: Readonly<Record<string, string | string[] | undefined>>
-  today: string
   canWrite: boolean
   /** El nivel «solo compras y pagos»: sin «Pegar la lista» (el alta masiva es del nivel completo). */
   purchasesOnly?: boolean
@@ -249,8 +246,6 @@ export async function SuppliersBody({
         q={q}
         canWrite={canWrite}
         existingNames={existingNames}
-        exportHref={exportHref(tenantSlug, 'saldos-proveedores', { hasta: today })}
-        exportFileName={`saldos-proveedores-${today}.csv`}
         purchasesOnly={purchasesOnly}
       />
       {table}

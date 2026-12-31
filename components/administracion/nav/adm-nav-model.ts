@@ -15,7 +15,7 @@ import type { ResolvedSectionTab } from '@/components/shell/section-tabs-config'
 
 /**
  * Quién mira la barra. `buyer` es el dueño con el nivel «solo compras y pagos»: una sola palabra
- * (Compras y pagos), sin el Plan de la semana y sin el engranaje.
+ * (Compras y pagos), sin el Plan de la semana ni la Cuenta corriente y sin el engranaje.
  */
 export type AdmAudience = 'owner' | 'accountant' | 'buyer'
 
@@ -56,6 +56,8 @@ export const ADM_SECTIONS: readonly AdmSectionDef[] = [
       { value: 'proveedores', label: 'Proveedores', path: '/compras' },
       { value: 'semana', label: 'Plan de la semana', path: '/compras/semana' },
       { value: 'comprobantes', label: 'Comprobantes', path: '/compras?tab=comprobantes' },
+      // Cuánto se le debía a cada uno a una fecha y cómo se llega (pedido del bar, 30 y 31/12/2026).
+      { value: 'cuenta', label: 'Cuenta corriente', path: '/compras/cuenta-corriente' },
     ],
   },
   {
@@ -183,10 +185,13 @@ function forAccountant(section: AdmSectionDef): AdmSectionDef {
   return section
 }
 
-/** Las solapas de Compras que no son del nivel «solo compras y pagos» (el plan de pagos es de los socios). */
-const BUYER_HIDDEN_SUBS: ReadonlySet<string> = new Set(['semana'])
+/**
+ * Las solapas de Compras que no son del nivel «solo compras y pagos»: el plan de pagos y la cuenta de todos los
+ * proveedores juntos son de los socios.
+ */
+const BUYER_HIDDEN_SUBS: ReadonlySet<string> = new Set(['semana', 'cuenta'])
 
-/** Con «solo compras y pagos»: Compras sin el Plan de la semana. Lo demás no le llega (no trae la pestaña). */
+/** Con «solo compras y pagos»: Proveedores y Comprobantes. Lo demás no le llega (no trae la pestaña). */
 function forBuyer(section: AdmSectionDef): AdmSectionDef {
   if (section.value !== 'compras') return section
   return { ...section, sub: (section.sub ?? []).filter((sub) => !BUYER_HIDDEN_SUBS.has(sub.value)) }
@@ -293,6 +298,7 @@ const FAB_FRAME_SCREENS = [
   '/ventas',
   '/compras',
   '/compras/semana',
+  '/compras/cuenta-corriente',
   '/gastos-fijos',
   '/sueldos',
   '/cajas',

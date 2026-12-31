@@ -509,6 +509,9 @@ partícipes (Waggon, Debelius, Vajilla y Duo Late en HUB; uno en el bar de ejemp
 - Pruebas: `tests/lib/accounting-statement-branch-note.test.ts` y la de Waggon en
   `tests/lib/administracion-proveedor-libreta.test.ts`.
 
+> **Desde el 31/12/2026 la cuenta de todos los proveedores a una fecha tiene su pantalla** (Compras y pagos › Cuenta corriente,
+> `cuenta-corriente.md`), con esta misma regla por sucursal y su Excel.
+
 > **Desde el 15/12/2026 las horas extra tienen su pantalla** (Gastos y sueldos › Horas extra, `horas-extra.md`): las carga
 > el encargado al cerrar el turno y Sueldos las cuenta desde que se cargan (`pending_overtime`).
 

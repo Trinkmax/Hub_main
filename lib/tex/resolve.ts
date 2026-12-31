@@ -83,11 +83,15 @@ export type ResolvedParty = {
   paymentTermDays: number
 }
 
-/** Un proveedor, cliente o partícipe. `kinds` acota a quién se busca. */
+/**
+ * Un proveedor, cliente o partícipe. `kinds` acota a quién se busca; con `includeInactive`, también los dados de baja
+ * (para mirar lo que pasó: a uno de esos no se le carga nada).
+ */
 export async function resolveParty(
   ctx: TexToolContext,
   wanted: string,
   kinds?: readonly PartyKind[],
+  { includeInactive = false }: { includeInactive?: boolean } = {},
 ): Promise<Resolved<ResolvedParty>> {
   // Con el id, directo: la búsqueda sin texto solo trae los primeros por nombre.
   if (UUID_RE.test(wanted)) {
@@ -107,7 +111,12 @@ export async function resolveParty(
       },
     }
   }
-  const matches = await searchParties(ctx.tenantId, { q: wanted, kinds, limit: 8 })
+  const matches = await searchParties(ctx.tenantId, {
+    q: wanted,
+    kinds,
+    limit: 8,
+    ...(includeInactive ? { includeInactive } : {}),
+  })
   const key = searchKey(wanted)
   const exact = matches.filter(
     (p) => searchKey(p.name) === key || (p.tradeName ? searchKey(p.tradeName) === key : false),

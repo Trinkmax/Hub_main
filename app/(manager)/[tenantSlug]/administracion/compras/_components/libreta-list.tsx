@@ -23,7 +23,7 @@ import {
   supplierDisplayName,
   supplierShortName,
 } from '../_lib/libreta'
-import { comprasHref, newPurchaseHref, supplierHref } from '../_lib/links'
+import { comprasHref, newPurchaseHref, supplierAccountsHref, supplierHref } from '../_lib/links'
 import { SUPPLIER_FILTERS, type SupplierFilterValue, supplierRowActions } from '../_lib/suppliers'
 import { LiveSearch } from './list-filters'
 import { NoAmount, ROW_ACTIONS_CELL, ROW_BUTTON, ROW_LINK, SheetControls } from './planilla-bits'
@@ -44,8 +44,6 @@ export function LibretaToolbar({
   q,
   canWrite,
   existingNames,
-  exportHref,
-  exportFileName,
   purchasesOnly = false,
 }: {
   tenantSlug: string
@@ -55,8 +53,6 @@ export function LibretaToolbar({
   canWrite: boolean
   /** Los nombres ya cargados (para no repetirlos al pegar una lista). */
   existingNames: readonly string[]
-  exportHref: string
-  exportFileName: string
   /** «Solo compras y pagos»: los impuestos y el personal no le llegan, su filtro estaría siempre vacío. */
   purchasesOnly?: boolean
 }) {
@@ -88,8 +84,7 @@ export function LibretaToolbar({
           existingNames={existingNames}
           classifyHref={comprasHref(tenantSlug, 'proveedores', { filtro: 'sin-clasificar' })}
           unclassified={counts['sin-clasificar']}
-          exportHref={exportHref}
-          exportFileName={exportFileName}
+          accountsHref={supplierAccountsHref(tenantSlug)}
         />
       </div>
     </SheetControls>

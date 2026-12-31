@@ -234,23 +234,24 @@ demás). `isPurchasesOnly(accounting)` es `buyRead && !read`.
 | | Completo | Solo compras y pagos |
 |---|---|---|
 | Menú lateral «Administración» | Resumen | va a Compras (el Resumen redirige, con la hoja que traía el link) |
-| Barra de la sección | las seis palabras + engranaje, y las solapas en una segunda fila | una sola fila: el título «Compras y pagos», sus solapas Proveedores y Comprobantes al lado y «Cargar» (sin «Plan de la semana» ni engranaje) |
+| Barra de la sección | las seis palabras + engranaje, y las solapas en una segunda fila | una sola fila: el título «Compras y pagos», sus solapas Proveedores y Comprobantes al lado y «Cargar» (sin «Plan de la semana», «Cuenta corriente» ni engranaje) |
 | «＋ Cargar» | todas las puertas + «contale a Tex» | Compra · Compra y pago · Pago («A un proveedor») |
 | Hojas `?accion=` | las seis | `gasto` y `pagar`; cualquier otra no abre nada |
 | ⌘K | todo Administración | Compra, Compra y pago, Pago, Proveedores, Comprobantes |
 | Proveedores | lista, ficha, cuenta corriente | lo mismo, sin «Agregar de una lista», sin exportar, sin desactivar ni eliminar, sin el filtro «Impuestos y sueldos» (le vendría vacío); en vez del «⋯», «Clasificar · N» solo si hay alguno sin categoría |
 | Comprobantes y Pagos | lista + exportes | lista, sin «Exportar» |
+| Cuenta corriente a una fecha (`cuenta-corriente.md`) | sí, con su Excel | no: ni la solapa, ni ⌘K, ni la ruta del Excel |
 | Ficha de un comprobante | completa | corta: qué pasó con la plata, el papel y la foto (puede sumarla, no quitarla); sin el mapa de uniones, reimputar, anular ni el asiento. Solo compras, notas, gastos y pagos: otro tipo da 404 |
 | Cargar una compra / gasto / pago | con saldos de cajas, gastos fijos, ARCA, impuesto al cheque | sin saldos («queda…», «no alcanza»), sin gastos fijos, sin ARCA, sin impuesto al cheque automático, sin «Deshacer» |
 | Soltar un archivo | comprobantes y planillas | la foto o el PDF de un comprobante; una planilla avisa que es del nivel completo |
-| Gastos fijos, Sueldos, Semana, Ventas, Caja, Contabilidad, Ajustes, Importar, Guía | sí | el 404 de la sección le dice qué ve con su acceso («Esto no está en Compras y pagos») y «Volver a Compras» |
-| Exportar (`/api/administracion/export`) | sí | sin botones, y la ruta le contesta que no tiene acceso (sigue pidiendo `read`) |
+| Gastos fijos, Sueldos, Semana, Cuenta corriente, Ventas, Caja, Contabilidad, Ajustes, Importar, Guía | sí | el 404 de la sección le dice qué ve con su acceso («Esto no está en Compras y pagos») y «Volver a Compras» |
+| Exportar (`/api/administracion/export` y `/api/administracion/cuenta-corriente`) | sí | sin botones, y la ruta le contesta que no tiene acceso (sigue pidiendo `read`) |
 | Tex | con Administración | sin el área de Administración ni adjuntar; no le sugiere lo de Administración y, si pregunta por compras o pagos, lo manda a la pantalla (no le dice que le falta acceso) |
 
 ### Dónde está cada regla
 
 - **Puertas de página.** `requireComprasAccess(slug, returnTo, { level })` (`compras/_lib/page-access.ts`):
-  el valor por defecto es el estricto (`'full'`, lo usan Gastos fijos, Sueldos y la Semana); las tres
+  el valor por defecto es el estricto (`'full'`, lo usan Gastos fijos, Sueldos, la Semana y Cuenta corriente); las tres
   pantallas de compras (`compras`, `compras/nueva`, `compras/proveedores/[id]`) lo piden con
   `level: 'purchases'`. `requireBooksAccess` (`libros/_lib/page-access.ts`) igual: solo la ficha del
   comprobante usa `level: 'purchases'`. El resto de las páginas sigue pidiendo `read` y le da 404.

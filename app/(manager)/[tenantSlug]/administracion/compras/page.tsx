@@ -127,7 +127,6 @@ export default async function ComprasPage({
             data={loadLibreta(tenantId, canWrite, branch.id, today)}
             tenantSlug={tenantSlug}
             sp={sp}
-            today={today}
             canWrite={canWrite}
             purchasesOnly={purchasesOnly}
           />

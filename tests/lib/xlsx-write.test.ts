@@ -11,6 +11,7 @@ import { listZip, readZipEntry } from '@/lib/imports/zip'
 import {
   buildXlsx,
   columnName,
+  type XlsxFormat,
   type XlsxSheetSpec,
   XlsxWriteError,
   xmlText,
@@ -168,6 +169,101 @@ describe('el XML', () => {
 
   it('saca lo que no puede ir en un XML', () => {
     expect(xmlText('a\u0001b\u0008c\td\ne')).toBe('abc\td\ne')
+  })
+})
+
+describe('una planilla que se entrega: formatos, fórmulas y los títulos en otra fila', () => {
+  const money: XlsxFormat = { number: '#,##0.00', align: 'right', bold: true, color: '194534' }
+  const report: XlsxSheetSpec = {
+    name: 'Saldos al 31-12-2026',
+    rows: [
+      [{ value: 'Cuenta «&» corriente', style: { bold: true, size: 14 } }],
+      [],
+      ['Proveedor', 'Compras', 'Pagos', 'Saldo'],
+      ['Norte', 150.5, 50, { value: 100.5, formula: 'B4-C4', style: money }],
+      ['Sur', 20, 20, { value: 0, formula: 'B5-C5', style: money }],
+      [
+        'Total',
+        { value: 170.5, formula: 'SUM(B4:B5)', style: money },
+        { value: 70, formula: 'SUM(C4:C5)', style: { ...money, top: { style: 'thin' } } },
+        { value: 'sin <deuda>', formula: 'IF(B6>C6,"sin <deuda>","")' },
+      ],
+    ],
+    columns: [{ width: 30 }, { width: 12 }, { width: 12 }, { width: 14 }],
+    table: { headerRow: 3, lastRow: 5, freezeColumns: 1 },
+    rowHeights: { 1: 24 },
+    gridlines: false,
+    tabColor: '3F7A5A',
+    print: { footer: 'Bar & Café · 31/12/2026' },
+  }
+  const bytes = buildXlsx([report], { deflateRaw, font: { name: 'Arial', size: 10 } })
+
+  it('se lee igual: de una fórmula, su resultado', async () => {
+    const { name, rows } = await readWorkbookSheet(bytes, inflate)
+    expect(name).toBe('Saldos al 31-12-2026')
+    expect(rows[0]).toEqual(['Cuenta «&» corriente'])
+    expect(rows[3]).toEqual(['Norte', 150.5, 50, 100.5])
+    expect(rows[5]).toEqual(['Total', 170.5, 70, 'sin <deuda>'])
+  })
+
+  it('la fórmula y su resultado van en la celda, y Excel vuelve a calcular al abrir', async () => {
+    const xml = await entryText(bytes, 'xl/worksheets/sheet1.xml')
+    expect(xml).toMatch(/<c r="D4" s="\d+"><f>B4-C4<\/f><v>100\.5<\/v><\/c>/)
+    // Un resultado que es texto lo dice en la celda.
+    expect(xml).toContain('<c r="D6" t="str"><f>IF(B6&gt;C6,')
+    expect(await entryText(bytes, 'xl/workbook.xml')).toContain('fullCalcOnLoad="1"')
+    // Sin fórmulas, el libro sale como siempre.
+    expect(await entryText(buildXlsx(SHEETS), 'xl/workbook.xml')).not.toContain('calcPr')
+  })
+
+  it('en el orden del estándar, con los títulos fijos y el filtro donde van', async () => {
+    const xml = await entryText(bytes, 'xl/worksheets/sheet1.xml')
+    const order = [
+      '<sheetPr>',
+      '<dimension',
+      '<sheetViews>',
+      '<sheetFormatPr',
+      '<cols>',
+      '<sheetData>',
+      '<autoFilter',
+      '<pageMargins',
+      '<pageSetup',
+      '<headerFooter>',
+    ].map((tag) => xml.indexOf(tag))
+    expect(order.every((at) => at > 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(xml).toContain('showGridLines="0"')
+    expect(xml).toContain('<pane xSplit="1" ySplit="3" topLeftCell="B4" activePane="bottomRight"')
+    // El total queda afuera del filtro.
+    expect(xml).toContain('<autoFilter ref="A3:D5"/>')
+    expect(xml).toContain('<row r="1" ht="24" customHeight="1">')
+  })
+
+  it('al imprimir, los títulos en cada hoja y el pie con su «&»', async () => {
+    const xml = await entryText(bytes, 'xl/worksheets/sheet1.xml')
+    expect(xml).toContain('orientation="landscape"')
+    expect(xml).toContain('Bar &amp;&amp; Café · 31/12/2026')
+    expect(await entryText(bytes, 'xl/workbook.xml')).toContain(
+      '<definedName name="_xlnm.Print_Titles" localSheetId="0">\'Saldos al 31-12-2026\'!$3:$3</definedName>',
+    )
+  })
+
+  it('cada formato va una sola vez, y los de siempre quedan donde estaban', async () => {
+    const styles = await entryText(bytes, 'xl/styles.xml')
+    expect(styles.match(/formatCode="#,##0\.00"/g)).toHaveLength(1)
+    // Los cinco fijos, el del título, el de plata y el de plata con línea arriba.
+    expect(styles).toContain('<cellXfs count="8">')
+    expect(styles).toContain('<name val="Arial"/>')
+    for (const tag of ['fonts', 'fills', 'borders', 'cellXfs']) {
+      const [, count, inside = ''] =
+        new RegExp(`<${tag} count="(\\d+)">(.*?)</${tag}>`, 's').exec(styles) ?? []
+      const item = { fonts: '<font>', fills: '<fill>', borders: '<border>', cellXfs: '<xf ' }[tag]
+      expect(inside.split(item ?? '').length - 1, tag).toBe(Number(count))
+    }
+  })
+
+  it('los títulos no pueden ir en dos lados', () => {
+    expect(() => buildXlsx([{ ...report, header: true }])).toThrow(XlsxWriteError)
   })
 })
 
