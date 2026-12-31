@@ -407,8 +407,23 @@ describeIfRls('RLS — el tablero de los socios', () => {
       .from('marketing_task_fields')
       .insert({ tenant_id: bar.id, name: 'Mía', options: [{ id: 'a', label: 'A', color: 'sky' }] })
     expect(column.error?.code).toBe('42501')
-    const columns = await luz.client.from('marketing_task_fields').select('id')
-    expect((columns.data ?? []).map((row) => row.id)).toEqual([field])
+
+    // Una columna que muestran solo los grupos de los socios, para el resto no existe.
+    const columnsOfLuz = async () => {
+      const { data } = await luz.client.from('marketing_task_fields').select('id')
+      return (data ?? []).map((row) => row.id)
+    }
+    const showIn = (group: string, shown: boolean) =>
+      maxi.client
+        .from('marketing_task_groups')
+        .update({ columns: { [field]: shown } })
+        .eq('id', group)
+    expect((await showIn(owners, true)).error).toBeNull()
+    expect(await columnsOfLuz()).toEqual([])
+    expect((await showIn(team, false)).error).toBeNull()
+    expect(await columnsOfLuz()).toEqual([])
+    expect((await showIn(team, true)).error).toBeNull()
+    expect(await columnsOfLuz()).toEqual([field])
   })
 
   it('varias tareas se guardan todas o ninguna', async () => {
@@ -569,6 +584,203 @@ describeIfRls('RLS — el tablero de los socios', () => {
         .insert({ tenant_id: bar.id, update_id: update?.id, user_id: userId })
     expect((await like(luz, maxi.userId)).error?.code).toBe('42501')
     expect((await like(luz, luz.userId)).error).toBeNull()
+  })
+
+  it('lo que vuelve de los socios no cuenta cómo se llamaba allá', async () => {
+    const id = randomUUID()
+    await apply(maxi, [{ id, new: true, title: 'Cartel nuevo', group: team, owners: [luz.userId] }])
+    // Pasado el rato en que lo recién creado no avisa aparte.
+    await service.from('marketing_task_notices').delete().eq('task_id', id)
+    await apply(maxi, [{ id, group: owners }])
+    await apply(maxi, [{ id, title: 'Despedir a alguien', due: '2027-01-15', notes: '123' }])
+    await apply(maxi, [{ id, title: 'Cartel', due: null, notes: null, group: team }])
+    const told = (await noticesOf(luz)).filter((notice) => notice.task_title === 'Cartel')
+    expect(told.map((notice) => notice.kind)).toEqual(['group'])
+    expect(JSON.stringify(await noticesOf(luz))).not.toContain('Despedir')
+  })
+
+  it('lo borrado no se lee más: ni el mensaje, ni su archivo, ni la tarea', async () => {
+    const [task, message, file] = [randomUUID(), randomUUID(), randomUUID()]
+    await apply(maxi, [{ id: task, new: true, title: 'Balance', group: owners }])
+    const posted = await maxi.client.from('marketing_task_updates').insert({
+      id: message,
+      tenant_id: bar.id,
+      task_id: task,
+      author_id: maxi.userId,
+      body: 'Los sueldos de los socios',
+    })
+    expect(posted.error).toBeNull()
+    const attached = await maxi.client.from('marketing_task_files').insert({
+      id: file,
+      tenant_id: bar.id,
+      task_id: task,
+      update_id: message,
+      kind: 'link',
+      url: 'https://example.com/sueldos',
+      file_name: 'Sueldos',
+      created_by: maxi.userId,
+    })
+    expect(attached.error).toBeNull()
+    await maxi.client.rpc('marketing_set_update_deleted', { p_update: message, p_deleted: true })
+    await apply(maxi, [{ id: task, title: 'Reunión', group: team }])
+
+    // Luz ve la tarea desde ahora, pero no lo que se había borrado antes.
+    const seen = async (user: User) => {
+      const tasks = await user.client.from('marketing_tasks').select('id').eq('id', task)
+      const updates = await user.client
+        .from('marketing_task_updates')
+        .select('id')
+        .eq('id', message)
+      const files = await user.client.from('marketing_task_files').select('id').eq('id', file)
+      return [tasks, updates, files].map((result) => result.data?.length)
+    }
+    expect(await seen(luz)).toEqual([1, 0, 0])
+    expect(await seen(porte)).toEqual([1, 1, 1])
+
+    await apply(porte, [{ id: task, deleted: true }])
+    expect(await seen(luz)).toEqual([0, 0, 0])
+    expect(await seen(maxi)).toEqual([1, 1, 1])
+  })
+
+  it('el aviso de que se borró una tarea sí queda; el de un mensaje borrado se va con él', async () => {
+    const [task, message] = [randomUUID(), randomUUID()]
+    await apply(maxi, [{ id: task, new: true, title: 'Barra', group: team, owners: [luz.userId] }])
+    await forgetNotices()
+    await maxi.client.from('marketing_task_updates').insert({
+      id: message,
+      tenant_id: bar.id,
+      task_id: task,
+      author_id: maxi.userId,
+      body: 'Me equivoqué de tarea',
+    })
+    const kinds = async () => (await noticesOf(luz)).map((notice) => notice.kind)
+    expect(await kinds()).toEqual(['comment'])
+
+    await maxi.client.rpc('marketing_set_update_deleted', { p_update: message, p_deleted: true })
+    expect(await kinds()).toEqual([])
+    await maxi.client.rpc('marketing_set_update_deleted', { p_update: message, p_deleted: false })
+    expect(await kinds()).toEqual(['comment'])
+
+    await forgetNotices()
+    await apply(maxi, [{ id: task, deleted: true }])
+    expect(await kinds()).toEqual(['deleted'])
+  })
+
+  it('un mensaje lo toca quien lo escribió: ni se le cuelga nada ni se trae de vuelta', async () => {
+    const [byMaxi, byLuz] = [randomUUID(), randomUUID()]
+    const say = (user: User, id: string, extra: Record<string, unknown> = {}) =>
+      user.client.from('marketing_task_updates').insert({
+        id,
+        tenant_id: bar.id,
+        task_id: poster,
+        author_id: user.userId,
+        body: 'Hola',
+        ...extra,
+      })
+    expect((await say(maxi, byMaxi)).error).toBeNull()
+    const long_ago = '2020-01-01T00:00:00Z'
+    expect((await say(luz, byLuz, { created_at: long_ago, edited_at: long_ago })).error).toBeNull()
+
+    const link = (user: User, updateId: string | null) =>
+      user.client.from('marketing_task_files').insert({
+        tenant_id: bar.id,
+        task_id: poster,
+        update_id: updateId,
+        kind: 'link',
+        url: 'https://example.com',
+        file_name: 'Link',
+        created_by: user.userId,
+      })
+    expect((await link(luz, byMaxi)).error?.code).toBe('42501')
+    expect((await link(luz, byLuz)).error).toBeNull()
+    expect((await link(luz, null)).error).toBeNull()
+
+    const row = async () => {
+      const { data } = await service
+        .from('marketing_task_updates')
+        .select('created_at, edited_at, deleted_at, deleted_by')
+        .eq('id', byLuz)
+        .single()
+      return data as Record<string, string | null>
+    }
+    expect(new Date((await row()).created_at ?? 0).getFullYear()).toBeGreaterThan(2020)
+    expect((await row()).edited_at).toBeNull()
+
+    // Marcarlo a mano, sin la función que decide quién puede, no hace nada.
+    await luz.client
+      .from('marketing_task_updates')
+      .update({ deleted_at: long_ago, deleted_by: maxi.userId })
+      .eq('id', byLuz)
+    expect((await row()).deleted_at).toBeNull()
+
+    const setDeleted = (user: User, deleted: boolean) =>
+      user.client.rpc('marketing_set_update_deleted', { p_update: byLuz, p_deleted: deleted })
+    expect((await setDeleted(maxi, true)).data).toBe(1)
+    expect((await setDeleted(luz, false)).error?.code).toBe('42501')
+    expect((await row()).deleted_by).toBe(maxi.userId)
+    expect((await setDeleted(porte, false)).data).toBe(1)
+    // Lo que borró ella, sí lo trae de vuelta.
+    expect((await setDeleted(luz, true)).data).toBe(1)
+    expect((await setDeleted(luz, false)).data).toBe(1)
+  })
+
+  it('sobre lo borrado no se escribe', async () => {
+    const [group, task, message] = [randomUUID(), randomUUID(), randomUUID()]
+    await maxi.client
+      .from('marketing_task_groups')
+      .insert({ id: group, tenant_id: bar.id, name: 'Obra', visibility: 'team', position: 9 })
+    await apply(maxi, [{ id: task, new: true, title: 'Pintar', group }])
+    const say = (extra: Record<string, unknown>) =>
+      maxi.client.from('marketing_task_updates').insert({
+        tenant_id: bar.id,
+        task_id: task,
+        author_id: maxi.userId,
+        body: 'Hola',
+        ...extra,
+      })
+    await say({ id: message })
+    const reply = randomUUID()
+    await say({ id: reply, parent_id: message })
+    const setDeleted = (id: string, deleted: boolean) =>
+      maxi.client.rpc('marketing_set_update_deleted', { p_update: id, p_deleted: deleted })
+
+    // Una respuesta a un mensaje que se borró, ni nueva ni recuperada.
+    await setDeleted(reply, true)
+    await setDeleted(message, true)
+    expect((await say({ parent_id: message })).error?.code).toBe('P0002')
+    expect((await setDeleted(reply, false)).error?.code).toBe('P0002')
+
+    // Una tarea borrada: no se edita ni se le escribe.
+    await apply(maxi, [{ id: task, deleted: true }])
+    expect((await apply(maxi, [{ id: task, title: 'Otra cosa' }])).data).toBe(0)
+    expect((await taskRow(task)).title).toBe('Pintar')
+    expect((await say({})).error?.code).toBe('23503')
+
+    // Un grupo borrado: no entra ninguna, ni nueva, ni movida, ni recuperada.
+    await maxi.client.rpc('marketing_set_group_deleted', { p_group: group, p_deleted: true })
+    for (const item of [
+      { id: randomUUID(), new: true, title: 'x', group },
+      { id: poster, group },
+      { id: task, deleted: false },
+    ]) {
+      expect((await apply(maxi, [item])).error?.code).toBe('23503')
+    }
+    expect((await taskRow(poster)).group_id).toBe(team)
+  })
+
+  it('una tarea nueva lleva la fecha de hoy, aunque se le mande otra', async () => {
+    const { data, error } = await luz.client
+      .from('marketing_tasks')
+      .insert({
+        tenant_id: bar.id,
+        group_id: team,
+        title: 'De ayer',
+        created_at: '2020-01-01T00:00:00Z',
+      })
+      .select('created_at')
+      .single()
+    expect(error).toBeNull()
+    expect(new Date(data?.created_at ?? 0).getFullYear()).toBeGreaterThan(2020)
   })
 
   it('si un grupo pasa a ser de los socios, el resto deja de ver sus tareas y sus avisos', async () => {

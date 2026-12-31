@@ -17,6 +17,7 @@ import {
   listNames,
   losingSight,
   newTaskPosition,
+  opensToTeam,
   orderedGroups,
   placeBefore,
   type TeamMember,
@@ -130,12 +131,13 @@ export function createCommands({ slug, get, commit, say, setPicked }: CommandDep
     const { groups, team } = get()
     const target = groups.find((group) => group.id === groupId)
     const losing = losingSight(moving, target, groups, team)
+    const them = ids.length === 1 ? 'la' : 'las'
     const warning =
       losing.length > 0
-        ? ` ${listNames(losing)} ${losing.length === 1 ? 'deja' : 'dejan'} de ver${
-            ids.length === 1 ? 'la' : 'las'
-          }.`
-        : ''
+        ? ` ${listNames(losing)} ${losing.length === 1 ? 'deja' : 'dejan'} de ver${them}.`
+        : opensToTeam(moving, target, groups, team)
+          ? ` Ahora ${them} ve todo el equipo.`
+          : ''
     apply(
       touched,
       (task) => ({

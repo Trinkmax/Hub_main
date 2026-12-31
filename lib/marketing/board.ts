@@ -583,6 +583,47 @@ export function losingSight(
   )
 }
 
+/** ¿Algo que era solo de los socios pasa a la vista del resto del equipo? */
+export function opensToTeam(
+  tasks: ReadonlyArray<Pick<BoardTask, 'groupId'>>,
+  target: BoardGroup | null | undefined,
+  groups: ReadonlyArray<BoardGroup>,
+  team: ReadonlyArray<TeamMember>,
+): boolean {
+  if (target?.visibility !== 'team' || team.every((member) => member.role === 'owner')) return false
+  const closed = new Set(
+    groups.filter((group) => group.visibility === 'owners').map((group) => group.id),
+  )
+  return tasks.some((task) => closed.has(task.groupId))
+}
+
+/**
+ * El tablero como lo ve quien no es socio: sin los grupos de ellos ni las columnas que muestran solo
+ * esos. A cada uno se lo recorta la base; esto es para «Ver como», donde los datos llegan con la
+ * sesión del dueño que está mirando.
+ */
+export function asTeamSees<
+  T extends {
+    groups: BoardGroup[]
+    fields: BoardField[]
+    tasks: BoardTask[]
+    doneTotal: number
+    archivedTotal: number
+  },
+>(board: T): T {
+  const groups = board.groups.filter((group) => group.visibility !== 'owners')
+  const shown = new Set(groups.map((group) => group.id))
+  const tasks = board.tasks.filter((task) => shown.has(task.groupId))
+  return {
+    ...board,
+    groups,
+    tasks,
+    fields: board.fields.filter((field) => groups.some((group) => group.columns[field.id])),
+    doneTotal: tasks.filter((task) => task.status === 'done').length,
+    archivedTotal: tasks.filter((task) => task.archivedAt).length,
+  }
+}
+
 /** «Luz», «Luz y Carla», «Luz, Carla y Juana». */
 export function listNames(people: ReadonlyArray<Pick<TeamMember, 'name'>>): string {
   const names = people.map((member) => firstName(member.name))

@@ -17,7 +17,7 @@ const TABLES = [
 ] as const
 
 const STALE_MS = 15_000
-/** Lo que el aviso en vivo no cuenta: a quien deja de ver un grupo, la base no le avisa. */
+/** Lo que el aviso en vivo no cuenta: si un grupo pasa a ser de los socios, al resto no le avisa. */
 const RESYNC_MS = 90_000
 
 type Row = Record<string, unknown>
@@ -81,6 +81,10 @@ export function useLiveBoard({
       refresh()
       if (isOpen(payload)) refreshDetail()
     }
+    // Un «me gusta» que se saca trae solo su clave: no se sabe de qué mensaje era.
+    const onUnlike = () => {
+      if (openTask.current) refreshDetail()
+    }
     let wasDown = false
     return subscribeChanges({
       channel: `tareas-${tenantId}`,
@@ -92,7 +96,11 @@ export function useLiveBoard({
           onChange,
         })),
         // Los DELETE llegan sin filtrar por bar y solo con la clave: sirven igual para refrescar.
-        { event: 'DELETE' as const, table: 'marketing_task_update_likes', onChange },
+        {
+          event: 'DELETE' as const,
+          table: 'marketing_task_update_likes',
+          onChange: onUnlike,
+        },
         { event: 'DELETE' as const, table: 'marketing_task_files', onChange },
         {
           event: 'INSERT' as const,

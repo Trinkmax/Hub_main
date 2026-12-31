@@ -79,7 +79,15 @@ encargada y las reservistas, y el tablero de los socios habla de sueldos y balan
 alguien que no es socio, un grupo nuevo nace «Solo los socios».
 
 Lo que alguien no ve no existe para él en ninguna parte: ni la tarea, ni quién está, ni los
-mensajes, ni los archivos del bucket, ni los avisos. Y no se lo puede asignar ni etiquetar ahí.
+mensajes, ni los archivos del bucket, ni los avisos, ni una columna que muestran solo esos grupos.
+Y no se lo puede asignar ni etiquetar ahí.
+
+- **Pasar una tarea de los socios a un grupo de todos** la muestra entera, con sus mensajes y
+  archivos: el aviso de abajo lo dice y se deshace. A quien ya estaba en ella le llega que se
+  movió, no cómo se llamaba ni qué fecha tenía allá.
+- **Lo borrado** lo ve solo quien lo puede traer de vuelta: un socio o quien lo borró.
+- **«Ver como»** esconde esos grupos en la página: la sesión sigue siendo la del dueño que mira,
+  así que ahí el recorte lo hace `asTeamSees` y no la base.
 
 | | Socios | Contenido, Reservista |
 |---|---|---|
@@ -88,6 +96,7 @@ mensajes, ni los archivos del bucket, ni los avisos. Y no se lo puede asignar ni
 | Crear, editar, asignar, comentar, adjuntar | ✓ | ✓ en lo que ven |
 | Borrar una tarea | ✓ | la que creó |
 | Borrar mensajes y archivos | ✓ | los suyos |
+| Traer de vuelta lo borrado | ✓ | lo que borró uno mismo |
 | Grupos, columnas y rutinas | ✓ | — |
 
 Enforceado en el menú, el proxy, la página, las actions (permiso `tasks`; grupos, columnas y
@@ -104,9 +113,14 @@ restrictivas sobre las tareas y todo lo que cuelga de ellas. La contadora no ve 
 - **Borrar es marcar** (`deleted_at`): por eso se deshace. Un grupo se lleva sus tareas y
   deshacerlo trae solo esas (`marketing_set_group_deleted`); un mensaje, sus respuestas y
   adjuntos (`marketing_set_update_deleted`).
-- Un disparador fija autor, bar, quién terminó y quién borró: por la API no se falsean.
-- **En vivo** por Realtime (`use-live-board.ts`). A quien *deja* de ver un grupo la base no le
-  avisa: se entera al volver a la pestaña o en el repaso de cada minuto y medio.
+- **Sobre lo borrado no se escribe**: ni una tarea en un grupo borrado, ni un mensaje en una
+  tarea borrada, ni una respuesta a un mensaje borrado. Quedaría guardado donde nadie lo ve.
+- Los disparadores fijan autor, bar, fechas, quién terminó y quién borró: por la API no se
+  falsean. A un mensaje le cuelga archivos solo quien lo escribió.
+- **En vivo** por Realtime (`use-live-board.ts`). A quien *deja* de ver algo la base no le avisa:
+  por eso borrar o sacar una tarea «toca» su grupo, y borrar un mensaje toca su tarea. Lo único
+  que espera (a volver a la pestaña, o al repaso de cada minuto y medio) es que un grupo entero
+  pase a ser de los socios.
 - Los archivos van **directo del navegador al bucket privado** `marketing-files` con la sesión
   de la persona: el servidor da la ruta (`prepareTaskUploads`), el navegador sube y el servidor
   registra. Si no se pudo registrar, el navegador borra lo que subió. Se ven con URLs firmadas.
@@ -179,7 +193,7 @@ marketing_tasks            id, tenant_id, group_id, title, status, due_date, not
 marketing_task_people      task_id, user_id, role (responsible | involved)
 marketing_task_updates     task_id, author_id, body, rich (texto, etiquetas y fotos en orden),
                            parent_id (respuesta), edited_at, deleted_at/by
-marketing_task_update_likes  update_id, user_id
+marketing_task_update_likes  id, update_id, user_id (unique)
 marketing_task_files       task_id, update_id?, kind (file | link), storage_path | url,
                            file_name, mime_type, size_bytes, deleted_at   ← bucket marketing-files
 marketing_task_notices     user_id, actor_id, task_id, update_id?, kind, old_value, new_value,
@@ -202,7 +216,8 @@ tarea con FK compuesta `(task_id, tenant_id)` (nada cruza de bar) y la tarea del
 grupo con `(group_id, tenant_id)`.
 
 **RLS**: ver «Quién ve cada grupo». `revoke all … from anon` en todas. Las tablas del tablero
-están en la publicación `supabase_realtime`. Las RPC son `security invoker`: manda la RLS.
+están en la publicación `supabase_realtime`. Las RPC son `security invoker`: manda la RLS (salvo
+`marketing_set_update_deleted`, que también marca archivos y decide adentro quién puede).
 `marketing_reorder_tasks` quedó sin uso (la usaba el tablero de noviembre).
 
 **La página pública no lee con `anon`**: la sirve un Server Component con
@@ -218,7 +233,8 @@ porque un valor de enum no se usa en la misma transacción) y
 después»: agrega todo y conserva las columnas viejas para que el código anterior
 siguiera andando entre la migración y el deploy). El tablero de los socios es
 `…_tablero_de_tareas.sql`, con el mismo criterio: solo suma, y la pantalla de noviembre
-sigue andando hasta que sale la nueva.
+sigue andando hasta que sale la nueva. `…_tablero_de_tareas_candados.sql` cierra lo que encontró
+la revisión de permisos (lo borrado, los avisos, las columnas).
 
 ---
 
@@ -265,5 +281,5 @@ lib/marketing/                           sin React y con pruebas, salvo queries 
 lib/public-links/{schemas,queries,actions}.ts
 tests/lib/marketing-{board,patches,messages,docx,files,prefs,schemas,week}.test.ts
 tests/lib/public-links-schemas.test.ts
-tests/rls/marketing-board.test.ts        quién ve qué, avisos, papelera
+tests/rls/marketing-board.test.ts        quién ve qué, avisos, papelera, lo que no se puede
 ```

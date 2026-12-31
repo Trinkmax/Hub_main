@@ -731,6 +731,7 @@ export async function prepareTaskUploads(
     .select('id')
     .eq('tenant_id', auth.tenantId)
     .eq('id', parsed.data.taskId)
+    .is('deleted_at', null)
     .maybeSingle()
   if (!task) return { ok: false, message: GONE }
 
@@ -809,10 +810,10 @@ export async function postTaskUpdate(
   if (error) {
     console.error('[marketing.postUpdate]', error.message)
     await cleanupAfter('error', files, 'postUpdate')
-    return {
-      ok: false,
-      message: error.code === '23503' ? GONE : 'No pudimos publicar la actualización.',
-    }
+    if (error.code === '23503') return { ok: false, message: GONE }
+    // P0002: el mensaje que respondía se borró mientras escribía. La base ya lo dice en palabras.
+    if (error.code === 'P0002') return { ok: false, message: error.message }
+    return { ok: false, message: 'No pudimos publicar la actualización.' }
   }
 
   const [saved, linked] = await Promise.all([

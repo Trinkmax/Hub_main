@@ -476,10 +476,12 @@ export function Board(props: BoardProps) {
         Date.now() - new Date(notice.first.createdAt).getTime() < FRESH_NOTICE_MS,
     )
     if (fresh) {
-      say(noticePlain(noticeText(fresh, noticeContext)), {
-        label: 'Ver',
-        run: () => openNotice(fresh),
-      })
+      // Una borrada no tiene nada para abrir.
+      const gone = fresh.count === 1 && fresh.first.kind === 'deleted'
+      say(
+        noticePlain(noticeText(fresh, noticeContext)),
+        gone ? undefined : { label: 'Ver', run: () => openNotice(fresh) },
+      )
     }
   }, [props.notices])
 

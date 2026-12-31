@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addDays,
+  asTeamSees,
   type BoardField,
   type BoardGroup,
   type BoardTask,
@@ -24,6 +25,7 @@ import {
   newTaskPosition,
   normalizeText,
   openCountOf,
+  opensToTeam,
   optionOf,
   optionsFromText,
   personPaints,
@@ -486,6 +488,44 @@ describe('las personas', () => {
     expect(names([from(PROMOS.id, ['z'])], EVENTOS, groups, team)).toBe('')
     // Ya estaba en uno de los socios: no la veía de antes.
     expect(names([from(PROMOS.id, ['z'])], PROMOS, groups, team)).toBe('')
+  })
+
+  it('opensToTeam: cuando algo de los socios pasa a verlo todo el equipo', () => {
+    const socio: TeamMember = { id: 'a', name: 'Porte', role: 'owner' }
+    const luz: TeamMember = { id: 'z', name: 'Luz', role: 'host' }
+    const groups = [EVENTOS, PROMOS]
+    const secret = task('s', { groupId: PROMOS.id })
+    const open = task('o', { groupId: EVENTOS.id })
+
+    expect(opensToTeam([open, secret], EVENTOS, groups, [socio, luz])).toBe(true)
+    expect(opensToTeam([open], EVENTOS, groups, [socio, luz])).toBe(false)
+    expect(opensToTeam([secret], PROMOS, groups, [socio, luz])).toBe(false)
+    // Si en el tablero son todos socios, no hay a quién abrírsela.
+    expect(opensToTeam([secret], EVENTOS, groups, [socio])).toBe(false)
+  })
+
+  it('asTeamSees («Ver como»): sin los grupos de los socios, sus tareas ni sus columnas', () => {
+    const sueldos: BoardField = { ...SUCURSAL, id: 'f-sueldos', name: 'Sueldos' }
+    const board = asTeamSees({
+      groups: [
+        { ...EVENTOS, columns: { [SUCURSAL.id]: true, [sueldos.id]: false } },
+        { ...PROMOS, columns: { [SUCURSAL.id]: true, [sueldos.id]: true } },
+      ],
+      fields: [SUCURSAL, sueldos],
+      tasks: [
+        task('a'),
+        task('b', { status: 'done', archivedAt: '2026-11-14T12:00:00Z' }),
+        task('c', { groupId: PROMOS.id }),
+        task('d', { groupId: PROMOS.id, status: 'done', archivedAt: '2026-11-14T12:00:00Z' }),
+      ],
+      doneTotal: 2,
+      archivedTotal: 2,
+    })
+
+    expect(board.groups.map((group) => group.id)).toEqual([EVENTOS.id])
+    expect(board.tasks.map((item) => item.id)).toEqual(['a', 'b'])
+    expect(board.fields).toEqual([SUCURSAL])
+    expect(board).toMatchObject({ doneTotal: 1, archivedTotal: 1 })
   })
 
   it('listNames: los nombres como se dicen', () => {

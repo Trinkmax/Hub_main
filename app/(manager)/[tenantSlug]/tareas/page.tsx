@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
+import { asTeamSees } from '@/lib/marketing/board'
 import { isTaskView, type TaskView } from '@/lib/marketing/constants'
 import { BOARD_PREFS_COOKIE, firstBoardPrefs, parseWho } from '@/lib/marketing/prefs'
 import {
@@ -89,13 +90,18 @@ export default async function TareasPage({
     )
   }
 
-  const [board, team, notices, routines, cookieStore] = await Promise.all([
+  const [everything, team, everyNotice, routines, cookieStore] = await Promise.all([
     loadTaskBoard(tenantId),
     listMarketingTeam(tenantId),
     loadNotices(tenantId, me),
     listRoutinesForWeek(tenantId, currentWeekStart()),
     cookies(),
   ])
+  // «Ver como»: la sesión es la del dueño y la base le trae todo. Lo de los socios no se muestra.
+  const asTeam = access.viewAs !== null && !canManage
+  const board = asTeam ? asTeamSees(everything) : everything
+  const shown = new Set(board.tasks.map((task) => task.id))
+  const notices = asTeam ? everyNotice.filter((notice) => shown.has(notice.taskId)) : everyNotice
   const who = parseWho(first(sp.persona))
   const slots = routines.reduce((sum, routine) => sum + routine.slots, 0)
   const doneSlots = routines.reduce(
