@@ -2,15 +2,7 @@
 
 import { ChevronRight, Search, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import {
-  PHONE_FIT,
-  PHONE_HIDDEN,
-  Planilla,
-  PlanillaFoot,
-  PTable,
-  PTd,
-  PTh,
-} from '@/components/administracion/planilla'
+import { Planilla, PlanillaFoot, PTable, PTd, PTh } from '@/components/administracion/planilla'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -33,7 +25,7 @@ import { cn } from '@/lib/utils'
 import { ExportButton } from '../../_components/export-button'
 import { SheetControls, SheetEmpty } from '../../_components/planilla-bits'
 import { SEGMENT_LIST, segmentOption } from '../../_components/segment'
-import { type SheetColumn, sheetColumns } from './account-columns'
+import { NARROW_HIDDEN, SHEET_MIN_WIDTH, type SheetColumn, sheetColumns } from './account-columns'
 import { useAccountNavigation } from './account-context'
 import { AccountMoney } from './account-money'
 import { AccountMovements, type MovementsCache } from './account-movements'
@@ -44,10 +36,9 @@ const ROW_BUTTON =
 
 /**
  * Los títulos quedan a la vista al bajar, justo debajo de las dos barras de arriba: abierto un proveedor de treinta
- * renglones, hay que poder leer qué es cada columna. Solo donde la planilla entra entera (47,5rem): si se desliza para el
- * costado, el que manda es ese deslizamiento.
+ * renglones, hay que poder leer qué es cada columna. Angosta no hace falta: queda una sola columna de números.
  */
-const STICKY_AREA = '@container @min-[47.5rem]:[&>div]:overflow-visible'
+const STICKY_AREA = '@min-[47.5rem]:[&>div]:overflow-visible'
 const STICKY_TH =
   'border-b-0 bg-[color-mix(in_oklab,var(--secondary)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)] @min-[47.5rem]:sticky @min-[47.5rem]:top-[6.625rem] @min-[47.5rem]:z-10'
 
@@ -222,8 +213,8 @@ export function AccountSheet({
           Ningún proveedor con «{query.trim()}» hasta esa fecha.
         </SheetEmpty>
       ) : (
-        <>
-          <PhoneEquation
+        <div className="@container">
+          <NarrowEquation
             columns={columns}
             totals={totals}
             balanceLabel={balanceLabel}
@@ -231,9 +222,9 @@ export function AccountSheet({
           />
           <div id={tableId} className={STICKY_AREA}>
             <PTable
-              minWidth={760}
+              minWidth={SHEET_MIN_WIDTH}
               label={`Cuenta corriente de proveedores al ${longDay(to, today)}`}
-              className={cn('table-fixed', PHONE_FIT)}
+              className="table-fixed @max-[47.5rem]:min-w-0!"
             >
               <thead>
                 <tr>
@@ -246,7 +237,7 @@ export function AccountSheet({
                         STICKY_TH,
                         'leading-tight whitespace-normal',
                         column.width,
-                        PHONE_HIDDEN,
+                        NARROW_HIDDEN,
                       )}
                     >
                       <span>
@@ -268,7 +259,7 @@ export function AccountSheet({
                     {balanceLabel}
                   </PTh>
                 </tr>
-                <tr className="adm-double-rule max-sm:hidden">
+                <tr className="adm-double-rule @max-[47.5rem]:hidden">
                   <PTd>{searching ? shownText(shown.length, query) : 'Total'}</PTd>
                   {columns.map((column) => (
                     <PTd key={column.key} align="right">
@@ -294,7 +285,7 @@ export function AccountSheet({
               {searching || settledOpen ? settled.map(renderRow) : null}
             </PTable>
           </div>
-        </>
+        </div>
       )}
 
       {all.spotCount > 0 && !searching ? (
@@ -382,8 +373,8 @@ function SupplierSearch({
   )
 }
 
-/** En el celular las columnas no entran: la cuenta de todos va en renglones, como en un papel. */
-function PhoneEquation({
+/** Donde las columnas no entran, la cuenta de todos va en renglones, como en un papel. */
+function NarrowEquation({
   columns,
   totals,
   balanceLabel,
@@ -395,7 +386,7 @@ function PhoneEquation({
   title: string | null
 }) {
   return (
-    <div className="border-b border-border/70 px-3 py-2.5 text-sm sm:hidden">
+    <div className="border-b border-border/70 px-3 py-2.5 text-sm @min-[47.5rem]:hidden">
       {title ? <p className="mb-1 text-xs text-muted-foreground">{title}</p> : null}
       <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
         {columns.map((column) => (
@@ -491,7 +482,7 @@ function SupplierRows({
             <PTd
               key={column.key}
               align="right"
-              className={cn(zero && !open && 'text-muted-foreground', PHONE_HIDDEN)}
+              className={cn(zero && !open && 'text-muted-foreground', NARROW_HIDDEN)}
             >
               <AccountMoney cents={columnCents(supplier, column.key)} />
             </PTd>
@@ -557,7 +548,7 @@ function SettledRow({
           </button>
         </PTd>
         {columns.map((column) => (
-          <PTd key={column.key} align="right" className={PHONE_HIDDEN}>
+          <PTd key={column.key} align="right" className={NARROW_HIDDEN}>
             <AccountMoney cents={columnCents(totals, column.key)} />
           </PTd>
         ))}

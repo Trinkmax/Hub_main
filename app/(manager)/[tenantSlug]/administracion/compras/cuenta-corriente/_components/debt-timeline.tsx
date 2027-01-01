@@ -21,6 +21,10 @@ const KEY_DELAY_MS = 450
 /** Un mes más angosto que esto (en % del ancho) no lleva nombre: no entra. */
 const MIN_LABEL_WIDTH = 7
 
+/** La mitad de la etiqueta de la perilla y lo que mide el nombre de un mes, en píxeles. */
+const KNOB_HALF_PX = 26
+const MONTH_NAME_PX = 26
+
 /** «31 dic». */
 function knobText(iso: string): string {
   return `${Number(iso.slice(8, 10))} ${MONTH_NAMES_SHORT[Number(iso.slice(5, 7)) - 1] ?? ''}`
@@ -58,6 +62,7 @@ export function DebtTimelineStrip({
   const press = useRef<{ id: number; x: number; live: boolean } | null>(null)
   const keyTimer = useRef<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
+  const [width, setWidth] = useState(0)
 
   const { start, values, months } = timeline
   const count = values.length
@@ -77,6 +82,14 @@ export function DebtTimelineStrip({
     },
     [],
   )
+
+  useEffect(() => {
+    const plot = plotRef.current
+    if (!plot) return
+    const observer = new ResizeObserver(() => setWidth(plot.clientWidth))
+    observer.observe(plot)
+    return () => observer.disconnect()
+  }, [])
 
   const indexAt = (clientX: number): number => {
     const rect = plotRef.current?.getBoundingClientRect()
@@ -172,6 +185,13 @@ export function DebtTimelineStrip({
   const past = at >= 0
   const line = stepLinePath(ys)
   const x = past ? slotX(at, count) : 0
+  /** La etiqueta de la perilla le pasa por encima al nombre del mes: a medio tapar no se lee, así que se va. */
+  const underKnob = (from: number): boolean => {
+    if (!past || width === 0) return false
+    const name = (slotEdge(from, count) / 100) * width
+    const knob = Math.min(Math.max((x / 100) * width, KNOB_HALF_PX), width - KNOB_HALF_PX)
+    return knob + KNOB_HALF_PX > name && knob - KNOB_HALF_PX < name + MONTH_NAME_PX
+  }
 
   return (
     <div className="group/line min-w-0">
@@ -296,7 +316,10 @@ export function DebtTimelineStrip({
                   onPick(month.pick)
                 }}
                 title={`Ver el ${longDay(month.pick, today)}`}
-                className="absolute top-0 h-6 rounded-sm pr-2 pl-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none"
+                className={cn(
+                  'absolute top-0 h-6 rounded-sm pr-2 pl-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none',
+                  underKnob(month.from) && 'opacity-0',
+                )}
                 style={{ left: `${slotEdge(month.from, count)}%` }}
               >
                 {month.label}

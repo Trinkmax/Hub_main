@@ -11,6 +11,15 @@ export type SheetColumn = {
   width: string
 }
 
+/**
+ * La planilla entra con todas sus columnas desde 47,5rem de ancho PROPIO, no de pantalla: con Tex abierto al lado, en una
+ * compu también queda angosta. Más angosta, va como en el celular: el nombre y el saldo, sin deslizar para el costado.
+ */
+export const SHEET_MIN_WIDTH = 760
+/** Una columna que en la planilla angosta se va sin desarmar la tabla: de ancho cero, los `colSpan` cuentan igual. */
+export const NARROW_HIDDEN =
+  '@max-[47.5rem]:w-0 @max-[47.5rem]:max-w-0 @max-[47.5rem]:overflow-hidden @max-[47.5rem]:p-0 @max-[47.5rem]:text-[0px] @max-[47.5rem]:[&>*]:hidden'
+
 /** Las columnas de la planilla: la cuenta escrita de izquierda a derecha. «Ajustes», solo si hay alguno. */
 export function sheetColumns(input: {
   startLabel: string
@@ -23,13 +32,13 @@ export function sheetColumns(input: {
       sign: '',
       label: input.startLabel,
       ...(input.startNote ? { note: input.startNote } : {}),
-      width: 'sm:w-32',
+      width: '@min-[47.5rem]:w-32',
     },
-    { key: 'purchases', sign: '+', label: 'Compras', width: 'sm:w-[8.25rem]' },
-    { key: 'payments', sign: '−', label: 'Pagos', width: 'sm:w-[8.25rem]' },
-    { key: 'credit_notes', sign: '−', label: 'Notas de crédito', width: 'sm:w-28' },
+    { key: 'purchases', sign: '+', label: 'Compras', width: '@min-[47.5rem]:w-[8.25rem]' },
+    { key: 'payments', sign: '−', label: 'Pagos', width: '@min-[47.5rem]:w-[8.25rem]' },
+    { key: 'credit_notes', sign: '−', label: 'Notas de crédito', width: '@min-[47.5rem]:w-28' },
     ...(input.withOther
-      ? [{ key: 'other', sign: '+', label: 'Ajustes', width: 'sm:w-28' } as const]
+      ? [{ key: 'other', sign: '+', label: 'Ajustes', width: '@min-[47.5rem]:w-28' } as const]
       : []),
   ]
 }

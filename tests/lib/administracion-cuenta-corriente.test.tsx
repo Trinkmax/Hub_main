@@ -101,6 +101,9 @@ function screen(
   )
 }
 
+/** Una clase que mira el ancho de la pantalla. */
+const BY_SCREEN = /[\s"](max-)?sm:/
+
 describe('la pantalla', () => {
   it('arriba, cuánto se debía y a cuántos', () => {
     const said = text(screen())
@@ -129,6 +132,13 @@ describe('la pantalla', () => {
       '50.000,00',
       '769.998,50',
     ])
+  })
+
+  it('se acomoda a su propio ancho y no al de la pantalla: con Tex abierto al lado, también se ve el saldo', () => {
+    const markup = screen()
+    const table = markup.slice(markup.indexOf('<table'), markup.indexOf('</table>'))
+    expect(table).toContain('@max-[47.5rem]:min-w-0!')
+    expect(table).not.toMatch(BY_SCREEN)
   })
 
   it('primero a quien se le debe; a favor va dicho, y los que están en cero, en un renglón', () => {
@@ -216,6 +226,8 @@ describe('los movimientos de un proveedor', () => {
       expect(opened(norte)).toContain(`href="${documentHref('hub', row.documentId)}"`)
     }
     expect(text(opened(norte))).toContain('CUIT 30-71876543-5')
+    // Como la planilla: miran el ancho de la planilla.
+    expect(opened(norte)).not.toMatch(BY_SCREEN)
   })
 
   it('desde una fecha, el primero es lo que venía de antes', () => {

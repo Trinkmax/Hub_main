@@ -50,6 +50,8 @@ funciona. También se llega desde el «⋯» de Proveedores («Saldos a una fech
 | `compras/cuenta-corriente/_components` | `account-board` (la fecha y el total), `debt-timeline` (la línea), `account-sheet` (la planilla), `account-movements` (un proveedor abierto). |
 | `lib/tex/tools/read/cuenta-corriente.ts` | `ver_cuenta_corriente`, para Tex y para Claude. |
 
+- **La planilla mira su propio ancho, no el de la pantalla** (47,5rem): con Tex abierto al lado, en una tableta o en el celular
+  queda el nombre y el saldo, y la cuenta de todos va arriba en renglones. Nunca se desliza para el costado.
 - **Los movimientos se piden al abrir cada proveedor**: los de todos juntos pesan diez veces más que la pantalla y casi nunca se
   miran todos.
 - **La base devuelve los números de las sucursales y no sus nombres** (la contadora no los puede leer por SQL): los pone la app.
