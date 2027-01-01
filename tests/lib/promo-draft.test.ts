@@ -6,8 +6,10 @@ import {
   draftPayload,
   draftPromo,
   type EditorMenu,
+  flatPriceWords,
   newDraft,
   type PromoDraft,
+  priceRange,
   promoExample,
   savingWords,
   suggestLabel,
@@ -150,6 +152,55 @@ describe('draftIssues — qué falta', () => {
       const back = draftOf(parsePromo({ id: uuid(99), ...promo }) as never)
       expect(draftPayload(back, menu)).toEqual(promo)
     }
+  })
+})
+
+describe('un precio especial que no baja nada (Año Nuevo, 31/12/2026)', () => {
+  const special = (priceCents: number | null, scope: Partial<PromoDraft['scope']>): PromoDraft => ({
+    ...newDraft('price'),
+    priceCents,
+    scope: { ...EMPTY_SCOPE, ...scope },
+  })
+  const flat = (draft: PromoDraft) => read(flatPriceWords(draftPromo(draft, menu), menu))
+
+  it('se dice con el precio de la carta', () => {
+    expect(flat(special(1_100_000, { items: [COCA] }))).toBe(
+      'No baja nada: en la carta ya sale $ 11.000.',
+    )
+    expect(flat(special(1_200_000, { items: [COCA] }))).toBe(
+      'No baja nada: en la carta sale $ 11.000.',
+    )
+    expect(flat(special(1_800_000, { categories: [BURGERS] }))).toBe(
+      'No baja nada: en la carta, lo más caro sale $ 17.500.',
+    )
+  })
+
+  it('si a alguno le baja, o falta elegir algo, no hay nada que avisar', () => {
+    expect(flat(special(1_000_000, { items: [COCA] }))).toBeNull()
+    expect(flat(special(1_600_000, { categories: [BURGERS] }))).toBeNull()
+    expect(flat(special(null, { items: [COCA] }))).toBeNull()
+    expect(flat(special(1_100_000, {}))).toBeNull()
+    expect(flat(burgers())).toBeNull()
+    expect(flat(lomito())).toBeNull()
+  })
+
+  it('no frena el guardado: una opción que se cobra aparte sale más que la carta, y ahí sí baja', () => {
+    expect(draftIssues({ ...special(1_100_000, { items: [COCA] }), name: 'Coca' }, menu)).toEqual(
+      [],
+    )
+  })
+
+  it('cuánto sale en la carta lo elegido, y a cuántos no les baja', () => {
+    const range = (draft: PromoDraft) => priceRange(draftPromo(draft, menu), menu)
+    expect(range(special(1_600_000, { categories: [BURGERS] }))).toEqual({
+      min: 1_550_000,
+      max: 1_750_000,
+      count: 2,
+      same: 1,
+    })
+    expect(range(special(null, { items: [COCA] }))).toMatchObject({ count: 1, same: 0 })
+    // Uno que no se vende no cuenta.
+    expect(range(special(1_000_000, { items: [VIEJO] }))).toBeNull()
   })
 })
 

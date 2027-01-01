@@ -7,7 +7,7 @@ import { PromoCoupon, PromoTag } from '@/components/pos/order/promo-bits'
 import { formatCentsShort } from '@/lib/money/format'
 import { posFont } from '@/lib/pos/font'
 import { comboParts, promoParts } from '@/lib/promos/combo'
-import { type EditorMenu, promoExample } from '@/lib/promos/draft'
+import { type EditorMenu, flatPriceWords, promoExample } from '@/lib/promos/draft'
 import type { Promo } from '@/lib/promos/types'
 import { methodsSuffix, methodsWords, promoHero } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
@@ -145,9 +145,11 @@ export function PromoPreview({ promo, menu }: { promo: Promo; menu: EditorMenu }
           </>
         ) : (
           <p className="rounded-2xl border border-dashed px-4 py-6 text-sm text-muted-foreground text-pretty">
-            Cuando elijas los productos
-            {promo.kind === 'combo' || promo.kind === 'price' ? ' y el precio' : ''}, acá vas a ver
-            una cuenta de ejemplo con lo que paga.
+            {flatPriceWords(promo, menu)
+              ? 'Con este precio la cuenta queda igual que sin la promo.'
+              : `Cuando elijas los productos${
+                  promo.kind === 'combo' || promo.kind === 'price' ? ' y el precio' : ''
+                }, acá vas a ver una cuenta de ejemplo con lo que paga.`}
           </p>
         )}
       </section>

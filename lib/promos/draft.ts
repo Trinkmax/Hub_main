@@ -198,6 +198,45 @@ export function comboListRange(
   return draft.parts.length === 0 ? null : { min, max }
 }
 
+/**
+ * Lo que salen hoy en la carta los productos de un precio especial, y a cuántos no les baja nada (ya salen eso o menos).
+ * `null` = no hay ninguno elegido.
+ */
+export function priceRange(
+  promo: Pick<Promo, 'scope' | 'price_cents'>,
+  menu: EditorMenu,
+): { min: number; max: number; count: number; same: number } | null {
+  const prices = itemsOf(promo.scope, menu).map((item) => item.price_cents)
+  if (prices.length === 0) return null
+  const special = promo.price_cents ?? 0
+  return {
+    min: Math.min(...prices),
+    max: Math.max(...prices),
+    count: prices.length,
+    same: special > 0 ? prices.filter((price) => price <= special).length : 0,
+  }
+}
+
+/**
+ * Por qué un precio especial no baja nada: nada de lo que abarca sale más que eso en la carta. `null` = algo baja. La noche de
+ * Año Nuevo una se armó con el mismo precio de la carta, y recién se notó a la hora de cobrar.
+ *
+ * Avisa y no prohíbe: una opción que se cobra aparte sale más que la carta, y ahí el precio especial sí baja.
+ */
+export function flatPriceWords(
+  promo: Pick<Promo, 'kind' | 'scope' | 'price_cents'>,
+  menu: EditorMenu,
+): string | null {
+  if (promo.kind !== 'price' || !promo.price_cents) return null
+  const range = priceRange(promo, menu)
+  if (range === null || range.same < range.count) return null
+  const price = formatCentsShort(range.max)
+  if (range.min !== range.max) return `No baja nada: en la carta, lo más caro sale ${price}.`
+  return range.max === promo.price_cents
+    ? `No baja nada: en la carta ya sale ${price}.`
+    : `No baja nada: en la carta sale ${price}.`
+}
+
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
 
 /**

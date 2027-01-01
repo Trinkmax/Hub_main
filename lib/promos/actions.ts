@@ -11,6 +11,7 @@ import {
   TenantNotFoundError,
   UnauthenticatedError,
 } from '@/lib/tenant'
+import { type OpenTable, parseOpenTables } from './open-tables'
 import { orderPromosSchema, promoIdSchema, type SavePromoInput, savePromoSchema } from './schemas'
 
 /**
@@ -44,11 +45,13 @@ const MESSAGES: Readonly<Record<string, string>> = {
   too_many_promos: 'Son demasiadas promos: borrá las que ya no usás.',
   promo_invalid:
     'Hay algún dato que no se puede guardar. Revisá el precio, el porcentaje y las fechas.',
+  'lock timeout':
+    'Hay una mesa que se está cobrando o cargando justo ahora. Probá de nuevo en un momento.',
 }
 
-async function authorize(
-  slug: string,
-): Promise<{ tenantId: string; supabase: SupabaseClient } | Failure> {
+type Access = { tenantId: string; supabase: SupabaseClient }
+
+async function authorize(slug: string): Promise<Access | Failure> {
   try {
     const access = await requireTenantAccess(slug)
     requirePermission(access, 'promos')
@@ -78,7 +81,9 @@ async function run<T>(
   slug: string,
   fn: string,
   args: (tenantId: string) => Record<string, unknown>,
-): Promise<{ ok: true; data: T } | Failure> {
+  /** Solo mira: no hay nada que volver a leer. */
+  looking = false,
+): Promise<{ ok: true; data: T; access: Access } | Failure> {
   const access = await authorize(slug)
   if ('ok' in access) return access
   const { data, error } = await access.supabase.rpc(fn, args(access.tenantId))
@@ -92,14 +97,30 @@ async function run<T>(
     }
   }
   // La carta y la lista se vuelven a leer (las comandas abiertas se enteran por su canal).
-  revalidatePath(`/${slug}/menu`, 'layout')
-  return { ok: true, data: data as T }
+  if (!looking) revalidatePath(`/${slug}/menu`, 'layout')
+  return { ok: true, data: data as T, access }
+}
+
+/**
+ * Qué mesas abiertas cambiarían con la promo como quedó. Una mesa sigue con la promo como estaba cuando pidió, así que
+ * corregirla no le llega sola: la pantalla lo pregunta con estos números. `null` = no se pudo mirar; lo guardado ya está.
+ */
+async function lookAtOpenTables(
+  { supabase, tenantId }: Access,
+  promoId: string,
+): Promise<OpenTable[] | null> {
+  const { data, error } = await supabase.rpc('promo_open_tables', {
+    p_tenant_id: tenantId,
+    p_promo_id: promoId,
+  })
+  if (error) console.error('[promos.open_tables]', error.code, error.message)
+  return error ? null : parseOpenTables(data)
 }
 
 export async function savePromo(
   slug: string,
   input: SavePromoInput,
-): Promise<PromoActionResult<{ id: string; updatedAt: string }>> {
+): Promise<PromoActionResult<{ id: string; updatedAt: string; openTables: OpenTable[] | null }>> {
   const parsed = savePromoSchema.safeParse(input)
   if (!parsed.success) return INVALID
   const { id, active, expectedUpdatedAt, promo } = parsed.data
@@ -113,21 +134,53 @@ export async function savePromo(
     },
   }))
   if (!result.ok) return result
-  return { ok: true, data: { id: result.data.id, updatedAt: result.data.updated_at } }
+  const saved = result.data
+  return {
+    ok: true,
+    data: {
+      id: saved.id,
+      updatedAt: saved.updated_at,
+      openTables: active ? await lookAtOpenTables(result.access, saved.id) : [],
+    },
+  }
 }
 
 export async function setPromoActive(
   slug: string,
   promoId: string,
   on: boolean,
-): Promise<PromoActionResult> {
+): Promise<PromoActionResult<{ openTables: OpenTable[] | null }>> {
   if (!promoIdSchema.safeParse(promoId).success || typeof on !== 'boolean') return INVALID
   const result = await run(slug, 'set_promo_active', (tenantId) => ({
     p_tenant_id: tenantId,
     p_promo_id: promoId,
     p_on: on,
   }))
-  return result.ok ? { ok: true } : result
+  if (!result.ok) return result
+  return {
+    ok: true,
+    data: { openTables: on ? await lookAtOpenTables(result.access, promoId) : [] },
+  }
+}
+
+/**
+ * Las mesas abiertas que cambiarían si la promo hubiera estado así desde que pidieron. Con `apply`, las cambia (salvo las que
+ * ya tienen un cobro) y devuelve las que cambió.
+ */
+export async function promoOpenTables(
+  slug: string,
+  promoId: string,
+  apply = false,
+): Promise<PromoActionResult<OpenTable[]>> {
+  if (!promoIdSchema.safeParse(promoId).success || typeof apply !== 'boolean') return INVALID
+  const result = await run(
+    slug,
+    'promo_open_tables',
+    (tenantId) => ({ p_tenant_id: tenantId, p_promo_id: promoId, p_apply: apply }),
+    !apply,
+  )
+  if (!result.ok) return result
+  return { ok: true, data: parseOpenTables(result.data) ?? [] }
 }
 
 /** Borrar una promo, o traerla de vuelta (`back`). Las mesas que la usaron la conservan. */

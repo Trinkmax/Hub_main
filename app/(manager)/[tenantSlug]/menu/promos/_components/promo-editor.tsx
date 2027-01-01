@@ -1,6 +1,6 @@
 'use client'
 
-import { GlassWater, Loader2, Minus, Plus, Trash2, X } from 'lucide-react'
+import { GlassWater, Loader2, Minus, Plus, Trash2, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { MoneyInput } from '@/components/administracion/money-input'
@@ -35,15 +35,18 @@ import {
   draftPayload,
   draftPromo,
   type EditorMenu,
+  flatPriceWords,
   MAX_PARTS,
   newPart,
   type PartDraft,
   type PromoDraft,
+  priceRange,
   savingWords,
   scopeCount,
   suggestLabel,
   suggestName,
 } from '@/lib/promos/draft'
+import { willChange } from '@/lib/promos/open-tables'
 import type { PromoRow } from '@/lib/promos/queries'
 import { promoOpenAt } from '@/lib/promos/schedule'
 import { EMPTY_SCOPE, PROMO_PAYS } from '@/lib/promos/types'
@@ -57,6 +60,7 @@ import {
 } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
 import { AvailabilityField } from '../../_components/availability-field'
+import type { OpenTablesAsk } from './open-tables-dialog'
 import { PromoPreview } from './promo-preview'
 import { ScopeButton } from './scope-picker'
 
@@ -151,6 +155,7 @@ export function PromoEditor({
   menu,
   branches,
   canSeeCarta,
+  onAsk,
   onClose,
   onDelete,
 }: {
@@ -162,6 +167,8 @@ export function PromoEditor({
   menu: EditorMenu
   branches: { id: string; name: string }[]
   canSeeCarta: boolean
+  /** Se guardó y hay mesas abiertas que no la toman solas. */
+  onAsk: (ask: OpenTablesAsk) => void
   onClose: () => void
   onDelete: (promo: PromoRow) => void
 }) {
@@ -169,7 +176,10 @@ export function PromoEditor({
   const [draft, setDraft] = useState(start)
   const [tried, setTried] = useState(false)
   const [asking, setAsking] = useState(false)
+  /** Quieren guardar una que no baja nada: prendida o apagada. */
+  const [flatAsk, setFlatAsk] = useState<{ active: boolean } | null>(null)
   const [saving, startSaving] = useTransition()
+  const combo = draft.kind === 'combo'
   const bodyRef = useRef<HTMLDivElement>(null)
   const nextPart = useRef(0)
 
@@ -188,13 +198,14 @@ export function PromoEditor({
       : null
   const dirty = JSON.stringify(draft) !== JSON.stringify(start)
   const proposed = suggestName(draft, menu)
+  const flat = flatPriceWords(shown, menu)
 
   const close = () => {
     if (dirty && !saving) setAsking(true)
     else onClose()
   }
 
-  const save = (active: boolean) => {
+  const save = (active: boolean, sure = false) => {
     if (issues.length > 0) {
       setTried(true)
       // A la primera cosa que falta, con el cursor puesto.
@@ -206,6 +217,10 @@ export function PromoEditor({
           first?.querySelector<HTMLElement>('input, button')
         field?.focus({ preventScroll: true })
       })
+      return
+    }
+    if (flat && !sure) {
+      setFlatAsk({ active })
       return
     }
     startSaving(async () => {
@@ -220,21 +235,37 @@ export function PromoEditor({
         toast.error(result.message)
         return
       }
+      const { id, openTables } = result.data
+      if (openTables && willChange(openTables).length > 0) {
+        const { name, methods } = shown
+        onAsk({ promo: { id, name, methods }, tables: openTables, done: 'guardada' })
+        onClose()
+        return
+      }
       const open = promoOpenAt(shown, Date.now(), timeZone)
+      const repriced =
+        promo !== null &&
+        combo &&
+        (draft.priceCents !== start.priceCents || draft.otherPriceCents !== start.otherPriceCents)
       toast.success(promo ? `${shown.name}: guardada` : `${shown.name}: lista`, {
         description: !active
           ? 'Quedó apagada. Prendela cuando quieras.'
-          : open
-            ? 'Ya está en la comanda de todos los mozos.'
-            : `Prendida. ${whenWords(shown) ?? ''}`,
+          : openTables === null
+            ? 'No se pudieron mirar las mesas abiertas. Para llevarla: «⋯» › «Llevar a las mesas abiertas».'
+            : repriced
+              ? 'Las mesas que ya la pidieron siguen con el precio de antes.'
+              : open
+                ? 'Ya está en la comanda de todos los mozos.'
+                : `Prendida. ${whenWords(shown) ?? ''}`,
       })
       onClose()
     })
   }
 
-  const combo = draft.kind === 'combo'
   const range = combo ? comboListRange(draft, menu) : null
   const saving18 = savingWords(draft.priceCents, range?.max ?? null)
+  const list = draft.kind === 'price' ? priceRange(shown, menu) : null
+  const listSaving = savingWords(draft.priceCents, list?.max ?? null)
 
   return (
     <>
@@ -390,18 +421,48 @@ export function PromoEditor({
 
               {draft.kind === 'price' ? (
                 <Question title="¿A cuánto?" hint="Cada uno." issue={issueOf('amount')}>
-                  <MoneyInput
-                    id={`${ids}-price`}
-                    aria-label="Precio especial"
-                    value={draft.priceCents}
-                    onValueChange={(cents) => patch({ priceCents: cents })}
-                    minCents={100}
-                    decimals="auto"
-                    placeholder="5.000"
-                    invalid={issueOf('amount') !== null}
-                    className={cn('w-44', BIG_MONEY)}
-                    data-testid="promo-price"
-                  />
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <MoneyInput
+                      id={`${ids}-price`}
+                      aria-label="Precio especial"
+                      value={draft.priceCents}
+                      onValueChange={(cents) => patch({ priceCents: cents })}
+                      minCents={100}
+                      decimals="auto"
+                      placeholder="5.000"
+                      invalid={issueOf('amount') !== null || flat !== null}
+                      aria-describedby={list ? `${ids}-list` : undefined}
+                      className={cn('w-44', BIG_MONEY)}
+                      data-testid="promo-price"
+                    />
+                    {/* Contra la carta, mientras se escribe: un precio igual al de la carta no es una promo. */}
+                    <p
+                      id={`${ids}-list`}
+                      aria-live="polite"
+                      className={cn(
+                        'min-w-0 flex-1 basis-56 text-sm text-pretty empty:hidden',
+                        flat
+                          ? 'flex items-start gap-1.5 font-medium text-destructive'
+                          : 'text-muted-foreground',
+                      )}
+                      data-testid="promo-list-price"
+                    >
+                      {flat ? (
+                        <>
+                          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                          <span>{flat} Poné un precio menor.</span>
+                        </>
+                      ) : list ? (
+                        `En la carta ${
+                          list.min === list.max
+                            ? `sale ${formatCentsShort(list.max)}`
+                            : `va de ${formatCentsShort(list.min)} a ${formatCentsShort(list.max)}`
+                        }${listSaving ? `: ${list.min === list.max ? '' : 'hasta '}${listSaving}` : ''}.${
+                          list.same > 0 ? ` A ${list.same} de ${list.count} no les baja nada.` : ''
+                        }`
+                      ) : null}
+                    </p>
+                  </div>
                 </Question>
               ) : null}
 
@@ -788,6 +849,34 @@ export function PromoEditor({
           <AlertDialogFooter>
             <AlertDialogCancel>Seguir editando</AlertDialogCancel>
             <AlertDialogAction onClick={onClose}>Salir sin guardar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={flatAsk !== null}
+        onOpenChange={(open) => (open ? undefined : setFlatAsk(null))}
+      >
+        <AlertDialogContent data-testid="promo-flat">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Así la promo no baja nada</AlertDialogTitle>
+            <AlertDialogDescription>
+              {flat?.replace('No baja nada: en', 'En')} Con la promo a{' '}
+              {formatCentsShort(draft.priceCents ?? 0)}, la cuenta queda igual.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                const active = flatAsk?.active ?? false
+                setFlatAsk(null)
+                save(active, true)
+              }}
+              data-testid="promo-flat-save"
+            >
+              Guardar igual
+            </AlertDialogCancel>
+            <AlertDialogAction>Corregir el precio</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

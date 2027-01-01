@@ -8,7 +8,9 @@ import {
   Eye,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
+  TriangleAlert,
   UserRoundCheck,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -24,8 +26,15 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
-import { archivePromo, orderPromos, setPromoActive } from '@/lib/promos/actions'
-import { draftOf, type EditorMenu, newDraft, type PromoDraft } from '@/lib/promos/draft'
+import { archivePromo, orderPromos, promoOpenTables, setPromoActive } from '@/lib/promos/actions'
+import {
+  draftOf,
+  type EditorMenu,
+  flatPriceWords,
+  newDraft,
+  type PromoDraft,
+} from '@/lib/promos/draft'
+import { appliedWords, willChange } from '@/lib/promos/open-tables'
 import type { PromoRow } from '@/lib/promos/queries'
 import { promoStatus, statusWords } from '@/lib/promos/schedule'
 import { scopeItemIds } from '@/lib/promos/scope'
@@ -35,6 +44,7 @@ import { conditionsWords, promoDoes, promoHero } from '@/lib/promos/words'
 import { cn } from '@/lib/utils'
 import { useMinuteNow } from '../../_components/availability-field'
 import { KindPicker } from './kind-picker'
+import { type OpenTablesAsk, OpenTablesDialog } from './open-tables-dialog'
 import { PromoCouponCard } from './promo-coupon'
 import { PromoEditor } from './promo-editor'
 
@@ -98,6 +108,8 @@ export function PromosBoard({
     if (promo) return { promo, draft: draftOf(promo), key: promo.id }
     return startKind ? { promo: null, draft: newDraft(startKind), key: 'nueva' } : null
   })
+  // Las mesas que ya pidieron no toman el cambio solas: se pregunta.
+  const [ask, setAsk] = useState<OpenTablesAsk | null>(null)
 
   const here = branchId
     ? shown.filter((promo) => promo.branch_ids === null || promo.branch_ids.includes(branchId))
@@ -127,13 +139,30 @@ export function PromosBoard({
     startTransition(async () => {
       change({ kind: 'active', id: promo.id, on })
       const result = await setPromoActive(tenantSlug, promo.id, on).catch(() => OFFLINE)
-      if (!result.ok) refuse(result.message)
+      if (!result.ok) {
+        refuse(result.message)
+        return
+      }
+      const { openTables } = result.data
+      if (openTables && willChange(openTables).length > 0) {
+        setAsk({ promo, tables: openTables, done: 'prendida' })
+        return
+      }
+      toast(on ? `${promo.name}: prendida` : `${promo.name}: apagada`, {
+        description: on
+          ? 'Ya está en la comanda de todos.'
+          : 'Las mesas que ya la pidieron la siguen teniendo.',
+      })
+    })
+  const bring = (promo: PromoRow) =>
+    startTransition(async () => {
+      const id = toast.loading('Mirando las mesas abiertas…')
+      const result = await promoOpenTables(tenantSlug, promo.id).catch(() => OFFLINE)
+      if (!result.ok) toast.error(result.message, { id })
+      else if (willChange(result.data).length === 0) toast(appliedWords([]).title, { id })
       else {
-        toast(on ? `${promo.name}: prendida` : `${promo.name}: apagada`, {
-          description: on
-            ? 'Ya está en la comanda de todos.'
-            : 'Las mesas que ya la pidieron la siguen teniendo.',
-        })
+        toast.dismiss(id)
+        setAsk({ promo, tables: result.data, done: null })
       }
     })
   const remove = (promo: PromoRow) =>
@@ -242,6 +271,7 @@ export function PromosBoard({
             const dim = !promo.active || status?.kind === 'ended'
             const numbers = stats ? statWords(promo, stats[promo.id]) : null
             const clash = clashes.get(promo.id)
+            const flat = flatPriceWords(promo, menu)
             const switchId = `promo-on-${promo.id}`
             return (
               <li key={promo.id}>
@@ -299,6 +329,14 @@ export function PromosBoard({
                           <DropdownMenuItem onSelect={() => copy(promo)}>
                             <CopyPlus aria-hidden /> Duplicar
                           </DropdownMenuItem>
+                          {promo.active && promo.kind !== 'combo' ? (
+                            <DropdownMenuItem
+                              onSelect={() => bring(promo)}
+                              data-testid={`promo-bring-${promo.id}`}
+                            >
+                              <RefreshCw aria-hidden /> Llevar a las mesas abiertas
+                            </DropdownMenuItem>
+                          ) : null}
                           {here.length > 1 ? (
                             <>
                               <DropdownMenuItem
@@ -326,6 +364,15 @@ export function PromosBoard({
                 >
                   <p className="promo-vale-line is-ink">{promoDoes(promo, menu)}</p>
                   <p className="promo-vale-line">{conditionsWords(promo, branches)}</p>
+                  {flat ? (
+                    <p
+                      className="promo-vale-line is-ink flex items-start gap-1.5 font-medium"
+                      data-testid={`promo-flat-${promo.id}`}
+                    >
+                      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      {flat}
+                    </p>
+                  ) : null}
                   {promo.in_menu || promo.loaded_by === 'cash' ? (
                     <p className="promo-vale-line flex flex-wrap items-center gap-x-3 gap-y-0.5">
                       {promo.in_menu ? (
@@ -376,12 +423,16 @@ export function PromosBoard({
           menu={menu}
           branches={branches}
           canSeeCarta={canSeeCarta}
+          onAsk={setAsk}
           onClose={close}
           onDelete={(promo) => {
             close()
             remove(promo)
           }}
         />
+      ) : null}
+      {ask ? (
+        <OpenTablesDialog tenantSlug={tenantSlug} ask={ask} onClose={() => setAsk(null)} />
       ) : null}
     </AdmPage>
   )
