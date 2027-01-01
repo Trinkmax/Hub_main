@@ -136,6 +136,26 @@ sola le toca a cualquiera que pida dos, haya venido o no por la promo.
   $ 90.000, y sacar y poner la marca o la reserva mueve la cuenta. Con usuarios de verdad:
   `tests/rls/pos-promos.test.ts` › «el cine para quien ya vino…».
 
+## Corregir una promo con el salón lleno (31/12/2026)
+
+La noche de Año Nuevo, «E - Año Nuevo» se armó a $ 70.000, lo mismo que en la carta: no bajaba nada. Cuando la corrigieron las
+mesas ya estaban sentadas, y apagarla y prenderla no cambió ninguna.
+
+- **El armador avisa si un precio especial no baja nada.** Al lado del precio dice cuánto sale en la carta lo elegido y cuánto
+  menos es; si no es menos, lo dice ahí mismo, en la cuenta de ejemplo y en la lista, y al guardar pregunta. No lo prohíbe: una
+  opción que se cobra aparte sale más que la carta, y ahí sí baja.
+- **Una mesa abierta sigue con la promo como estaba cuando pidió.** Es a propósito: no se le cambia lo que ya se le dijo. Pero al
+  guardar o prender una promo, si hay mesas que pidieron antes y cambiarían, se pregunta: «¿También en las 42 mesas que ya
+  pidieron?», con cuánto baja entre todas y en cuáles hay que mirar algo (ya pidieron la cuenta, tienen un descuento a mano).
+  Después se puede desde «⋯» › «Llevar a las mesas abiertas».
+- **Las que ya tienen un cobro no se tocan**, ni una promo que alguien quitó de esa mesa, ni un producto con un descuento a mano.
+  Un combo tampoco: su precio es el de los renglones que se cargaron.
+
+Lo hace `promo_open_tables(bar, promo, aplicar)`: deja cada mesa como si la promo hubiera estado así desde que pidió, cada
+producto con su hora. Sin `aplicar` hace la cuenta de verdad y la deshace, mesa por mesa, así que lo que se pregunta es lo que
+pasa. Se ensayó con 2.000 mesas al azar: queda igual que una mesa que pidió con la promo ya corregida. Queda en la auditoría
+(`promo.refreshed`), con las mesas y cuánto cambió cada una.
+
 ## Con qué se paga
 
 Una promo puede valer con cualquier medio o solo con algunos. Quien paga con otro **paga su parte a precio normal**, y la
@@ -167,7 +187,8 @@ Migración `promos`.
   `set_promo_active`, `archive_promo` y `order_promos`, que miran el permiso, confirman que cada producto sea del bar, dejan el
   renglón en la auditoría y avisan a las comandas. Borrar es archivar: las mesas que la usaron la siguen teniendo.
 - **Lo que baja una promo es un `pos_discounts`** como cualquier otro, con de cuál salió (`promo_id`), la regla con la que entró
-  (`promo_rule`, una foto: cambiar la promo no cambia una mesa abierta) y sus medios (`methods`). Así la cuenta, el papel, la
+  (`promo_rule`, una foto: cambiar la promo no cambia una mesa abierta, salvo que se lo pidan; ver «Corregir una promo con el
+  salón lleno») y sus medios (`methods`). Así la cuenta, el papel, la
   factura y los informes de siempre ya la entienden.
 - **Las rebajas**: al mandar una tanda cada renglón anota qué promos corrían (`ticket_items.promo_ids`) y
   `private.pos_refresh_promos` pone al día los descuentos con todo lo de la mesa a la vista. Cada producto queda en una sola: la
@@ -208,3 +229,6 @@ En el bar de ejemplo (`demo-administracion`), nunca en el salón de HUB.
 4. «2x1 en hamburguesas» con dos distintas: se paga la más cara. Cambiarla a «La más barata» y pedir en otra mesa.
 5. Marcar una «Los clientes, en la carta del QR»: aparece en `/carta/<bar>` de esa sucursal; al desmarcarla, la carta queda
    igual que antes.
+6. Un precio especial igual al de la carta: avisa al lado del precio y, al guardar, pregunta. Guardarlo igual y pedirlo en una
+   mesa: la cuenta no baja. Corregir el precio: pregunta «¿También en la mesa…?»; con «Sí, también» la cuenta baja, y con «No,
+   dejarla así» se puede después desde «⋯».

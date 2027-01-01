@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 import { setPromoActive } from '@/lib/promos/actions'
+import { willChange } from '@/lib/promos/open-tables'
 import { getEditorMenu, getPromoStats, listPromos, type PromoRow } from '@/lib/promos/queries'
 import { statusWords } from '@/lib/promos/schedule'
 import { statWords } from '@/lib/promos/stats'
@@ -150,13 +151,18 @@ export const promosExecutors: Readonly<Record<string, TexExecutor>> = {
     statePayload,
     async (payload, ctx) => {
       const result = await setPromoActive(ctx.slug, payload.id, payload.on)
-      return result.ok
-        ? {
-            ok: true as const,
-            data: { name: payload.name },
-            message: `${payload.on ? 'Prendí' : 'Apagué'} «${payload.name}».`,
-          }
-        : { ok: false as const, code: 'error', message: result.message }
+      if (!result.ok) return { ok: false as const, code: 'error', message: result.message }
+      // Las que ya pidieron no la toman solas: se decide en la pantalla, viendo cuánto cambia cada una.
+      const before = willChange(result.data.openTables ?? []).length
+      const open =
+        before === 0
+          ? ''
+          : ` ${before === 1 ? 'Hay 1 mesa que ya pidió y sigue' : `Hay ${before} mesas que ya pidieron y siguen`} con la cuenta de antes: se lleva desde Carta › Promos, en «⋯» › «Llevar a las mesas abiertas».`
+      return {
+        ok: true as const,
+        data: { name: payload.name },
+        message: `${payload.on ? 'Prendí' : 'Apagué'} «${payload.name}».${open}`,
+      }
     },
     (data, _payload, ctx) => {
       const link = texScreenHref(ctx.slug, 'carta.promos')

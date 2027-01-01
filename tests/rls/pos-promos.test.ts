@@ -714,4 +714,109 @@ describeIfRls('Promos del salón', () => {
     })
     expect((await charge(walkIn, 'cash', 4_500_000)).error).toBeNull()
   })
+
+  it('corregir una promo no mueve las mesas abiertas; llevársela sí, menos a la que ya tiene un cobro (31/12/2026)', async () => {
+    const svc = getServiceClient()
+    const made = await svc
+      .from('menu_items')
+      .insert({
+        tenant_id: tenantId,
+        category_id: categories.Tragos,
+        name: 'Año Nuevo',
+        price_cents: 7_000_000,
+      })
+      .select('id')
+      .single()
+    if (made.error) throw new Error(`item failed: ${made.error.message}`)
+    const plan = await svc
+      .from('physical_tables')
+      .insert(
+        ['N1', 'N2', 'N3'].map((label) => ({ tenant_id: tenantId, branch_id: branchId, label })),
+      )
+      .select('id, label')
+      .order('label')
+    if (plan.error) throw new Error(`tables failed: ${plan.error.message}`)
+
+    // Como esa noche: armada con el mismo precio de la carta, y corregida con las mesas sentadas.
+    const night = (price: number, more: Record<string, unknown> = {}) => ({
+      name: 'Año Nuevo en efectivo',
+      kind: 'price',
+      price_cents: price,
+      scope: scope({ items: [made.data.id] as never }),
+      methods: ['cash'],
+      ...more,
+    })
+    const saved = await save(owner, night(7_000_000))
+    expect(saved.error).toBeNull()
+    const promoId = (saved.data as { id: string }).id
+    const sessions: string[] = []
+    for (const table of plan.data) {
+      const opened = await waiter.client.rpc('pos_open_table', {
+        p_table_id: table.id,
+        p_party_size: 2,
+      })
+      if (opened.error) throw new Error(`open failed: ${opened.error.message}`)
+      const session = (opened.data as { session_id: string }).session_id
+      sessions.push(session)
+      const sent = await send(waiter, session, [{ menu_item_id: made.data.id, quantity: 2 }])
+      expect(sent.error).toBeNull()
+    }
+    const [n1, n2, n3] = sessions as [string, string, string]
+    const due = async (session: string) => (await bill(session)).bill.due_cents
+    const openTables = (user: User, apply?: boolean) =>
+      user.client.rpc('promo_open_tables', {
+        p_tenant_id: tenantId,
+        p_promo_id: promoId,
+        ...(apply === undefined ? {} : { p_apply: apply }),
+      })
+    type Tables = { tables: { label: string; cents: number; paid: boolean }[] }
+    const seen = async (apply?: boolean) => {
+      const { data, error } = await openTables(owner, apply)
+      if (error) throw new Error(`promo_open_tables failed: ${error.message}`)
+      return (data as Tables).tables
+        .map((each) => `${each.label} ${each.cents / 100}${each.paid ? ' con cobro' : ''}`)
+        .sort()
+    }
+    expect(await seen()).toEqual([])
+    expect((await charge(n3, 'cash', 1_000_000)).error).toBeNull()
+
+    expect((await save(owner, night(6_000_000), promoId)).error).toBeNull()
+    expect(await due(n1)).toBe(14_000_000)
+    // Mirar dice qué cambiaría y no cambia nada.
+    expect(await seen()).toEqual(['N1 -20000', 'N2 -20000', 'N3 -20000 con cobro'])
+    expect(await due(n1)).toBe(14_000_000)
+
+    // Lo decide quien arma las promos: ni la caja, ni el mozo, ni otro bar, ni alguien sin sesión.
+    for (const user of [cashier, waiter, stranger]) {
+      expect((await openTables(user, true)).error?.code).toBe('42501')
+    }
+    const anon = await getAnonClient().rpc('promo_open_tables', {
+      p_tenant_id: tenantId,
+      p_promo_id: promoId,
+      p_apply: true,
+    })
+    expect(anon.error).not.toBeNull()
+    expect(await due(n1)).toBe(14_000_000)
+
+    expect(await seen(true)).toEqual(['N1 -20000', 'N2 -20000'])
+    expect([await due(n1), await due(n2), await due(n3)]).toEqual([
+      12_000_000, 12_000_000, 14_000_000,
+    ])
+    expect(await seen(true)).toEqual([])
+    const audit = await owner.client
+      .from('audit_log')
+      .select('payload')
+      .eq('action', 'promo.refreshed')
+      .eq('entity_id', promoId)
+    expect(audit.data).toHaveLength(1)
+
+    // La que ya la tenía también toma el precio nuevo, y vuelve a la carta si deja de ir sola.
+    expect((await save(owner, night(5_000_000), promoId)).error).toBeNull()
+    expect(await due(n1)).toBe(12_000_000)
+    expect(await seen(true)).toEqual(['N1 -20000', 'N2 -20000'])
+    expect(await due(n1)).toBe(10_000_000)
+    expect((await save(owner, night(5_000_000, { manual: true }), promoId)).error).toBeNull()
+    expect(await seen(true)).toEqual(['N1 40000', 'N2 40000'])
+    expect(await due(n1)).toBe(14_000_000)
+  })
 })

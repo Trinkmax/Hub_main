@@ -3,6 +3,13 @@
 Hallazgos fuera del scope de la tarea en curso, anotados para retomar
 (ver CLAUDE.md §14.7). No bloquean el merge de la feature donde se detectaron.
 
+- **Con Tex abierto en una compu, las planillas de Administración dejan afuera las últimas columnas (visto el 31/12/2026).** Con la
+  pantalla de 1190 px quedan 612 para la planilla y hay que deslizar para el costado para ver «Saldo» en Proveedores (mide
+  945) y en Sueldos (1100), e «Importe» y «Estado» en Comprobantes. También se deslizan Plan de la semana (680), Horas extra
+  (928), la proyección de Ventas (760) y Cajas (732); Gastos fijos entra. `PHONE_HIDDEN` y `PHONE_FIT`
+  (`components/administracion/planilla`) miran el ancho de la pantalla y no el propio. La cuenta corriente ya lo resuelve con
+  `@container` (`NARROW_HIDDEN`, en su `account-columns.ts`): llevarlo a la planilla compartida y elegir, en cada pantalla, qué
+  columnas quedan.
 - **HUB en Claude: lo que quedó afuera (30/12/2026; docs/features/claude.md).**
   1. La contadora no lo puede conectar: su rol no lleva permisos y este es uno. Si Silvia lo pide, hay que decidir si se le
      da por acceso a Administración, como Tex.

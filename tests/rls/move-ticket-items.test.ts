@@ -56,6 +56,8 @@ describeIfRls('RPC — move_ticket_items', () => {
   let qrC: string
   let tableA: string
   let tableB: string
+  // Es un producto solo de este bar, y «el último ítem» se busca siempre por él: los archivos de prueba corren a la vez contra la
+  // misma base y, sin eso, a veces es el de otra prueba.
   let menuItemId: string
 
   beforeAll(async () => {
@@ -113,6 +115,7 @@ describeIfRls('RPC — move_ticket_items', () => {
     const { data: item } = await svc
       .from('ticket_items')
       .select('id, ticket_id')
+      .eq('menu_item_id', menuItemId)
       .is('cancelled_at', null)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -173,6 +176,7 @@ describeIfRls('RPC — move_ticket_items', () => {
     const { data: item } = await svc
       .from('ticket_items')
       .select('id, quantity')
+      .eq('menu_item_id', menuItemId)
       .is('cancelled_at', null)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -261,6 +265,7 @@ describeIfRls('RPC — move_ticket_items', () => {
     const { data: item } = await svc
       .from('ticket_items')
       .select('id')
+      .eq('menu_item_id', menuItemId)
       .is('assigned_to_guest_id', null)
       .is('cancelled_at', null)
       .order('created_at', { ascending: false })
@@ -293,6 +298,7 @@ describeIfRls('RPC — move_ticket_items', () => {
     const { data: item } = await svc
       .from('ticket_items')
       .select('id')
+      .eq('menu_item_id', menuItemId)
       .is('cancelled_at', null)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -317,6 +323,7 @@ describeIfRls('RPC — move_ticket_items', () => {
     const { data: item } = await svc
       .from('ticket_items')
       .select('id')
+      .eq('menu_item_id', menuItemId)
       .is('cancelled_at', null)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -341,6 +348,7 @@ describeIfRls('RPC — move_ticket_items', () => {
     const { data: item } = await svc
       .from('ticket_items')
       .select('id')
+      .eq('menu_item_id', menuItemId)
       .is('cancelled_at', null)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -378,6 +386,7 @@ describeIfRls('RPC — move_ticket_items', () => {
     const { data: item } = await svc
       .from('ticket_items')
       .select('id')
+      .eq('menu_item_id', menuItemId)
       .is('cancelled_at', null)
       .order('created_at', { ascending: false })
       .limit(1)

@@ -160,7 +160,7 @@ describe('preparar_prender_promo', () => {
     expect(result.prepared.ticket.confirmLabel).toBe('Prender la promo')
     expect(mocks.setPromoActive).not.toHaveBeenCalled()
 
-    mocks.setPromoActive.mockResolvedValue({ ok: true })
+    mocks.setPromoActive.mockResolvedValue({ ok: true, data: { openTables: [] } })
     const done = await promosExecutors['negocio.promo']?.run(result.prepared.payload, ctx)
     expect(mocks.setPromoActive).toHaveBeenCalledWith('bar', OTHER, true)
     expect(done).toMatchObject({
@@ -168,6 +168,28 @@ describe('preparar_prender_promo', () => {
       message: 'Prendí «Lomito + fernet libre».',
       href: '/bar/menu/promos',
     })
+  })
+
+  it('si hay mesas que ya pidieron, avisa que siguen como estaban y dónde se cambia', async () => {
+    const table = { label: '1', quick: false, cents: -2000000, asked: false, hand: false }
+    mocks.setPromoActive.mockResolvedValue({
+      ok: true,
+      data: {
+        openTables: [table, { ...table, label: '2' }, { ...table, label: '3' }].map(
+          (each, index) => ({ ...each, paid: index === 2 }),
+        ),
+      },
+    })
+    const done = await promosExecutors['negocio.promo']?.run({ id: ID, name: 'x', on: true }, ctx)
+    expect(JSON.stringify(done)).toContain(
+      'Hay 2 mesas que ya pidieron y siguen con la cuenta de antes',
+    )
+    expect(JSON.stringify(done)).toContain('Llevar a las mesas abiertas')
+
+    // No se pudo mirar: la promo quedó prendida igual.
+    mocks.setPromoActive.mockResolvedValue({ ok: true, data: { openTables: null } })
+    const blind = await promosExecutors['negocio.promo']?.run({ id: ID, name: 'x', on: true }, ctx)
+    expect(blind).toMatchObject({ ok: true, message: 'Prendí «x».' })
   })
 
   it('si ya está así, o no existe, lo dice en lugar de armar un tique', async () => {

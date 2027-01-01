@@ -3,7 +3,6 @@
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { PHONE_HIDDEN } from '@/components/administracion/planilla'
 import { useBranchScope } from '@/components/branches/branch-scope-provider'
 import { BranchTag } from '@/components/branches/branch-tag'
 import { Button } from '@/components/ui/button'
@@ -28,7 +27,7 @@ import { formatCents, formatCentsShort } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { documentHref, supplierHref } from '../../_lib/links'
 import { loadSupplierMovements, type SupplierMovementsData } from '../_lib/actions'
-import type { SheetColumn } from './account-columns'
+import { NARROW_HIDDEN, type SheetColumn } from './account-columns'
 import { AccountMoney } from './account-money'
 
 const OFFLINE = 'Sin conexión: no pudimos traer los movimientos. Probá de nuevo.'
@@ -36,9 +35,9 @@ const OFFLINE = 'Sin conexión: no pudimos traer los movimientos. Probá de nuev
 const SKELETON_ROWS = 5
 
 const ROW = 'border-b border-border/50 bg-secondary/25 text-[13px]'
-const TEXT_CELL = 'py-1.5 pr-3 pl-5 align-top sm:pl-9'
+const TEXT_CELL = 'py-1.5 pr-3 pl-5 align-top @min-[47.5rem]:pl-9'
 const MONEY_CELL = 'px-3 py-1.5 text-right align-top whitespace-nowrap'
-/** En una planilla angosta (el menú abierto, el celular) queda el toldito: el lugar es para el número de factura. */
+/** Con el menú abierto queda el toldito: el lugar es para el número de factura. */
 const TAG_LABEL = '@max-[60rem]:sr-only'
 const DOC_LINK =
   'rounded-sm underline-offset-4 outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring'
@@ -156,7 +155,7 @@ export function AccountMovements({
                   <Skeleton className="h-3.5 w-full max-w-52" />
                 </td>
                 {columns.slice(1).map((column) => (
-                  <td key={column.key} className={cn(MONEY_CELL, PHONE_HIDDEN)} />
+                  <td key={column.key} className={cn(MONEY_CELL, NARROW_HIDDEN)} />
                 ))}
                 <td className={MONEY_CELL}>
                   <Skeleton className="ml-auto h-3.5 w-20" />
@@ -168,7 +167,7 @@ export function AccountMovements({
 
       {error !== null ? (
         <tr className={ROW}>
-          <td colSpan={span} className="py-2.5 pr-3 pl-5 sm:pl-9">
+          <td colSpan={span} className="py-2.5 pr-3 pl-5 @min-[47.5rem]:pl-9">
             <span role="alert" className="text-muted-foreground">
               {error}
             </span>
@@ -188,7 +187,7 @@ export function AccountMovements({
             </span>
           </td>
           {columns.map((column) => (
-            <td key={column.key} className={cn(MONEY_CELL, PHONE_HIDDEN)}>
+            <td key={column.key} className={cn(MONEY_CELL, NARROW_HIDDEN)}>
               {column.key === 'start' ? <AccountMoney cents={data.startCents} /> : null}
             </td>
           ))}
@@ -210,7 +209,7 @@ export function AccountMovements({
 
       {data !== null && data.spot.length > 0 ? (
         <tr className={ROW}>
-          <td colSpan={span} className="py-1 pr-3 pl-3 sm:pl-7">
+          <td colSpan={span} className="py-1 pr-3 pl-3 @min-[47.5rem]:pl-7">
             <button
               type="button"
               aria-expanded={spotOpen}
@@ -249,7 +248,10 @@ export function AccountMovements({
 
       {data !== null ? (
         <tr className={cn(ROW, 'border-border')}>
-          <td colSpan={span} className="py-2 pr-3 pl-5 text-xs text-muted-foreground sm:pl-9">
+          <td
+            colSpan={span}
+            className="py-2 pr-3 pl-5 text-xs text-muted-foreground @min-[47.5rem]:pl-9"
+          >
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {legal ? <span>{legal}</span> : null}
               {supplier.taxId ? <span>CUIT {formatCuit(supplier.taxId)}</span> : null}
@@ -281,7 +283,7 @@ function DateText({ iso, to }: { iso: string; to: string }) {
 }
 
 /**
- * El día, el comprobante, de qué fue y su sucursal. En el celular la sucursal baja al renglón del detalle: arriba, el
+ * El día, el comprobante, de qué fue y su sucursal. En la planilla angosta la sucursal baja al renglón del detalle: arriba, el
  * lugar es para el número de la factura, que no se corta por el guion.
  */
 function RowText({
@@ -307,19 +309,22 @@ function RowText({
       <DateText iso={iso} to={to} />
       {/* Un renglón de alto: el detalle que no entra pasa al de abajo, que no se ve, en vez de quedar en «Be…». */}
       <span
-        className="min-w-0 flex-1 sm:flex sm:h-[1lh] sm:flex-wrap sm:items-baseline sm:gap-x-2 sm:overflow-hidden"
+        className="min-w-0 flex-1 @min-[47.5rem]:flex @min-[47.5rem]:h-[1lh] @min-[47.5rem]:flex-wrap @min-[47.5rem]:items-baseline @min-[47.5rem]:gap-x-2 @min-[47.5rem]:overflow-hidden"
         title={detail || undefined}
       >
-        <Link href={href} className={cn(DOC_LINK, 'sm:max-w-full sm:truncate')}>
+        <Link
+          href={href}
+          className={cn(DOC_LINK, '@min-[47.5rem]:max-w-full @min-[47.5rem]:truncate')}
+        >
           {title.slice(0, last)}
           <span className="whitespace-nowrap">{title.slice(last)}</span>
         </Link>
-        <span className="text-xs text-muted-foreground max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-0.5 sm:min-w-16 sm:flex-1 sm:truncate">
+        <span className="text-xs text-muted-foreground @max-[47.5rem]:flex @max-[47.5rem]:flex-wrap @max-[47.5rem]:items-center @max-[47.5rem]:gap-x-2 @max-[47.5rem]:gap-y-0.5 @min-[47.5rem]:min-w-16 @min-[47.5rem]:flex-1 @min-[47.5rem]:truncate">
           {detail ? <span className={detailClassName}>{detail}</span> : null}
-          <BranchTag branchId={branchId} className="sm:hidden" />
+          <BranchTag branchId={branchId} className="@min-[47.5rem]:hidden" />
         </span>
       </span>
-      <BranchTag branchId={branchId} labelClassName={TAG_LABEL} className="max-sm:hidden" />
+      <BranchTag branchId={branchId} labelClassName={TAG_LABEL} className="@max-[47.5rem]:hidden" />
     </span>
   )
 }
@@ -367,7 +372,7 @@ function MovementRow({
         ) : null}
       </td>
       {columns.slice(before).map((column) => (
-        <td key={column.key} className={cn(MONEY_CELL, PHONE_HIDDEN)}>
+        <td key={column.key} className={cn(MONEY_CELL, NARROW_HIDDEN)}>
           {column.key === own ? (
             <>
               <AccountMoney cents={amount} />
@@ -379,8 +384,8 @@ function MovementRow({
         </td>
       ))}
       <td className={MONEY_CELL}>
-        {/* En el celular no entran las columnas: el importe va acá, con su signo, y abajo cómo quedó la cuenta. */}
-        <span className="block sm:hidden">
+        {/* Angosta, no entran las columnas: el importe va acá, con su signo, y abajo cómo quedó la cuenta. */}
+        <span className="block @min-[47.5rem]:hidden">
           {movement.deltaCents === 0
             ? null
             : formatCents(movement.deltaCents, { currency: false, sign: 'always' })}
@@ -388,17 +393,17 @@ function MovementRow({
             <span className="block text-[11px] leading-tight text-warning-text">{pending}</span>
           ) : null}
         </span>
-        <span className="text-muted-foreground max-sm:text-xs">
+        <span className="text-muted-foreground @max-[47.5rem]:text-xs">
           {movement.runningCents === 0 ? (
             <>
-              <span className="sm:hidden">queda en cero</span>
-              <span className="max-sm:hidden">
+              <span className="@min-[47.5rem]:hidden">queda en cero</span>
+              <span className="@max-[47.5rem]:hidden">
                 <AccountMoney cents={0} />
               </span>
             </>
           ) : (
             <>
-              <span className="sm:hidden">queda </span>
+              <span className="@min-[47.5rem]:hidden">queda </span>
               <AccountMoney cents={movement.runningCents} />
             </>
           )}
@@ -447,14 +452,14 @@ function SpotRow({
         />
       </td>
       {columns.slice(1).map((column) => (
-        <td key={column.key} className={cn(MONEY_CELL, PHONE_HIDDEN)}>
+        <td key={column.key} className={cn(MONEY_CELL, NARROW_HIDDEN)}>
           {column.key === 'purchases' || column.key === 'payments' ? (
             <AccountMoney cents={purchase.totalCents} />
           ) : null}
         </td>
       ))}
       <td className={MONEY_CELL}>
-        <span className="sm:hidden">
+        <span className="@min-[47.5rem]:hidden">
           <AccountMoney cents={purchase.totalCents} />
           <span className="block text-[11px] leading-tight">pagada</span>
         </span>
